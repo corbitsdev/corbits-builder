@@ -9,6 +9,7 @@ import {
   type PromptComments,
   type PromptToken,
 } from "@corbits-builder/plugin-ui/composer-bridge";
+import { PageBack } from "@corbits-builder/plugin-ui/page";
 import type { InspirationCard } from "../aesthetic/schema.ts";
 import { Scorecard } from "../aesthetic/scorecard.tsx";
 import { AestheticStep } from "../aesthetic/step.tsx";
@@ -30,7 +31,7 @@ import {
 import { ColorStep, TypographyStep } from "./look-steps.tsx";
 import type { Output, Step } from "./schema.ts";
 import { stepBoxOf } from "./step-box.ts";
-import { StepBack, StepHeading } from "../step-frame.tsx";
+import { StepHeading } from "../step-heading.tsx";
 import styles from "./steps.module.css";
 
 export type Part = {
@@ -147,13 +148,13 @@ export function DesignStep(props: Props) {
   );
 }
 
-/** The way back from a step, kept in the page's corner by the step's frame. */
+/** The way back from a step, for the page's top row. */
 export function DesignStepBack({
   draft,
   setDraft,
 }: Pick<Props, "draft" | "setDraft">) {
   return (
-    <StepBack label={text.back} onClick={() => setDraft(backFrom(draft))} />
+    <PageBack label={text.back} onClick={() => setDraft(backFrom(draft))} />
   );
 }
 

@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { useContext, type ReactNode } from "react";
 import type { ScreenViewProps } from "@corbits-builder/plugin-ui/screen";
 import { Button } from "@corbits/react-ui";
 import {
@@ -10,9 +10,10 @@ import {
   ComposerWords,
   ScreenActions,
 } from "@corbits-builder/plugin-ui/screen-actions";
+import { PageBack, PageTop } from "@corbits-builder/plugin-ui/page";
 import { SettledAnswers } from "@corbits-builder/plugin-ui/screen-card";
 import type { Recommendation } from "../choice-cards.tsx";
-import { StepBack, StepFrame, StepHeading } from "../step-frame.tsx";
+import { StepHeading } from "../step-heading.tsx";
 import type { Advice, Recommended } from "./advise.ts";
 import {
   chosen,
@@ -39,6 +40,8 @@ type Answer = typeof Output.infer;
 type Props = ScreenViewProps<typeof Input.infer, Answer, Advice>;
 
 type AskProps<Id extends string> = {
+  /** The way back to the step before, when there is one. */
+  back?: ReactNode;
   ask: string;
   options: readonly LayoutOption<Id>[];
   recommended: Recommendation<Id>;
@@ -137,7 +140,6 @@ function DecideLayout(props: Props) {
     return true;
   };
   let question = null;
-  let back = null;
   if (questionOf(asked, draft) === "navigation" && asked.navigation !== null)
     question = (
       <Ask
@@ -155,17 +157,18 @@ function DecideLayout(props: Props) {
         enlargeable={false}
       />
     );
-  else if (asked.records !== null) {
-    if (asked.navigation !== null)
-      back = (
-        <StepBack
-          label={text.back}
-          onClick={() => props.setDraft({ step: "navigation" })}
-        />
-      );
+  else if (asked.records !== null)
     question = (
       <Ask
         key="records"
+        back={
+          asked.navigation === null ? undefined : (
+            <PageBack
+              label={text.back}
+              onClick={() => props.setDraft({ step: "navigation" })}
+            />
+          )
+        }
         ask={text.records.ask}
         options={recordsOptions(recordsNavigation(asked, draft))}
         recommended={recommendation(asked.records)}
@@ -178,21 +181,19 @@ function DecideLayout(props: Props) {
         enlargeable
       />
     );
-  }
   return (
-    <StepFrame
+    <section
       className={styles.page}
-      stageClassName={styles.stage}
       data-slot="decide-layout"
       aria-label={text.title}
-      back={back}
     >
       {question}
-    </StepFrame>
+    </section>
   );
 }
 
 function Ask<Id extends string>({
+  back,
   ask,
   options,
   recommended,
@@ -239,8 +240,13 @@ function Ask<Id extends string>({
     );
   return (
     <>
-      <StepHeading eyebrow={text.eyebrow} title={ask} intro={text.hint} />
       <LayoutQuestion
+        above={
+          <>
+            <PageTop start={back} />
+            <StepHeading eyebrow={text.eyebrow} title={ask} intro={text.hint} />
+          </>
+        }
         words={wordsFor(ask)}
         options={options}
         selectedId={picked}

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@corbits/react-ui";
-import { ArrowLeft, Maximize2 } from "lucide-react";
+import { Maximize2 } from "lucide-react";
+import { PageBack, PageTop } from "@corbits-builder/plugin-ui/page";
+import { ScreenTag } from "@corbits-builder/plugin-ui/screen-card";
 import { ChoiceCards, type Recommendation } from "../choice-cards.tsx";
-import badgeStyles from "../recommended-box.module.css";
 import { LayoutOptionCard } from "./layout-option-card.tsx";
 import styles from "./layout-option-card.module.css";
 
@@ -22,6 +23,8 @@ type LayoutQuestionWords = {
 };
 
 type LayoutQuestionProps<Id extends string = string> = {
+  /** What stands above the options while none is enlarged, such as the step's heading. */
+  above?: ReactNode;
   words: LayoutQuestionWords;
   options: readonly LayoutOption<Id>[];
   selectedId: Id | null;
@@ -40,6 +43,7 @@ type EnlargedOptionProps = {
 
 /** Follows Hi-fi 105:281 (navigation), 105:485 (data presentation) and 138:2 (enlarged diagram). */
 export function LayoutQuestion<Id extends string = string>({
+  above,
   words,
   options,
   selectedId,
@@ -55,6 +59,7 @@ export function LayoutQuestion<Id extends string = string>({
   const enlarged = options.find((option) => option.id === enlargedId);
   return (
     <>
+      {enlarged === undefined ? above : null}
       {/* Hidden rather than gone, so closing the enlarged option gives focus back to its button. */}
       <div hidden={enlarged !== undefined}>
         <ChoiceCards
@@ -111,7 +116,10 @@ export function LayoutQuestion<Id extends string = string>({
   );
 }
 
-/** Hi-fi 138:2 draws no way to pick here, so the pick made before stays as it was. */
+/**
+ * Hi-fi 138:2 draws no way to pick here, so the pick made before stays as it was. The way back is
+ * the page's own, in its top row across from the room's close.
+ */
 function EnlargedOption({
   option,
   words,
@@ -132,26 +140,15 @@ function EnlargedOption({
         onClose();
       }}
     >
-      <Button
-        type="button"
-        size="icon"
-        variant="outline"
-        className={styles.back}
-        aria-label={words.back}
-        title={words.back}
-        autoFocus
-        onClick={onClose}
-      >
-        <ArrowLeft size={18} aria-hidden="true" />
-      </Button>
+      <PageTop
+        start={<PageBack label={words.back} onClick={onClose} autoFocus />}
+      />
       <div className={styles.panel}>
         <div className={styles.zoomed}>{option.diagram}</div>
       </div>
       <h3 className={styles.title}>
         {option.title}
-        {isRecommended && (
-          <span className={badgeStyles.badge}>{words.recommended}</span>
-        )}
+        {isRecommended && <ScreenTag>{words.recommended}</ScreenTag>}
       </h3>
       <p className={styles.description}>{option.description}</p>
       {isRecommended && recommended.reason !== undefined && (

@@ -1,7 +1,8 @@
 /* Where what runs on behind the room's prompt box meets it, it thins out over a short eased ramp
    just above the box's edge rather than meeting the box at a hard line, and from that edge down
-   lies under a wash of the ground nearly, not wholly, solid, so a little of it still shows. A plain
-   gradient: Electron drops a mask on anything that blurs what is behind it. It stands inside the
+   lies under a wash of the ground nearly, not wholly, solid, so a little of it still shows: the
+   ground masked by the shared fade ramp, and below the ramp at its fullest. No blur: Electron
+   drops a mask on anything that blurs what is behind it. It stands inside the
    scroller, as its last box, held to the foot of the view: it spans the content's width, so the
    scroll bar runs on beside it, and taking no room of its own beyond the clearance, it moves
    nothing. Whatever the scroller lays its children out in, a block, a column or a grid, it takes
@@ -24,16 +25,18 @@
   content: "";
   z-index: 1;
   pointer-events: none;
-  background: linear-gradient(
-    to top,
-    color-mix(in oklch, var(--ground) var(--wb-fade-full), transparent)
-      calc(var(--reach) - var(--ramp)),
-    color-mix(in oklch, var(--ground) var(--wb-fade-mid), transparent)
-      calc(var(--reach) - var(--ramp) * 0.65),
-    color-mix(in oklch, var(--ground) var(--wb-fade-low), transparent)
-      calc(var(--reach) - var(--ramp) * 0.3),
-    transparent var(--reach)
-  );
+  background: var(--ground);
+  mask-image:
+    linear-gradient(to top, var(--wb-fade-ramp)),
+    linear-gradient(rgb(0 0 0 / var(--wb-fade-full)));
+  mask-position:
+    left 0 bottom calc(var(--reach) - var(--ramp)),
+    left 0 bottom 0;
+  /* With no reach, the solid part has no height rather than a negative one, which is invalid. */
+  mask-size:
+    100% var(--ramp),
+    100% max(0px, var(--reach) - var(--ramp));
+  mask-repeat: no-repeat;
   position: sticky;
   inset-block-end: 0;
   display: block;
@@ -62,15 +65,10 @@
 }
 
 /* What fades its own foot inside a scroller is nearer the box than the scroller's foot, which then
-   stands aside rather than laying a second wash over it; and over a view that stops above the box
-   there is nothing running behind it to fade. */
-.scroller:has(.scroller, .clear)::after {
+   stands aside rather than laying a second wash over it; and a bounded page ends above the box at
+   a hard edge, with nothing running behind the box to fade. */
+.scroller:has(.scroller, [data-page="bounded"])::after {
   content: none;
-}
-
-/* Marks a view that stops above the box at a clean edge: no fade lies over it or inside it. */
-.clear {
-  --dock-fade-reach: 0px;
 }
 
 @media print {

@@ -230,6 +230,12 @@
       }
     },
     {
+      "files": ["plugins/*/src/**", "packages/plugin-ui/src/**"],
+      "rules": {
+        "corbits-builder/no-room-variables": "error"
+      }
+    },
+    {
       "files": ["plugins/*/plugin.ts"],
       "rules": {
         "corbits-builder/plugin-structure": "error"

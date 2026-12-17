@@ -1,20 +1,9 @@
-/* The room at the foot clears the floating prompt dock so the last row of cards can always scroll
-   above it. */
 .stage {
-  --dock-fade-clearance: max(
-    12rem,
-    calc(var(--dock-height, var(--box-height, 0px)) + var(--space-12))
-  );
-
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--space-8);
   padding-inline: var(--space-6);
-  scroll-padding-bottom: max(
-    12rem,
-    calc(var(--dock-height, var(--box-height, 0px)) + var(--space-12))
-  );
 }
 
 @media (max-width: 768px) {
@@ -22,48 +11,14 @@
     gap: var(--space-5);
     padding-inline: var(--space-4);
   }
-
-  .heading {
-    font-size: 1.5rem;
-  }
 }
 
+/* The heading with the preview's light and dark just under it, both centred. */
 .intro {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  width: 100%;
-  max-width: 920px;
-}
-
-.introRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.introCopy {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.heading {
-  margin: 0;
-  font-size: 2rem;
-  font-weight: 600;
-  line-height: 1.3125;
-  color: var(--wb-foreground);
-}
-
-.note {
-  margin: 0;
-  font-size: 0.9375rem;
-  line-height: 1.375rem;
-  color: var(--wb-muted-foreground);
+  align-items: center;
+  gap: var(--space-4);
 }
 
 /* The page lays out at a desktop's width, then draws at a quarter size to fit the card. */

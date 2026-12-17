@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Download } from "lucide-react";
 import { Button, CsvTable } from "@corbits/react-ui";
 import type { ScreenshotPinsProps } from "@corbits-builder/plugin-ui/comment-layer";
+import { PageBounded } from "@corbits-builder/plugin-ui/page";
 import {
   CommentPoint,
   type Comments,
@@ -36,7 +37,7 @@ import {
 } from "../documents/pane-file.ts";
 import type { DocumentComments } from "../documents/document-page.model.ts";
 import styles from "./deliverable-block.module.css";
-import { uiIcon } from "../../../components/primitives.tsx";
+import { uiIconClass } from "../../../components/primitives.tsx";
 
 export type MediaKind =
   | "html"
@@ -153,9 +154,9 @@ function NonFolderContent({
     return <img className={styles.image} src={afterText} alt={title} />;
   return (
     <div className={styles.download}>
-      <Button asChild>
+      <Button asChild variant="outline" size="sm">
         <a href={afterText} download={title}>
-          <Download style={uiIcon} aria-hidden="true" />
+          <Download className={uiIconClass} aria-hidden="true" />
           {wording.attach.open(title)}
         </a>
       </Button>
@@ -239,7 +240,7 @@ function buildReadyBarGroups(params: {
           {
             id: "download",
             label: wording.paneFile.downloadFolder,
-            icon: <Download style={uiIcon} aria-hidden="true" />,
+            icon: <Download className={uiIconClass} aria-hidden="true" />,
             href: folder.download,
           },
         ];
@@ -297,7 +298,7 @@ function ReadyDocumentReading({
       : kind === "html" && afterText !== null
         ? { html: afterText, title }
         : null;
-  return (
+  const reading = (
     <div
       className={styles.reading}
       data-slot="document-reading"
@@ -332,6 +333,7 @@ function ReadyDocumentReading({
       ) : null}
     </div>
   );
+  return fill ? <PageBounded>{reading}</PageBounded> : reading;
 }
 
 export function ReadyDocument(props: ReadyDocumentProps) {

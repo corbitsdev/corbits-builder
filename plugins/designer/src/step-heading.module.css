@@ -1,0 +1,37 @@
+.heading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  text-align: center;
+}
+
+/* A small grey eyebrow over a large title at medium weight: the size and colour set them apart. */
+.eyebrow {
+  margin: 0;
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
+  color: var(--wb-muted-foreground);
+}
+
+.title {
+  margin: 0;
+  font-size: 2rem;
+  font-weight: 500;
+  line-height: 1.3125;
+  color: var(--wb-foreground);
+}
+
+.intro {
+  max-width: 44rem;
+  margin: 0;
+  font-size: var(--font-size-content);
+  line-height: 1.375rem;
+  color: var(--wb-muted-foreground);
+}
+
+@media (max-width: 768px) {
+  .title {
+    font-size: 1.5rem;
+  }
+}

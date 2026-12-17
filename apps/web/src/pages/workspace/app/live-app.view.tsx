@@ -1,16 +1,15 @@
 import { useEffect, useState, type RefObject } from "react";
-import { EmptyState, useDismissablePopover } from "@corbits/react-ui";
-import {
-  AppWindow,
-  ExternalLink,
-  KeyRound,
-  ListChecks,
-  LoaderCircle,
-  TriangleAlert,
-} from "lucide-react";
-import { dockFade } from "@corbits-builder/plugin-ui/dock-fade";
+import { useDismissablePopover } from "@corbits/react-ui";
+import { ExternalLink, KeyRound, ListChecks } from "lucide-react";
+import { PageBounded } from "@corbits-builder/plugin-ui/page";
+import { dockFade } from "../dock-fade.ts";
 import { wording } from "../../../config.ts";
-import { Button, uiIcon } from "../../../components/primitives.tsx";
+import {
+  Fault,
+  InlineNote,
+  uiIconClass,
+  WorkingText,
+} from "../../../components/primitives.tsx";
 import {
   DevicePreview,
   type PreviewDevice,
@@ -22,36 +21,17 @@ import styles from "./live-app.module.css";
 
 const FAILED_LOG_LINES = 12;
 const text = wording.liveApp;
-const STATE = `${styles.state} ${dockFade.scroller}`;
+const STATE = `${styles.state} ${dockFade}`;
 
 function Log({ lines }: { lines: readonly string[] | undefined }) {
   if (!lines?.length) return null;
   return <pre className={styles.log}>{lines.join("\n")}</pre>;
 }
 
-function FailedStandIn({
-  app,
-}: {
-  app: Extract<AppState, { state: "failed" }>;
-}) {
-  return (
-    <div className={STATE} role="alert">
-      <EmptyState
-        icon={<TriangleAlert />}
-        title={app.error ?? text.failed}
-        description={text.restarts}
-      />
-      {app.log?.length ? (
-        <details className={styles.output}>
-          <summary>{text.lastOutput}</summary>
-          <Log lines={app.log.slice(-FAILED_LOG_LINES)} />
-        </details>
-      ) : null}
-    </div>
-  );
-}
-
-/** The one centered state the pane draws while the app is not framed. */
+/**
+ * The one state the pane draws while the app is not framed: a status line at the page's inset, as a
+ * document's reading and read errors are, with the output under it when there is some.
+ */
 function StandIn({
   app,
   onRetry,
@@ -61,60 +41,47 @@ function StandIn({
 }) {
   if (app.state === "loading")
     return (
-      <div className={STATE} role="status">
-        <EmptyState
-          icon={<LoaderCircle className={styles.spinner} />}
-          title={text.loading}
-        />
+      <div className={STATE}>
+        <WorkingText role="status">{text.loading}</WorkingText>
       </div>
-    );
-  if (app.state === "unavailable")
-    return (
-      <EmptyState
-        className={STATE}
-        icon={<AppWindow />}
-        title={text.unavailableTitle}
-        description={text.unavailable}
-      />
     );
   if (app.state === "refused" || app.state === "error")
     return (
-      <div className={STATE} role="alert">
-        <EmptyState icon={<TriangleAlert />} title={app.reason} />
-        {onRetry === undefined ? null : (
-          <Button variant="outline" size="sm" onClick={onRetry}>
-            {wording.action.retry}
-          </Button>
-        )}
+      <div className={STATE}>
+        <Fault onRetry={onRetry}>{app.reason}</Fault>
       </div>
     );
-  if (app.state === "failed") return <FailedStandIn app={app} />;
-  if (app.state === "not_built")
+  if (app.state === "failed")
     return (
-      <EmptyState
-        className={STATE}
-        icon={<AppWindow />}
-        title={text.notBuiltTitle}
-        description={text.notBuilt}
-      />
+      <div className={STATE}>
+        <Fault>{app.error ?? text.failed}</Fault>
+        <InlineNote>{text.restarts}</InlineNote>
+        {app.log?.length ? (
+          <details className={styles.output}>
+            <summary>{text.lastOutput}</summary>
+            <Log lines={app.log.slice(-FAILED_LOG_LINES)} />
+          </details>
+        ) : null}
+      </div>
     );
-  if (app.state === "stopped")
+  if (app.state === "starting")
     return (
-      <EmptyState
-        className={STATE}
-        icon={<AppWindow />}
-        title={text.stopped}
-        description={text.stoppedNote}
-      />
+      <div className={STATE}>
+        <WorkingText role="status">{text.phase[app.phase]}</WorkingText>
+        {app.version === undefined ? null : (
+          <InlineNote>{app.version}</InlineNote>
+        )}
+        <Log lines={app.log} />
+      </div>
     );
+  const note = {
+    unavailable: text.unavailable,
+    not_built: text.notBuilt,
+    stopped: `${text.stopped} ${text.stoppedNote}`,
+  }[app.state];
   return (
-    <div className={STATE} role="status">
-      <EmptyState
-        icon={<LoaderCircle className={styles.spinner} />}
-        title={text.phase[app.phase]}
-        {...(app.version === undefined ? {} : { description: app.version })}
-      />
-      <Log lines={app.log} />
+    <div className={STATE}>
+      <InlineNote role="status">{note}</InlineNote>
     </div>
   );
 }
@@ -159,7 +126,7 @@ function buildOwnGroup(
             id: "demo-login",
             label: text.demoLogin(demoLogin.email, demoLogin.password),
             text: text.demoLogin(demoLogin.email, demoLogin.password),
-            icon: <KeyRound style={uiIcon} aria-hidden="true" />,
+            icon: <KeyRound className={uiIconClass} aria-hidden="true" />,
             note: true,
           },
         ]),
@@ -169,7 +136,7 @@ function buildOwnGroup(
           {
             id: "open",
             label: text.openInNewTab,
-            icon: <ExternalLink style={uiIcon} aria-hidden="true" />,
+            icon: <ExternalLink className={uiIconClass} aria-hidden="true" />,
             onSelect: () => window.open(url, "_blank", "noopener"),
           },
         ]),
@@ -195,7 +162,7 @@ export function LiveAppView({
           {
             id: "checklist",
             label: popover.open ? text.checklistHide : text.checklistShow,
-            icon: <ListChecks style={uiIcon} aria-hidden="true" />,
+            icon: <ListChecks className={uiIconClass} aria-hidden="true" />,
             active: popover.open,
             ref: popover.triggerRef,
             onSelect: () => popover.setOpen((open) => !open),
@@ -208,19 +175,21 @@ export function LiveAppView({
   return (
     <div className={styles.app} data-slot="live-app">
       {app.state === "running" ? (
-        <DevicePreview
-          page={{
-            app: app.url,
-            title: text.frameTitle,
-            revision: app.revision,
-          }}
-          device={device}
-          onDevice={setDevice}
-          trailing={[own, checklistGroup, files]}
-          popover={checklistPopover}
-          popoverRef={popover.rootRef}
-          fill
-        />
+        <PageBounded>
+          <DevicePreview
+            page={{
+              app: app.url,
+              title: text.frameTitle,
+              revision: app.revision,
+            }}
+            device={device}
+            onDevice={setDevice}
+            trailing={[own, checklistGroup, files]}
+            popover={checklistPopover}
+            popoverRef={popover.rootRef}
+            fill
+          />
+        </PageBounded>
       ) : (
         <>
           <StandIn app={app} onRetry={onRetry} />

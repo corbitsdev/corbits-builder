@@ -1,0 +1,170 @@
+/* A pane surface's page in the room. The room's controls float over it: the close button in its
+   top right corner, and the prompt box over its foot. The page keeps what a surface draws clear of
+   them, so no surface reads the room's measures:
+
+   - A flow page, the default, scrolls in one scroller: its content starts below the row the close
+     button stands in and runs on behind the box under the shared fade, with room below its last
+     row to scroll clear of the box and of what floats along the foot.
+   - A bounded page (plugin-ui's PageBounded) fills the page from below that row to the top of the
+     box at hard edges, with no fade; what it holds scrolls itself.
+   - What floats stands in layers the page keeps still: the top row, level with the close button;
+     the foot, just above the box; and the aside, at the end edge between the two, which on a narrow
+     page joins the foot. */
+.page {
+  --page-ground: var(--wb-background);
+  --page-top: var(--room-top-clearance, 0px);
+
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  container-type: inline-size;
+  background: var(--page-ground);
+}
+
+.page[data-ground="frame"] {
+  --page-ground: var(--wb-frame);
+}
+
+.scroll {
+  --dock-fade-color: var(--page-ground);
+  --dock-fade-clearance: calc(
+    var(--box-height, 0px) + var(--page-foot-height, 0px) + var(--space-6)
+  );
+
+  flex: 1 1 auto;
+  min-height: 0;
+  padding-block-start: var(--page-top);
+  overflow: auto;
+  scroll-padding-block: var(--page-top) var(--dock-fade-clearance);
+}
+
+/* A bounded page holds still in the page's frame; it is placed against the page, not inside the
+   scroller, so whatever the surface wraps it in neither sizes nor clips it. */
+.scroll:has([data-page="bounded"]) {
+  overflow: hidden;
+}
+
+.scroll [data-page="bounded"] {
+  position: absolute;
+  inset: var(--page-top) 0 var(--dock-height, 0px);
+}
+
+/* The top row, level with the room's close button and as far in: what starts it across from the
+   button, and what stands in its middle. While it holds anything, a band of the page's ground lies
+   behind it down to where the content starts, so what scrolls up passes under it and thins out
+   rather than meeting the row's words. */
+.top {
+  position: absolute;
+  inset-block-start: var(--room-close-top);
+  inset-inline: var(--room-actions-end);
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  height: var(--control-height-sm);
+  pointer-events: none;
+}
+
+.top:has(> :not(:empty))::before {
+  position: absolute;
+  inset-block-start: calc(-1 * var(--room-close-top));
+  inset-inline: calc(-1 * var(--room-actions-end));
+  z-index: -1;
+  height: var(--page-top);
+  content: "";
+  background: var(--page-ground);
+  /* Solid behind the row, then thinning out over its foot through the shared ramp, as the chat's
+     header does. */
+  mask-image:
+    linear-gradient(black, black),
+    linear-gradient(to bottom, var(--wb-fade-ramp));
+  mask-position:
+    left 0 top 0,
+    left 0 bottom 0;
+  mask-size:
+    100% calc(100% - var(--space-4)),
+    100% var(--space-4);
+  mask-repeat: no-repeat;
+}
+
+.topStart {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.topMiddle {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+
+.topStart > *,
+.topMiddle > * {
+  pointer-events: auto;
+}
+
+/* The safe area between the top row and the box, holding the foot along its bottom and the aside
+   at its end. */
+.float {
+  position: absolute;
+  inset-block: var(--page-top) calc(var(--dock-height, 0px) + var(--space-3));
+  inset-inline: var(--space-4);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+/* What floats at the foot; the page measures it, so the last row scrolls clear of it. */
+.footArea {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.aside {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.aside > *,
+.foot > * {
+  pointer-events: auto;
+}
+
+.aside:empty,
+.foot:empty {
+  display: none;
+}
+
+/* A narrow page has no room at its side, so the aside stands along the foot, above what the foot
+   holds, in a row. */
+@container (width <= 48rem) {
+  .aside {
+    position: static;
+    flex-direction: row;
+    justify-content: center;
+    align-items: center;
+  }
+}

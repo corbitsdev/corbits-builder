@@ -6,6 +6,7 @@
   "license": "SEE LICENSE IN ../../LICENSE.md",
   "type": "module",
   "exports": {
+    "./choice-row": "./src/choice-row.tsx",
     "./choice-segments": "./src/choice-segments.tsx",
     "./comment": "./src/comment.tsx",
     "./comment-layer": "./src/comment-layer.tsx",
@@ -13,8 +14,9 @@
     "./comparison": "./src/comparison.tsx",
     "./composer-bridge": "./src/composer-bridge.tsx",
     "./credential-form": "./src/credential-form.tsx",
-    "./dock-fade": "./src/dock-fade.ts",
     "./markdown": "./src/markdown.tsx",
+    "./menu-panel": "./src/menu-panel.tsx",
+    "./page": "./src/page.tsx",
     "./page-frame": "./src/page-frame.tsx",
     "./password-input": "./src/password-input.tsx",
     "./screen": "./src/screen.ts",

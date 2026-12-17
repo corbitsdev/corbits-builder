@@ -7,7 +7,6 @@ import {
   type RefObject,
 } from "react";
 import { ComposerWords } from "@corbits-builder/plugin-ui/screen-actions";
-import { dockFade } from "@corbits-builder/plugin-ui/dock-fade";
 import { wording } from "../../../config.ts";
 import { typingField } from "../../../components/composer/typing-field.ts";
 import {
@@ -162,7 +161,7 @@ function RoomConversationPane({
         className={styles.conversation}
         data-top-right={topRightShown ? "" : undefined}
       >
-        <RoomThread {...conversation.thread} logClassName={dockFade.scroller}>
+        <RoomThread {...conversation.thread}>
           <EmptyConversation empty={conversation.empty} />
         </RoomThread>
       </div>

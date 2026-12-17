@@ -68,7 +68,7 @@
   gap: var(--space-2);
 }
 
-/* A regular secondary button, which opens the tab: the plugin's icon, its word, and at the end one
+/* A small secondary button, as the Close beside it is, which opens the tab: the plugin's icon, its word, and at the end one
    dot in the status's tone, as the project sidebar's row draws it. One that failed reads red. The
    tones are the theme's own status colors, since the library's dot draws success and warning
    alike. */
@@ -116,23 +116,16 @@
 /* With statuses over the room's top right corner, the turns start below them: the frame's edge, the
    statuses' row and a gap. */
 .conversation[data-top-right] [data-slot="conversation-content"] {
-  padding-top: calc(var(--frame-edge) + 2.25rem + var(--space-5));
+  padding-top: calc(
+    var(--frame-edge) + var(--room-actions-height) + var(--space-3)
+  );
 }
 
-/* A plugin's screen for the page reaches the page's foot with the prompt box floating over it, so
-   scrolling screens pad their own foot by --box-height inherited from .main. */
+/* A plugin's screen for the page reaches the page's foot with the prompt box floating over it;
+   its page keeps what it draws clear of the box. */
 .page > [data-slot="plugin-space"] {
   flex: 1 1 auto;
   min-height: 0;
-}
-
-/* A full-bleed interactive device preview cannot scroll past the prompt box, so it stops above the
-   dock, with nothing running behind the box to fade. */
-.page > [data-slot="plugin-space"]:has([data-slot="device-preview"]) {
-  --box-height: 0px;
-  --dock-fade-reach: 0px;
-
-  margin-bottom: var(--dock-height, 0px);
 }
 
 /* The status pill floats 8px above the box where the way back to the latest message stands; while
@@ -202,26 +195,23 @@
   flex-direction: column;
   container-type: inline-size;
   background: var(--wb-background);
-  /* The one way a view comes and goes over the conversation, however it was opened or closed: it
-     rises into place as it shows, and runs the same motion backwards as it hides. Display waits
-     for it. */
+  /* The one way a view comes and goes over the conversation, however it was opened or closed: a
+     quick fade in place, with no entrance motion, as switching panes has none. Display waits for
+     it. */
   transition:
-    opacity var(--duration-large) var(--ease-out),
-    scale var(--duration-large) var(--ease-out),
-    display var(--duration-large) var(--ease-out) allow-discrete;
+    opacity var(--duration-micro) var(--wb-ease-out),
+    display var(--duration-micro) var(--wb-ease-out) allow-discrete;
 }
 
 .page[hidden] {
   display: none;
   opacity: 0;
-  scale: 0.98;
   pointer-events: none;
 }
 
 @starting-style {
   .page {
     opacity: 0;
-    scale: 0.98;
   }
 }
 
@@ -231,8 +221,8 @@
   }
 }
 
-/* The overlay's way back to chat, aligned in the room frame's top-right action row so it never wastes a separate bar above the design or document. Quiet until pressed near, as the page's Download is, and as square as its icon. */
-/* A square small button, the X alone, as the page's own Download stands beside it. */
+/* The overlay's way back to chat, in the room frame's top-right action row rather than a bar of its
+   own: a square small button, its chevron alone, quiet as the page's Download beside it. */
 .close {
   width: var(--control-height-sm);
   height: var(--control-height-sm);

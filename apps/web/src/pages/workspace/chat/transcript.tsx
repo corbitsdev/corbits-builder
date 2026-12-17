@@ -23,6 +23,7 @@ import {
   useConversation,
   useCopy,
 } from "@corbits/react-ui";
+import { dockFade } from "../dock-fade.ts";
 import { Tooltip } from "@corbits-builder/plugin-ui/tooltip";
 import { toast } from "sonner";
 import styles from "./transcript.module.css";
@@ -100,8 +101,6 @@ export type RoomThreadContent = {
 
 export type RoomThreadProps = RoomThreadContent & {
   children?: ReactNode;
-  /** Added to the log, the thread's scroller. */
-  logClassName?: string;
 };
 
 function ThreadMessage({
@@ -309,7 +308,6 @@ export function RoomThread({
   screenOf,
   screenSupplies,
   children,
-  logClassName,
 }: RoomThreadProps) {
   const sections = threadSections(threadItems(turns, questions));
   const last = sections.at(-1);
@@ -325,11 +323,8 @@ export function RoomThread({
     >
       <ConversationContent
         aria-label={wording.conversation.label}
-        className={
-          logClassName === undefined
-            ? styles.log
-            : `${styles.log} ${logClassName}`
-        }
+        // The thread always meets the prompt box, on the page or in the chat sheet.
+        className={`${styles.log} ${dockFade}`}
       >
         {sections.map((section, position) => {
           if (section.kind === "person") {
@@ -376,7 +371,7 @@ export function RoomThread({
         ) : null}
         {children}
       </ConversationContent>
-      <ScrollEnds />
+      <LinesAbove />
       <ConversationScrollButton
         className={styles.toLatest}
         aria-label={wording.conversation.scrollToLatest}
@@ -388,8 +383,10 @@ export function RoomThread({
   );
 }
 
-function ScrollEnds() {
-  const { atBottom, subscribeScroll } = useConversation();
+/** Marks, with data-above, when lines have scrolled up out of sight, for the chat sheet's header
+ *  to fade them under it. */
+function LinesAbove() {
+  const { subscribeScroll } = useConversation();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(
     () =>
@@ -398,12 +395,5 @@ function ScrollEnds() {
       ),
     [subscribeScroll],
   );
-  return (
-    <div
-      ref={ref}
-      className={styles.ends}
-      data-below={atBottom ? undefined : ""}
-      aria-hidden="true"
-    />
-  );
+  return <div ref={ref} hidden />;
 }

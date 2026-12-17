@@ -8,6 +8,7 @@ import {
   useComposerBridge,
   type PromptToken,
 } from "@corbits-builder/plugin-ui/composer-bridge";
+import { PageTop } from "@corbits-builder/plugin-ui/page";
 import { SettledAnswers } from "@corbits-builder/plugin-ui/screen-card";
 import type {
   InspirationCard,
@@ -22,7 +23,7 @@ import { Preview } from "./look-steps.tsx";
 import { QuickDesignCard } from "./quick-design-card.tsx";
 import { quickDesigns } from "./quick-designs.ts";
 import { CLEARED, type Input, type Output } from "./schema.ts";
-import { StepFrame } from "../step-frame.tsx";
+import { StepHeading } from "../step-heading.tsx";
 import { DesignStep, DesignStepBack, sendTo, type Part } from "./steps.tsx";
 import styles from "./view.module.css";
 
@@ -148,23 +149,25 @@ function DesignApplication(props: Props) {
   };
   const step = stepOf(active);
   return (
-    <StepFrame
-      stageClassName={styles.stage}
+    <section
+      className={styles.stage}
       data-slot="design-application"
       aria-label={text.title}
-      back={
-        step !== undefined && <DesignStepBack draft={active} setDraft={set} />
-      }
     >
+      <PageTop
+        start={
+          step !== undefined && <DesignStepBack draft={active} setDraft={set} />
+        }
+      />
       {step === undefined && <QuickDesigns {...part} />}
       {step !== undefined && <DesignStep step={step} {...part} />}
-    </StepFrame>
+    </section>
   );
 }
 
 const SCHEME_OPTIONS = [
-  { id: "light", label: "Light" },
-  { id: "dark", label: "Dark" },
+  { id: "light", label: text.scheme.light },
+  { id: "dark", label: text.scheme.dark },
 ] as const;
 
 function QuickDesigns(part: Part) {
@@ -218,22 +221,21 @@ function QuickDesigns(part: Part) {
 
   return (
     <>
-      <header className={styles.intro}>
-        <div className={styles.introRow}>
-          <div className={styles.introCopy}>
-            <h2 className={styles.heading}>{text.title}</h2>
-            <p className={styles.note}>{text.intro}</p>
-          </div>
-          <ChoiceSegments
-            label="Preview color mode"
-            options={SCHEME_OPTIONS}
-            choice={scheme}
-            onChoose={(id) => {
-              if (id === "light" || id === "dark") setScheme(id);
-            }}
-          />
-        </div>
-      </header>
+      <div className={styles.intro}>
+        <StepHeading
+          eyebrow={text.eyebrow}
+          title={text.title}
+          intro={text.intro}
+        />
+        <ChoiceSegments
+          label={text.scheme.label}
+          options={SCHEME_OPTIONS}
+          choice={scheme}
+          onChoose={(id) => {
+            if (id === "light" || id === "dark") setScheme(id);
+          }}
+        />
+      </div>
       <ChoiceCards
         label={text.title}
         options={designs}

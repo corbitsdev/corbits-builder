@@ -22,14 +22,10 @@
   border-radius: 9999px;
   background: var(--surface-card);
   color: var(--wb-muted-foreground);
-  font-size: var(--font-size-code);
+  font-size: var(--font-size-ui);
   line-height: 1;
   white-space: nowrap;
-  box-shadow:
-    0 0 0 0.5px var(--wb-border-strong),
-    0 1px 2px color-mix(in srgb, var(--foreground) 10%, transparent),
-    0 4px 10px color-mix(in srgb, var(--foreground) 12%, transparent),
-    0 12px 28px -6px color-mix(in srgb, var(--foreground) 18%, transparent);
+  box-shadow: var(--wb-floating-shadow);
 }
 
 .thread > .toLatest:hover {
@@ -38,8 +34,8 @@
 }
 
 .thread > .toLatest svg {
-  width: 14px;
-  height: 14px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
 }
 
 /* The turns keep a chat's reading measure in the middle of a wide canvas, 48rem as the usual chat
@@ -130,6 +126,12 @@
   --log-inline: 0px;
   padding-inline: calc(var(--log-inline) + var(--chat-start))
     calc(var(--log-inline) + var(--chat-end) - var(--chat-bar));
+  /* Lines below run into the box through the shared dock fade, a short ramp at the history's foot
+     rather than the room's reach over the whole dock; its room below the last line is the fade's,
+     not the log's bottom padding. The header fades lines scrolled up, in chat-sheet.module.css. */
+  padding-block-end: 0;
+  --dock-fade-reach: var(--space-6);
+  --dock-fade-clearance: var(--space-5);
   scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--wb-scrollbar) transparent;
@@ -161,36 +163,6 @@
     border-radius: 9999px;
     background: var(--wb-scrollbar) padding-box;
   }
-}
-
-/* The sheet's foot fade: lines below run into the box rather than meeting it at a hard line (the
-   header's fade takes lines scrolled up, in chat-sheet.module.css). Clear of the scroll bar's
-   strip, and only there. data-above tells the header when there are lines above. */
-.ends {
-  display: none;
-}
-
-[data-slot="chat-history"] .ends {
-  position: absolute;
-  inset: var(--chat-header) var(--chat-bar) 0 0;
-  z-index: 1;
-  display: block;
-  pointer-events: none;
-}
-
-.ends::after {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  opacity: 0;
-  transition: opacity var(--duration-micro) var(--ease-out);
-  bottom: 0;
-  height: var(--space-6);
-  background: linear-gradient(to top, var(--wb-background), transparent);
-}
-
-.ends[data-below]::after {
-  opacity: 1;
 }
 
 /* A note from the server starts where the messages start and is set at their size, so the eye stays

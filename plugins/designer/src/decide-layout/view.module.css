@@ -1,7 +1,4 @@
-/* The room at the foot clears the prompt box, so the cards' last row can scroll above it. */
-.stage {
-  --dock-fade-clearance: calc(var(--space-6) + var(--box-height, 0px));
-
+.page {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -9,28 +6,22 @@
   padding-inline: var(--space-6);
 }
 
-.stage > * {
+.page > * {
   width: 100%;
   max-width: 920px;
 }
 
 @media (max-width: 768px) {
-  .stage {
+  .page {
     padding-inline: var(--space-4);
   }
 }
 
-/* Hi-fi 138:2: an enlarged option fills the pane, so the question and its way back step aside. */
-.page:has([data-slot="layout-enlarged"]) .stage {
-  padding-block-start: var(--space-4);
+/* Hi-fi 138:2: an enlarged option fills the pane. */
+.page:has([data-slot="layout-enlarged"]) {
   padding-inline: var(--space-4);
 }
 
-.page:has([data-slot="layout-enlarged"]) .stage > * {
+.page:has([data-slot="layout-enlarged"]) > * {
   max-width: none;
-}
-
-.page:has([data-slot="layout-enlarged"])
-  :is([data-slot="step-heading"], [data-step-back]) {
-  display: none;
 }
