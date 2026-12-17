@@ -17,12 +17,12 @@ const copy = wording.providers;
 
 function heading(step: AddProviderStep): {
   title: string;
-  description: string;
+  description?: string;
 } {
   if (step.kind === "endpoint")
     return { title: copy.custom.addTitle, description: copy.custom.addLead };
   if (step.kind === "pick")
-    return { title: copy.dialogTitle, description: copy.dialogLead };
+    return { title: copy.dialogTitle };
   return {
     title:
       step.provider === null

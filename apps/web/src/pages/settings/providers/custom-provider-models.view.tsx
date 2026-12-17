@@ -68,7 +68,7 @@ export function ProviderDialog(props: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
-  description: string;
+  description?: string | undefined;
   busy: boolean;
   canCancelWhileBusy?: boolean | undefined;
   ready: boolean;
@@ -86,6 +86,9 @@ export function ProviderDialog(props: {
     <Dialog open={props.open} onOpenChange={onOpenChange}>
       <DialogContent
         className={clsx(styles.dialogContent, props.wide && styles.dialogWide)}
+        {...(props.description === undefined
+          ? { "aria-describedby": undefined }
+          : {})}
         {...(props.focusDialog
           ? {
               onOpenAutoFocus: (event: Event) => {
@@ -97,7 +100,9 @@ export function ProviderDialog(props: {
       >
         <DialogHeader>
           <DialogTitle>{props.title}</DialogTitle>
-          <DialogDescription>{props.description}</DialogDescription>
+          {props.description === undefined ? null : (
+            <DialogDescription>{props.description}</DialogDescription>
+          )}
         </DialogHeader>
         <form
           className={styles.dialogForm}

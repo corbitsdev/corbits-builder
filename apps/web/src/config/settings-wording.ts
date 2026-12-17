@@ -112,8 +112,6 @@ export const settingsWording = {
     searchPlaceholder: "Search providers…",
     searchEmpty: (query: string) => `No providers match "${query}".`,
     dialogTitle: "Add a model provider",
-    dialogLead:
-      "Pick a provider, paste its key, and test it. It is saved once the test passes.",
     connectOne: (label: string) => `Connect ${label}`,
     keyLead: "Paste its API key and test it. It is saved once the test passes.",
     provider: "Provider",
