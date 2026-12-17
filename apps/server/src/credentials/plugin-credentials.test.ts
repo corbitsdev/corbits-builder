@@ -12,6 +12,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { credentialProvider } from "@corbits-builder/plugin";
+import * as localSession from "../auth/local-session.ts";
 import * as dbModule from "../db/db.ts";
 import { CATALOG } from "../plugins/catalog.ts";
 import { CALLBACK_PATH } from "./plugin-credentials-routes.ts";
@@ -244,6 +245,33 @@ describe("PluginCredentials sign-in start and callback", () => {
     );
     expect(Date.parse(held?.expiresAt ?? "")).toBeGreaterThan(Date.now());
   });
+
+  test.each([
+    { singleUser: true, status: "done" },
+    { singleUser: false, status: "failed" },
+  ])(
+    "a return with no session is $status when single-user is $singleUser",
+    async ({ singleUser, status }) => {
+      const { creds, start } = await openStart();
+      spyOn(localSession, "isSingleUserMode").mockReturnValue(singleUser);
+      spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(
+          Response.json({ client_id: "client" }, { status: 201 }),
+        )
+        .mockResolvedValueOnce(Response.json({ access_token: "access" }));
+      const { id, url } = await start();
+      const callback = new URL(creds["redirectUri"]);
+      callback.searchParams.set("code", "code-1");
+      callback.searchParams.set("state", "guessed");
+      expect(await creds["callback"](callback, undefined)).toBe(false);
+      callback.searchParams.set(
+        "state",
+        new URL(url).searchParams.get("state") ?? "",
+      );
+      await creds["callback"](callback, undefined);
+      expect(creds["pending"].get(id)?.outcome.status).toBe(status);
+    },
+  );
 
   test("two first starts at once share one registration, tried again after a failure, and leave one sign-in pending", async () => {
     const { creds, start } = await openStart();
