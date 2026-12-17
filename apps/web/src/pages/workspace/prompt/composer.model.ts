@@ -51,7 +51,6 @@ type ComposerActionsParams = {
   conversationSeq: number;
   setSent: React.Dispatch<React.SetStateAction<OptimisticSend[]>>;
   att: ReturnType<typeof useComposerAttachments>;
-  settleQuestionId: string | undefined;
   onChanged: () => void;
   reload: () => void;
 };
@@ -116,6 +115,9 @@ async function attachFaultText(cause: unknown): Promise<string> {
     humanFault(cause, wording.attach.notSent)
   );
 }
+
+const heldFiles = (items: readonly AttachmentItem[]): File[] =>
+  items.flatMap((item) => (item.file === undefined ? [] : [item.file]));
 
 function useComposerAttachments(projectId: string) {
   const limits = useQuery(acceptedMaterialsQuery(projectId)).data;
@@ -273,13 +275,8 @@ function useComposerActions(params: ComposerActionsParams) {
     try {
       await attachMaterials(
         params.projectId,
-        attached.flatMap((item) =>
-          item.file === undefined ? [] : [item.file],
-        ),
+        heldFiles(attached),
         words.length === 0 ? undefined : words,
-        params.settleQuestionId === undefined
-          ? undefined
-          : { settleQuestionId: params.settleQuestionId },
       );
       params.setSent((prev) => prev.filter((item) => item !== pending));
       params.reload();
@@ -296,13 +293,34 @@ function useComposerActions(params: ComposerActionsParams) {
     }
   };
 
-  return { mail, sendFiles };
+  /**
+   * Uploads the attached files for an answer to name; resolves their artifact ids, or undefined
+   * when the upload failed. The files stay in the box until the answer is accepted.
+   */
+  const uploadFiles = async (): Promise<string[] | undefined> => {
+    const files = heldFiles(params.att.files);
+    if (files.length === 0) return [];
+    params.att.setAttachFault(null);
+    try {
+      const { materials } = await attachMaterials(
+        params.projectId,
+        files,
+        undefined,
+        { deliver: false },
+      );
+      return materials.map(({ artifactId }) => artifactId);
+    } catch (cause) {
+      params.att.setAttachFault(await attachFaultText(cause));
+      return undefined;
+    }
+  };
+
+  return { mail, sendFiles, uploadFiles };
 }
 
 export function useComposer({
   projectId,
   openingMessage,
-  settleQuestionId,
   conversationSeq,
   conversationStatus,
   onChanged,
@@ -311,8 +329,6 @@ export function useComposer({
   projectId: string;
   /** What the person typed to start the project, shown as sent until the room has it. */
   openingMessage: string | undefined;
-  /** Open non-modal picker question to settle when attaching inspiration materials. */
-  settleQuestionId: string | undefined;
   /** Latest durable conversation sequence, used to clear stale local send failures. */
   conversationSeq: number;
   /** Latest durable conversation status, used to clear stale local send failures. */
@@ -348,7 +364,7 @@ export function useComposer({
   const att = useComposerAttachments(projectId);
   const inputRef = useRef<HTMLElement>(null);
   useOpeningFocus(projectId, openingMessage, inputRef);
-  const { mail, sendFiles } = useComposerActions({
+  const { mail, sendFiles, uploadFiles } = useComposerActions({
     projectId,
     text,
     setText,
@@ -357,7 +373,6 @@ export function useComposer({
     conversationSeq,
     setSent,
     att,
-    settleQuestionId,
     onChanged,
     reload,
   });
@@ -374,6 +389,8 @@ export function useComposer({
     fault,
     mail,
     sendFiles,
+    uploadFiles,
+    clearFiles: att.clearFiles,
     box: {
       text,
       onTextChange,

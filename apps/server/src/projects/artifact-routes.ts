@@ -13,9 +13,14 @@ import {
   shotsByFolder,
   type FiledFolder,
 } from "./files.ts";
+import type { Core } from "../core/runtime.ts";
 import {
   findArtifact,
+  rasterImageMediaType,
   readArtifactContent,
+  readProjectBytes,
+  versionOf,
+  type Artifact,
   type ProjectData,
 } from "./project.ts";
 import {
@@ -23,19 +28,13 @@ import {
   redactGrantUrls,
   type RouteContext,
 } from "./project-routes-helpers.ts";
-import { attachment, materialBytes } from "./shared.ts";
+import { attachment } from "./shared.ts";
+import { materialContent } from "./transfer.ts";
 
 const ApprovalBody = type({
   version: "number.integer >= 1",
   "sha256?": "string > 0",
 });
-// Read from the bytes, since the stored type is whatever the uploading client claimed.
-const RASTER_IMAGES: readonly (readonly [string, RegExp])[] = [
-  ["image/png", /^\x89PNG\r\n/],
-  ["image/jpeg", /^\xff\xd8\xff/],
-  ["image/gif", /^GIF8[79]a/],
-  ["image/webp", /^RIFF[^]{4}WEBP/],
-];
 
 function isDesignFolder(kind: string) {
   return kind === "design" || kind === "design_option";
@@ -109,6 +108,25 @@ async function artifactList(data: ProjectData) {
   };
 }
 
+async function readContent(
+  core: Core,
+  projectId: string,
+  artifact: Artifact,
+  version?: number,
+) {
+  if (artifact.kind !== MATERIAL_KIND)
+    return readArtifactContent(artifact, version);
+  const entry = versionOf(artifact, version);
+  const blob = entry?.blob;
+  const bytes = blob && (await readProjectBytes(core, projectId, blob));
+  return (
+    bytes && {
+      version: entry,
+      content: materialContent(bytes, blob.mediaType),
+    }
+  );
+}
+
 export function mountArtifactRoutes(
   router: Router,
   prefix: string,
@@ -129,7 +147,9 @@ export function mountArtifactRoutes(
       const wanted = url.searchParams.get("version");
       const read =
         artifact &&
-        (await readArtifactContent(
+        (await readContent(
+          ctx.core(),
+          record.projectId,
           artifact,
           wanted ? Number(wanted) : undefined,
         ));
@@ -183,17 +203,16 @@ export function mountArtifactRoutes(
           artifact.artifactId === artifactId && artifact.kind === MATERIAL_KIND,
       );
       const wanted = url.searchParams.get("v");
-      const read =
+      const entry =
         material &&
-        (await readArtifactContent(
-          material,
-          wanted === null ? undefined : Number(wanted),
-        ));
-      if (!material || !read)
+        versionOf(material, wanted === null ? undefined : Number(wanted));
+      const raw =
+        entry?.blob &&
+        (await readProjectBytes(ctx.core(), record.projectId, entry.blob));
+      if (!material || !raw)
         return refuse(404, "material_not_found", "No such attached file.");
-      const bytes = Buffer.from(materialBytes(read.content));
-      const head = bytes.toString("latin1", 0, 12);
-      const image = RASTER_IMAGES.find(([, magic]) => magic.test(head))?.[0];
+      const bytes = Buffer.from(raw);
+      const image = rasterImageMediaType(bytes);
       return new Response(bytes, {
         headers: {
           "content-type": image ?? "application/octet-stream",

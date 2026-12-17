@@ -85,6 +85,7 @@ async function makeFixture() {
   );
   const router = new Router(store);
   const ctx: RouteContext = {
+    core: () => core,
     projectRoot: (id) => projectRoot(dir, id),
     guarded: (h) => h,
     changes: (h) => h,

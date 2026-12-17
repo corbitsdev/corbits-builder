@@ -11,6 +11,7 @@ import type { InferenceDelta } from "@corbits-experimental/core-adapter-kit";
 import {
   bytesReader,
   createBlobsMemory,
+  putInto,
   type PortContext,
   type ToolDefinition,
   type Turn,
@@ -138,6 +139,131 @@ describe("aimock HTTP/SSE wire-protocol integration", () => {
 
   for (const adapterCase of ADAPTER_CASES) {
     describe(adapterCase.label, () => {
+      async function setupMedia(
+        respond: (
+          url: string | URL | Request,
+          init: RequestInit | undefined,
+          body: string,
+          data: { imageData: string; pdfData: string },
+        ) => Promise<Response>,
+        onDelta?: (delta: InferenceDelta) => void,
+      ) {
+        const blobs = createBlobsMemory();
+        const put = putInto(blobs, "aimock-run");
+        const image = await put(Buffer.from("an image"), "image/png");
+        const pdf = await put(Buffer.from("a document"), "application/pdf");
+        const data = {
+          imageData: btoa("an image"),
+          pdfData: btoa("a document"),
+        };
+        const sent: string[] = [];
+        const inference = createModelInference(
+          adapterCase.makeModel(serverUrl),
+          {
+            ...(onDelta ? { onDelta } : {}),
+            fetch: async (url, init) => {
+              const body = await new Response(init?.body).text();
+              sent.push(body);
+              return respond(url, init, body, data);
+            },
+          },
+        );
+        const attached: Turn = {
+          role: "user",
+          content: [
+            { type: "text", text: "Use this" },
+            { type: "image", source: { kind: "blob", ...image } },
+            { type: "document", source: { kind: "blob", ...pdf } },
+          ],
+          at: "2026-01-01T00:00:00.000Z",
+        };
+        const complete = (turns: Turn[]) =>
+          inference.complete(
+            { source: { sourceId: "default" }, turns, tools: [] },
+            { ...makeContext(), bytes: bytesReader(blobs, "aimock-run") },
+            new AbortController().signal,
+          );
+        return { ...data, sent, attached, complete };
+      }
+
+      test("a model that refuses an image and a PDF answers that turn and the next without them", async () => {
+        mock.onMessage("Use this", { content: "Done." });
+        mock.onMessage("And now?", { content: "Still here." });
+        const { imageData, pdfData, sent, attached, complete } =
+          await setupMedia(async (url, init, body, data) =>
+            body.includes(data.imageData) || body.includes(data.pdfData)
+              ? new Response("images and documents are not supported", {
+                  status: 400,
+                })
+              : fetch(url, init),
+          );
+
+        const first = await complete([attached]);
+        if (!first.ok) throw new Error(first.error.message);
+        expect(sent).toHaveLength(2);
+        expect(sent[0]).toContain(imageData);
+        expect(sent[0]).toContain(pdfData);
+
+        const next = await complete([
+          attached,
+          first.output.turn,
+          ...userTurn("And now?"),
+        ]);
+        expect(next.ok).toBe(true);
+        expect(sent).toHaveLength(3);
+        expect(sent[2]).toContain("image omitted (image/png)");
+        expect(sent[2]).toContain("document omitted (application/pdf)");
+      });
+
+      test("an unrelated invalid-request error does not retry without media even when naming image, document, or vision", async () => {
+        for (const errorMessage of [
+          "Your credit balance is too low",
+          "Invalid value for parameter 'image': expected URL",
+          "Missing required field 'document' in tool call",
+          "Invalid JSON document in request schema",
+          "Model cannot generate images",
+          "Invalid parameter 'vision': expected boolean",
+        ]) {
+          const { sent, attached, complete } = await setupMedia(
+            async () => new Response(errorMessage, { status: 400 }),
+          );
+
+          const result = await complete([attached]);
+          expect(result).toMatchObject({
+            ok: false,
+            error: { code: "invalid-request" },
+          });
+          expect(sent).toHaveLength(1);
+        }
+      });
+
+      test("an image rejection drops only images and preserves supported PDFs on later turns", async () => {
+        mock.onMessage("Use this", { content: "Done." });
+        mock.onMessage("And now?", { content: "Still here." });
+        const { imageData, pdfData, sent, attached, complete } =
+          await setupMedia(async (url, init, body, data) =>
+            body.includes(data.imageData)
+              ? new Response("model does not support images", { status: 400 })
+              : fetch(url, init),
+          );
+
+        const first = await complete([attached]);
+        if (!first.ok) throw new Error(first.error.message);
+        expect(sent).toHaveLength(2);
+        expect(sent[1]).not.toContain(imageData);
+        expect(sent[1]).toContain(pdfData);
+
+        const next = await complete([
+          attached,
+          first.output.turn,
+          ...userTurn("And now?"),
+        ]);
+        expect(next.ok).toBe(true);
+        expect(sent).toHaveLength(3);
+        expect(sent[2]).toContain("image omitted (image/png)");
+        expect(sent[2]).toContain(pdfData);
+      });
+
       test("streams multi-chunk text deltas over loopback HTTP/SSE and sends expected wire request", async () => {
         const expectedText = "Hello from real loopback SSE!";
         mock.onMessage(
@@ -524,5 +650,237 @@ describe("aimock HTTP/SSE wire-protocol integration", () => {
         );
       });
     }
+  });
+
+  test("a media error after an emitted stream delta does not retry or mix answers", async () => {
+    const blobs = createBlobsMemory();
+    const image = await putInto(blobs, "aimock-run")(
+      Buffer.from("an image"),
+      "image/png",
+    );
+    const deltas: InferenceDelta[] = [];
+    let calls = 0;
+    const sse = [
+      `event: response.output_text.delta\ndata: ${JSON.stringify({ type: "response.output_text.delta", delta: "Partial " })}\n\n`,
+      `event: response.failed\ndata: ${JSON.stringify({ type: "response.failed", response: { status: "failed", error: { code: "unsupported_image_media_type", message: "unsupported image format" } } })}\n\n`,
+    ].join("");
+    const responsesCase = ADAPTER_CASES[1];
+    if (!responsesCase) throw new Error("responses adapter case missing");
+    const inference = createModelInference(responsesCase.makeModel(serverUrl), {
+      onDelta: (delta) => deltas.push(delta),
+      fetch: async () => {
+        calls += 1;
+        return new Response(sse, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      },
+    });
+
+    const result = await inference.complete(
+      {
+        source: { sourceId: "default" },
+        turns: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "Use this" },
+              { type: "image", source: { kind: "blob", ...image } },
+            ],
+            at: "2026-01-01T00:00:00.000Z",
+          },
+        ],
+        tools: [],
+      },
+      { ...makeContext(), bytes: bytesReader(blobs, "aimock-run") },
+      new AbortController().signal,
+    );
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "invalid-request" },
+    });
+    expect(calls).toBe(1);
+    expect(deltas).toEqual([{ type: "text", text: "Partial " }]);
+  });
+
+  test("concurrent complete() calls on one inference isolate delta counts for media retries", async () => {
+    const blobs = createBlobsMemory();
+    const image = await putInto(blobs, "aimock-run")(
+      Buffer.from("an image"),
+      "image/png",
+    );
+    const imageData = btoa("an image");
+    let releaseRetry!: () => void;
+    const waitForRetry = new Promise<void>((resolve) => {
+      releaseRetry = resolve;
+    });
+    let sawStreamDelta!: () => void;
+    const streamStarted = new Promise<void>((resolve) => {
+      sawStreamDelta = resolve;
+    });
+    const deltas: InferenceDelta[] = [];
+    const responsesCase = ADAPTER_CASES[1];
+    if (!responsesCase) throw new Error("responses adapter case missing");
+    const inference = createModelInference(responsesCase.makeModel(serverUrl), {
+      onDelta: (delta) => {
+        deltas.push(delta);
+        sawStreamDelta();
+      },
+      fetch: async (url, init) => {
+        const body = await new Response(init?.body).text();
+        if (body.includes(imageData)) {
+          await streamStarted;
+          return new Response("model does not support vision", { status: 400 });
+        }
+        if (body.includes("retry-target")) {
+          releaseRetry();
+          return fetch(url, init);
+        }
+        const upstream = await fetch(url, init);
+        const raw = await upstream.text();
+        const deltaBoundary = raw.indexOf("\n\n", raw.indexOf(".delta"));
+        if (deltaBoundary === -1)
+          throw new Error(`Expected SSE delta event in response: ${raw}`);
+        const cut = deltaBoundary + 2;
+        return new Response(
+          new ReadableStream({
+            async start(controller) {
+              const encoder = new TextEncoder();
+              controller.enqueue(encoder.encode(raw.slice(0, cut)));
+              await waitForRetry;
+              controller.enqueue(encoder.encode(raw.slice(cut)));
+              controller.close();
+            },
+          }),
+          { status: upstream.status, headers: upstream.headers },
+        );
+      },
+    });
+
+    mock.onMessage(
+      "concurrent-stream",
+      { content: "Streamed." },
+      { chunkSize: 4 },
+    );
+    mock.onMessage("retry-target", { content: "Retried." });
+
+    const context = {
+      ...makeContext(),
+      bytes: bytesReader(blobs, "aimock-run"),
+    };
+    const [streamResult, mediaResult] = await Promise.all([
+      inference.complete(
+        {
+          source: { sourceId: "default" },
+          turns: userTurn("concurrent-stream"),
+          tools: [],
+        },
+        context,
+        new AbortController().signal,
+      ),
+      inference.complete(
+        {
+          source: { sourceId: "default" },
+          turns: [
+            {
+              role: "user",
+              content: [
+                { type: "text", text: "retry-target" },
+                { type: "image", source: { kind: "blob", ...image } },
+              ],
+              at: "2026-01-01T00:00:00.000Z",
+            },
+          ],
+          tools: [],
+        },
+        context,
+        new AbortController().signal,
+      ),
+    ]);
+
+    expect(streamResult.ok).toBe(true);
+    expect(mediaResult.ok).toBe(true);
+    expect(deltas.length).toBeGreaterThan(0);
+  });
+
+  test("refusedByModel preserves refused media across fresh createModelInference calls and retries when switching models", async () => {
+    const blobs = createBlobsMemory();
+    const image = await putInto(blobs, "aimock-run")(
+      Buffer.from("an image"),
+      "image/png",
+    );
+    const imageData = btoa("an image");
+    mock.onMessage("Use this", { content: "Done." });
+    mock.onMessage("Still there?", { content: "Yes." });
+    const refusedByModel = new Map<string, Set<string>>();
+    const firstCase = ADAPTER_CASES[1];
+    const secondCase = ADAPTER_CASES[0];
+    if (!firstCase || !secondCase) throw new Error("adapter cases missing");
+    const firstModel = {
+      ...firstCase.makeModel(serverUrl),
+      model: "model-text-only",
+    };
+    const secondModel = {
+      ...secondCase.makeModel(serverUrl),
+      model: "model-with-vision",
+    };
+    const sentByModel: { model: string; body: string }[] = [];
+    const callWith = async (model: Model, turns: Turn[]) =>
+      createModelInference(model, {
+        refusedByModel,
+        fetch: async (url, init) => {
+          const body = await new Response(init?.body).text();
+          sentByModel.push({ model: model.model, body });
+          if (model.model === "model-text-only" && body.includes(imageData)) {
+            return new Response("model does not support images", {
+              status: 400,
+            });
+          }
+          return fetch(url, init);
+        },
+      }).complete(
+        { source: { sourceId: "default" }, turns, tools: [] },
+        { ...makeContext(), bytes: bytesReader(blobs, "aimock-run") },
+        new AbortController().signal,
+      );
+
+    const attached: Turn = {
+      role: "user",
+      content: [
+        { type: "text", text: "Use this" },
+        { type: "image", source: { kind: "blob", ...image } },
+      ],
+      at: "2026-01-01T00:00:00.000Z",
+    };
+    const turn1 = await callWith(firstModel, [attached]);
+    if (!turn1.ok) throw new Error(turn1.error.message);
+    expect(
+      sentByModel.filter((e) => e.model === "model-text-only"),
+    ).toHaveLength(2);
+
+    const turn2 = await callWith(firstModel, [
+      attached,
+      turn1.output.turn,
+      ...userTurn("Still there?"),
+    ]);
+    expect(turn2.ok).toBe(true);
+    const firstModelRequests = sentByModel.filter(
+      (e) => e.model === "model-text-only",
+    );
+    expect(firstModelRequests).toHaveLength(3);
+    expect(firstModelRequests[2]?.body).toContain("image omitted (image/png)");
+
+    const switched = await callWith(secondModel, [
+      attached,
+      turn1.output.turn,
+      ...userTurn("Still there?"),
+    ]);
+    expect(switched.ok).toBe(true);
+    const secondModelRequests = sentByModel.filter(
+      (e) => e.model === "model-with-vision",
+    );
+    expect(secondModelRequests).toHaveLength(1);
+    expect(secondModelRequests[0]?.body).toContain(imageData);
   });
 });

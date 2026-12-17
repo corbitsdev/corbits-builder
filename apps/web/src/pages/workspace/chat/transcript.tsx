@@ -29,7 +29,7 @@ import { toast } from "sonner";
 import styles from "./transcript.module.css";
 import type { NamedDocument } from "../collaboration.ts";
 import {
-  filesOf,
+  settledAnswerFiles,
   turnItemId,
   turnLabel,
   visibleTurnParts,
@@ -190,10 +190,6 @@ function ThreadCardItem({
 }) {
   const { question } = card;
   const { questionId } = question;
-  const answered =
-    question.status === "answered"
-      ? filesOf(question.answer, fileOf)
-      : undefined;
   const answeredAt =
     question.status === "answered" && question.answeredAt !== undefined
       ? Date.parse(question.answeredAt)
@@ -202,32 +198,24 @@ function ThreadCardItem({
     answeredAt !== undefined && !Number.isNaN(answeredAt)
       ? answeredAt
       : undefined;
+  const answered =
+    question.status === "answered"
+      ? settledAnswerFiles(question.answer, fileOf, at)
+      : undefined;
   const fileParts: ConversationPart[] =
     answered === undefined
       ? []
-      : answered.names.map((name) => ({
-          kind: "file",
-          ...(fileOf?.(name, at) ?? { name, mediaType: "" }),
-        }));
-  const stripped = answered?.reply;
+      : answered.files.map((file) => ({ kind: "file", ...file }));
   const shown: ReactNode =
-    stripped === "" ? null : !showsScreen(question) ? (
-      <QuestionsCard
-        question={
-          question.status === "answered" && stripped !== undefined
-            ? { ...question, answer: { reply: stripped } }
-            : question
-        }
-        disabled
-        onAnswer={settled}
-      />
+    answered?.reply === "" ? null : !showsScreen(question) ? (
+      <QuestionsCard question={question} disabled onAnswer={settled} />
     ) : question.status === "answered" ? (
       <ScreenQuestion
         questionId={questionId}
         host={screenOf?.(question.asked)?.host}
         input={question.asked.input}
         projectValues={projectValues}
-        answer={stripped !== undefined ? { reply: stripped } : question.answer}
+        answer={question.answer}
         disabled
         onAnswer={settled}
         supplies={screenSupplies}

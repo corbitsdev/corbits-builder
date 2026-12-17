@@ -119,6 +119,8 @@ export const text = {
   },
   asked: "Visual theme",
   added: "You added",
+  // The ideas of an answer that is files alone.
+  sharedFiles: "Shared inspiration files.",
   ask: {
     topic: "",
     question: "How would you like to choose the look?",
@@ -339,14 +341,6 @@ export default defineSurface({
       cardOverrides: { about: "Word overrides ({ title?, not? }) by key." },
     },
   },
-  settlesOnMaterials: ({ names, message }) => ({
-    path: "inspiration" as const,
-    ideas:
-      message.trim() ||
-      (names.length > 0
-        ? `Shared inspiration files: ${names.join(", ")}`
-        : "Shared inspiration files."),
-  }),
   writes: {
     // Save tokens when a complete palette+pairing or quick design was chosen; inspiration-only answers
     // clear prior theme and tokens (null) so redesign creates a custom theme from lookIdeas with createTheme: true.

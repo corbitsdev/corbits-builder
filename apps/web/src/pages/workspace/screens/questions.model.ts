@@ -9,6 +9,7 @@ import {
 import { wording } from "../../../config.ts";
 import { ProductApiError, refusalBody } from "../../../api/transport.ts";
 import type { AnswerOutcome } from "./question-outcome.tsx";
+import type { AnswerOptions } from "./questions-model.ts";
 import { answerQuestion } from "../../../api/conversation.ts";
 
 const CodedRefusal = type({ code: "string" });
@@ -37,6 +38,8 @@ export function useQuestions({
   reload,
   onChanged,
   setSending,
+  uploadFiles,
+  clearFiles,
 }: {
   projectId: string;
   /** The questions in the room's latest conversation read. */
@@ -45,11 +48,19 @@ export function useQuestions({
   reload: () => void;
   onChanged: () => void;
   setSending: (sending: boolean) => void;
+  /** Uploads the files attached in the prompt box; their artifact ids, or undefined when it failed. */
+  uploadFiles: () => Promise<readonly string[] | undefined>;
+  clearFiles: () => void;
 }): {
   outcomes: ReadonlyMap<string, AnswerOutcome>;
   questions: ConversationQuestion[];
   openQuestion: ConversationQuestion | undefined;
-  answer: (questionId: string, answer: GivenQuestionAnswer) => Promise<boolean>;
+  /** Sends an answer with the files attached in the box, which a cancel leaves there. */
+  answer: (
+    questionId: string,
+    answer: GivenQuestionAnswer,
+    options?: AnswerOptions,
+  ) => Promise<boolean>;
 } {
   const [outcomes, setOutcomes] = useState<ReadonlyMap<string, AnswerOutcome>>(
     () => new Map(),
@@ -74,16 +85,27 @@ export function useQuestions({
   );
   const deliverAnswer = async (
     questionId: string,
-    answer: GivenQuestionAnswer,
+    given: GivenQuestionAnswer,
+    options?: AnswerOptions,
   ): Promise<boolean> => {
     if (inFlight.current.has(questionId)) return false;
     inFlight.current.add(questionId);
     record(questionId, { kind: "sending" });
     setSending(true);
     let accepted = false;
+    let answer = given;
     try {
+      const attachments = options?.cancel === true ? [] : await uploadFiles();
+      if (attachments === undefined) {
+        const fault = wording.questions.answerFault.unsent;
+        record(questionId, { kind: "unsent", fault });
+        return false;
+      }
+      if (attachments.length > 0)
+        answer = { ...given, attachments: [...attachments] };
       await answerQuestion(projectId, questionId, answer);
       accepted = true;
+      if (attachments.length > 0) clearFiles();
       record(questionId, {
         kind: "accepted",
         answer: deliveredAnswer(answer),

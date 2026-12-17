@@ -2348,8 +2348,8 @@ describe("mid-project Questions preference refresh", () => {
   });
 });
 
-describe("live savedModel switching and missing-provider error", () => {
-  test("switches models across live calls and emits not-found when no provider is connected", async () => {
+describe("live savedModel refusal memory and missing-provider error", () => {
+  test("preserves refusedByModel across live model calls and emits not-found when no provider is connected", async () => {
     const dataDirectory = await mkdtemp(join(tmpdir(), "builder-live-media-"));
     tempDirs.push(dataDirectory);
 
@@ -2357,12 +2357,14 @@ describe("live savedModel switching and missing-provider error", () => {
       target: makeStubTarget(),
       close: async () => {},
     });
+    const seenRefusedMaps: (Map<string, Set<string>> | undefined)[] = [];
     const seenModels: string[] = [];
     const inferenceSpy = spyOn(
       aiModule,
       "createModelInference",
-    ).mockImplementation((model) => {
+    ).mockImplementation((model, opts) => {
       seenModels.push(model.model);
+      seenRefusedMaps.push(opts?.refusedByModel);
       return {
         complete: async () => ({
           ok: true,
@@ -2422,6 +2424,9 @@ describe("live savedModel switching and missing-provider error", () => {
       await session.core.waitIdle(session.project.coreRunId);
 
       expect(seenModels).toEqual(["gpt-first", "claude-second"]);
+      expect(seenRefusedMaps).toHaveLength(2);
+      expect(seenRefusedMaps[0]).toBeInstanceOf(Map);
+      expect(seenRefusedMaps[1]).toBe(seenRefusedMaps[0]);
 
       activeModel = undefined;
       await session.tell("Turn 3");

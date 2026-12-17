@@ -130,11 +130,11 @@ export function need<T>(value: T | undefined | null): T {
 }
 
 // A material is its text, or a base64 data: URL of its bytes when it is not text.
-export function materialBytes(content: string): string | Uint8Array {
-  if (!content.startsWith("data:")) return content;
+export function materialBytes(content: string): Uint8Array<ArrayBuffer> {
+  if (!content.startsWith("data:")) return Buffer.from(content);
   const comma = content.indexOf(",");
   if (comma === -1 || !content.slice(0, comma).endsWith(";base64"))
-    return content;
+    return Buffer.from(content);
   return Buffer.from(content.slice(comma + 1), "base64");
 }
 

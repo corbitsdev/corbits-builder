@@ -58,10 +58,12 @@ export function askingOf(draft: Draft): Asking {
 
 // Words typed before a way is picked go to chat, unless materials are attached. The guided way begins
 // its steps. Picked inspiration answers as typed, unless a palette is set that answering would drop.
+// Files attached in the prompt box are inspiration, with or without words.
 export function answerOf(
   draft: Draft,
   words: string,
   inspiration?: readonly InspirationCard[],
+  attachedNow = false,
 ): Sent | undefined {
   const typed = words.trim().slice(0, MAX_WORDS_LENGTH);
   const picked = pickedOf(draft);
@@ -74,16 +76,18 @@ export function answerOf(
       return { draft: openingOn(draft, "sliders", inspiration) };
     return undefined;
   }
-  if (draft.path === "quick" || typed === "") return undefined;
+  const ideas = typed === "" && attachedNow ? text.sharedFiles : typed;
+  const inspired = attachedNow || draft.path === "inspiration";
+  if (ideas === "" || (draft.path === "quick" && !inspired)) return undefined;
   const attached = inspiration?.some(
     (card) => card.source === "inspiration" && card.materialNames !== undefined,
   );
-  if (draft.path === undefined && attached !== true) return undefined;
-  if (draft.path === "inspiration" && !isPicked(draft.palette))
-    return { answer: { path: "inspiration", ideas: typed } };
+  if (!inspired && attached !== true) return undefined;
+  if (inspired && !isPicked(draft.palette))
+    return { answer: { path: "inspiration", ideas } };
   let change: Draft = {};
   if (draft.path !== "inspiration") change = pathChange("inspiration");
   return {
-    draft: { ...change, ...openingOn(draft, "color"), ideas: typed },
+    draft: { ...change, ...openingOn(draft, "color"), ideas },
   };
 }

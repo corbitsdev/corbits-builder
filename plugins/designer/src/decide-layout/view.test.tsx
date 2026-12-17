@@ -73,7 +73,9 @@ function renderWithBridge({
   });
 
   const composerWords =
-    words === undefined ? null : { typed: words, clear: () => {} };
+    words === undefined
+      ? null
+      : { typed: words, attached: false, clear: () => {} };
 
   const html = renderToStaticMarkup(
     <ComposerBridgeProvider value={bridge}>
@@ -188,9 +190,10 @@ describe("DecideLayout primary action and composer behavior", () => {
     expect(asButton(busy.capturedAction).props.disabled).toBe(true);
   });
 
-  test("does not register a composer send interceptor so typed questions go to chat instead of auto-submitting", () => {
+  test("typed questions go to chat instead of auto-submitting, and attached files go with the pick", () => {
     const onRemove = mock(() => {});
-    const config = layoutComposerConfig({
+    const onSend = mock((_pick: string, _words: string) => true);
+    const asked = {
       options: [
         {
           id: "sidebar",
@@ -201,9 +204,13 @@ describe("DecideLayout primary action and composer behavior", () => {
       picked: "sidebar",
       submitting: false,
       onRemove,
-    });
+      onSend,
+    };
+    const config = layoutComposerConfig({ ...asked, attached: false });
 
     expect(config.send).toBeUndefined();
+    void layoutComposerConfig({ ...asked, attached: true }).send?.("", true);
+    expect(onSend).toHaveBeenCalledWith("sidebar", "");
     expect(config.tokens?.map((token) => token.label)).toEqual([
       text.navigation.options.sidebar.title,
     ]);

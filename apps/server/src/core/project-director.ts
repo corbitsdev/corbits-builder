@@ -490,18 +490,12 @@ function decideInput(
 
   const note = builderModule.inputs.noteRecorded.read(cause);
   if (note) {
-    return note.data.wakes
-      ? delegateWakingTurn(
-          ctx,
-          note.data.text,
-          "note",
-          at,
-          cause,
-          note.data.contextPrefix !== undefined
-            ? { contextPrefix: note.data.contextPrefix }
-            : undefined,
-        )
-      : [];
+    const { text, wakes, contextPrefix, attachments } = note.data;
+    if (!wakes) return [];
+    return delegateWakingTurn(ctx, text, "note", at, cause, {
+      ...(contextPrefix !== undefined ? { contextPrefix } : {}),
+      ...(attachments !== undefined ? { original: { attachments } } : {}),
+    });
   }
   if (cause.event.kind.startsWith("input.builder:")) return [];
 

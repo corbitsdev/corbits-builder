@@ -216,7 +216,8 @@ function QuickDesigns(part: Part) {
     },
     tokens: chips,
     placeholder: asking.placeholder,
-    send: (words) => sendTo(part, answerOf(draft, words, part.inspiration)),
+    send: (words, attached) =>
+      sendTo(part, answerOf(draft, words, part.inspiration, attached)),
     sendLabel: asking.label,
   });
 

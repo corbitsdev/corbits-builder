@@ -13,9 +13,14 @@ import {
 export type PromptSlot<Value> = (value: Value | undefined) => void;
 
 /**
- * Takes the words sent from the prompt box, which may be empty.
+ * Takes the words sent from the prompt box, which may be empty. `attached` says files are attached
+ * there: the host sends them with the surface's answer, so a surface only needs it to let files
+ * stand in for words.
  */
-export type PromptTake = (words: string) => boolean | Promise<boolean>;
+export type PromptTake = (
+  words: string,
+  attached: boolean,
+) => boolean | Promise<boolean>;
 
 /** A screen's claim on Send in the prompt box. */
 export type PromptOffer = {
@@ -156,7 +161,7 @@ export function useComposerBridge(
   useEffect(() => {
     if (setOffer === null || !offered) return;
     setOffer({
-      take: (words) => latestSend.current?.(words) ?? false,
+      take: (words, attached) => latestSend.current?.(words, attached) ?? false,
       label: sendLabel,
     });
     return () => setOffer(undefined);

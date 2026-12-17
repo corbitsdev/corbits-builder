@@ -500,6 +500,7 @@ export class Projects {
         return handler(request, params, url);
       };
     return {
+      core: () => this.core(),
       projectRoot: (projectId) => projectRoot(this.dataDirectory, projectId),
       guarded,
       withRecord,

@@ -171,12 +171,6 @@ export type Surface<In, Out, Prepared, Resources = unknown> = {
   approves?: (output: Type<Out>["infer"]) => readonly Shown[];
   settles?: (output: Type<Out>["infer"]) => boolean;
   declines?: (output: Type<Out>["infer"]) => boolean;
-  // When set, attaching project materials while this surface is open settles it using the returned
-  // output instead of requiring the person to submit the surface manually.
-  settlesOnMaterials?: (payload: {
-    names: readonly string[];
-    message: string;
-  }) => Type<Out>["infer"];
 };
 
 /** Defines a plugin UI surface. */

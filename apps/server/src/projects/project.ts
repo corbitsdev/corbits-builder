@@ -1,4 +1,5 @@
 import { join, parse } from "node:path";
+import { MIMEType } from "node:util";
 import { MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
 import {
   AskedQuestion,
@@ -13,6 +14,13 @@ import {
   type EnsureProjectRunOptions,
   type ProjectCoreWatchEvent,
 } from "../core/runtime.ts";
+import {
+  BytesAbsent,
+  bytes,
+  readAll,
+  type Attachment,
+  type BlobDescriptor,
+} from "../core/attachment.ts";
 import type { ChildMeta } from "../core/project-module.ts";
 import { readBlob, writeBlob } from "../db/db.ts";
 import { createSerialQueue } from "../db/serial-queue.ts";
@@ -50,6 +58,20 @@ export const FILE_KIND = "file";
 const PROJECT_GATE_PREFIX = "project__";
 // The longest file name macOS and Linux disks take.
 const MAX_NAME_BYTES = 255;
+// Read from the bytes, since the uploading client or file name can claim anything.
+const RASTER_IMAGES: readonly (readonly [string, RegExp])[] = [
+  ["image/png", /^\x89PNG\r\n/],
+  ["image/jpeg", /^\xff\xd8\xff/],
+  ["image/gif", /^GIF8[79]a/],
+  ["image/webp", /^RIFF[^]{4}WEBP/],
+];
+const PDF_MAGIC = /^%PDF-/;
+const MODEL_MEDIA_TYPES = new Set([
+  ...RASTER_IMAGES.map(([mediaType]) => mediaType),
+  "application/pdf",
+]);
+// Anthropic's limit for one inline image; larger files go by path so providers never reject the turn.
+const MAX_INLINE_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 
 /** The project's folder on the host, which holds only its agents' workspaces. */
 export const projectRoot = (dataDirectory: string, id: string) =>
@@ -61,6 +83,21 @@ const contentKey = (artifactId: string, version: number) =>
   `artifact:${artifactId}:${String(version)}`;
 const inputId = (prefix: string) =>
   `${prefix}:${crypto.randomUUID().slice(0, 12)}`;
+
+/** The raster image media type matching the leading bytes, or undefined for anything else. */
+export function rasterImageMediaType(raw: Uint8Array): string | undefined {
+  const head = Buffer.from(raw.subarray(0, 12)).toString("latin1");
+  return RASTER_IMAGES.find(([, magic]) => magic.test(head))?.[0];
+}
+
+function materialMediaType(raw: Uint8Array, title: string): string {
+  const raster = rasterImageMediaType(raw);
+  if (raster !== undefined) return raster;
+  const head = Buffer.from(raw.subarray(0, 5)).toString("latin1");
+  if (PDF_MAGIC.test(head)) return "application/pdf";
+  const claimed = new MIMEType(Bun.file(title).type).essence;
+  return MODEL_MEDIA_TYPES.has(claimed) ? "application/octet-stream" : claimed;
+}
 
 /** What the coordinator was handed and has not finished with, oldest first. */
 export function unhandled(log: readonly Stamped<ProjectEvent>[]): Input[] {
@@ -145,15 +182,43 @@ function freeTitle(materials: readonly Artifact[], title: string): string {
   return copyTitle(title, copy);
 }
 
-/** Reads one version's stored content for an artifact from the blob store. */
+/** The artifact's version of this number, or its latest. */
+export const versionOf = (artifact: Artifact, version?: number) =>
+  version === undefined
+    ? artifact.versions.at(-1)
+    : artifact.versions.find((each) => each.version === version);
+
+/** Reads one blob's bytes from `runId`, or undefined when absent or erased. */
+export async function readRunBytes(
+  core: Core,
+  runId: string,
+  descriptor: BlobDescriptor,
+): Promise<Uint8Array | undefined> {
+  try {
+    return await readAll(await core.runtime.bytes(runId).open(descriptor));
+  } catch (error) {
+    if (error instanceof BytesAbsent) return undefined;
+    throw error;
+  }
+}
+
+/** Reads one blob's bytes from `projectId`'s Core run, or undefined when absent or erased. */
+export async function readProjectBytes(
+  core: Core,
+  projectId: string,
+  descriptor: BlobDescriptor,
+): Promise<Uint8Array | undefined> {
+  const runId = await core.findProjectRun(projectId);
+  if (!runId) return undefined;
+  return readRunBytes(core, runId, descriptor);
+}
+
+/** Reads one version's stored content for a filed artifact. */
 export async function readArtifactContent(
   artifact: Artifact,
   version?: number,
 ): Promise<{ version: ArtifactVersion; content: string } | undefined> {
-  const entry =
-    version === undefined
-      ? artifact.versions.at(-1)
-      : artifact.versions.find((each) => each.version === version);
+  const entry = versionOf(artifact, version);
   if (!entry) return undefined;
   const bytes = await readBlob(contentKey(artifact.artifactId, entry.version));
   if (!bytes) return undefined;
@@ -497,10 +562,12 @@ export class Project {
     await this.sync(true);
   }
 
+  /** Only a waking note carries its attachments: one that waits is delivered as its text. */
   async note(
     text: string,
     wakes = true,
     contextPrefix?: string,
+    attachments: readonly Attachment[] = [],
   ): Promise<Stamped<ProjectEvent> | undefined> {
     await this.commitAndSync(
       builderModule.inputs.noteRecorded(
@@ -511,6 +578,7 @@ export class Project {
           ...(contextPrefix !== undefined && contextPrefix !== ""
             ? { contextPrefix }
             : {}),
+          ...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
         },
         { id: inputId("note") },
       ),
@@ -523,11 +591,13 @@ export class Project {
   async message(
     text: string,
     contextPrefix?: string,
+    attachments?: readonly Attachment[],
   ): Promise<{ seq: number; at: string }> {
     const committed = await this.core.pushMessage(
       this.coreRunId,
       text,
       contextPrefix,
+      attachments,
     );
     await this.sync(true);
     const recorded = this.events.findLast(
@@ -668,7 +738,7 @@ export class Project {
    * artifact is published, so a failed write leaves no artifact.
    */
   attach(
-    file: { title: string; bytes: string | Uint8Array; content: string },
+    file: { title: string; bytes: Uint8Array },
     write: (title: string) => Promise<void>,
   ): Promise<AttachedFile> {
     return this.enqueueWrite(async () => {
@@ -683,20 +753,21 @@ export class Project {
         const name = latest?.attachedAs ?? held.title;
         return latest?.sha256 === hash && name.toLowerCase() === wanted;
       });
-      const last = same?.versions.at(-1);
-      if (same && last) {
-        const { artifactId, title } = same;
-        await write(title);
-        return { artifactId, kind, title, version: last.version, sha256: hash };
+      if (same) {
+        const version = same.versions.at(-1)?.version ?? 1;
+        await write(same.title);
+        return {
+          artifactId: same.artifactId,
+          kind,
+          title: same.title,
+          version,
+          sha256: hash,
+        };
       }
-      const title = freeTitle(materials, file.title);
-      await write(title);
       const artifactId = `a-${crypto.randomUUID().slice(0, 12)}`;
+      const title = freeTitle(materials, file.title);
       const version = 1;
-      await writeBlob(
-        contentKey(artifactId, version),
-        new TextEncoder().encode(file.content),
-      );
+      await write(title);
       await this.commitChange({
         type: "artifact.filed",
         artifactId,
@@ -707,9 +778,32 @@ export class Project {
           sha256: hash,
           filedAt: new Date().toISOString(),
           attachedAs: file.title,
+          blob: bytes(file.bytes, materialMediaType(file.bytes, title)),
         },
       });
       return { artifactId, kind, title, version, sha256: hash };
+    });
+  }
+
+  /** The file the person attached under this artifact id, until they take it back. */
+  material(artifactId: string): Artifact | undefined {
+    return this.data.artifacts.find(
+      (artifact) =>
+        artifact.kind === MATERIAL_KIND && artifact.artifactId === artifactId,
+    );
+  }
+
+  /** The attached files with these artifact ids that models can read as inline media. */
+  attachments(artifactIds: readonly string[]): Attachment[] {
+    return artifactIds.flatMap((artifactId) => {
+      const material = this.material(artifactId);
+      const blob = material?.versions.at(-1)?.blob;
+      return material &&
+        blob &&
+        blob.size <= MAX_INLINE_ATTACHMENT_BYTES &&
+        MODEL_MEDIA_TYPES.has(blob.mediaType)
+        ? [{ name: material.title, ...blob }]
+        : [];
     });
   }
 

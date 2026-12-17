@@ -364,7 +364,7 @@ async function fileImport(
   for (const { title, content } of file.materials ?? []) {
     const bytes = materialBytes(content);
     const kept = await project.attach(
-      { title: materialName(title), bytes, content },
+      { title: materialName(title), bytes },
       (name) => safeWriteInside(inputs, name, bytes),
     );
     names.add(`inputs/${kept.title}`);

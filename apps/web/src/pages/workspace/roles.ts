@@ -14,8 +14,6 @@ export type ScreenWords = {
   decides: boolean;
   /** The kind of filed artifact the screen shows more of, when it says. */
   shows: string | undefined;
-  /** Whether attaching project materials settles this screen directly. */
-  settlesOnMaterials: boolean;
 };
 let screens: ReadonlyMap<string, ScreenWords> = new Map();
 
@@ -71,7 +69,6 @@ export function installRoles({
           reply: box?.reply,
           decides: box?.decision !== undefined,
           shows: screen.artifactKind,
-          settlesOnMaterials: typeof screen.settlesOnMaterials === "function",
         };
         return [[`${builder.handle} ${action}`, words] as const];
       }),
