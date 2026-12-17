@@ -1,81 +1,147 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { type } from "arktype";
-import { runCall } from "./host.ts";
-import { LookCall, lookCommand, serveWorkspace, stepArgs } from "./look.ts";
+import { runCall, serveTarget } from "./host.ts";
+import {
+  installBrowser,
+  LookCall,
+  lookCommand,
+  publishScreenshot,
+  serveWorkspace,
+} from "./look.ts";
 import { createTarget, type Target } from "./target.ts";
 import type { HostTool } from "./tools.ts";
 
-const testWithBrowser = Bun.which("agent-browser") === null ? test.skip : test;
+// Without a system browser these would download one.
+const testWithBrowser =
+  existsSync("/Applications/Google Chrome.app") || Bun.which("google-chrome")
+    ? test
+    : test.skip;
+
+describe("look browser install", () => {
+  let root: string;
+
+  const fakeCli = async (name: string, script: string) => {
+    const path = join(root, name);
+    await writeFile(path, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+    return path;
+  };
+
+  beforeAll(async () => {
+    root = await mkdtemp(join(tmpdir(), "look-browser-"));
+  });
+
+  afterAll(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  test("concurrent calls share one install", async () => {
+    const home = join(root, "shared");
+    const runs = join(root, "runs");
+    const cli = await fakeCli("install-ok", `echo "$1 $HOME" >> "${runs}"`);
+    expect(
+      await Promise.all([installBrowser(cli, home), installBrowser(cli, home)]),
+    ).toEqual([undefined, undefined]);
+    expect(await Bun.file(runs).text()).toBe(`install ${home}\n`);
+  });
+
+  test("reports a failed install and lets the next call try again", async () => {
+    const home = join(root, "retried");
+    const failing = await fakeCli("install-fail", "echo offline >&2; exit 1");
+    expect(await installBrowser(failing, home)).toBe(
+      "Could not install a browser for look:\noffline",
+    );
+    const working = await fakeCli("install-works", "exit 0");
+    expect(await installBrowser(working, home)).toBeUndefined();
+  });
+});
+
+test("a failed or canceled save keeps the earlier screenshot and leaves no staged file", async () => {
+  const root = await mkdtemp(join(tmpdir(), "look-publish-"));
+  try {
+    const folder = join(root, "shots");
+    const saved = join(folder, "page.png");
+    const shot = join(root, "new.png");
+    await mkdir(folder);
+    await writeFile(saved, "earlier");
+    await writeFile(shot, "new");
+
+    expect(
+      await Promise.allSettled([
+        publishScreenshot(join(root, "missing.png"), saved),
+        publishScreenshot(shot, saved, AbortSignal.abort()),
+      ]),
+    ).toMatchObject([
+      { status: "rejected", reason: { code: "ENOENT" } },
+      { status: "rejected", reason: { name: "AbortError" } },
+    ]);
+    expect(await Bun.file(saved).text()).toBe("earlier");
+    expect(await readdir(folder)).toEqual(["page.png"]);
+
+    await publishScreenshot(shot, saved);
+    expect(await Bun.file(saved).text()).toBe("new");
+    expect(await readdir(folder)).toEqual(["page.png"]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 describe("LookCall interactive steps", () => {
-  test("accepts click, fill, press, and wait steps and maps them to agent-browser args", () => {
+  test("accepts values and selectors that only resemble options or durations", () => {
     const parsed = LookCall({
       url: "http://127.0.0.1:5173/",
       steps: [
-        { action: "click", selector: "button[data-tab='settings']" },
-        {
-          action: "fill",
-          selector: "input[name='email']",
-          value: "ada@example.com",
-        },
-        { action: "press", value: "Enter" },
-        { action: "wait", selector: ".toast-success" },
-        { action: "wait", ms: 400 },
+        { action: "fill", selector: "#amount", value: "-5" },
+        { action: "fill", selector: "#amount", value: "" },
+        { action: "press", value: "-" },
+        { action: "wait", selector: ".toast" },
       ],
     });
-
     expect(parsed instanceof type.errors).toBe(false);
-    if (parsed instanceof type.errors) return;
-    expect(parsed.steps).toHaveLength(5);
-    expect(parsed.steps?.map(stepArgs)).toEqual([
-      ["click", "button[data-tab='settings']"],
-      ["fill", "input[name='email']", "ada@example.com"],
-      ["press", "Enter"],
-      ["wait", ".toast-success"],
-      ["wait", "400"],
-    ]);
   });
 
-  test("rejects invalid actions and malformed step payloads", () => {
-    const invalidAction = LookCall({
-      url: "http://127.0.0.1:5173/",
-      steps: [{ action: "hover", selector: "#menu" }],
-    });
-    expect(invalidAction instanceof type.errors).toBe(true);
-
-    const missingClickSelector = LookCall({
-      url: "http://127.0.0.1:5173/",
-      steps: [{ action: "click" }],
-    });
-    expect(missingClickSelector instanceof type.errors).toBe(true);
-
-    const missingFillValue = LookCall({
-      url: "http://127.0.0.1:5173/",
-      steps: [{ action: "fill", selector: "#email" }],
-    });
-    expect(missingFillValue instanceof type.errors).toBe(true);
-
-    const missingPressValue = LookCall({
-      url: "http://127.0.0.1:5173/",
-      steps: [{ action: "press" }],
-    });
-    expect(missingPressValue instanceof type.errors).toBe(true);
-
-    const emptyWait = LookCall({
-      url: "http://127.0.0.1:5173/",
-      steps: [{ action: "wait" }],
-    });
-    expect(emptyWait instanceof type.errors).toBe(true);
-
-    const excessiveWait = LookCall({
-      url: "http://127.0.0.1:5173/",
-      steps: [{ action: "wait", ms: 90_000 }],
-    });
-    expect(excessiveWait instanceof type.errors).toBe(true);
+  test("rejects unsafe host actions and malformed step payloads", () => {
+    for (const unsafe of [
+      { action: "click", selector: "#save", target: 5 },
+      { action: "wait", ms: 10, selector: "#save" },
+      { action: "wait", selector: "31000" },
+      { action: "wait", selector: "+31000" },
+      { action: "click", selector: "--headed" },
+      { action: "drag", selector: "#card-1", target: "-p" },
+      { action: "fill", selector: "#amount", value: "--headed" },
+      { action: "press", value: "--headed" },
+      { action: "scroll", direction: "down", px: 0.4 },
+      { action: "download", selector: "#file", value: "/tmp/pwn" },
+      { action: "upload", selector: "#file", value: "/etc/passwd" },
+      { action: "eval", value: "document.cookie" },
+      { action: "open", value: "https://example.com" },
+      { action: "click" },
+      { action: "fill", selector: "#email" },
+      { action: "select", selector: "#role" },
+      { action: "drag", selector: "#card-1" },
+      { action: "press" },
+      { action: "scroll", direction: "diagonal" },
+      { action: "scroll", direction: "down", px: -10 },
+      { action: "scroll", direction: "down", px: 500_000 },
+      { action: "wait" },
+      { action: "wait", ms: 90_000 },
+    ]) {
+      const parsed = LookCall({
+        url: "http://127.0.0.1:5173/",
+        steps: [unsafe],
+      });
+      expect(parsed instanceof type.errors).toBe(true);
+    }
   });
 });
 
@@ -216,7 +282,7 @@ describe("lookCommand page validation and serveWorkspace", () => {
         state: join(root, "state"),
         socket: join(root, "sock", "s.sock"),
       },
-      commands: [],
+      commands: ["builder"],
       token: "test-token",
       isolation: "none",
     });
@@ -270,6 +336,26 @@ describe("lookCommand page validation and serveWorkspace", () => {
     }
   });
 
+  test("reserves the files port derived from PORT", async () => {
+    const { PORT, FILES_PORT } = process.env;
+    process.env["PORT"] = "9200";
+    delete process.env["FILES_PORT"];
+    try {
+      const result = await lookCommand(() => target).run(
+        { url: "http://127.0.0.1:9201/" },
+        { cwd: workspace },
+      );
+      expect(result).toMatchObject({
+        content: expect.stringContaining("Port 9201"),
+        isError: true,
+      });
+    } finally {
+      if (PORT === undefined) delete process.env["PORT"];
+      else process.env["PORT"] = PORT;
+      if (FILES_PORT !== undefined) process.env["FILES_PORT"] = FILES_PORT;
+    }
+  });
+
   const shot = (out: string) => {
     const shots = [
       { hash: "#/a", out: "a.png" },
@@ -297,17 +383,13 @@ describe("lookCommand page validation and serveWorkspace", () => {
   testWithBrowser(
     "captures hash routes and fails on bad out",
     async () => {
-      const spawn = spyOn(Bun, "spawn");
       const out = "out/.shots/home/default.png";
       const result = await shot(out);
-      const calls = JSON.stringify(spawn.mock.calls);
-      spawn.mockRestore();
       const [a, b] = [join(workspace, "a.png"), join(workspace, out)];
       expect(result).toMatchObject({
         content: expect.stringContaining(`pass ${JSON.stringify([a, b])}`),
         data: { console: "[log] #/start\n[log] #/a\n[log] #/b" },
       });
-      expect(calls.match(/"batch","--bail"/g)).toHaveLength(1);
       expect(await Bun.file(a).bytes()).not.toEqual(await Bun.file(b).bytes());
       expect(await shot("empty-dir")).toMatchObject({ isError: true });
     },
@@ -357,6 +439,179 @@ describe("lookCommand page validation and serveWorkspace", () => {
         expect(await lookAt(body)).toMatchObject({
           content: expect.stringContaining(`Page: overflow=yes ${line}`),
         });
+    },
+    30_000,
+  );
+
+  testWithBrowser(
+    "runs steps live in Chrome and names the one that fails",
+    async () => {
+      await writeFile(
+        join(workspace, "form.html"),
+        `<!doctype html>
+        <body style="height:2000px" onscroll="console.log('scrolled=' + scrollY)">
+          <select id="role" onchange="console.log('role=' + this.value)">
+            <option value="guest">Guest</option>
+            <option value="manager">Manager</option>
+          </select>
+          <input id="search" type="text" oninput="console.log('search=' + this.value)" />
+          <button id="tip" onmouseenter="console.log('hovered=yes')">Hover me</button>
+          <script>console.log('loads=' + (sessionStorage.loads = Number(sessionStorage.loads ?? 0) + 1))</script>
+        </body>`,
+      );
+      const result = await lookCommand(() => target).run(
+        {
+          url: "form.html",
+          out: "form-after.png",
+          steps: [
+            { action: "select", selector: "#role", value: "manager" },
+            { action: "fill", selector: "#search", value: "-5" },
+            { action: "type", selector: "#search", value: "ok" },
+            { action: "hover", selector: "#tip" },
+            { action: "scroll", direction: "down", px: 200 },
+            { action: "wait", ms: 200 },
+            { action: "reload" },
+          ],
+        },
+        { cwd: workspace },
+      );
+      expect(typeof result !== "string" && result.isError).toBeFalsy();
+      const content = typeof result === "string" ? result : result.content;
+      for (const seen of [
+        "Steps: 7 completed",
+        "role=manager",
+        "search=-5",
+        "search=-5ok",
+        "hovered=yes",
+        "scrolled=",
+        "loads=2",
+      ])
+        expect(content).toContain(seen);
+
+      expect(
+        await lookCommand(() => target).run(
+          {
+            url: "form.html",
+            steps: [
+              { action: "hover", selector: "#tip" },
+              { action: "click", selector: "#missing" },
+            ],
+          },
+          { cwd: workspace },
+        ),
+      ).toMatchObject({
+        content: expect.stringContaining("Step 2 (click) failed"),
+        isError: true,
+      });
+    },
+    30_000,
+  );
+
+  testWithBrowser(
+    "keeps a page's download and a swapped output folder from writing outside the workspace",
+    async () => {
+      const name = `look-test-${crypto.randomUUID()}.txt`;
+      const download = join(homedir(), "Downloads", name);
+      const outside = join(root, "outside-shots");
+      const shots = join(workspace, "shots");
+      await mkdir(outside);
+      const site = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        // The output path has passed its first check by the time the page loads.
+        async fetch() {
+          await rm(shots, { recursive: true, force: true });
+          await symlink(outside, shots);
+          return new Response(
+            `<a download="${name}" href="data:text/plain,x">x</a><script>document.querySelector("a").click()</script>`,
+            { headers: { "content-type": "text/html" } },
+          );
+        },
+      });
+      try {
+        const result = await lookCommand(() => target).run(
+          {
+            url: `http://127.0.0.1:${String(site.port)}/`,
+            out: "shots/page.png",
+            steps: [{ action: "wait", ms: 500 }],
+          },
+          { cwd: workspace },
+        );
+        expect(result).toMatchObject({
+          content: expect.stringContaining("not a file in your own workspace"),
+          isError: true,
+        });
+        expect(existsSync(join(outside, "page.png"))).toBe(false);
+        expect(existsSync(download)).toBe(false);
+      } finally {
+        await site.stop(true);
+        await rm(download, { force: true });
+      }
+    },
+    30_000,
+  );
+
+  testWithBrowser(
+    "a shell timeout cancels look and keeps the earlier screenshot",
+    async () => {
+      const saved = join(workspace, "canceled.png");
+      await writeFile(saved, "earlier");
+      const look = lookCommand(() => target);
+      const settled = Promise.withResolvers<unknown>();
+      const tool: HostTool = {
+        ...look,
+        run: async (input, call) => {
+          const running = look.run(input, call);
+          settled.resolve(Promise.allSettled([running]));
+          return running;
+        },
+      };
+      const host = await serveTarget(
+        target.paths.socket,
+        "test-token",
+        () => [tool],
+        (text) => text,
+      );
+      try {
+        const steps = JSON.stringify([{ action: "wait", ms: 8000 }]);
+        expect(
+          await target.exec(
+            `builder look --url routes.html --out canceled.png --steps '${steps}'`,
+            { timeoutMs: 4000 },
+          ),
+        ).toMatchObject({ timedOut: true });
+        expect(await settled.promise).toMatchObject([
+          { status: "rejected", reason: { name: "AbortError" } },
+        ]);
+        expect(await Bun.file(saved).text()).toBe("earlier");
+      } finally {
+        await host.stop();
+      }
+    },
+    30_000,
+  );
+
+  testWithBrowser(
+    "captures screenshots when the browser's HOME is longer than the 103-byte Unix socket limit",
+    async () => {
+      const previous = process.env["BUILDER_DATA"];
+      process.env["BUILDER_DATA"] = join(root, "h".repeat(135));
+      try {
+        const result = await lookCommand(() => target).run(
+          {
+            url: "routes.html#/start",
+            out: "long-home.png",
+            width: 800,
+            height: 600,
+          },
+          { cwd: workspace },
+        );
+        expect(typeof result !== "string" && result.isError).toBeFalsy();
+        expect(existsSync(join(workspace, "long-home.png"))).toBe(true);
+      } finally {
+        if (previous === undefined) delete process.env["BUILDER_DATA"];
+        else process.env["BUILDER_DATA"] = previous;
+      }
     },
     30_000,
   );

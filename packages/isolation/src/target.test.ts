@@ -57,6 +57,25 @@ function serve(body: string) {
   return { port: server.port, stop: () => server.stop(true) };
 }
 
+describe("command timeout", () => {
+  let root: string;
+
+  beforeAll(async () => {
+    root = await mkdtemp(join(tmpdir(), "target-timeout-"));
+  });
+
+  afterAll(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  test("stops a command that outlives its timeout", async () => {
+    const target = await createTarget(optionsIn(root, { isolation: "none" }));
+    expect(await target.exec("sleep 10", { timeoutMs: 100 })).toMatchObject({
+      timedOut: true,
+    });
+  });
+});
+
 describe("sandbox loopback policy", () => {
   test("proxied targets allow the exact bridge and forwarder ports", () => {
     const { network } = proxiedSettingsFor(PORTS).config;

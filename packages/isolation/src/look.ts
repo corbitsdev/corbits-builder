@@ -1,19 +1,45 @@
-import { constants, lstatSync, realpathSync } from "node:fs";
+import { constants, existsSync, lstatSync, realpathSync } from "node:fs";
 import {
+  copyFile,
   type FileHandle,
   lstat,
   mkdir,
+  mkdtemp,
   open,
   realpath,
+  rename,
+  rm,
   stat,
 } from "node:fs/promises";
-import { dirname, extname, join, relative } from "node:path";
+import { homedir } from "node:os";
+import { dirname, extname, join, relative, resolve } from "node:path";
 import { type } from "arktype";
 import { unwrapHostname } from "./private-ip.ts";
 import { isErrnoCode, type Target } from "./target.ts";
 import type { HostTool, ToolResult } from "./tools.ts";
 
 type PageTelemetry = typeof PageTelemetrySchema.infer;
+
+type LookStep = typeof LookStep.infer;
+
+type Capture = { hash: string; out: string | undefined; saved: string };
+
+type LookOptions = {
+  currentTarget: Target;
+  cwd: string;
+  captures: readonly Capture[];
+  size: readonly [number, number] | undefined;
+  scheme: "dark" | "light" | undefined;
+  steps: readonly LookStep[];
+  signal: AbortSignal | undefined;
+};
+
+type BatchCommand = { args: readonly string[]; failure: string };
+
+type ResolvedLookPage =
+  | { ok: true; href: string }
+  | { ok: true; root: string; page: string; hash: string }
+  | { ok: false; error: string };
 
 const PageTelemetrySchema = type({
   overflow: "boolean",
@@ -23,29 +49,46 @@ const PageTelemetrySchema = type({
   brokenImages: "number",
 });
 
-export const LookStep = type({
-  action: "'click'",
-  selector: "string > 0",
+const BatchResults = type("string.json.parse").to(
+  type({ success: "boolean", "error?": "string | null" }).array(),
+);
+
+// agent-browser reads a leading "-" in a selector, or "--" in a value, as one of its options.
+const Selector = type("/^[^-]/");
+const Value = type("/^(?!--)/");
+
+const LookStep = type({
+  "+": "reject",
+  action: "'click' | 'dblclick' | 'hover' | 'scrollintoview'",
+  selector: Selector,
 })
   .or({
-    action: "'fill'",
-    selector: "string > 0",
-    value: "string",
+    "+": "reject",
+    action: "'fill' | 'type' | 'select'",
+    selector: Selector,
+    value: Value,
   })
   .or({
-    action: "'press'",
-    value: "string > 0",
+    "+": "reject",
+    action: "'drag'",
+    selector: Selector,
+    target: Selector,
   })
+  .or({ "+": "reject", action: "'press'", value: "/^(?!--)./" })
   .or({
+    "+": "reject",
+    action: "'scroll'",
+    direction: "'up' | 'down' | 'left' | 'right'",
+    "px?": "1 <= number.integer <= 100000",
+  })
+  .or({ "+": "reject", action: "'reload'" })
+  // agent-browser reads a bare number as milliseconds, which would pass the limit on ms.
+  .or({
+    "+": "reject",
     action: "'wait'",
-    selector: "string > 0",
+    selector: /^(?!\+?\d+$)[^-]/,
   })
-  .or({
-    action: "'wait'",
-    ms: "0 < number <= 30000",
-  });
-
-export type LookStep = typeof LookStep.infer;
+  .or({ "+": "reject", action: "'wait'", ms: "1 <= number.integer <= 30000" });
 
 const LookShot = type({ hash: "/^#\\//", out: "/\\S/" });
 
@@ -59,23 +102,18 @@ export const LookCall = type({
   "shots?": LookShot.array().atLeastLength(1).atMostLength(32),
 });
 
-/** Translates a validated interaction step into agent-browser CLI arguments. */
-export function stepArgs(step: LookStep): readonly string[] {
-  switch (step.action) {
-    case "click":
-      return ["click", step.selector];
-    case "fill":
-      return ["fill", step.selector, step.value];
-    case "press":
-      return ["press", step.value];
-    case "wait":
-      return "selector" in step
-        ? ["wait", step.selector]
-        : ["wait", String(Math.round(step.ms))];
-  }
-}
-
 const BROWSER = "agent-browser";
+// The package's own install, then the repository root's when the installer hoists it there.
+const LOCAL_CLI_PATHS = [
+  join(import.meta.dir, "..", "node_modules", ".bin", BROWSER),
+  join(import.meta.dir, "..", "..", "..", "node_modules", ".bin", BROWSER),
+] as const;
+const BROWSER_CLI =
+  LOCAL_CLI_PATHS.find((path) => existsSync(path)) ?? LOCAL_CLI_PATHS[0];
+const BROWSER_DOWN =
+  "Builder's host browser failed, and no browser can start inside your sandbox";
+// Longer than agent-browser's own three 120-second download attempts, so it only ends a stuck install.
+const INSTALL_TIMEOUT_MS = 600_000;
 // .scratch is left out of saved code, so a default shot never lands in the person's app.
 const DEFAULT_OUT = ".scratch/look.png";
 // A scroller holds its wide content in, except an absolute child whose offsetParent is outside it.
@@ -126,20 +164,99 @@ const NOT_FOUND_ERRNO_CODES: readonly string[] = [
   "EMLINK",
   "EISDIR",
 ];
+const pendingInstalls = new Map<string, Promise<string | undefined>>();
+
+function hostEnv(): NodeJS.ProcessEnv {
+  return Reflect.get<NodeJS.Process, "env">(process, "env");
+}
+
+function stepArgs(step: LookStep): readonly string[] {
+  switch (step.action) {
+    case "fill":
+    case "type":
+    case "select":
+      return [step.action, step.selector, step.value];
+    case "drag":
+      return ["drag", step.selector, step.target];
+    case "press":
+      return ["press", step.value];
+    case "scroll":
+      return [
+        "scroll",
+        step.direction,
+        ...(step.px === undefined ? [] : [String(step.px)]),
+      ];
+    case "reload":
+      return ["reload"];
+    case "wait":
+      return ["wait", "selector" in step ? step.selector : String(step.ms)];
+    default:
+      return [step.action, step.selector];
+  }
+}
+
+// agent-browser keeps downloaded browsers under HOME; Builder's data folder outlives its container.
+function browserHome(): string {
+  const data = hostEnv()["BUILDER_DATA"];
+  return data ? join(resolve(data), BROWSER) : homedir();
+}
+
+async function runInstall(
+  cli: string,
+  home: string,
+): Promise<string | undefined> {
+  await mkdir(home, { recursive: true });
+  const child = Bun.spawn([cli, "install"], {
+    env: { ...hostEnv(), HOME: home },
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout: INSTALL_TIMEOUT_MS,
+  });
+  const [out, err, code] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  if (code === 0) return undefined;
+  const reason =
+    err.trim() || out.trim() || `It exited with code ${String(code)}.`;
+  return `Could not install a browser for look:\n${reason}`;
+}
+
+/** Resolves to what went wrong, if anything. Concurrent calls for the same folder share one download; a failed one is cleared so a later call can try again. */
+export function installBrowser(
+  cli: string,
+  home: string,
+): Promise<string | undefined> {
+  const existing = pendingInstalls.get(home);
+  if (existing) return existing;
+  async function install(): Promise<string | undefined> {
+    try {
+      return await runInstall(cli, home);
+    } finally {
+      pendingInstalls.delete(home);
+    }
+  }
+  const task = install();
+  pendingInstalls.set(home, task);
+  return task;
+}
 
 function isInsideRoot(path: string, root: string): boolean {
   return path === root || path.startsWith(`${root}/`);
 }
 
+function portOr(raw: string | undefined, fallback: number): number {
+  const port = Number(raw);
+  return Number.isInteger(port) && port > 0 && port <= 65535 ? port : fallback;
+}
+
 function blockedLoopbackPorts(): Set<number> {
-  const blocked = new Set<number>([8100, 8101]);
-  const runtimeEnv = Reflect.get<NodeJS.Process, "env">(process, "env");
-  for (const raw of [runtimeEnv["PORT"], runtimeEnv["FILES_PORT"]]) {
-    if (raw === undefined || raw.trim() === "") continue;
-    const port = Number(raw);
-    if (Number.isInteger(port) && port > 0 && port <= 65535) blocked.add(port);
-  }
-  return blocked;
+  const env = hostEnv();
+  const serverPort = portOr(env["PORT"], 8100);
+  const filesPort = portOr(env["FILES_PORT"], serverPort + 1);
+  return new Set([8100, 8101, serverPort, filesPort]);
 }
 
 function validateLookUrl(url: URL): string | undefined {
@@ -156,11 +273,6 @@ function validateLookUrl(url: URL): string | undefined {
   }
   return undefined;
 }
-
-type ResolvedLookPage =
-  | { ok: true; href: string }
-  | { ok: true; root: string; page: string; hash: string }
-  | { ok: false; error: string };
 
 async function resolveLookPage(
   currentTarget: Target,
@@ -330,18 +442,6 @@ export function serveWorkspace(root: string): ReturnType<typeof Bun.serve> {
   });
 }
 
-function validateStepFlags(steps: readonly LookStep[]): string | undefined {
-  for (const step of steps) {
-    if ("selector" in step && step.selector.startsWith("-")) {
-      return "Step selector must not start with '-'.";
-    }
-    if ("value" in step && step.value.startsWith("-")) {
-      return "Step value must not start with '-'.";
-    }
-  }
-  return undefined;
-}
-
 function parseTelemetry(raw: string): PageTelemetry | undefined {
   try {
     let parsed: unknown = JSON.parse(raw);
@@ -353,24 +453,52 @@ function parseTelemetry(raw: string): PageTelemetry | undefined {
   }
 }
 
+async function awaitWithSignal<T>(
+  task: Promise<T>,
+  signal: AbortSignal | undefined,
+): Promise<T> {
+  if (!signal) return task;
+  if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+  let onAbort = () => {};
+  const aborted = new Promise<never>((_, rejectPromise) => {
+    onAbort = () => rejectPromise(new DOMException("Aborted", "AbortError"));
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([task, aborted]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
+}
+
 async function browser(
-  session: string,
+  dir: string,
   args: readonly string[],
-  stdin?: string,
+  { signal, stdin }: { signal?: AbortSignal | undefined; stdin?: string } = {},
 ) {
   const child = Bun.spawn(
     [
-      BROWSER,
+      BROWSER_CLI,
       "--session",
-      session,
+      "look",
       "--allowed-domains",
       ALLOWED_BROWSER_DOMAINS,
       ...args,
     ],
     {
+      env: {
+        // agent-browser waits 25 seconds by default, nearly all of the shell's own 30.
+        AGENT_BROWSER_DEFAULT_TIMEOUT: "5000",
+        ...hostEnv(),
+        HOME: browserHome(),
+        AGENT_BROWSER_SOCKET_DIR: dir,
+        // A page picks its download's name, so downloads stay apart from the daemon's own files.
+        AGENT_BROWSER_DOWNLOAD_PATH: join(dir, "downloads"),
+      },
       stdin: stdin === undefined ? "ignore" : new Blob([stdin]),
       stdout: "pipe",
       stderr: "pipe",
+      ...(signal ? { signal } : {}),
     },
   );
   const [out, err, code] = await Promise.all([
@@ -378,25 +506,46 @@ async function browser(
     new Response(child.stderr).text(),
     child.exited,
   ]);
+  signal?.throwIfAborted();
   return { out: out.trim(), err: err.trim(), code };
 }
 
-async function runSteps(
-  session: string,
-  steps: readonly LookStep[],
-): Promise<ToolResult | undefined> {
-  for (let index = 0; index < steps.length; index++) {
-    const step = steps[index];
-    if (!step) continue;
-    const ran = await browser(session, stepArgs(step));
-    if (ran.code !== 0) {
-      return {
-        content: `Step ${String(index + 1)} (${step.action}) failed:\n${ran.err || ran.out}`,
-        isError: true,
-      };
-    }
+/** Runs the commands in order and returns the first failure, after which nothing more runs. */
+async function runBatch(
+  dir: string,
+  commands: readonly BatchCommand[],
+  signal: AbortSignal | undefined,
+): Promise<{ failure: string; error: string } | undefined> {
+  const ran = await browser(dir, ["batch", "--bail", "--json"], {
+    signal,
+    stdin: JSON.stringify(commands.map(({ args }) => args)),
+  });
+  if (ran.code === 0) return undefined;
+  const parsed = BatchResults(ran.out);
+  const results = parsed instanceof type.errors ? [] : parsed;
+  const failed = results.findIndex(({ success }) => !success);
+  const error = results[failed]?.error ?? (ran.err || ran.out);
+  const failure = commands[failed]?.failure;
+  // agent-browser starts Chrome on the first command, so that command carries the start failure.
+  const started = failure !== undefined && !/^(?:engine|driver)_/.test(error);
+  return { failure: started ? failure : BROWSER_DOWN, error };
+}
+
+/** Replaces `saved` in one step, so a failed or canceled save leaves the earlier picture whole. */
+export async function publishScreenshot(
+  shot: string,
+  saved: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const staged = join(dirname(saved), `.look-${crypto.randomUUID()}.tmp`);
+  try {
+    await copyFile(shot, staged, constants.COPYFILE_EXCL);
+    signal?.throwIfAborted();
+    await rename(staged, saved);
+  } catch (cause) {
+    await Promise.allSettled([rm(staged, { force: true })]);
+    throw cause;
   }
-  return undefined;
 }
 
 function formatLookResult(
@@ -433,64 +582,64 @@ function formatLookResult(
   };
 }
 
-/** Opens the page in a browser of its own, runs optional interaction steps, saves every capture in one batch and reads what the page logged. */
+/** Opens the page in a browser of its own, runs optional interaction steps, saves every capture and reads what the page logged. */
 async function look(
   url: string,
-  captures: readonly { hash: string; saved: string }[],
-  size: readonly [number, number] | undefined,
-  scheme: "dark" | "light" | undefined,
-  steps: readonly LookStep[],
+  { currentTarget, cwd, captures, size, scheme, steps, signal }: LookOptions,
 ): Promise<ToolResult> {
-  const session = `look-${crypto.randomUUID()}`;
+  // Unix socket paths cap at 103 bytes on macOS, where the default temp folder is already long.
+  const dir = await mkdtemp("/tmp/ab-");
+  const shotPath = (index: number) => join(dir, `${String(index)}.png`);
+  const commands: BatchCommand[] = [];
+  if (size)
+    commands.push({
+      args: ["set", "viewport", String(size[0]), String(size[1])],
+      failure: "Could not set the window size",
+    });
+  if (scheme)
+    commands.push({
+      args: ["set", "media", scheme],
+      failure: "Could not set color scheme",
+    });
+  commands.push({ args: ["open", url], failure: `Could not open ${url}` });
+  for (const [index, step] of steps.entries())
+    commands.push({
+      args: stepArgs(step),
+      failure: `Step ${String(index + 1)} (${step.action}) failed`,
+    });
+  for (const [index, { hash }] of captures.entries()) {
+    const failure = "Could not take the screenshot";
+    if (hash)
+      commands.push({ args: ["open", new URL(hash, url).href], failure });
+    commands.push({ args: ["screenshot", shotPath(index)], failure });
+  }
   try {
-    if (size) {
-      const sized = await browser(session, [
-        "set",
-        "viewport",
-        String(size[0]),
-        String(size[1]),
-      ]);
-      if (sized.code !== 0)
-        return {
-          content: `Could not set the window size:\n${sized.err || sized.out}`,
-          isError: true,
-        };
+    let failed = await runBatch(dir, commands, signal);
+    if (
+      failed?.error.startsWith("engine_not_installed") &&
+      !hostEnv()["AGENT_BROWSER_EXECUTABLE_PATH"]
+    ) {
+      const installError = await awaitWithSignal(
+        installBrowser(BROWSER_CLI, browserHome()),
+        signal,
+      );
+      if (installError !== undefined)
+        return { content: `${BROWSER_DOWN}:\n${installError}`, isError: true };
+      failed = await runBatch(dir, commands, signal);
     }
-    if (scheme) {
-      const media = await browser(session, ["set", "media", scheme]);
-      if (media.code !== 0)
-        return {
-          content: `Could not set color scheme:\n${media.err || media.out}`,
-          isError: true,
-        };
-    }
-    const opened = await browser(session, ["open", url]);
-    if (opened.code !== 0)
-      return {
-        content: `Could not open ${url}:\n${opened.err || opened.out}`,
-        isError: true,
-      };
-    const stepFailure = await runSteps(session, steps);
-    if (stepFailure) return stepFailure;
-    const commands = captures.flatMap(({ hash, saved }) => [
-      ...(hash ? [["open", new URL(hash, url).href]] : []),
-      ["screenshot", saved],
-    ]);
-    const shot = await browser(
-      session,
-      ["batch", "--bail"],
-      JSON.stringify(commands),
-    );
-    if (shot.code !== 0)
-      return {
-        content: `Could not take the screenshot:\n${shot.err || shot.out}`,
-        isError: true,
-      };
+    if (failed)
+      return { content: `${failed.failure}:\n${failed.error}`, isError: true };
     const [logged, errors, evaluated] = await Promise.all([
-      browser(session, ["console"]),
-      browser(session, ["errors"]),
-      browser(session, ["eval", TELEMETRY_JS]),
+      browser(dir, ["console"], { signal }),
+      browser(dir, ["errors"], { signal }),
+      browser(dir, ["eval", TELEMETRY_JS], { signal }),
     ]);
+    for (const [index, { out }] of captures.entries()) {
+      // The steps may have run for minutes, long enough to swap a checked folder for a link.
+      const output = await resolveLookOutput(currentTarget, out, cwd);
+      if (!output.ok) return { content: output.error, isError: true };
+      await publishScreenshot(shotPath(index), output.saved, signal);
+    }
     const telemetry =
       evaluated.code === 0 ? parseTelemetry(evaluated.out) : undefined;
     return formatLookResult(
@@ -501,7 +650,10 @@ async function look(
       telemetry,
     );
   } finally {
-    await browser(session, ["close"]);
+    // Cleanup runs without the signal, so a canceled call still closes its browser, and a failed
+    // cleanup never replaces the result or error on its way out.
+    await Promise.allSettled([browser(dir, ["close"])]);
+    await Promise.allSettled([rm(dir, { recursive: true, force: true })]);
   }
 }
 
@@ -516,7 +668,7 @@ async function resolveLookOutput(
   const saved = currentTarget.hostPath(out, cwd);
   if (saved.startsWith("-"))
     return { ok: false, error: "The output path must not start with '-'." };
-  // The browser writes as the host, so a link the model made must not lead it out of the workspace.
+  // The screenshot is written as the host, so a link the model made must not lead it out of the workspace.
   const root = await realpath(currentTarget.paths.workspace);
   let folder = "";
   try {
@@ -530,7 +682,7 @@ async function resolveLookOutput(
   if (
     !isInsideRoot(folder, root) ||
     !(await stat(folder)).isDirectory() ||
-    lstatSync(saved, { throwIfNoEntry: false })?.isSymbolicLink()
+    lstatSync(saved, { throwIfNoEntry: false })?.isFile() === false
   ) {
     return { ok: false, error: `${out} is not a file in your own workspace.` };
   }
@@ -543,7 +695,7 @@ export function lookCommand(target: () => Target): HostTool {
   return {
     name: "look",
     description:
-      "Your way to see a web page, a running preview or an HTML file you wrote: a browser cannot start inside your sandbox, so look opens the page in one on the host, saves a screenshot into your workspace and prints the page's console messages and errors. To see the picture, pass the saved file in shell's show input, in the same or next call. No empty command is needed.",
+      "Your way to see a web page, a running preview or an HTML file you wrote: a browser cannot start inside your sandbox, so look opens the page in one on the host, saves a screenshot into your workspace and prints the page's console messages and errors. To see the picture, pass the saved file in shell's show input, in the same or next call. No empty command is needed. The first look may download a browser, so give that shell call timeout_seconds 600.",
     inputSchema: {
       type: "object",
       properties: {
@@ -574,19 +726,10 @@ export function lookCommand(target: () => Target): HostTool {
         steps: {
           type: "array",
           description:
-            'Optional interaction steps to run after opening the page and before taking the screenshot, as a JSON array of {"action":"click","selector":"..."}, {"action":"fill","selector":"...","value":"..."}, {"action":"press","value":"Enter"}, or {"action":"wait","selector":"..."} / {"action":"wait","ms":500}.',
+            'DOM interaction steps to run after opening the page and before taking the screenshot, as a JSON array such as [{"action":"fill","selector":"#email","value":"ada@example.com"},{"action":"press","value":"Enter"}].',
           items: {
             type: "object",
-            properties: {
-              action: {
-                type: "string",
-                enum: ["click", "fill", "press", "wait"],
-              },
-              selector: { type: "string" },
-              value: { type: "string" },
-              ms: { type: "number" },
-            },
-            required: ["action"],
+            ...LookStep.toJsonSchema({ dialect: null }),
           },
         },
         shots: {
@@ -610,20 +753,16 @@ export function lookCommand(target: () => Target): HostTool {
       const currentTarget = target();
       const page = await resolveLookPage(currentTarget, parsed.url, call.cwd);
       if (!page.ok) return { content: page.error, isError: true };
-      const steps = parsed.steps ?? [];
-      const stepFlagError = validateStepFlags(steps);
-      if (stepFlagError !== undefined)
-        return { content: stepFlagError, isError: true };
       if (parsed.shots && parsed.out !== undefined)
         return { content: "Give either --out or --shots.", isError: true };
-      const captures: { hash: string; saved: string }[] = [];
+      const captures: Capture[] = [];
       const shots = parsed.shots ?? [{ hash: "", out: parsed.out }];
       for (const { hash, out } of shots) {
         const resolved = await resolveLookOutput(currentTarget, out, call.cwd);
         if (!resolved.ok) return { content: resolved.error, isError: true };
         if (captures.some(({ saved }) => saved === resolved.saved))
           return { content: `Two shots save to ${out}.`, isError: true };
-        captures.push({ hash, saved: resolved.saved });
+        captures.push({ hash, out, saved: resolved.saved });
       }
       if ((parsed.width === undefined) !== (parsed.height === undefined))
         return {
@@ -634,9 +773,16 @@ export function lookCommand(target: () => Target): HostTool {
         parsed.width !== undefined && parsed.height !== undefined
           ? ([parsed.width, parsed.height] as const)
           : undefined;
-      if ("href" in page) {
-        return look(page.href, captures, size, parsed.scheme, steps);
-      }
+      const options: LookOptions = {
+        currentTarget,
+        cwd: call.cwd,
+        captures,
+        size,
+        scheme: parsed.scheme,
+        steps: parsed.steps ?? [],
+        signal: call.signal,
+      };
+      if ("href" in page) return look(page.href, options);
       const server = serveWorkspace(page.root);
       try {
         const encodedPath = page.page
@@ -644,7 +790,7 @@ export function lookCommand(target: () => Target): HostTool {
           .map(encodeURIComponent)
           .join("/");
         const href = `http://127.0.0.1:${String(server.port)}/${encodedPath}${page.hash}`;
-        return await look(href, captures, size, parsed.scheme, steps);
+        return await look(href, options);
       } finally {
         await server.stop(true);
       }

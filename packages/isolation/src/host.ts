@@ -189,6 +189,7 @@ function parseInput(
 export async function runCall(
   tools: readonly HostTool[],
   call: Call,
+  signal?: AbortSignal,
 ): Promise<CallOutput> {
   const [name, ...args] = call.argv;
   if (name === undefined || isHelp(name)) return { out: usage(tools) };
@@ -224,7 +225,7 @@ export async function runCall(
   const arrayError = arrayFieldError(tool, input);
   if (arrayError !== undefined) return { err: arrayError, code: 2 };
   try {
-    const result = await tool.run(input, { cwd: call.cwd });
+    const result = await tool.run(input, { cwd: call.cwd, signal });
     const answer = typeof result === "string" ? { content: result } : result;
     if (json && answer.data === undefined)
       return {
@@ -284,7 +285,7 @@ function createTargetFetchHandler(options: {
     const call = CallSchema(raw);
     if (call instanceof type.errors)
       return Response.json({ err: call.summary, code: 2 }, { status: 400 });
-    const { out, err, code } = await runCall(tools(), call);
+    const { out, err, code } = await runCall(tools(), call, request.signal);
     return Response.json({
       ...(out === undefined ? {} : { out: shown(out) }),
       ...(err === undefined ? {} : { err: shown(err) }),
