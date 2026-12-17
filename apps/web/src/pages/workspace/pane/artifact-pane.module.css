@@ -17,32 +17,10 @@
   padding: 0;
 }
 
-.content > [data-slot="panel-pane"]:not(.fill) {
+.content > [data-slot="panel-pane"]:not(.fill, .surface) {
   --dock-fade-clearance: calc(var(--space-6) + var(--box-height, 0px));
 
   padding: var(--space-3) max(var(--space-6), (100% - 48rem) / 2) 0;
-}
-
-.empty {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-  max-width: 42ch;
-  margin: var(--space-2) 0 0;
-  color: var(--wb-muted-foreground);
-}
-
-.empty h2 {
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 600;
-}
-
-.empty p {
-  margin: 0;
-  font-size: var(--font-size-content);
-  line-height: 1.6;
 }
 
 .content > [data-slot="panel-pane"] > [data-slot="deliverable-body"] {
@@ -54,12 +32,14 @@
 }
 
 /* A page that fills its pane edge to edge under the tabs: no padding, card border or fixed
-   height, so the app or mockup is the whole pane and the bar floats over its foot. */
-.content:has(> .fill[data-state="active"]) {
+   height, so the app or mockup is the whole pane and the bar floats over its foot. A plugin's
+   surface fills it too, and its page lays it out. */
+.content:has(> :is(.fill, .surface)[data-state="active"]) {
   overflow: hidden;
 }
 
-.fill {
+.fill,
+.surface {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -67,12 +47,9 @@
 }
 
 /* A written page runs under the prompt box and pads its own foot by --box-height to scroll clear of
-   it. A preview or spreadsheet cannot pad what it frames, so it ends above the dock. */
-.content
-  > .fill:has(
-    [data-slot="device-preview"],
-    [data-slot="document-reading"][data-fill]
-  ) {
+   it. A bounded page, such as a preview or a spreadsheet, cannot pad what it frames, so it ends
+   above the dock. */
+.content > .fill:has([data-page="bounded"]) {
   --box-height: 0px;
 
   margin-bottom: var(--dock-height, 0px);
@@ -107,7 +84,7 @@
     padding: var(--space-3) var(--space-4) var(--space-4);
   }
 
-  .content > [data-slot="panel-pane"]:not(.fill) {
+  .content > [data-slot="panel-pane"]:not(.fill, .surface) {
     padding-inline: var(--space-4);
   }
 }

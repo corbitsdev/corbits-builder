@@ -1,7 +1,7 @@
 import { type } from "arktype";
 import { expect, test } from "bun:test";
 import type { SliderValues } from "../aesthetic/schema.ts";
-import definition, { chosenOf } from "./definition.ts";
+import definition, { chosenOf, text } from "./definition.ts";
 import { NO_OVERRIDES } from "./guided.ts";
 import { answerOf, askingOf } from "./inspiration.ts";
 import { MAX_WORDS_LENGTH, Output, VALUE } from "./schema.ts";
@@ -109,9 +109,10 @@ test("inspiration-only settlement accepts omitted palette and pairing and clears
 });
 
 test("the way taken rides in the prompt box as a chip", () => {
-  expect(askingOf({ path: "guided" }).chip).toBe("Help me design");
+  const { guided, inspiration } = text.ask.options;
+  expect(askingOf({ path: "guided" }).chip).toBe(guided.chip);
   const inspired = askingOf({ path: "inspiration" });
-  expect(inspired.chip).toBe("Use my inspiration");
-  expect(inspired.placeholder).toBe("Add more details about your inspiration…");
+  expect(inspired.chip).toBe(inspiration.chip);
+  expect(inspired.placeholder).toBe(inspiration.placeholder);
   expect(askingOf({ path: "quick" }).chip).toBeUndefined();
 });

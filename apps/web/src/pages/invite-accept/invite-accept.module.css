@@ -1,0 +1,49 @@
+/* One column, as sign-in's: the heading, what the invitation says, then the way on, a step apart. */
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+/* What the invitation says, as facts on a surface lifted off the page rather than outlined: each
+   name in the supporting color, its value beside it. */
+.details {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-4);
+  border-radius: var(--radius-panel);
+  background: var(--surface-overlay);
+  font-size: var(--font-size-ui);
+}
+
+.detail {
+  display: grid;
+  grid-template-columns: 8rem minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 24px;
+}
+
+.detail dt {
+  color: var(--wb-muted-foreground);
+}
+
+.detail dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--wb-foreground);
+}
+
+.note {
+  margin: 0;
+  color: var(--wb-muted-foreground);
+  font-size: var(--font-size-ui);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

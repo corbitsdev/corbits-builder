@@ -137,7 +137,7 @@
 .panel [data-gate-kind] > h3 {
   margin: 0;
   font-size: var(--font-size-ui);
-  font-weight: 600;
+  font-weight: 500;
   line-height: 20px;
 }
 
@@ -350,8 +350,8 @@
   }
 }
 
-/* Send: muted until there is something to send, the action blue once there is, and Stop, in red,
-   while work runs. While a message is on its way it waits muted, with no spinner: the pill says
+/* Send: muted until there is something to send, the action blue once there is, and Stop, in the
+   controls' neutral fill, while work runs. While a message is on its way it waits muted, with no spinner: the pill says
    it is sending. */
 .box [data-slot="prompt-input"] [data-slot="prompt-input-submit"] {
   display: grid;
@@ -433,23 +433,13 @@
   }
 }
 
+/* Stop keeps its own neutral hover above. */
 @media (hover: hover) and (pointer: fine) {
   .box
-    [data-slot="prompt-input-submit"]:not([aria-disabled]):hover:not(
-      :disabled
-    ) {
+    [data-slot="prompt-input-submit"]:not([aria-disabled]):not(
+      [data-status="streaming"]
+    ):hover:not(:disabled) {
     background: color-mix(in oklab, var(--wb-action) 85%, var(--wb-foreground));
-  }
-
-  .box
-    [data-slot="prompt-input-submit"][data-status="streaming"]:hover:not(
-      :disabled
-    ) {
-    background: color-mix(
-      in oklab,
-      var(--wb-destructive) 85%,
-      var(--wb-foreground)
-    );
   }
 }
 
@@ -458,9 +448,8 @@
   scale: 0.96;
 }
 
-/* Focus inside the box is marked in the action blue, never the brand orange. */
+/* Focus inside the box takes the one keyboard ring, clear of the control's edge. */
 .box :is(button, [role="radio"], [role="checkbox"]):focus-visible {
-  outline: 2px solid var(--wb-action);
   outline-offset: 2px;
   box-shadow: none;
 }

@@ -21,9 +21,14 @@ import {
 } from "../../components/primitives.tsx";
 import { ProviderFormBody } from "./providers/provider-form.tsx";
 import { SettingsRow, SettingsRowValue } from "./settings-row.tsx";
-import type { NewUserSecret, SavedSecret } from "./secrets.types.ts";
+import {
+  DEFAULT_SECRET_HEADER,
+  type NewUserSecret,
+  type SavedSecret,
+} from "./secrets.types.ts";
 
 const copy = wording.secrets;
+const fields = copy.fields;
 
 const EMPTY_DRAFT: NewUserSecret = {
   name: "",
@@ -64,27 +69,19 @@ const DIALOG_TEXT_FIELDS: readonly {
   required?: boolean;
   noSpellCheck?: boolean;
 }[] = [
-  { key: "name", label: "Name", placeholder: "OpenAI API Key", required: true },
-  {
-    key: "description",
-    label: "Description",
-    placeholder: "API key for OpenAI chat completions",
-    tip: "Explains what this secret is used for so you and Builder can recognize it without viewing the value.",
-  },
+  { key: "name", ...fields.name, required: true },
+  { key: "description", ...fields.description },
   {
     key: "allowedHost",
-    label: "Allowed host",
-    placeholder: "api.openai.com",
-    tip: "Proxy requests are locked to this host so the secret can never be sent elsewhere.",
+    ...fields.allowedHost,
     hint: copy.allowedHostHint,
     required: true,
     noSpellCheck: true,
   },
   {
     key: "headerName",
-    label: "Header name",
-    placeholder: "Authorization",
-    tip: "HTTP header used when injecting the secret into proxied requests. Defaults to Authorization.",
+    ...fields.headerName,
+    placeholder: DEFAULT_SECRET_HEADER,
     noSpellCheck: true,
   },
 ];
@@ -114,7 +111,7 @@ function SecretTextField({
             {" "}
             <InfoTooltip
               label={field.tip}
-              triggerLabel={`About ${field.label}`}
+              triggerLabel={copy.aboutSecret(field.label)}
             />
           </>
         ) : null}
@@ -154,7 +151,7 @@ function SecretValueField({
 }) {
   return (
     <Field>
-      <DialogFieldLabel htmlFor={id}>Secret value</DialogFieldLabel>
+      <DialogFieldLabel htmlFor={id}>{fields.value}</DialogFieldLabel>
       <PasswordInput
         id={id}
         required
@@ -208,11 +205,8 @@ export function AddSecretDialog({
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Add secret</DialogTitle>
-          <DialogDescription>
-            Store an encrypted API key or token that Builder can proxy for
-            approved live apps.
-          </DialogDescription>
+          <DialogTitle>{copy.add}</DialogTitle>
+          <DialogDescription>{copy.addLead}</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit}>
           <ProviderFormBody>
@@ -236,7 +230,7 @@ export function AddSecretDialog({
               loading={adding}
               disabled={!canSubmit}
             >
-              Add secret
+              {copy.add}
             </Button>
           </DialogFooter>
         </form>
@@ -317,12 +311,18 @@ export function ReplaceSecret({
               if (event.key === "Escape" && !waiting) onCancel();
             }}
           />
-          <Button onClick={onCancel} disabled={waiting}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onCancel}
+            disabled={waiting}
+          >
             {copy.cancel}
           </Button>
           <Button
             type="submit"
-            variant="primary"
+            variant="outline"
+            size="sm"
             loading={saving}
             disabled={waiting || key.trim() === ""}
           >

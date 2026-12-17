@@ -92,14 +92,18 @@
   padding: var(--space-6) var(--space-6) 0;
 }
 
-/* The keep link's notice, framed as the interface frames a banner. */
+/* The keep link's notice, set apart as the interface sets a banner: on the fill, with no edge. */
 .banner {
   display: grid;
   gap: var(--space-1);
   padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--wb-border-strong);
   border-radius: var(--radius-panel);
-  background: var(--wb-card);
+  background: var(--surface-fill);
+}
+
+/* Muted words on the fill step darker to keep their contrast. */
+.banner :is(.note, .left) {
+  color: var(--wb-muted-on-fill);
 }
 
 .banner p {
@@ -120,14 +124,12 @@
 .note {
   margin: 0;
   color: var(--wb-muted-foreground);
-  font-size: 0.8125rem;
 }
 
 /* A click that did not go through, under the button it most likely came from. */
 .fault {
   margin: 0;
   color: var(--wb-destructive);
-  font-size: 0.8125rem;
 }
 
 /* Set apart from the state's own button, so nobody asks to take the app down by mistake. */
@@ -157,7 +159,6 @@
   align-items: center;
   gap: var(--space-1);
   color: var(--wb-muted-foreground);
-  font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -177,13 +178,12 @@
   margin-top: var(--space-2);
 }
 
-/* Publishing again is a different thing to do from answering, so it has a line of its own, ruled
-   off: why it gives a new address, with its button at the line's end. */
+/* Publishing again is a different thing to do from answering, so it has a line of its own, set
+   off by space: why it gives a new address, with its button at the line's end. */
 .keepFoot[data-again] {
   flex-wrap: nowrap;
   justify-content: space-between;
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--wb-divider);
+  margin-top: var(--space-3);
 }
 
 .keepFoot[data-again] > :last-child {

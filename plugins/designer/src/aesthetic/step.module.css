@@ -23,19 +23,14 @@
 .title {
   margin: 0;
   font-size: 1rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 
+/* A quiet line on where the sliders start, not a control: no pill, no mark. */
 .suggestion {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
   margin: 0;
-  padding: var(--space-1) var(--space-3);
-  border-radius: 999px;
-  background: var(--surface-overlay);
-  box-shadow: 0 0 0 0.5px var(--wb-border);
-  font-size: 0.75rem;
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
   color: var(--wb-muted-foreground);
 }
 

@@ -6,7 +6,7 @@ import { Markdown } from "@corbits-builder/plugin-ui/markdown";
 import { markChanges } from "../../../lib/revisions.ts";
 import { DiffPane } from "./diff-pane.tsx";
 import styles from "./comparison-view.module.css";
-import { uiIcon } from "../../../components/primitives.tsx";
+import { uiIconClass } from "../../../components/primitives.tsx";
 
 export function ComparisonView({
   before,
@@ -37,7 +37,7 @@ export function ComparisonView({
           aria-label={wording.versions.stopComparing}
           onClick={onClose}
         >
-          <X style={uiIcon} aria-hidden="true" />
+          <X className={uiIconClass} aria-hidden="true" />
         </button>
       </p>
       {prose ? (

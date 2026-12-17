@@ -8,7 +8,7 @@ import type { PluginCredentials } from "@corbits-builder/schemas/settings";
 import { wording } from "../../config.ts";
 import { keys } from "../../queries/keys.ts";
 import { serverCredentials, serverOrigin } from "../../api/transport.ts";
-import { mePrincipals, workspaceTenantId } from "../../api/auth.ts";
+import { mayChangeWorkspace, workspaceTenantId } from "../../api/auth.ts";
 import { listProjectRows } from "../../api/projects.ts";
 import { pluginCredentials } from "../../api/settings.ts";
 import {
@@ -19,13 +19,14 @@ import {
   revokeCredential,
 } from "../../api/credentials.ts";
 import { message } from "../model-catalog.ts";
-import type {
-  NewUserSecret,
-  SavedSecret,
-  SecretGroup,
-  SecretsSectionViewProps,
-  UserSecret,
-  UserSecretsState,
+import {
+  DEFAULT_SECRET_HEADER,
+  type NewUserSecret,
+  type SavedSecret,
+  type SecretGroup,
+  type SecretsSectionViewProps,
+  type UserSecret,
+  type UserSecretsState,
 } from "./secrets.types.ts";
 
 type Declared = PluginCredentials["credentials"][number];
@@ -75,18 +76,12 @@ const NestedErrorBody = type({ error: { message: "string" } });
 
 async function readSecrets(): Promise<Secrets> {
   const workspace = await workspaceTenantId();
-  const [{ credentials: declared }, { projects }, principals] =
+  const [{ credentials: declared }, { projects }, canManage] =
     await Promise.all([
       pluginCredentials(workspace),
       listProjectRows(workspace, "all"),
-      mePrincipals().catch(() => null),
+      mayChangeWorkspace().catch(() => false),
     ]);
-  const mine = principals?.data.find(
-    (principal) => principal.tenantId === workspace,
-  );
-  const canManage =
-    mine?.roles.some(({ name }) => name === "owner" || name === "admin") ??
-    false;
   const seen = new Set<string>([workspace]);
   const tenants: { tenant: string; project: string | null }[] = [
     { tenant: workspace, project: null },
@@ -242,7 +237,7 @@ const normalizeUserSecret = (
   name: item.name,
   description: item.description,
   allowedHost: item.allowedHost ?? null,
-  headerName: item.headerName ?? "Authorization",
+  headerName: item.headerName ?? DEFAULT_SECRET_HEADER,
   createdAt: item.createdAt,
 });
 

@@ -100,6 +100,24 @@ type Story = StoryObj<typeof meta>;
 
 export const Filed: Story = {};
 
+/* Approved, the note takes Share's place; the contents arrow keeps its place at the row's start. */
+export const Approved: Story = {
+  args: {
+    files: [
+      {
+        id: "approved",
+        label: wording.documentApproval.approvedLabel(
+          1,
+          "2026-12-16T09:30:00Z",
+        ),
+        text: wording.documentApproval.approved(1),
+        note: true,
+      },
+      ...markdownFiles.filter(({ id }) => id === "download"),
+    ],
+  },
+};
+
 export const PassageSelected: Story = { args: { passages: SELECTED } };
 
 export const PassageNotOnPage: Story = {

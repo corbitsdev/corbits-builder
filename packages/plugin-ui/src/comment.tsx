@@ -1,3 +1,4 @@
+import { Button, Textarea } from "@corbits/react-ui";
 import { Plus } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { COMMENT_MAX_LENGTH, commentKey } from "./comments.ts";
@@ -85,7 +86,7 @@ export function CommentBox({
       role="group"
       aria-label={label}
     >
-      <textarea
+      <Textarea
         ref={field}
         className={styles.field}
         value={value}
@@ -108,21 +109,22 @@ export function CommentBox({
       />
       <div className={styles.actions}>
         {onRemove !== undefined && (
-          <button type="button" className={styles.remove} onClick={onRemove}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className={styles.remove}
+            onClick={onRemove}
+          >
             {remove}
-          </button>
+          </Button>
         )}
-        <button type="button" className={styles.cancel} onClick={onCancel}>
+        <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
           {cancel}
-        </button>
-        <button
-          type="button"
-          className={styles.save}
-          disabled={empty}
-          onClick={onSave}
-        >
+        </Button>
+        <Button type="button" size="sm" disabled={empty} onClick={onSave}>
           {save}
-        </button>
+        </Button>
       </div>
     </div>
   );

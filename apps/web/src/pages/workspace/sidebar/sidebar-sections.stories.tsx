@@ -20,7 +20,7 @@ const meta = {
         id: "plugin-publish-published",
         label: "Publish changes",
         ariaLabel: "Publish: Publish changes",
-        icon: { status: "cloud-upload" },
+        icon: { status: "upload" },
         status: "warning",
         group: "live",
         selected: false,
@@ -78,7 +78,7 @@ export const PluginStatuses: Story = {
       {
         id: "plugin-publish-published",
         label: "Published",
-        icon: { status: "cloud-check" },
+        icon: { status: "check" },
         status: "success",
         group: "live",
         selected: true,
@@ -86,7 +86,7 @@ export const PluginStatuses: Story = {
       {
         id: "plugin-server-status",
         label: "Take-down failed",
-        icon: { status: "cloud-alert" },
+        icon: { status: "alert" },
         status: "destructive",
         group: "live",
         selected: false,
@@ -94,7 +94,7 @@ export const PluginStatuses: Story = {
       {
         id: "plugin-host-keep",
         label: "Keep your app",
-        icon: { status: "cloud-upload" },
+        icon: { status: "upload" },
         status: "needs_you",
         group: "live",
         selected: false,

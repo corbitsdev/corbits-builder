@@ -11,7 +11,6 @@ const meta = {
   args: {
     open: true,
     drawer: false,
-    current: "newProject",
     needsProvider: false,
     recent: [
       { id: "bakery", title: "Bakery orders" },
@@ -22,7 +21,10 @@ const meta = {
     onNewProject: fn(),
     onConnectModel: fn(),
     onOpenProject: fn(),
-    feedback: { ...feedback.args, open: false, onOpenChange: fn() },
+    feedback: {
+      dialog: { ...feedback.args, open: false, onOpenChange: fn() },
+      environment: { copied: false, onCopy: fn() },
+    },
   },
   render: (args) => (
     <div
@@ -47,13 +49,11 @@ export const NoModelConnected: Story = { args: { needsProvider: true } };
 
 export const NoRecentProjects: Story = { args: { recent: [] } };
 
-export const OnLibrary: Story = { args: { current: "library" } };
-
 export const Hidden: Story = { args: { open: false } };
 
 export const Dark: Story = { globals: { mode: "dark" } };
 
-/** With no host flow of its own, Feedback opens the technical feedback form. */
+/** Feedback opens the technical feedback form. */
 export const FeedbackForm: Story = {
   play: async ({ args, canvasElement }) => {
     await userEvent.click(
@@ -61,20 +61,6 @@ export const FeedbackForm: Story = {
         name: wording.feedback.open,
       }),
     );
-    await expect(args.feedback?.onOpenChange).toHaveBeenCalledWith(true);
-  },
-};
-
-/** A host's own feedback flow takes the place of the form. */
-export const HostFeedback: Story = {
-  args: { onFeedback: fn() },
-  play: async ({ args, canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", {
-        name: wording.feedback.open,
-      }),
-    );
-    await expect(args.onFeedback).toHaveBeenCalledTimes(1);
-    await expect(args.feedback?.onOpenChange).not.toHaveBeenCalled();
+    await expect(args.feedback?.dialog.onOpenChange).toHaveBeenCalledWith(true);
   },
 };

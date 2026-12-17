@@ -11,7 +11,7 @@
   max-width: var(--wb-question-width);
   padding: var(--space-4);
   opacity: 0;
-  animation: arrive 240ms var(--ease-out) 200ms forwards;
+  animation: arrive var(--duration-standard) var(--ease-out) 200ms forwards;
 }
 
 .loading > span {

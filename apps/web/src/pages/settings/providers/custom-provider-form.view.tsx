@@ -11,7 +11,7 @@ import type {
   ModelFields,
 } from "./custom-providers.types.ts";
 import styles from "./custom-providers.module.css";
-import { uiIcon } from "../../../components/primitives.tsx";
+import { uiIconClass } from "../../../components/primitives.tsx";
 
 const copy = wording.providers;
 const tips = copy.custom.tips;
@@ -117,7 +117,7 @@ function ConnectionSection({
 >) {
   return (
     <section className={styles.formSection}>
-      <h3 className={styles.sectionSubhead}>Connection</h3>
+      <h3 className={styles.sectionSubhead}>{copy.custom.connection}</h3>
       <DialogField
         label={copy.custom.name}
         tip={tips.name}
@@ -126,7 +126,7 @@ function ConnectionSection({
         <Input
           id="custom-name"
           autoComplete="off"
-          placeholder="Local vLLM, Ollama, or hosted server"
+          placeholder={copy.custom.namePlaceholder}
           value={endpoint.name}
           disabled={disabled}
           onChange={(event) =>
@@ -192,7 +192,7 @@ function ModelIdentitySection({
 }) {
   return (
     <section className={styles.formSection}>
-      <h3 className={styles.sectionSubhead}>Model</h3>
+      <h3 className={styles.sectionSubhead}>{copy.custom.model}</h3>
       <div className={styles.twoColGrid}>
         <DialogField
           label={copy.custom.modelId}
@@ -203,14 +203,14 @@ function ModelIdentitySection({
             id="custom-model-id"
             autoComplete="off"
             spellCheck={false}
-            placeholder="e.g. llama-3.3-70b"
+            placeholder={copy.custom.modelIdPlaceholder}
             value={model.id}
             disabled={disabled}
             onChange={(event) => onChange({ ...model, id: event.target.value })}
           />
         </DialogField>
         <DialogField
-          label="Display name"
+          label={copy.custom.displayName}
           tip={tips.modelName}
           htmlFor="custom-model-name"
         >
@@ -291,7 +291,7 @@ function ModelLimitsSection({
   const invalidLimits = hasInvalidTokenLimits(model);
   return (
     <section className={styles.formSection}>
-      <h3 className={styles.sectionSubhead}>Limits and reasoning</h3>
+      <h3 className={styles.sectionSubhead}>{copy.custom.limits}</h3>
       <PresetSelect
         id="custom-model-preset"
         model={model}
@@ -315,7 +315,7 @@ function ModelLimitsSection({
         />
         <TokenLimitField
           id="custom-max-output"
-          label="Max output"
+          label={copy.custom.maxOutputTokens}
           tip={tips.maxOutputTokens}
           value={model.maxOutputTokens}
           invalid={invalidLimits}
@@ -327,8 +327,8 @@ function ModelLimitsSection({
       </div>
       {invalidLimits ? (
         <p id={TOKEN_LIMIT_ERROR_ID} role="alert" className={styles.fieldError}>
-          <CircleAlert aria-hidden="true" style={uiIcon} />
-          Max output must be smaller than the context window.
+          <CircleAlert aria-hidden="true" className={uiIconClass} />
+          {copy.custom.limitsInvalid}
         </p>
       ) : null}
       <EffortChips

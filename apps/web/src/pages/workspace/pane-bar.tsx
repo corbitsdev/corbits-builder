@@ -10,7 +10,8 @@ import { Fragment, useEffect, useRef, type ReactNode, type Ref } from "react";
 import {
   MenuItemLabel,
   MenuPanel,
-  uiIcon,
+  MenuTooltip,
+  uiIconClass,
 } from "../../components/primitives.tsx";
 import { wording } from "../../config.ts";
 import {
@@ -102,7 +103,7 @@ function uprightRowMenuAction(
     ...(action.icon === undefined
       ? {
           text: pressed?.text ?? action.label,
-          icon: <ChevronDown style={uiIcon} aria-hidden="true" />,
+          icon: <ChevronDown className={uiIconClass} aria-hidden="true" />,
         }
       : { icon: action.icon }),
     menu: action.row.map((item) => (
@@ -110,7 +111,7 @@ function uprightRowMenuAction(
         <MenuItemLabel>
           {item.text ?? item.label}
           {item.active ? (
-            <Check style={uiIcon} aria-label={wording.shownMark} />
+            <Check className={uiIconClass} aria-label={wording.shownMark} />
           ) : null}
         </MenuItemLabel>
       </MenuItem>
@@ -160,7 +161,8 @@ function LeafActionButton({
       size={words === null ? "icon" : "sm"}
       className={styles.action}
       aria-label={label}
-      title={label}
+      // A menu's trigger is named by a tooltip that gives way to its menu.
+      title={menu === undefined ? label : undefined}
       disabled={disabled}
       {...(active === undefined ? {} : { "aria-pressed": active })}
       {...(menu === undefined ? { onClick: onSelect } : {})}
@@ -173,10 +175,15 @@ function LeafActionButton({
     </Button>
   );
   if (menu === undefined) return button;
+  const side = upright ? "left" : "top";
   return (
     <Menu>
-      <MenuTrigger asChild>{button}</MenuTrigger>
-      <MenuPanel align="center" side={upright ? "left" : "top"}>
+      <MenuTrigger asChild>
+        <MenuTooltip label={label} side={side}>
+          {button}
+        </MenuTooltip>
+      </MenuTrigger>
+      <MenuPanel align="center" side={side}>
         {menu}
       </MenuPanel>
     </Menu>
@@ -264,7 +271,7 @@ function FloatingHandle() {
       title={wording.paneBar.show}
       onClick={() => writeStoredPreference(FLOATING_KEY, "shown")}
     >
-      <ChevronLeft style={uiIcon} aria-hidden="true" />
+      <ChevronLeft className={uiIconClass} aria-hidden="true" />
     </Button>
   );
 }
@@ -325,7 +332,9 @@ export function PaneBar({
               action={{
                 id: "fold",
                 label: wording.paneBar.hide,
-                icon: <ChevronRight style={uiIcon} aria-hidden="true" />,
+                icon: (
+                  <ChevronRight className={uiIconClass} aria-hidden="true" />
+                ),
                 onSelect: () => {
                   writeStoredPreference(FLOATING_KEY, "hidden");
                   onFold?.();

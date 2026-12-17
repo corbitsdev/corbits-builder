@@ -20,7 +20,11 @@ import {
   QuietState,
 } from "../../../components/primitives.tsx";
 import { ProviderFormBody } from "../providers/provider-form.tsx";
-import { SettingsRow, SettingsRowValue } from "../settings-row.tsx";
+import {
+  SettingsRow,
+  SettingsRowActions,
+  SettingsRowValue,
+} from "../settings-row.tsx";
 import { SettingsGroup, SettingsSectionBody } from "../settings-section.tsx";
 import type {
   EditorTier,
@@ -76,7 +80,7 @@ export function ProfilesView({
       </SettingsGroup>
     );
 
-  const { profiles, notice, onNew, onEdit, onDelete, onUse } = list;
+  const { profiles, notice, busy, onNew, onEdit, onDelete, onUse } = list;
   const viewed =
     profiles.find((profile) => profile.id === viewing) ??
     profiles.find((profile) => profile.active);
@@ -86,7 +90,11 @@ export function ProfilesView({
       <SettingsGroup
         title={copy.section}
         lead={copy.lead}
-        actions={<Button onClick={onNew}>{copy.newProfile}</Button>}
+        actions={
+          <Button variant="outline" size="sm" onClick={onNew}>
+            {copy.newProfile}
+          </Button>
+        }
       >
         <SettingsSectionBody>
           {notice ? <Banner title={notice} /> : null}
@@ -97,22 +105,10 @@ export function ProfilesView({
               hint={profileSubtitle(profile)}
             >
               <SettingsRowValue>
-                {profile.own ? (
-                  <>
-                    <Button variant="ghost" onClick={() => onEdit(profile.id)}>
-                      {copy.edit}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      onClick={() => onDelete(profile.id)}
-                    >
-                      {copy.delete}
-                    </Button>
-                  </>
-                ) : null}
                 {profile.id === viewed?.id ? null : (
                   <Button
                     variant="ghost"
+                    size="sm"
                     onClick={() => setViewing(profile.id)}
                   >
                     {copy.show}
@@ -122,7 +118,26 @@ export function ProfilesView({
                   <QuietState tone="success">{copy.active}</QuietState>
                 ) : null}
                 {!profile.active && profile.runnable ? (
-                  <Button onClick={() => onUse(profile.id)}>{copy.use}</Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => onUse(profile.id)}
+                  >
+                    {copy.use}
+                  </Button>
+                ) : null}
+                {profile.own ? (
+                  <SettingsRowActions
+                    label={copy.options(profile.label)}
+                    editLabel={copy.edit}
+                    dangerLabel={copy.delete}
+                    confirmLabel={copy.confirmDelete}
+                    editable
+                    busy={busy}
+                    onEdit={() => onEdit(profile.id)}
+                    onConfirm={() => onDelete(profile.id)}
+                  />
                 ) : null}
               </SettingsRowValue>
             </SettingsRow>

@@ -19,9 +19,8 @@ const meta = {
     sections: sidebarSections.args,
     onDismiss: fn(),
     feedback: {
-      ...feedback.args,
-      open: false,
-      onOpenChange: fn(),
+      dialog: { ...feedback.args, open: false, onOpenChange: fn() },
+      environment: { copied: false, onCopy: fn() },
     },
   },
   decorators: [
@@ -50,7 +49,7 @@ export const Default: Story = {
         name: wording.feedback.open,
       }),
     );
-    await expect(args.feedback?.onOpenChange).toHaveBeenCalledWith(true);
+    await expect(args.feedback?.dialog.onOpenChange).toHaveBeenCalledWith(true);
   },
 };
 

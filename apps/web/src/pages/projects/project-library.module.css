@@ -29,10 +29,11 @@
   margin-inline-start: auto;
 }
 
-/* One segmented control: a muted track, with the pressed item lifted out of it. The track's
-   corners are one step rounder than an item's less the padding, so the curves are concentric. */
+/* One segmented control: a muted track, with the pressed item lifted out of it. Small buttons a step
+   in from its edge make it as tall as a regular button beside it, and its corners are an item's
+   plus that step, so the curves are concentric. */
 .track {
-  --track-inset: 3px;
+  --track-inset: var(--space-1);
 
   display: inline-flex;
   flex-wrap: wrap;
@@ -44,7 +45,7 @@
 
 .filter,
 .viewButton {
-  height: 30px;
+  height: var(--control-height-sm);
   border: 0;
   border-radius: calc(var(--radius-lg) - var(--track-inset));
   background: transparent;
@@ -55,12 +56,12 @@
 }
 
 .filter {
-  gap: 6px;
+  gap: var(--space-2);
   padding: 0 var(--space-3);
 }
 
 .viewButton {
-  width: 32px;
+  width: var(--control-height-sm);
 }
 
 .filter:hover,
@@ -94,25 +95,19 @@
   color: var(--wb-foreground);
 }
 
-.newProject {
-  height: 36px;
-  border-radius: var(--radius-control);
-}
-
 .note {
   margin: 0;
   color: var(--wb-muted-foreground);
 }
 
-/* An empty stage holds the space the cards would fill, outlined like a place for them, so the page
-   doesn't fall away under the toolbar. */
+/* An empty stage holds the space the cards would fill, a surface step down from the page, so the
+   page doesn't fall away under the toolbar. */
 .emptyPanel {
   display: grid;
   place-items: center;
   min-height: 20rem;
-  border: 1px dashed var(--wb-border-strong);
   border-radius: var(--radius-panel);
-  background: color-mix(in srgb, var(--wb-muted) 30%, transparent);
+  background: var(--surface-half-step);
 }
 
 .emptyActions {
@@ -121,11 +116,6 @@
   justify-content: center;
   gap: var(--space-2);
   margin-top: var(--space-2);
-}
-
-.show {
-  height: 36px;
-  border-radius: var(--radius-control);
 }
 
 .grid {
@@ -148,15 +138,12 @@
   box-shadow:
     0 0 0 0.5px var(--wb-border),
     var(--wb-shadow);
-  transition: box-shadow 150ms var(--wb-ease-out);
+  transition: box-shadow var(--duration-micro) var(--wb-ease-out);
 }
 
 .card:hover,
 .card:focus-within {
-  box-shadow:
-    0 0 0 0.5px var(--wb-border-strong),
-    var(--wb-shadow),
-    0 6px 16px -6px color-mix(in srgb, var(--foreground) 14%, transparent);
+  box-shadow: var(--wb-floating-shadow);
 }
 
 .cardOpen {
@@ -185,7 +172,7 @@
 }
 
 .cardTitle {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .cardMeta {

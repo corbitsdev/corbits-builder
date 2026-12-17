@@ -1,17 +1,26 @@
-/* The one surface: people, then what adds another, parted by hairlines rather than boxed again. */
+/* Each reviewer is a tile of its own in the prompt box's tray, the white what sits in a tray takes,
+   standing the tray's step from the next: no edge round them and no rule between them. */
 .surface {
+  display: flex;
+  flex-direction: column;
+  gap: var(--surface-step);
   margin: 0;
   padding: 0;
-  overflow: clip;
-  border: 1px solid var(--wb-border);
-  border-radius: var(--radius-lg);
-  background: var(--wb-card);
   list-style: none;
 }
 
-.surface > * + *,
-.choices > * + * {
-  border-top: 1px solid var(--wb-divider);
+/* Who could sign off, then the way to add another, a group's gap apart. */
+.pickList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+/* The shared choice rows, a hair apart. */
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--row-gap);
 }
 
 /* A row is the container its choices measure, so they become a list when the row is too narrow
@@ -23,6 +32,8 @@
   gap: var(--space-3);
   min-width: 0;
   padding: var(--space-3) var(--space-4);
+  border-radius: calc(var(--radius-xl) - var(--surface-step));
+  background: var(--surface-overlay);
 }
 
 /* The decision keeps the row's right edge whatever the name, so decisions and actions line up
@@ -69,17 +80,17 @@
   gap: var(--space-1);
 }
 
-/* Quieter than the decision beside them. The element outweighs the library's own size and color. */
+/* Quieter than the decision beside them. The element outweighs the library's own color, and its
+   icon buttons take the small button's square. */
 .rowActions button,
 button.remove {
-  height: 2rem;
-  font-size: var(--font-size-ui);
   color: var(--wb-muted-foreground);
 }
 
 button.download,
 button.remove {
-  width: 2rem;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
 }
 
 button.slides {
@@ -98,7 +109,7 @@ button.slides[aria-pressed="true"] {
 }
 
 .slides svg {
-  transition: rotate 160ms var(--wb-ease-out);
+  transition: rotate var(--duration-micro) var(--wb-ease-out);
 }
 
 .slides[aria-expanded="true"] svg {
@@ -115,7 +126,7 @@ button.slides[aria-pressed="true"] {
   border: 1px solid var(--wb-border);
   border-radius: var(--radius-md);
   background: var(--wb-canvas);
-  animation: reveal 180ms var(--wb-ease-out);
+  animation: reveal var(--duration-standard) var(--wb-ease-out);
 }
 
 .deck > a {
@@ -131,7 +142,7 @@ button.slides[aria-pressed="true"] {
 }
 
 .reviewer > [data-slot="change-note"] {
-  animation: reveal 180ms var(--wb-ease-out);
+  animation: reveal var(--duration-standard) var(--wb-ease-out);
 }
 
 @keyframes reveal {
@@ -157,55 +168,15 @@ button.slides[aria-pressed="true"] {
   color: var(--wb-muted-foreground);
 }
 
-.choice {
-  display: flex;
-  align-items: center;
-  transition: background-color 120ms ease;
-}
-
-.choice:has(input:checked) {
-  background: color-mix(in oklab, var(--wb-action) 6%, var(--wb-card));
-}
-
-/* The whole row picks. */
-.pick {
-  flex: 1;
-  min-width: 0;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  overflow-wrap: anywhere;
-}
-
-/* The library fills an empty box with the muted card, which reads as disabled on this surface. */
-.pick input:not(:checked) {
-  background: var(--wb-background);
-}
-
-.pick > span > span + span {
-  font-size: var(--font-size-ui);
-  line-height: var(--line-height-ui);
-}
-
+/* Clear of the row's end, as far in as its mark is from the start. */
 button.remove {
-  margin-inline-end: var(--space-3);
-}
-
-@media (hover: hover) {
-  .choice:hover:not(:has(input:checked)) {
-    background: color-mix(in oklab, var(--wb-foreground) 3%, var(--wb-card));
-  }
-}
-
-.choice:has(.pick:active) {
-  background: color-mix(in oklab, var(--wb-foreground) 6%, var(--wb-card));
-  transition: none;
+  margin-inline-end: var(--space-1);
 }
 
 .addForm {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  padding: var(--space-4);
 }
 
 .addHeading {
@@ -216,7 +187,7 @@ button.remove {
   color: var(--wb-foreground);
 }
 
-/* The button stands on the line of the field beside it. */
+/* The button stands centred on the line of the field beside it. */
 .addFields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -239,12 +210,10 @@ button.remove {
 
 .addFields > button {
   justify-self: start;
-  height: 2.25rem;
+  margin-block-end: calc((2.25rem - var(--control-height-sm)) / 2);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .choice,
-  .pick :is(input, svg),
   .slides svg {
     transition: none;
   }

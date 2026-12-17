@@ -138,7 +138,9 @@ test("a screen's comments show as the comments chip", () => {
     ...NO_DRAFTS,
     ports: portsWith({ count: 2, disabled: false, onShow: ignore, onRemove }),
   });
-  expect(renderToStaticMarkup(chip?.view)).toContain("2 comments");
+  expect(renderToStaticMarkup(chip?.view)).toContain(
+    wording.promptBox.comments(2),
+  );
   chip?.onRemove?.();
   expect(onRemove).toHaveBeenCalledTimes(1);
 });
@@ -155,7 +157,9 @@ test("a document's comment drafts take the chip over a screen's comments", () =>
     }),
   });
   expect(tokens).toHaveLength(1);
-  expect(renderToStaticMarkup(tokens[0]?.view)).toContain("1 comment");
+  expect(renderToStaticMarkup(tokens[0]?.view)).toContain(
+    wording.promptBox.comments(1),
+  );
 });
 
 test("a screen's comments cannot be removed while the box is busy", () => {

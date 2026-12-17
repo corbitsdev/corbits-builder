@@ -1,0 +1,12 @@
+/* The title of a card in the prompt box, whichever card it is: a question, a document waiting on
+   approval, a screen's ask, or a card folded to its title over a page. One size and weight for them
+   all, a step above the grey eyebrow some carry; each card sets only where its title sits. */
+.cardTitle {
+  margin: 0;
+  color: var(--wb-foreground);
+  font-size: var(--font-size-content);
+  font-weight: 500;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}

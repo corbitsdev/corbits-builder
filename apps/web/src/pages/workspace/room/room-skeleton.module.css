@@ -33,7 +33,7 @@
   padding: calc(2.75rem + var(--space-5)) var(--space-4) 0;
   overflow: hidden;
   opacity: 0;
-  animation: arrive 240ms var(--ease-out) 200ms forwards;
+  animation: arrive var(--duration-standard) var(--ease-out) 200ms forwards;
 }
 
 /* A project just started shows the person's words at once, with no wait before them. */
@@ -106,7 +106,7 @@
   padding: var(--space-2) var(--space-3);
   list-style: none;
   opacity: 0;
-  animation: arrive 240ms var(--ease-out) 200ms forwards;
+  animation: arrive var(--duration-standard) var(--ease-out) 200ms forwards;
 }
 
 .step {
@@ -184,9 +184,10 @@
   padding: var(--space-4);
 }
 
-/* From the new project page into the room: the prompt box glides from the middle of the page to
-   its place at the foot, the sidebar comes in from the side, and the rest crossfades. The box is
-   named on both pages, so the browser carries it across. */
+/* From the new project page into the room: the prompt box travels from the middle of the page to
+   its place at the foot, the sidebar slides in from the side so the person sees where the project
+   now lives, and the rest crossfades. The box is named on both pages, so the browser carries it
+   across. */
 .foot [data-slot="composer-box"] {
   view-transition-name: prompt-box;
 }
@@ -195,18 +196,8 @@
   view-transition-name: room-sidebar;
 }
 
-::view-transition-group(prompt-box) {
-  animation-duration: 480ms;
-  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-}
-
 ::view-transition-new(room-sidebar) {
-  animation: sidebar-in 420ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation-duration: 260ms;
+  animation: sidebar-in var(--duration-large) var(--wb-ease-out);
 }
 
 @keyframes sidebar-in {
@@ -214,4 +205,14 @@
     opacity: 0;
     translate: -24px 0;
   }
+}
+
+::view-transition-group(prompt-box) {
+  animation-duration: var(--duration-large);
+  animation-timing-function: var(--wb-ease-in-out);
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--duration-standard);
 }

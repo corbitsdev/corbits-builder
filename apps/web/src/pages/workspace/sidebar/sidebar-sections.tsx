@@ -13,8 +13,6 @@ const ICONS = {
   "book-open": BookOpen,
 } satisfies Record<string, LucideIcon>;
 
-export type SidebarStatusTone = StatusTone;
-
 export type SidebarSection = {
   id: string;
   label: string;
@@ -27,7 +25,7 @@ export type SidebarSection = {
     | { status: SurfaceStatusIcon | undefined }
     | undefined;
   /** Status dot tone for live surfaces. */
-  status?: SidebarStatusTone | undefined;
+  status?: StatusTone | undefined;
   /** What a screen reader hears for the row, when its label alone does not say what it opens. */
   ariaLabel?: string | undefined;
   /** Live surfaces group under the Live card; others render as standalone rows. */

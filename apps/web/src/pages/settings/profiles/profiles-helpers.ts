@@ -90,6 +90,8 @@ export type ProfilesViewProps = {
     profiles: readonly ProfileRow[];
     /** Why no profile is active, when the person has to pick one. */
     notice: string | null;
+    /** A change of profile is on its way to the server; the row actions wait. */
+    busy: boolean;
     onNew: () => void;
     onEdit: (profileId: string) => void;
     onDelete: (profileId: string) => void;

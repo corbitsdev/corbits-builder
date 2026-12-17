@@ -11,7 +11,7 @@ export function ProviderFormBody({
   children: ReactNode;
 }) {
   return (
-    <DialogBody className={styles.form} data-rows={rows ? "" : undefined}>
+    <DialogBody className={rows ? styles.rows : undefined}>
       {children}
     </DialogBody>
   );

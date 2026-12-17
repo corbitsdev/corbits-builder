@@ -32,9 +32,9 @@
   color: var(--wb-destructive);
 }
 
+/* A banner stands a surface step off whatever it sits on, edged by that step rather than a line. */
 .banner {
-  border: 1px solid var(--wb-border-strong);
-  background: var(--wb-card);
+  background: var(--surface-fill);
   padding: var(--space-3) var(--space-4);
   display: grid;
   gap: var(--space-1);
@@ -44,8 +44,7 @@
 /* Severity reads from the words and the state label, on a soft tint of its color rather than a
    colored edge. */
 .banner[data-tone="okay"] {
-  border-color: color-mix(in oklab, var(--wb-okay) 25%, var(--wb-border));
-  background: color-mix(in oklab, var(--wb-okay) 8%, var(--wb-card));
+  background: color-mix(in oklab, var(--wb-okay) 8%, var(--surface-fill));
 }
 
 .banner p {
@@ -60,6 +59,12 @@
 
 .banner:has(> .bannerIcon) > :not(.bannerIcon) {
   grid-column: 2;
+}
+
+.uiIcon,
+.bannerIcon {
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
 }
 
 .bannerIcon {
@@ -132,7 +137,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  min-height: 28px;
+  min-height: var(--control-height-sm);
 }
 
 .danger {
@@ -168,6 +173,34 @@
   line-height: 1;
 }
 
+/* Every entry screen's title, Home's and sign-in's alike: large and light, its lead in the
+   supporting color under it. */
+.entryHeading {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.entryHeading[data-centered] {
+  text-align: center;
+}
+
+.entryHeading h1 {
+  margin: 0;
+  font-size: clamp(1.75rem, 1.2rem + 2vw, 2.5rem);
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+.entryHeading p {
+  margin: 0;
+  color: var(--wb-muted-foreground);
+  font-size: var(--font-size-content);
+  text-wrap: balance;
+}
+
 .menuItemLabel {
   display: flex;
   flex: 1;
@@ -176,31 +209,33 @@
   gap: var(--space-3);
 }
 
-/* The one look for every select and menu trigger: borderless quiet text
-   that underlines on hover. */
+/* The one look for every select and menu trigger among words: borderless quiet text, at least as
+   tall as the smallest control, that takes the calm highlight under the pointer as a menu's row
+   does. */
 .quietControl {
   width: auto;
   height: auto;
-  padding: 2px 4px;
+  min-height: 24px;
+  padding: 0 var(--space-2);
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: transparent;
   box-shadow: none;
   color: var(--wb-muted-foreground);
   font: inherit;
   font-size: var(--font-size-ui);
-  text-underline-offset: 3px;
+  transition: background-color var(--duration-micro) var(--wb-ease-out);
 }
 
 /* A quiet select is as wide as its chosen value, not its longest option, so the chevron always sits
-   one even gap after the words: the select's own 4px inset, then the chevron, then the inset again. */
+   one even gap after the words: a step, then the chevron, then the step again to the edge. */
 select.quietControl {
   field-sizing: content;
-  padding-right: calc(4px + var(--icon-size-ui) + 4px);
+  padding-right: calc(var(--space-1) + var(--icon-size-ui) + var(--space-1));
 }
 
 .quietControl + svg {
-  right: 4px;
+  right: var(--space-1);
   width: var(--icon-size-ui);
   height: var(--icon-size-ui);
 }
@@ -213,57 +248,13 @@ button.quietControl {
 }
 
 .quietControl:hover:not(:disabled) {
+  background: var(--surface-highlight);
   color: var(--wb-foreground);
-  text-decoration: underline;
 }
 
 .quietControl:focus-visible {
   outline: 2px solid var(--wb-ring);
   outline-offset: 2px;
-}
-
-/* Menus read as the system's: a raised sheet of the overlay surface with the lift's shadow and a
-   hairline, tight rows at the interface's size, and a soft fill for the row under the pointer. All
-   spacing inside is one step: the sheet's padding, the room around a separator, and half an item's
-   side padding, with each item's corner concentric to the sheet's. */
-.menuPanel {
-  --menu-step: 4px;
-  --menu-radius: 10px;
-  min-width: 12rem;
-  padding: var(--menu-step);
-  border: 0;
-  border-radius: var(--menu-radius);
-  background: var(--surface-overlay);
-  box-shadow:
-    0 0 0 0.5px var(--wb-border-strong),
-    var(--wb-raised-shadow);
-}
-
-.menuPanel :is([role="menuitem"], [data-slot="menu-label"]) {
-  padding: var(--menu-step) calc(2 * var(--menu-step));
-}
-
-.menuPanel [role="menuitem"] {
-  border-radius: calc(var(--menu-radius) - var(--menu-step));
-  font-size: var(--font-size-ui);
-  line-height: var(--line-height-ui);
-  transition: none;
-}
-
-/* The highlight already marks the item the keys move; a ring around it too is noise. */
-.menuPanel [role="menuitem"]:focus-visible {
-  outline: none;
-}
-
-/* The row under the pointer takes the calm highlight, one step off the sheet. */
-.menuPanel [role="menuitem"][data-highlighted] {
-  background: var(--surface-highlight);
-}
-
-/* Separators run the sheet's full width, through its padding. */
-.menuPanel [role="separator"] {
-  margin: var(--menu-step) calc(-1 * var(--menu-step));
-  background: var(--wb-divider);
 }
 
 /* ShimmerText draws its sweep from these two variables and, without motion, shows the first. */

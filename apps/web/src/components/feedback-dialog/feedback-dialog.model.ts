@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCopy } from "@corbits/react-ui";
 import { useState } from "react";
+import { mayChangeWorkspace } from "../../api/auth.ts";
 import { downloadDebugBundle, readDiagnostics } from "../../api/diagnostics.ts";
 import {
   diagnosticLog,
@@ -16,7 +17,7 @@ import {
 import { downloadBlob } from "../../lib/download.ts";
 import { ProductApiError } from "../../api/transport.ts";
 import { keys } from "../../queries/keys.ts";
-import type { FeedbackDialogViewProps } from "./feedback-dialog.types.ts";
+import type { Feedback } from "./feedback-dialog.types.ts";
 
 function failed(cause: unknown): ServerRead {
   return {
@@ -42,7 +43,7 @@ type Opening = {
  * for the workspace or, given a project, for that project and its runs, which its debug bundle
  * adds every run's log and the project's export to.
  */
-export function useFeedbackDialog(projectId?: string): FeedbackDialogViewProps {
+export function useFeedbackDialog(projectId?: string): Feedback {
   const [opening, setOpening] = useState<Opening | null>(null);
   const [open, setOpen] = useState(false);
   const [expected, setExpected] = useState("");
@@ -74,6 +75,14 @@ export function useFeedbackDialog(projectId?: string): FeedbackDialogViewProps {
   };
   // Built only while the form is open: the sidebars that hold it render far more often.
   const summary = open ? buildDiagnosticSummary(input) : "";
+  const change = useQuery({
+    queryKey: keys.workspaceChange,
+    queryFn: ({ signal }) => mayChangeWorkspace(signal),
+    enabled: open,
+    staleTime: 60_000,
+    retry: false,
+    meta: { persist: false },
+  });
   const bundle = useMutation({
     // What the interface saw, which the server cannot know itself.
     mutationFn: () =>
@@ -98,44 +107,49 @@ export function useFeedbackDialog(projectId?: string): FeedbackDialogViewProps {
   };
 
   return {
-    open,
-    onOpenChange,
-    openedAt,
-    expected,
-    happened,
-    onExpectedChange: setExpected,
-    onHappenedChange: setHappened,
-    summary,
-    server: server.state,
-    recentErrors: open ? recentErrorCount(input) : 0,
-    copied,
-    copyFailed,
-    onCopy: () => {
-      void (async () => {
-        setCopyFailed(!(await copy(summary)));
-      })();
+    dialog: {
+      open,
+      onOpenChange,
+      openedAt,
+      expected,
+      happened,
+      onExpectedChange: setExpected,
+      onHappenedChange: setHappened,
+      summary,
+      server: server.state,
+      recentErrors: open ? recentErrorCount(input) : 0,
+      copied,
+      copyFailed,
+      onCopy: () => {
+        void (async () => {
+          setCopyFailed(!(await copy(summary)));
+        })();
+      },
+      bundling: bundle.isPending,
+      bundleFailed: bundle.isError,
+      bundleDenied: change.data === false,
+      onDownload: () => bundle.mutate(),
     },
-    bundling: bundle.isPending,
-    bundleFailed: bundle.isError,
-    onDownload: () => bundle.mutate(),
-    environmentCopied: environment.copied,
-    // Read afresh on each click, and copied even when the server cannot be read: what the window
-    // knows is still worth pasting.
-    onCopyEnvironment: () => {
-      void (async () => {
-        const server = await readDiagnostics(projectId).then(
-          (diagnostics): ServerRead => ({ state: "read", diagnostics }),
-          failed,
-        );
-        await environment.copy(
-          buildDiagnosticSummary({
-            client: clientDetails(),
-            server,
-            log: diagnosticLog.snapshot(),
-            ...(projectId === undefined ? {} : { projectId }),
-          }),
-        );
-      })();
+    environment: {
+      copied: environment.copied,
+      // Read afresh on each click, and copied even when the server cannot be read: what the window
+      // knows is still worth pasting.
+      onCopy: () => {
+        void (async () => {
+          const server = await readDiagnostics(projectId).then(
+            (diagnostics): ServerRead => ({ state: "read", diagnostics }),
+            failed,
+          );
+          await environment.copy(
+            buildDiagnosticSummary({
+              client: clientDetails(),
+              server,
+              log: diagnosticLog.snapshot(),
+              ...(projectId === undefined ? {} : { projectId }),
+            }),
+          );
+        })();
+      },
     },
   };
 }

@@ -1,3 +1,4 @@
+import { clsx } from "clsx";
 import type { ReactNode } from "react";
 import {
   Dialog,
@@ -13,10 +14,11 @@ import {
   Button,
   QuietState,
   type Tone,
-  uiIcon,
+  uiIconClass,
 } from "../../../components/primitives.tsx";
-import { ProviderLogo } from "./provider-logos.tsx";
+import { ProviderMark } from "./provider-logos.tsx";
 import { SettingsPage } from "../settings-section.tsx";
+import table from "../settings-table.module.css";
 import { RoutingMapView } from "./routing-map.view.tsx";
 import type {
   ProviderItem,
@@ -53,12 +55,12 @@ function ConnectedProviderRow({
       ? isSigningIn
         ? copy.waiting
         : copy.signInAgain
-      : "Update key";
+      : copy.updateKey;
 
   return (
     <button
       type="button"
-      className={styles.providerRow}
+      className={clsx(table.listRow, styles.providerRow)}
       data-slot="connected-provider-row"
       data-status={provider.status}
       disabled={provider.kind === "login" && signingIn !== null}
@@ -69,9 +71,7 @@ function ConnectedProviderRow({
       }
     >
       <span className={styles.providerMain}>
-        <span className={styles.rowLogo} aria-hidden="true">
-          <ProviderLogo providerId={provider.id} />
-        </span>
+        <ProviderMark providerId={provider.id} />
         <span className={styles.rowText}>
           <span className={styles.rowName}>{provider.label}</span>
           {provider.source ? (
@@ -86,11 +86,7 @@ function ConnectedProviderRow({
       </span>
       <span className={styles.rowTrailing}>
         <span className={styles.rowAction}>{actionLabel}</span>
-        <ChevronRight
-          aria-hidden="true"
-          style={uiIcon}
-          className={styles.rowChevron}
-        />
+        <ChevronRight aria-hidden="true" className={styles.rowChevron} />
       </span>
     </button>
   );
@@ -119,16 +115,10 @@ function QuickConnectCard({
     >
       <span className={styles.quickHead}>
         <span className={styles.quickIdentity}>
-          <span className={styles.rowLogo} aria-hidden="true">
-            <ProviderLogo providerId={id} />
-          </span>
+          <ProviderMark providerId={id} />
           <span className={styles.quickTitle}>{label}</span>
         </span>
-        <ChevronRight
-          aria-hidden="true"
-          style={uiIcon}
-          className={styles.rowChevron}
-        />
+        <ChevronRight aria-hidden="true" className={styles.rowChevron} />
       </span>
       <span className={styles.quickHint}>{hint}</span>
     </button>
@@ -177,9 +167,6 @@ function QuickConnectEmptyState({
           </div>
         </div>
       ) : null}
-      {loginProviders.length > 0 && showApiKeyGroup ? (
-        <hr className={styles.divider} />
-      ) : null}
       {showApiKeyGroup ? (
         <div className={styles.emptyGroup}>
           <p className={styles.emptyGroupLabel}>{copy.apiKeyGroup}</p>
@@ -223,7 +210,7 @@ function RoutingDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={styles.routingDialog}>
+      <DialogContent data-width="wider">
         <DialogHeader>
           <DialogTitle>{copy.configuration}</DialogTitle>
         </DialogHeader>
@@ -270,7 +257,7 @@ export function ProvidersSectionView({
             {copy.configuration}
           </Button>
           <Button variant="outline" size="sm" onClick={onAddProvider}>
-            <Plus aria-hidden="true" style={uiIcon} />
+            <Plus aria-hidden="true" className={uiIconClass} />
             {copy.add}
           </Button>
         </>
@@ -280,7 +267,7 @@ export function ProvidersSectionView({
         {fault === null ? null : <Banner tone="error" title={fault} />}
 
         {hasConnected ? (
-          <div className={styles.providerList} data-slot="connected-providers">
+          <div className={table.tableWrap} data-slot="connected-providers">
             {connectedProviders.map((provider) => (
               <ConnectedProviderRow
                 key={provider.id}
@@ -291,7 +278,10 @@ export function ProvidersSectionView({
               />
             ))}
             {customEndpoints.map((entry) => (
-              <div key={entry.id} className={styles.customRowWrap}>
+              <div
+                key={entry.id}
+                className={clsx(table.listRow, styles.customRowWrap)}
+              >
                 {entry.endpoint}
               </div>
             ))}

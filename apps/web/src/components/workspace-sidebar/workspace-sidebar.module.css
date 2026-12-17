@@ -18,14 +18,8 @@
   line-height: var(--line-height-ui);
 }
 
-.row:hover,
-.row[aria-current] {
+.row:hover {
   color: var(--wb-foreground);
-}
-
-/* The page on screen is marked as the project sidebar marks the app on the page: in full, no fill. */
-.row[aria-current] {
-  font-weight: 500;
 }
 
 .row > svg {
@@ -51,23 +45,25 @@
   line-height: var(--line-height-ui);
 }
 
-/* A recent project: its name alone, at the rows' height, cut short rather than wrapped. */
+/* A recent project: its name alone, at the rows' height, fading out rather than wrapped. */
 .project {
-  display: block;
+  display: flex;
+  align-items: center;
   width: 100%;
-  height: 2rem;
+  height: var(--sidebar-row-height);
   padding: 0 var(--space-2);
-  overflow: hidden;
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--wb-muted-foreground);
   font: inherit;
   font-size: var(--font-size-ui);
-  line-height: 2rem;
+  line-height: var(--line-height-ui);
   text-align: start;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.projectName {
+  min-width: 0;
 }
 
 .project:hover {

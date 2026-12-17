@@ -52,7 +52,7 @@ export function SettingsGroup({
     <section className={styles.group} data-slot="settings-group">
       <header className={styles.groupHead}>
         <h3>{title}</h3>
-        {tag === undefined ? null : <Badge tone="accent">{tag}</Badge>}
+        {tag === undefined ? null : <Badge tone="neutral">{tag}</Badge>}
         {lead === undefined ? null : <p>{lead}</p>}
         {actions === undefined ? null : (
           <div className={styles.groupActions}>{actions}</div>
@@ -69,14 +69,5 @@ export function SettingsSectionBody({ children }: { children: ReactNode }) {
     <div className={styles.body} data-slot="settings-section-body">
       {children}
     </div>
-  );
-}
-
-/** A heading for a group of rows inside a section. */
-export function SettingsSubhead({ children }: { children: ReactNode }) {
-  return (
-    <h4 className={styles.subhead} data-slot="settings-subhead">
-      {children}
-    </h4>
   );
 }

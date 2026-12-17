@@ -10,7 +10,7 @@ import {
 } from "@corbits/react-ui";
 import { wording } from "../../config.ts";
 import styles from "./composer.module.css";
-import { uiIcon } from "../primitives.tsx";
+import { uiIconClass } from "../primitives.tsx";
 import { FileIcon, fileKind } from "../file-icon.tsx";
 
 export function ComposerAttachmentStrip({
@@ -60,7 +60,11 @@ function FileFace({ item }: { item: AttachmentItem }) {
   return (
     <>
       <span className={styles.attachmentIcon} aria-hidden="true">
-        <FileIcon name={item.name} mediaType={item.mediaType} style={uiIcon} />
+        <FileIcon
+          name={item.name}
+          mediaType={item.mediaType}
+          className={uiIconClass}
+        />
       </span>
       <span className={styles.attachmentText}>
         <span className={styles.attachmentName}>{item.name}</span>
@@ -98,7 +102,7 @@ export function ComposerAttachButton({
         title={wording.attach.add}
         onClick={() => fileInputRef.current?.click()}
       >
-        <Plus style={uiIcon} aria-hidden="true" />
+        <Plus className={uiIconClass} aria-hidden="true" />
       </PromptInputButton>
     </>
   );

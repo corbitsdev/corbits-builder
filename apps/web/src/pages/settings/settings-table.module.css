@@ -1,0 +1,119 @@
+/* A Settings tab's table: a quiet header over rows ruled apart, each row's name in the interface's
+   regular weight over a grey description, as a settings row's name reads. */
+.tableWrap {
+  container-type: inline-size;
+  border: 1px solid var(--wb-border);
+  border-radius: var(--radius-panel);
+  background: var(--wb-card);
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-ui);
+}
+
+.table thead th {
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--wb-divider);
+  background: var(--wb-canvas);
+  color: var(--wb-muted-foreground);
+  font-size: var(--font-size-ui);
+  font-weight: 500;
+  line-height: 16px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+/* A column's header and its cells share one alignment. */
+.table :is(th, td).alignEnd {
+  text-align: right;
+}
+
+.table :is(th, td).alignCenter {
+  text-align: center;
+}
+
+.tableRow,
+.listRow {
+  border-bottom: 1px solid var(--wb-divider);
+  transition: background-color var(--duration-micro) var(--wb-ease-out);
+}
+
+.tableRow:last-child,
+.listRow:last-child {
+  border-bottom: 0;
+}
+
+/* A row under the pointer takes the calm highlight, a step off the table's ground. */
+.tableRow:hover,
+button.listRow:hover:not(:disabled) {
+  background: var(--surface-highlight);
+}
+
+/* The same frame and rules for rows that are not a table's own, such as a list of buttons: a row
+   carries its own layout and inset, and a button row highlights as a table's does. */
+button.listRow {
+  width: 100%;
+  border-top: 0;
+  border-inline: 0;
+  background: transparent;
+  color: var(--wb-foreground);
+  font: inherit;
+  text-align: left;
+}
+
+button.listRow:focus-visible {
+  outline: 2px solid var(--wb-ring);
+  outline-offset: -2px;
+}
+
+.tableRow td {
+  padding: var(--space-3) var(--space-4);
+  vertical-align: middle;
+}
+
+.name {
+  display: block;
+  font-size: var(--font-size-ui);
+  font-weight: 400;
+  line-height: 20px;
+  color: var(--wb-foreground);
+}
+
+.description {
+  margin: 2px 0 0;
+  font-size: var(--font-size-ui);
+  line-height: 1.4;
+  color: var(--wb-muted-foreground);
+}
+
+/* Too narrow for columns: the header goes and each row stacks into a block of its cells. */
+@media (max-width: 640px) {
+  .tableWrap {
+    overflow-x: visible;
+  }
+
+  .table thead {
+    display: none;
+  }
+
+  .table,
+  .table tbody {
+    display: block;
+  }
+
+  .tableRow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .tableRow td {
+    display: block;
+    padding: 0;
+  }
+}

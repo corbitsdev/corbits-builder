@@ -1,7 +1,7 @@
 .face {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-2);
   padding: var(--space-2) var(--space-2) var(--space-3);
 }
 
@@ -9,16 +9,15 @@
   display: block;
   width: 100%;
   overflow: hidden;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   /* An iframe takes the clicks on its live sample, so the card would never be picked. */
   pointer-events: none;
 }
 
 .name {
   padding-inline: var(--space-1);
-  font-size: 0.875rem;
-  font-weight: 400;
-  line-height: 1.3;
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
   color: var(--wb-foreground);
   white-space: nowrap;
   overflow: hidden;

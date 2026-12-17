@@ -261,20 +261,19 @@ export const CommentsWithLongText: Story = {
     const chip = within(editor!).getByRole("button", {
       name: wording.promptBox.showComments(3),
     });
-    const words = editor!.querySelector('[data-lexical-text="true"]');
-    await expect(words?.textContent).toBe(manyLines.split("\n")[0]);
+    const words = within(editor!).getByText(manyLines.split("\n")[0]!);
     // The words start on the chip's line, and the next line goes back under it.
     const chipBox = chip.getBoundingClientRect();
-    const lineBoxes = Array.from(words!.getClientRects());
+    const lineBoxes = Array.from(words.getClientRects());
     const first = lineBoxes[0]!;
     const next = lineBoxes.find((box) => box.top > first.bottom - 1);
     await expect(first.left).toBeGreaterThan(chipBox.right);
     await expect(Math.abs(first.top - chipBox.top)).toBeLessThan(4);
     await expect(next?.left).toBeLessThanOrEqual(chipBox.left + 1);
     // Backspace at the start of the words takes the chip away, as its own remove button does.
-    await userEvent.click(words!);
+    await userEvent.click(words);
     const range = document.createRange();
-    range.setStart(words!.firstChild!, 0);
+    range.setStart(words.firstChild!, 0);
     range.collapse(true);
     document.getSelection()?.removeAllRanges();
     document.getSelection()?.addRange(range);

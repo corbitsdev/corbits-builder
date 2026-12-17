@@ -141,7 +141,6 @@ export const coreWording = {
     frameTitle: "The running preview",
     loading: "Loading preview…",
     readFailed: "Could not load the preview. Try again.",
-    notBuiltTitle: "Anything that runs appears here",
     notBuilt:
       "Your app preview will appear here as soon as the first build is ready.",
     phase: {
@@ -156,7 +155,6 @@ export const coreWording = {
       "Your app could not start right now. Check the output below, ask in chat to fix it, or report this issue.",
     restarts: "It starts again when its files next change.",
     lastOutput: "Its last output",
-    unavailableTitle: "No preview here",
     unavailable: "Preview of your app is not available right now.",
     openInNewTab: "Open in a new tab",
     download: "Download the code",
@@ -195,9 +193,9 @@ export const coreWording = {
   /** The pane beside the conversation where documents open. */
   documentPane: {
     label: "Documents",
-    emptyTitle: "What you make appears here",
-    emptyLead:
-      "Chat on the left to get started. Your documents, designs, and previews will appear here as they are ready.",
+    /** The pane before anything is filed in it. */
+    empty:
+      "Your documents, designs and previews appear here as they are ready.",
     /** Before a document is there to read. */
     nothing: "Nothing to read yet.",
     reading: "Reading the document…",
@@ -430,7 +428,6 @@ export const coreWording = {
   feedback: {
     open: "Share technical feedback",
     button: "Feedback",
-    title: "Share technical feedback",
     lead: "Download a bundle that helps the Corbits team investigate an issue.",
     expected: "What was the desired outcome?",
     expectedPlaceholder:
@@ -454,8 +451,10 @@ export const coreWording = {
     copyFailed: "Could not copy. Select the details above and copy them.",
     copyEnvironment: "Copy the environment details",
     copyVersion: "Copy the version",
+    version: (version: string) => `Builder v${version}`,
     bundle: "Download debug bundle",
     bundleNote: "Secret values are removed from the bundle.",
     bundleFailed: "The debug bundle could not be made.",
+    bundleDenied: "Only workspace owners and admins can download the bundle.",
   },
 } as const;

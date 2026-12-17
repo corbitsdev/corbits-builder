@@ -23,13 +23,16 @@
 }
 
 /* The surfaces, as steps of the palette: the page, the tint the sidebar's cards sit in, a card, a
-   menu or dialog lifted over the page, and the fill of a tag or a bubble. Light lifts toward white,
-   so a lifted surface is the page itself; dark lifts toward the words, a step at a time. Every page
-   stands on the shell's page as a surface of its own, and a project's sidebar as another beside
-   it: the white in light, and in dark a half step up, below the cards, menus and prompt box. */
+   menu or dialog lifted over the page, and the fill of a tag or a bubble. Light lifts toward white;
+   dark lifts toward the words, a step at a time. Every page stands on the shell's page as a surface
+   of its own, and a project's sidebar as another beside it: the white in light, and in dark a half
+   step up, below the cards, menus and prompt box. A shell of pure white reads as a bare web page,
+   so in light the page sits two steps down, in a browser and the desktop app alike: room for the
+   side surface halfway to the work's white, a whole step from each, and for the sidebar's cards to
+   be the white lifted off it. */
 :root {
-  --surface-page: var(--neutral-0);
-  --surface-tint: var(--neutral-50);
+  --surface-page: var(--neutral-100);
+  --surface-tint: var(--neutral-0);
   --surface-card: var(--neutral-100);
   --surface-overlay: var(--neutral-0);
   --surface-fill: var(--neutral-150);
@@ -64,8 +67,8 @@
   /* A hair between highlightable rows, so a hovered row and the current one beside it read as two
      highlights, not one block. */
   --row-gap: 2px;
-  /* A surface's hairline is an outline drawn just inside its edge: a shadow outside it was clipped
-     where the surface meets the header. */
+  /* A surface's hairline, drawn inside its edge: a shadow outside it was clipped where the surface
+     meets the header. */
   --surface-edge: var(--wb-border-strong);
   /* A surface's feet face the window's corners, so in the app they round to the window's radius
      less the step, concentric with it; the app's preload sets --window-radius. */
@@ -74,19 +77,9 @@
     var(--surface-foot-radius) var(--surface-foot-radius);
 }
 
-/* A desktop window that is pure white reads as a web page, so in the app the light page sits two
-   steps down: room for the side surface halfway to the work's white, a whole step from each. The
-   sidebar's cards, which tint off the page in a browser, are the white lifted off it. Dark keeps
-   its steps. */
-:root[data-title-bar="hidden-inset"]:not(.dark) {
-  --surface-page: var(--neutral-100);
-  --surface-tint: var(--neutral-0);
-}
-
 /* The header stands on that page, which is the card surface's own step, so its tabs and buttons
-   darken a step and a half, between the fill and the next neutral, to stand clear of the darker
-   window. */
-:root[data-title-bar="hidden-inset"]:not(.dark) [data-slot="shell-header"] {
+   darken a step and a half, between the fill and the next neutral, to stand clear of it. */
+:root:not(.dark) [data-slot="shell-header"] {
   --surface-highlight: color-mix(
     in oklch,
     var(--surface-fill),
@@ -96,7 +89,7 @@
 
 :root.dark {
   --surface-page: var(--neutral-900);
-  /* Halfway between the page and a card, as the light tint is. */
+  /* Halfway between the page and a card: the sidebar's cards, lifted off it. */
   --surface-tint: color-mix(in oklch, var(--neutral-900), var(--neutral-850));
   --surface-card: var(--neutral-850);
   --surface-overlay: color-mix(
@@ -130,9 +123,12 @@
      the prompt box or the chat's header: eased, so text thins out gradually rather than on an
      even ramp that reads as an edge, and at its fullest still short of solid, so a little of what
      is behind shows. */
-  --wb-fade-low: 30%;
-  --wb-fade-mid: 66%;
   --wb-fade-full: 88%;
+  /* The one ramp every fade runs, from its fullest to nothing, as a mask's stops: a fade paints its
+     ground and masks it with these along the way it fades, so the ramp holds whatever the ground. */
+  --wb-fade-ramp:
+    rgb(0 0 0 / var(--wb-fade-full)), rgb(0 0 0 / 66%) 35%,
+    rgb(0 0 0 / 30%) 70%, transparent;
   --wb-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 6%, transparent);
   /* What lifts off the page while the person is in it: wide and soft, so it reads as height
      rather than as an edge; dark mode below. */
@@ -146,6 +142,10 @@
     0 -2px 6px color-mix(in srgb, var(--foreground) 4%, transparent),
     0 -10px 28px -8px color-mix(in srgb, var(--foreground) 8%, transparent),
     0 -28px 64px -20px color-mix(in srgb, var(--foreground) 12%, transparent);
+  /* What floats free over everything else, such as a dialog, a menu, a card in hand or the chip to
+     the newest line: the raised lift, edged with a hairline just outside it. */
+  --wb-floating-shadow:
+    0 0 0 0.5px var(--wb-border-strong), var(--wb-raised-shadow);
   /* What floats over the room, edged in a Bedrock Charcoal hairline; dark mode below. */
   --wb-pane-shadow:
     0 0 0 1px color-mix(in srgb, #5c5555 10%, transparent),
@@ -156,11 +156,6 @@
   scrollbar-color: var(--wb-scrollbar) transparent;
   --wb-muted: var(--muted);
   --wb-muted-foreground: var(--muted-foreground);
-  /* The bubble the person's turns are drawn in. Notices, reports and settled answers share it, so
-     the thread reads at one shape. */
-  --wb-bubble-padding: var(--space-2) var(--space-3);
-  --wb-bubble-radius: 8px;
-  --wb-bubble-fill: var(--muted);
   --wb-border: var(--border);
   --wb-border-strong: var(--border-strong);
   /* A rule between rows inside a surface, quieter than the surface's own edge. Dark below. */
@@ -228,6 +223,7 @@
   --radius-panel: var(--radius-lg);
   --radius-control: var(--radius-md);
   --radius-tile: var(--radius-lg);
+  --radius-dialog: 12px;
   /* A 4px scale. Nine neighboring panels previously used nine different
      padding pairs — including 14 and 18, which sit on no grid at all — so no
      two of them ever quite lined up. */
@@ -259,7 +255,6 @@
   --document-title-top: 60px;
   --document-title-line: 1.875rem;
   --document-controls-top: var(--document-page-inset);
-  --target: 44px;
   --section-max: 1320px;
   /* The shell's header over every page; in the desktop app also the window's title bar, whose
      traffic lights apps/desktop/src/main.ts centres in this height. */
@@ -311,8 +306,8 @@ body {
   --wb-muted-on-fill: oklch(62.5% 0.008 17);
   --wb-note-foreground: oklch(53% 0.008 17);
   --muted: var(--surface-fill);
-  --border: oklch(26% 0.006 17);
-  --border-strong: oklch(31% 0.008 17);
+  --border: var(--neutral-750);
+  --border-strong: var(--neutral-700);
   --wb-border-control: oklch(37% 0.01 17);
   --wb-divider: oklch(22% 0.006 17);
   /* A library card sits one small step off the page, and a menu one more. */
@@ -353,9 +348,10 @@ body {
   --background: var(--surface-page);
   --popover: var(--surface-overlay);
   --muted: var(--surface-fill);
-  /* Muted words are the lightest that still read: 4.8:1 on the page and 4.5:1 on the canvas tint,
-     well apart from the ink. */
-  --muted-foreground: oklch(55.5% 0.008 17);
+  /* Muted words are the lightest that still read on the shell's page, two steps off white: 4.6:1
+     there and 5.1:1 on the white a person reads on, well apart from the ink. A little darker than
+     the 500 step, which falls under 4.5:1 on that page. */
+  --muted-foreground: oklch(54% 0.008 17);
   /* Muted words on the muted fill, such as a tag, one step darker so they keep 4.5:1 there. */
   --wb-muted-on-fill: oklch(53% 0.008 17);
   /* A note in the thread is at the messages' size, so its color alone sets it back: fainter than
@@ -385,6 +381,20 @@ body {
   line-height: 1.55;
 }
 
+/* Every page stands on the shell's page as a surface of its own, a project's room as much as Home or
+   Settings: rounded, its grounds the surface's white so what is painted in the page's color inside
+   is too, and edged with a hairline. The hairline is a border, the one edge nothing the surface
+   holds can paint over, not even what is positioned to fill it. */
+[data-surface="page"] {
+  --background: var(--surface-room);
+  --wb-background: var(--surface-room);
+  --wb-card: var(--surface-room);
+
+  border: 0.5px solid var(--surface-edge);
+  border-radius: var(--surface-corners);
+  background: var(--surface-room);
+}
+
 /* A drag region takes presses over whatever is drawn above it, so what covers the shell's header
    opts out: everything portalled beside the app, such as dialogs, menus and tooltips, and the
    room's modal. */
@@ -405,6 +415,27 @@ body {
     font: inherit;
     color: inherit;
   }
+}
+
+/* In the desktop app the interface's words are labels and controls, as in a native app, so a drag or
+   double-click across them selects nothing; what a person writes or reads still selects: fields,
+   messages, documents and code. A web page keeps all of its text selectable. */
+:root[data-shell="desktop"] {
+  user-select: none;
+}
+
+:root[data-shell="desktop"]
+  :is(
+    input,
+    textarea,
+    [contenteditable]:not([contenteditable="false"]),
+    pre,
+    code,
+    article,
+    [data-slot="prose"],
+    [data-slot="message-content"]
+  ) {
+  user-select: text;
 }
 
 /* Selected text keeps the color the person's system gives it; the library tints it the brand
@@ -438,39 +469,55 @@ body {
   gap: 0;
   padding: 0;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-dialog);
   /* Half a step off white, gentle rather than bare, so the white fields on it read as fields. */
   background: var(--surface-half-step);
-  box-shadow:
-    0 0 0 0.5px var(--wb-border-strong),
-    var(--wb-raised-shadow);
+  box-shadow: var(--wb-floating-shadow);
+  /* The fields' scroll is named on the sheet, so the actions beside them can follow it. */
+  timeline-scope: --dialog-fields;
 }
 
+/* The library's width, or one of two wider steps for a dialog that holds a list or a map. */
+[data-slot="dialog-content"][data-side="center"][data-width="wide"] {
+  width: min(calc(100vw - var(--space-8)), 40rem);
+}
+
+[data-slot="dialog-content"][data-side="center"][data-width="wider"] {
+  width: min(calc(100vw - var(--space-8)), 45rem);
+}
+
+/* As deep as the close button with its inset on either side, and clear of it on the right. */
 [data-slot="dialog-content"][data-side="center"] > [data-slot="dialog-header"] {
-  min-height: 44px;
+  min-height: calc(var(--control-height-sm) + 2 * var(--space-2));
   justify-content: center;
-  padding: 10px 48px 10px 16px;
+  padding: calc(var(--space-5) / 2) var(--space-12) calc(var(--space-5) / 2)
+    var(--space-4);
   box-shadow: inset 0 -1px 0 var(--wb-divider);
 }
 
 [data-slot="dialog-header"] :is(h1, h2, h3, [data-slot="dialog-title"]) {
   font-size: var(--font-size-content);
-  font-weight: 550;
+  font-weight: 500;
   letter-spacing: 0;
 }
 
-[data-slot="dialog-content"][data-side="center"] > [data-slot="dialog-close"],
 [data-slot="dialog-content"][data-side="center"]
   > button:has(> svg):not([data-slot="button"]) {
-  top: 8px;
-  right: 8px;
-  width: 28px;
-  height: 28px;
+  top: var(--space-2);
+  right: var(--space-2);
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
 }
 
-/* The fields' scroll is named on the sheet, so the actions beside them can follow it. */
-[data-slot="dialog-content"][data-side="center"] {
-  timeline-scope: --dialog-fields;
+/* A field's label names it in plain words, as a sign-in field's does: the interface's size and the
+   words' color in sentence case, not the library's small bold capitals. */
+[data-slot="dialog-field-label"] {
+  color: var(--wb-foreground);
+  font-size: var(--font-size-ui);
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: var(--line-height-ui);
+  text-transform: none;
 }
 
 /* A form between the sheet and its parts passes the sheet's column on to them. */
@@ -482,13 +529,24 @@ body {
   overflow: hidden;
 }
 
+/* The fields stack a step apart. */
 [data-slot="dialog-body"] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
   flex: 1 1 auto;
   min-height: 0;
   margin: 0;
-  padding: 16px;
+  padding: var(--space-4);
   overflow-y: auto;
   scroll-timeline: --dialog-fields block;
+}
+
+/* A callout among a dialog's fields is padded as tightly as a field's own text, not as a page's
+   banner. */
+[data-slot="dialog-body"] [data-slot="banner"] {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md);
 }
 
 /* The actions sit in a band as deep as the header's, on the sheet's own surface and with no
@@ -500,7 +558,7 @@ body {
   position: relative;
   z-index: 1;
   margin: 0;
-  padding: 10px 16px;
+  padding: calc(var(--space-5) / 2) var(--space-4);
   border-top: 0;
   background: var(--surface-half-step);
   animation: dialog-footer-raised linear both;
@@ -510,18 +568,17 @@ body {
 @keyframes dialog-footer-raised {
   from,
   90% {
-    box-shadow: 0 -4px 14px -6px
-      color-mix(in srgb, var(--foreground) 20%, transparent);
+    box-shadow: var(--wb-risen-shadow);
   }
 
   to {
-    box-shadow: 0 -4px 14px -6px transparent;
+    box-shadow: none;
   }
 }
 
 /* With no body, the actions keep the body's inset under the header's hairline. */
 [data-slot="dialog-header"] + [data-slot="dialog-footer"] {
-  padding-top: 16px;
+  padding-top: var(--space-4);
 }
 
 /* A field sits on the sheet's own white, edged by the quiet border; focus firms the edge, and its
@@ -773,11 +830,25 @@ button[aria-disabled="true"] {
   cursor: default;
 }
 
+/* The library's badge is small capitals in a box; here a badge reads as the app's tags do, a pill of
+   words in sentence case at the interface's size, its tone's colors kept. Without specificity, so a
+   module can still shape one, such as a version beside a heading. */
+:where([data-slot="badge"]) {
+  padding: 1px var(--space-2);
+  border-width: 0;
+  border-radius: 999px;
+  font-size: var(--font-size-ui);
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1rem;
+  text-transform: none;
+}
+
 /* A tooltip's chevron is a separate shape from its body, so the library's border ran across the
    chevron's base. The hairline is traced around both as one outline instead. */
 [data-slot="tooltip-content"] {
   border-color: transparent;
-  padding: 3px 7px;
+  padding: var(--space-1) var(--space-2);
   font-size: var(--font-size-code);
   line-height: 1.4;
   filter: drop-shadow(0 1px 0 var(--border)) drop-shadow(0 -1px 0 var(--border))
@@ -843,10 +914,10 @@ button.border-input[aria-expanded="true"] {
 
 /* The app's small button. The library's small is only a step under its regular one; ours is a size
    class down in height and inset, at the one UI type size, so beside a heading or in a tight row it
-   reads as the lesser control. The Button primitive sets data-size; a library button that needs
-   what the primitive does not carry sets it itself. Without specificity, so a module can still
-   shape one, such as a square icon toggle. */
-:where([data-slot="button"][data-size="sm"]) {
+   reads as the lesser control. The library names its small size only in its classes, so every
+   `size="sm"` button is ours, the primitive's and the library's alike; its link keeps no box.
+   Without specificity, so a module can still shape one, such as a square icon toggle. */
+:where([data-slot="button"].h-8.px-3) {
   height: var(--control-height-sm);
   gap: var(--space-1);
   padding-inline: var(--space-3);
@@ -857,11 +928,11 @@ button.border-input[aria-expanded="true"] {
 
 /* An icon carries its own empty space, so the side it leads on takes less padding and the button
    reads as evenly inset as its words. */
-:where([data-slot="button"][data-size="sm"]:has(> svg:first-child)) {
+:where([data-slot="button"].h-8.px-3:has(> svg:first-child)) {
   padding-inline-start: var(--space-2);
 }
 
-:where([data-slot="button"][data-size="sm"]) svg {
+:where([data-slot="button"].h-8.px-3) svg {
   width: var(--icon-size-ui);
   height: var(--icon-size-ui);
 }

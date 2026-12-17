@@ -5,7 +5,7 @@ import { buildTopRight } from "./room-view-builders.ts";
 
 const FAILED: SurfaceStatus = {
   label: "Sync failed",
-  icon: "cloud-alert",
+  icon: "alert",
   tone: "failed",
 };
 
@@ -45,7 +45,7 @@ describe("buildTopRight", () => {
       {
         tab: "Sync",
         label: "Sync failed",
-        icon: "cloud-alert",
+        icon: "alert",
         tone: "destructive",
         onOpen: expect.any(Function),
       },

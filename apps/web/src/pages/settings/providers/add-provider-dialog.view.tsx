@@ -21,8 +21,7 @@ function heading(step: AddProviderStep): {
 } {
   if (step.kind === "endpoint")
     return { title: copy.custom.addTitle, description: copy.custom.addLead };
-  if (step.kind === "pick")
-    return { title: copy.dialogTitle };
+  if (step.kind === "pick") return { title: copy.dialogTitle };
   return {
     title:
       step.provider === null

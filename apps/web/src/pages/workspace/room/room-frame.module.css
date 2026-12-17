@@ -14,13 +14,8 @@
   background: var(--wb-background);
 }
 
-/* The page's surface: the conversation and all that covers it, clipped to its rounded corners. The
-   room's own grounds are its white, so what is painted in the page's color inside is too. */
+/* The page's surface: the conversation and all that covers it, clipped to its rounded corners. */
 .main {
-  --background: var(--surface-room);
-  --wb-background: var(--surface-room);
-  --wb-card: var(--surface-room);
-
   position: relative;
   isolation: isolate;
   display: flex;
@@ -30,20 +25,6 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border-radius: var(--surface-corners);
-  background: var(--surface-room);
-}
-
-/* The hairline rides a layer over everything the surface holds: as an outline it painted under the
-   conversation and dock, which are positioned and fill the surface edge to edge. */
-.main::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 100;
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 0.5px var(--surface-edge);
-  pointer-events: none;
 }
 
 /* Over the main pane's top right corner. */
@@ -76,7 +57,7 @@
   border: 1px solid var(--wb-border);
   border-radius: var(--radius-panel);
   background: var(--surface-room);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+  box-shadow: var(--wb-raised-shadow);
 }
 
 /* Its own column, and over the page where it is a drawer. */
@@ -89,41 +70,23 @@
   min-height: 0;
 }
 
-/* Centered popup dialog over a dimmed backdrop on every viewport, strictly separate from the rail. */
-.modalBackdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 30;
-  display: grid;
-  place-items: center;
-  padding: var(--space-4);
-  background: color-mix(in srgb, var(--wb-foreground) 40%, transparent);
+/* A screen in the app's shared dialog, which draws the sheet, the scrim and the close: what the
+   screen holds is painted on the sheet's color, so a field on it stays white. The screen shows its
+   own title, so the dialog's is read out only. */
+.modal {
+  --background: var(--surface-half-step);
+  --wb-background: var(--surface-half-step);
+  --wb-card: var(--surface-half-step);
 }
 
-/* Lifted over the window as a dialog is, so what it holds is painted on the overlay's color. */
-.modalDialog {
-  --background: var(--surface-overlay);
-  --wb-background: var(--surface-overlay);
-  --wb-card: var(--surface-overlay);
-
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  width: min(36rem, 100%);
-  max-height: min(85dvh, 100%);
-  min-height: 0;
-  overflow: hidden;
-  border: 1px solid var(--wb-border);
-  border-radius: var(--radius-panel);
-  background: var(--surface-overlay);
-  box-shadow: 0 16px 40px rgb(0 0 0 / 18%);
-}
-
-.modalClose {
+.modalTitle {
   position: absolute;
-  inset-block-start: var(--space-2);
-  inset-inline-end: var(--space-2);
-  z-index: 1;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .modalBody {
@@ -154,8 +117,8 @@
   }
 }
 
-/* When top-right tab status or close controls sit over a filled preview or full-bleed canvas
-   plugin, expose their clearance height so host and plugin previews start cleanly below. */
+/* When top-right tab status or close controls sit over the page, expose their clearance height so
+   the room's pages, a plugin's among them, start cleanly below. */
 .frame:has(
   > .main
     > [data-slot="room-actions"]

@@ -1,15 +1,12 @@
-/* Its rule runs the panel's full width, out through the part's padding; its buttons stay level
-   with the rows of the part it sits in. */
+/* Set off from the rows above by space alone, no rule; its buttons stay level with the rows of the
+   part it sits in. */
 .footer {
   display: flex;
   flex: none;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-1);
-  margin-block-start: var(--space-1);
-  margin-inline: calc(-1 * var(--space-1));
-  padding: var(--space-1) var(--space-1) 0;
-  border-top: 1px solid var(--wb-divider);
+  margin-block-start: var(--space-2);
 }
 
 .version,

@@ -5,7 +5,8 @@ import {
   QuietSelect,
   QuietState,
 } from "../../../components/primitives.tsx";
-import { ProviderLogo } from "./provider-logos.tsx";
+import { ProviderLogo, ProviderMark } from "./provider-logos.tsx";
+import table from "../settings-table.module.css";
 import type { ActiveModelSummary, RoutingTierItem } from "./providers.types.ts";
 import styles from "./routing-map.module.css";
 
@@ -262,9 +263,7 @@ function ProviderTargetButton({
       onClick={onClick}
     >
       <span className={styles.providerIdentity}>
-        <span className={styles.providerLogo} aria-hidden="true">
-          <ProviderLogo providerId={provider.id} />
-        </span>
+        <ProviderMark providerId={provider.id} />
         <span className={styles.providerLabel}>{provider.label}</span>
       </span>
       <span className={styles.providerCount}>{provider.count}</span>
@@ -299,7 +298,7 @@ function RoutingMapCanvas({
       <div className={styles.colHeads} aria-hidden="true">
         <p className={styles.colLabel}>{copy.tiersHeading}</p>
         <p className={`${styles.colLabel} ${styles.colLabelRight}`}>
-          Providers
+          {copy.providersHeading}
         </p>
       </div>
       <div className={styles.mapGrid} ref={gridRef}>
@@ -359,10 +358,10 @@ export function RoutingMapView({
   return (
     <section
       className={styles.section}
-      aria-label="Model routing map"
+      aria-label={copy.routingMap}
       data-slot="routing-map"
     >
-      <div className={styles.card}>
+      <div className={table.tableWrap}>
         <RoutingHeader model={model} />
         {model.routes.length > 0 ? (
           <RoutingMapCanvas

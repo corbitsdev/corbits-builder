@@ -1,9 +1,15 @@
+/* Whatever holds the card, the prompt box or a dialog, is its frame, so the card draws none of its
+   own: no edge, no tint, and the box's inset. */
 .card {
   display: flex;
   flex-direction: column;
   max-width: var(--wb-question-width);
   min-width: 0;
   min-height: 0;
+  padding: var(--space-4);
+  border: 0;
+  border-radius: 0;
+  background: none;
   font-size: var(--font-size-ui);
   line-height: 1.25rem;
 }
@@ -17,6 +23,8 @@
 .card > h3 {
   flex-shrink: 0;
   margin-top: 0;
+  font-size: var(--font-size-ui);
+  font-weight: 500;
 }
 
 /* The hint is the helper line under the title, part of the head that holds still. */
@@ -76,12 +84,12 @@
   overscroll-behavior: contain;
   /* Keeps a paragraph's last word from sitting on a line by itself. */
   text-wrap: pretty;
-  transition: opacity 150ms ease-out;
+  transition: opacity var(--duration-micro) var(--wb-ease-out);
 }
 
-/* Content past an edge fades into the card, as the sidebar's lists do, so a line cut at the title
-   or at the foot reads as "scroll". Each fade follows the scroll: it shows only while there is
-   more past its edge, and a body that fits has none. */
+/* Content past an edge fades into the card on the shared ramp, so a line cut at the title or at
+   the foot reads as "scroll". Each fade follows the scroll: it shows only while there is more past
+   its edge, and a body that fits has none. */
 .body::before,
 .body::after {
   content: "";
@@ -90,6 +98,7 @@
   display: block;
   flex-shrink: 0;
   height: var(--edge);
+  background: var(--wb-card);
   pointer-events: none;
   opacity: 0;
 }
@@ -103,13 +112,13 @@
 .body::before {
   inset-block-start: calc(-1 * var(--ring-reach));
   margin-block-end: calc(-1 * (var(--edge) + var(--space-5)));
-  background: linear-gradient(to bottom, var(--wb-card), transparent);
+  mask-image: linear-gradient(to bottom, var(--wb-fade-ramp));
 }
 
 .body::after {
   inset-block-end: calc(-1 * var(--ring-reach));
   margin-block-start: calc(-1 * (var(--edge) + var(--space-5)));
-  background: linear-gradient(to top, var(--wb-card), transparent);
+  mask-image: linear-gradient(to top, var(--wb-fade-ramp));
 }
 
 @supports (animation-timeline: scroll()) {
@@ -167,7 +176,6 @@
   color: var(--wb-okay);
 }
 
-/* Done, not waiting on anyone: quieter than the open card, at its width and corners. */
 /* Settled, the answers flow with the conversation: no box around them, the type alone sets them
    apart, each question muted over its answer. */
 .settled {
@@ -175,20 +183,17 @@
   min-width: 0;
 }
 
-/* What the person answered is their turn in the conversation: a crisp bordered decision card
-   aligned to the trailing edge. */
+/* What the person answered is their turn in the conversation: a card at the trailing edge, raised
+   off the page by the shared lift rather than an edge, with a quiet line that says it's answered. */
 .settled[data-ended="answered"] {
   width: fit-content;
   min-width: min(100%, 220px);
   max-width: min(100%, 52ch);
   margin-inline-start: auto;
-  border: 1px solid var(--wb-border);
-  border-radius: 0.875rem;
-  background: var(--wb-card);
-  box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.04),
-    0 4px 12px rgba(0, 0, 0, 0.025);
   overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--surface-overlay);
+  box-shadow: var(--wb-raised-shadow);
 }
 
 /* The mark sits on the title's first line, so a title that wraps keeps it there. */
@@ -221,35 +226,36 @@
   margin: 0;
 }
 
-.settled[data-ended="answered"] .settledBody > p {
-  padding: 0.625rem 0.875rem;
-}
-
+/* "Answered", on a band a step down from the card, so it sets off the answers without a line. */
 .answersHeader {
   display: flex;
   align-items: center;
-  gap: 0.375rem;
-  padding: 0.5rem 0.875rem;
-  border-bottom: 1px solid var(--wb-border);
-  background: color-mix(in oklab, var(--wb-muted) 65%, transparent);
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  background: var(--surface-fill);
   font-size: var(--font-size-ui);
   font-weight: 500;
-  line-height: 1rem;
-  color: var(--wb-muted-foreground);
+  line-height: var(--line-height-ui);
+  color: var(--wb-muted-on-fill);
 }
 
 .answersMark {
   flex: none;
-  width: 0.875rem;
-  height: 0.875rem;
-  color: var(--wb-okay);
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
 }
 
-/* Settled answers stack each question label over its answer inside the decision card. */
+/* Settled answers stack each question label over its answer, a group's gap apart. */
 .answers {
   display: flex;
   flex-direction: column;
+  gap: var(--space-3);
   margin: 0;
+}
+
+.settled[data-ended="answered"] .answers {
+  padding: var(--space-3) var(--space-4);
 }
 
 /* An outcome that reads as one sentence, at the messages' size like the answers above. */
@@ -263,22 +269,12 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 0.625rem 0.875rem;
-}
-
-.settled[data-ended="closed"] .answers > div {
-  padding-inline: 0;
-}
-
-.answers > div + div {
-  border-top: 1px solid color-mix(in oklab, var(--wb-border) 75%, transparent);
 }
 
 /* The question is the quiet muted label above the chosen answer. */
 .answers dt {
   font-size: var(--font-size-ui);
-  font-weight: 500;
-  line-height: 1rem;
+  line-height: var(--line-height-ui);
   color: var(--wb-muted-foreground);
 }
 
@@ -286,7 +282,6 @@
 .answers dd {
   margin: 0;
   font-size: var(--font-size-content);
-  font-weight: 500;
   line-height: 1.375rem;
   color: var(--wb-foreground);
   white-space: pre-line;
@@ -294,5 +289,9 @@
 
 .answers dd[data-absent] {
   color: var(--wb-muted-foreground);
-  font-weight: 400;
+}
+
+/* The chosen answer carries the card, a step firmer than the question over it. */
+.settled[data-ended="answered"] .answers dd:not([data-absent]) {
+  font-weight: 500;
 }

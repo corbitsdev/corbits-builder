@@ -1,0 +1,141 @@
+/* No fill or edge at rest, so a row reads on whatever ground its list stands on, the prompt box's
+   tray, a dialog or a page; the calm highlight under the pointer; the picked tint once chosen. A
+   hair between rows keeps a hovered one from merging into a picked neighbour. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  border-radius: var(--radius-lg);
+  color: var(--wb-foreground);
+  transition: background-color var(--duration-micro) var(--wb-ease-out);
+}
+
+@media (hover: hover) {
+  .row:hover:not([data-checked], [data-disabled]) {
+    background: var(--surface-highlight);
+  }
+}
+
+.row[data-checked] {
+  background: var(--wb-selected);
+}
+
+/* The input shows focus on its whole row, for the keyboard alone. */
+.row:has(input:focus-visible) {
+  outline: 2px solid var(--wb-ring);
+  outline-offset: 1px;
+}
+
+.row[data-disabled] {
+  opacity: 0.6;
+}
+
+.pick {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+}
+
+.row[data-disabled] .pick {
+  cursor: default;
+}
+
+/* The mark on the label's first line: a ring the action blue closes in on, or a box that fills with
+   it and takes a white tick. */
+.mark {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+}
+
+.mark input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1px solid var(--wb-border-control);
+  background: var(--surface-overlay);
+  appearance: none;
+  cursor: inherit;
+  transition:
+    border-color var(--duration-micro) var(--wb-ease-out),
+    background-color var(--duration-micro) var(--wb-ease-out),
+    border-width var(--duration-micro) var(--wb-ease-out);
+}
+
+.mark input:focus-visible {
+  outline: none;
+}
+
+.mark input[type="radio"] {
+  border-radius: 50%;
+}
+
+.mark input[type="radio"]:checked {
+  border: 5px solid var(--wb-action);
+}
+
+.mark input[type="checkbox"] {
+  border-radius: 4px;
+}
+
+.mark input[type="checkbox"]:checked {
+  border-color: var(--wb-action);
+  background: var(--wb-action);
+}
+
+.mark svg {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  color: var(--wb-action-foreground);
+  stroke-width: 3;
+  pointer-events: none;
+  scale: 0;
+  transition: scale var(--duration-micro) var(--wb-ease-out);
+}
+
+.mark input:checked + svg {
+  scale: 1;
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.label {
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
+}
+
+/* On the picked tint the quieter line steps up toward the words' own color to keep its contrast. */
+.description {
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
+  color: var(--wb-muted-foreground);
+}
+
+.row[data-checked] .description {
+  color: color-mix(in oklab, var(--wb-foreground) 78%, var(--wb-action));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row,
+  .mark input,
+  .mark svg {
+    transition: none;
+  }
+}

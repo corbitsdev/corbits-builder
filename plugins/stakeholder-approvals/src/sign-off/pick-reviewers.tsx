@@ -1,4 +1,5 @@
-import { Button, Checkbox, Input } from "@corbits/react-ui";
+import { Button, Input } from "@corbits/react-ui";
+import { ChoiceRow } from "@corbits-builder/plugin-ui/choice-row";
 import type { ProjectDocuments } from "@corbits-builder/plugin-ui/screen";
 import { ScreenActions } from "@corbits-builder/plugin-ui/screen-actions";
 import { ScreenCard } from "@corbits-builder/plugin-ui/screen-card";
@@ -104,27 +105,28 @@ function ReviewerChoices({
       {offered.map((reviewer) => {
         const key = reviewerKey(reviewer);
         return (
-          <div key={key} className={styles.choice}>
-            <Checkbox
-              className={styles.pick ?? ""}
-              checked={picked.has(key)}
-              label={reviewer.name}
-              description={reviewerDescription(reviewer)}
-              onCheckedChange={() => onToggle(key)}
-            />
-            {removable.has(key) && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className={styles.remove}
-                aria-label={text.signOff.removeLabel(reviewer.name)}
-                onClick={() => onRemove(key)}
-              >
-                <X size={14} aria-hidden="true" />
-              </Button>
-            )}
-          </div>
+          <ChoiceRow
+            key={key}
+            type="checkbox"
+            checked={picked.has(key)}
+            onChange={() => onToggle(key)}
+            label={reviewer.name}
+            description={reviewerDescription(reviewer)}
+            end={
+              removable.has(key) && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className={styles.remove}
+                  aria-label={text.signOff.removeLabel(reviewer.name)}
+                  onClick={() => onRemove(key)}
+                >
+                  <X size={14} aria-hidden="true" />
+                </Button>
+              )
+            }
+          />
         );
       })}
     </div>
@@ -359,7 +361,7 @@ export function PickReviewers({
         </ScreenActions>
       }
     >
-      <div className={styles.surface}>
+      <div className={styles.pickList}>
         {offered.length > 0 && (
           <ReviewerChoices
             offered={offered}

@@ -64,35 +64,11 @@
   }
 }
 
-/* Rows: the whole row picks, and the chosen one takes the picked tint and the action edge. */
+/* Rows, each drawn by the shared choice row, a hair apart. */
 .rows {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-}
-
-.row {
-  padding: var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: transparent;
-  color: var(--foreground);
-  font-size: var(--font-size-ui);
-  line-height: 20px;
-  text-align: start;
-}
-
-.row:hover:not(:disabled, [aria-checked="true"]) {
-  background: var(--muted);
-}
-
-.row[aria-checked="true"] {
-  border-color: var(--wb-action);
-  background: var(--wb-selected);
-}
-
-.rowLabel {
-  overflow-wrap: anywhere;
+  gap: var(--row-gap);
 }
 
 .boldWidth {

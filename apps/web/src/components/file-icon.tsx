@@ -90,7 +90,7 @@ export function fileKind(name: string, mediaType = ""): FileKind {
 }
 
 /** The lucide mark for a file, by its name and, when known, its media type. */
-export function fileIcon(name: string, mediaType = ""): LucideIcon {
+function fileIcon(name: string, mediaType = ""): LucideIcon {
   return ICONS[fileKind(name, mediaType)];
 }
 

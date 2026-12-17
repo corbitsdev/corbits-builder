@@ -71,7 +71,7 @@
 }
 
 .file:focus-visible > .row {
-  outline: 2px solid var(--wb-action);
+  outline: 2px solid var(--wb-ring);
   outline-offset: -2px;
 }
 

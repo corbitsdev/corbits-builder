@@ -18,8 +18,19 @@ export type FeedbackDialogViewProps = {
   onCopy: () => void;
   bundling: boolean;
   bundleFailed: boolean;
+  /** The person may not change the workspace, which the server asks of whoever packs the bundle. */
+  bundleDenied: boolean;
   onDownload: () => void;
-  /** The version readout beside the form's button: it copies these details, without a report. */
-  environmentCopied: boolean;
-  onCopyEnvironment: () => void;
+};
+
+/** The version readout beside the form's button: it copies the form's details, without a report. */
+type EnvironmentCopy = {
+  copied: boolean;
+  onCopy: () => void;
+};
+
+/** The technical feedback form, and the version readout that copies its details. */
+export type Feedback = {
+  dialog: FeedbackDialogViewProps;
+  environment: EnvironmentCopy;
 };

@@ -8,7 +8,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@corbits/react-ui/ui/dialog";
-import { Banner, Mark, QuietButton } from "../components/primitives.tsx";
+import {
+  Banner,
+  EntryHeading,
+  Mark,
+  QuietButton,
+} from "../components/primitives.tsx";
 import { ProviderLogo } from "./settings/providers/provider-logos.tsx";
 import styles from "./model-setup.module.css";
 import type {
@@ -43,7 +48,6 @@ function ProviderTiles({
         }))}
         onChange={onSignIn}
       />
-      <hr className={styles.divider} />
       <KindCardGrid
         label={copy.apiKeyGroup}
         className={styles.tiles ?? ""}
@@ -72,10 +76,7 @@ export function ModelSetupView({ providers, onLater }: ModelSetupViewProps) {
       panel={<DitherCanvas />}
     >
       <div className={styles.setup}>
-        <hgroup>
-          <h1>{copy.connect}</h1>
-          <p>{copy.noneHint}</p>
-        </hgroup>
+        <EntryHeading title={copy.connect} lead={copy.noneHint} />
         <ProviderTiles {...providers} />
         <div className={styles.later}>
           <QuietButton onClick={onLater}>
@@ -100,7 +101,7 @@ export function EnableAiDialogView({
           <DialogTitle>{copy.connect}</DialogTitle>
           <DialogDescription>{copy.noneHint}</DialogDescription>
         </DialogHeader>
-        <DialogBody className={styles.setup}>
+        <DialogBody>
           <ProviderTiles {...providers} />
         </DialogBody>
       </DialogContent>

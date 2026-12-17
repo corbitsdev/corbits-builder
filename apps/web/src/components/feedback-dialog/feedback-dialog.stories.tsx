@@ -209,9 +209,8 @@ const meta = {
     onCopy: fn(),
     bundling: false,
     bundleFailed: false,
+    bundleDenied: false,
     onDownload: fn(),
-    environmentCopied: false,
-    onCopyEnvironment: fn(),
   },
 } satisfies Meta<typeof FeedbackDialogView>;
 
@@ -293,4 +292,16 @@ export const BundleDownloading: Story = {
 
 export const BundleFailed: Story = {
   args: { ...Project.args, bundleFailed: true },
+};
+
+/** Opened by a member, who may not change the workspace and so may not pack its bundle. */
+export const Member: Story = {
+  args: { bundleDenied: true },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement.ownerDocument.body);
+    await expect(
+      page.getByRole("button", { name: copy.bundle }),
+    ).toBeDisabled();
+    await expect(page.getByText(copy.bundleDenied)).toBeInTheDocument();
+  },
 };

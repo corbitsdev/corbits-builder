@@ -45,17 +45,18 @@ export function FeedbackDialogView({
   onCopy,
   bundling,
   bundleFailed,
+  bundleDenied,
   onDownload,
 }: FeedbackDialogViewProps) {
   const id = useId();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={styles.dialog}>
+      <DialogContent>
         <DialogHeader>
-          <DialogTitle>{copy.title}</DialogTitle>
+          <DialogTitle>{copy.open}</DialogTitle>
           <DialogDescription>{copy.lead}</DialogDescription>
         </DialogHeader>
-        <DialogBody className={styles.body}>
+        <DialogBody>
           <Field>
             <DialogFieldLabel htmlFor={`${id}-expected`}>
               {copy.expected}
@@ -122,6 +123,7 @@ export function FeedbackDialogView({
           </Field>
           <Field>
             <Banner tone="okay" icon={ShieldCheck} title={copy.bundleNote} />
+            {bundleDenied ? <InlineNote>{copy.bundleDenied}</InlineNote> : null}
             {bundleFailed ? (
               <span role="alert">
                 <QuietState tone="error">{copy.bundleFailed}</QuietState>
@@ -142,7 +144,7 @@ export function FeedbackDialogView({
             variant="outline"
             loading={bundling}
             // The bundle is made by the server, so it cannot be made while the server is unreadable.
-            disabled={server === "failed"}
+            disabled={server === "failed" || bundleDenied}
             onClick={onDownload}
           >
             {bundling ? null : <Download aria-hidden="true" />}

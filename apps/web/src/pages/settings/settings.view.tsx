@@ -10,9 +10,13 @@ import {
   SettingsGroup,
   SettingsPage,
   SettingsSectionBody,
-  SettingsSubhead,
 } from "./settings-section.tsx";
-import { PictureChoice, ThemePicture } from "./profiles/preference-choice.tsx";
+import {
+  AppIconPicture,
+  PictureChoice,
+  ThemePicture,
+} from "./profiles/preference-choice.tsx";
+import { APP_ICONS, type AppIcon } from "../../lib/desktop-bridge.ts";
 import { Button, KeyHint } from "../../components/primitives.tsx";
 import type {
   AccountProps,
@@ -35,6 +39,12 @@ const THEME_OPTIONS = (["light", "system", "dark"] as const).map((mode) => ({
   id: mode,
   label: wording.settings.appearance.themes[mode],
   picture: <ThemePicture mode={mode} />,
+}));
+
+const APP_ICON_OPTIONS = APP_ICONS.map((icon) => ({
+  id: icon,
+  label: wording.settings.appearance.appIcons[icon],
+  picture: <AppIconPicture icon={icon} />,
 }));
 
 export function SettingsView({
@@ -168,7 +178,7 @@ function useEscapeBack(onBack: (() => void) | undefined) {
   }, [onBack]);
 }
 
-function Appearance({ theme, onThemeChange }: AppearanceProps) {
+function Appearance({ theme, onThemeChange, appIcon }: AppearanceProps) {
   const copy = wording.settings.appearance;
   return (
     <SettingsGroup title={copy.section}>
@@ -185,6 +195,21 @@ function Appearance({ theme, onThemeChange }: AppearanceProps) {
           onChoose={(mode) => onThemeChange(mode as ThemeMode)}
         />
       </SettingsRow>
+      {appIcon === null ? null : (
+        <SettingsRow
+          label={copy.appIcon}
+          hint={copy.appIconHint}
+          htmlFor="settings-app-icon"
+        >
+          <PictureChoice
+            id="settings-app-icon"
+            label={copy.appIcon}
+            options={APP_ICON_OPTIONS}
+            choice={appIcon.icon}
+            onChoose={(icon) => appIcon.onIconChange(icon as AppIcon)}
+          />
+        </SettingsRow>
+      )}
     </SettingsGroup>
   );
 }
@@ -210,6 +235,7 @@ function Account({ account }: { account: AccountProps | null }) {
               <SettingsRow label={copy.session}>
                 <Button
                   variant="outline"
+                  size="sm"
                   loading={account.signingOut}
                   onClick={account.onSignOut}
                 >
@@ -237,7 +263,8 @@ function About({ feedback }: { feedback: FeedbackDialogViewProps }) {
             >{`v${__BUILDER_VERSION__}`}</code>
           </SettingsRowValue>
         </SettingsRow>
-        <SettingsSubhead>{copy.feedback}</SettingsSubhead>
+      </SettingsSectionBody>
+      <SettingsGroup title={copy.feedback}>
         <SettingsRow label={copy.feedbackLabel} hint={copy.feedbackHint}>
           <Button
             variant="outline"
@@ -245,11 +272,12 @@ function About({ feedback }: { feedback: FeedbackDialogViewProps }) {
             onClick={() => feedback.onOpenChange(true)}
           >
             <MessageSquare aria-hidden="true" />
-            {copy.shareFeedback}
+            {wording.feedback.open}
           </Button>
         </SettingsRow>
         <FeedbackDialogView {...feedback} />
-        <SettingsSubhead>{copy.openSource}</SettingsSubhead>
+      </SettingsGroup>
+      <SettingsGroup title={copy.openSource}>
         <SettingsRow label={copy.openSourceLabel} hint={copy.openSourceLead}>
           <SettingsRowValue>
             <a
@@ -261,7 +289,7 @@ function About({ feedback }: { feedback: FeedbackDialogViewProps }) {
             </a>
           </SettingsRowValue>
         </SettingsRow>
-      </SettingsSectionBody>
+      </SettingsGroup>
     </SettingsPage>
   );
 }

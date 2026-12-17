@@ -1,14 +1,3 @@
-/* Wide enough for the details' lines to read without wrapping every id. */
-.dialog {
-  max-width: 34rem;
-}
-
-.body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
 /* The details sit as a field does: on the sheet's own white, edged by the quiet border, and scroll
    inside themselves so the questions above stay in view. */
 .details {
@@ -30,10 +19,4 @@
 .details:focus-visible {
   outline: 2px solid var(--wb-ring);
   outline-offset: -1px;
-}
-
-/* One line under the details: padded as tightly as the details' own text, not as a page banner. */
-.body [data-slot="banner"] {
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-md);
 }

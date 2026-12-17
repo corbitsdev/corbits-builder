@@ -39,8 +39,10 @@ export type Prepared = {
 };
 
 export const text = {
+  eyebrow: "Look",
   title: "Quick designs",
   intro: "Here are some quick designs that could suit your app.",
+  scheme: { label: "Preview color mode", light: "Light", dark: "Dark" },
   addDetails: "Add more details…",
   describe: "Or describe what you have in mind…",
   use: (design: string) => `Use ${design}`,
@@ -61,7 +63,7 @@ export const text = {
       placeholder: "It's also important to me that…",
     },
     scorecard: {
-      eyebrow: "Design Scorecard",
+      eyebrow: "Design scorecard",
       forward: "Looks right",
       send: "Send comments",
       sent: "Sent scorecard comments",

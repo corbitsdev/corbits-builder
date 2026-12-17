@@ -5,7 +5,7 @@ import {
   SettingsRow,
   SettingsRowValue,
 } from "./settings-row.tsx";
-import { SettingsSectionBody, SettingsSubhead } from "./settings-section.tsx";
+import { SettingsGroup } from "./settings-section.tsx";
 
 const meta = {
   title: "Components/Settings/SettingsRow",
@@ -22,13 +22,12 @@ type Story = StoryObj<typeof meta>;
 
 export const Row: Story = {};
 
-export const Highlighted: Story = { args: { highlighted: true } };
-
 export const Section: Story = {
   render: () => (
-    <SettingsSectionBody>
-      <SettingsSubhead>Open source</SettingsSubhead>
-      <p>Builder is made with these projects.</p>
+    <SettingsGroup
+      title="Open source"
+      lead="Builder is made with these projects."
+    >
       <SettingsRow label="react" hint="Interface">
         <SettingsRowValue>
           MIT <a href="https://react.dev">License</a>
@@ -41,8 +40,10 @@ export const Section: Story = {
         </SettingsRowValue>
       </SettingsRow>
       <SettingsRow>
-        <Button variant="outline">Sign out</Button>
+        <Button variant="outline" size="sm">
+          Sign out
+        </Button>
       </SettingsRow>
-    </SettingsSectionBody>
+    </SettingsGroup>
   ),
 };

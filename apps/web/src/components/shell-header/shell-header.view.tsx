@@ -1,15 +1,10 @@
-import {
-  useEffect,
-  useEffectEvent,
-  type KeyboardEvent,
-  type MouseEvent,
-} from "react";
+import type { KeyboardEvent, MouseEvent } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
 import { House, PanelLeft, Settings, X } from "lucide-react";
 import { Button } from "@corbits/react-ui";
 import { Tooltip } from "@corbits-builder/plugin-ui/tooltip";
 import { wording } from "../../config.ts";
-import { SIDEBAR_ID } from "../../lib/sidebar-setting.ts";
+import { SIDEBAR_ID, SIDEBAR_SHORTCUT } from "../../lib/sidebar-setting.ts";
 import styles from "./shell-header.module.css";
 import type { ProjectTab, ShellHeaderViewProps } from "./shell-header.types.ts";
 
@@ -18,17 +13,10 @@ export type { ProjectTab, ShellHeaderViewProps } from "./shell-header.types.ts";
 // No project id has a colon, so the starting tab's value is never a project's.
 const STARTING = ":starting";
 
-// The platform's own modifier, so the shortcut, its announced keys and its tooltip agree.
-const mac =
-  typeof navigator !== "undefined" &&
-  /Mac|iPhone|iPad/.test(navigator.userAgent);
-const shortcut = mac
-  ? { key: "Meta+Backslash", words: wording.shell.sidebarShortcut.mac }
-  : { key: "Control+Backslash", words: wording.shell.sidebarShortcut.other };
-
 /**
- * The row over every page: the sidebar's toggle, home, a tab for each open project, and Settings. In the desktop app it
- * is the window's title bar too, the traffic lights at its start and the window dragged by it.
+ * The row over every page: home, the sidebar's toggle, a tab for each open project, and Settings.
+ * In the desktop app it is the window's title bar too, the traffic lights at its start and the
+ * window dragged by it.
  */
 export function ShellHeaderView({
   current,
@@ -115,24 +103,14 @@ export function ShellHeaderView({
   );
 }
 
-/** Shows and hides the page's sidebar, from anywhere with the shortcut too. */
+/** Shows and hides the page's sidebar; the shell's model answers its shortcut from anywhere. */
 function SidebarToggle({
   open,
   onToggle,
 }: NonNullable<ShellHeaderViewProps["sidebarToggle"]>) {
-  const toggleByKey = useEffectEvent(onToggle);
-  useEffect(() => {
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "\\" || !(mac ? event.metaKey : event.ctrlKey)) return;
-      event.preventDefault();
-      toggleByKey();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, []);
   const label = open ? wording.shell.hideSidebar : wording.shell.showSidebar;
   return (
-    <Tooltip label={`${label} (${shortcut.words})`} side="bottom">
+    <Tooltip label={`${label} (${SIDEBAR_SHORTCUT.words})`} side="bottom">
       <Button
         type="button"
         variant="ghost"
@@ -142,7 +120,7 @@ function SidebarToggle({
         aria-pressed={open}
         aria-expanded={open}
         aria-controls={SIDEBAR_ID}
-        aria-keyshortcuts={shortcut.key}
+        aria-keyshortcuts={SIDEBAR_SHORTCUT.key}
         onClick={onToggle}
       >
         <PanelLeft aria-hidden="true" />

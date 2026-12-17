@@ -71,7 +71,8 @@ function InviteRow({
               ))}
             </QuietSelect>
             <Button
-              variant="primary"
+              variant="outline"
+              size="sm"
               disabled={busy || !canInvite}
               onClick={onInvite}
             >
@@ -102,6 +103,7 @@ function OpenInvitationsRow({
             </span>
             <Button
               variant="outline"
+              size="sm"
               disabled={busy}
               onClick={() => onRevoke(invitation.id)}
             >

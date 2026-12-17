@@ -11,15 +11,11 @@ import {
   LoaderCircle,
   TriangleAlert,
 } from "lucide-react";
+import { MenuPanel } from "@corbits-builder/plugin-ui/menu-panel";
 import type { ScreenViewProps } from "@corbits-builder/plugin-ui/screen";
 import type { PublishHolding } from "@corbits-builder/publish-contract";
 import { Button, EmptyState } from "@corbits/react-ui";
-import {
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuTrigger,
-} from "@corbits/react-ui/ui/menu";
+import { Menu, MenuItem, MenuTrigger } from "@corbits/react-ui/ui/menu";
 import { Address } from "../said.tsx";
 import { text } from "./definition.ts";
 import type { PublishKeepNotice, Publishing } from "./state.ts";
@@ -66,7 +62,13 @@ function KeepApp({
   busy: boolean;
 }) {
   const say = (label: string, onClick: () => void) => (
-    <Button type="button" variant="outline" disabled={busy} onClick={onClick}>
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={busy}
+      onClick={onClick}
+    >
       {label}
     </Button>
   );
@@ -103,6 +105,7 @@ function KeepApp({
         {keep.link === undefined ? null : (
           <Button
             type="button"
+            size="sm"
             onClick={() =>
               window.open(keep.link, "_blank", "noopener,noreferrer")
             }
@@ -167,12 +170,19 @@ function AskedTwice({
         {text.keep.sure.lead(place)}
       </p>
       <div className={styles.actions}>
-        <Button type="button" variant="outline" disabled={busy} onClick={onYes}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          onClick={onYes}
+        >
           {busy ? text.keep.saving : text.keep.sure.yes}
         </Button>
         <Button
           type="button"
           variant="outline"
+          size="sm"
           autoFocus
           disabled={busy}
           onClick={notYet}
@@ -214,7 +224,7 @@ function GoneMenu({
           <Ellipsis aria-hidden="true" />
         </Button>
       </MenuTrigger>
-      <MenuContent align="end">
+      <MenuPanel align="end">
         {confirming ? (
           <MenuItem disabled={busy} onSelect={onGone}>
             {sure}
@@ -230,7 +240,7 @@ function GoneMenu({
             {gone}
           </MenuItem>
         )}
-      </MenuContent>
+      </MenuPanel>
     </Menu>
   );
 }
@@ -282,9 +292,11 @@ export function Published({
   const run: Run = (action, input) => {
     void act(action, input);
   };
-  const press = (label: string) => (
+  // In the keep notice the button is the notice's own size, beside its other answers.
+  const press = (label: string, size?: "sm") => (
     <Button
       type="button"
+      size={size}
       disabled={submitting}
       onClick={() => run("ask", { for: "publish" })}
     >
@@ -315,7 +327,7 @@ export function Published({
             keep={data.keep}
             again={
               data.state.state === "published"
-                ? press(text.keep.passed.action)
+                ? press(text.keep.passed.action, "sm")
                 : null
             }
             run={run}

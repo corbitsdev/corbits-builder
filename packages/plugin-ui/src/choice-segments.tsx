@@ -1,5 +1,6 @@
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { Select } from "@corbits/react-ui";
+import { ChoiceRow } from "./choice-row.tsx";
 import styles from "./choice-segments.module.css";
 
 /**
@@ -32,12 +33,6 @@ const SEGMENTS = {
   slot: "choice-segments",
   group: styles.segments,
   option: styles.segment,
-};
-
-const ROWS = {
-  slot: "choice-rows",
-  group: styles.rows,
-  option: styles.row,
 };
 
 /**
@@ -259,12 +254,37 @@ export function ChoiceSegmentsOrList(
  * set. Nothing is chosen while choice is null, so a list where the person must pick does not pick
  * for them.
  */
-export function ChoiceRows(
-  props: Omit<ChoiceProps<Choice>, "choice"> & { choice: string | null },
-) {
+export function ChoiceRows({
+  id,
+  label,
+  options,
+  choice,
+  onChoose,
+  disabled = false,
+}: Omit<ChoiceProps<Choice>, "choice"> & { choice: string | null }) {
+  const name = useId();
+  const chosen = options.findIndex((option) => option.id === choice);
+  // The id goes where Tab lands: the chosen row, or the first while none is.
+  const stop = Math.max(0, chosen);
   return (
-    <RadioGroup {...props} look={ROWS}>
-      {(option) => <span className={styles.rowLabel}>{option.label}</span>}
-    </RadioGroup>
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className={styles.rows}
+      data-slot="choice-rows"
+    >
+      {options.map((option, index) => (
+        <ChoiceRow
+          key={option.id}
+          type="radio"
+          name={name}
+          id={index === stop ? id : undefined}
+          checked={index === chosen}
+          disabled={disabled}
+          onChange={() => onChoose(option.id)}
+          label={option.label}
+        />
+      ))}
+    </div>
   );
 }

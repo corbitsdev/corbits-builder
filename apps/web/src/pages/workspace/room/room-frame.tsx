@@ -1,27 +1,11 @@
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
-import { X } from "lucide-react";
-import { Button as UiButton } from "@corbits/react-ui";
+import type { ReactNode } from "react";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+} from "@corbits/react-ui/ui/dialog";
 import { wording } from "../../../config.ts";
 import styles from "./room-frame.module.css";
-import { uiIcon } from "../../../components/primitives.tsx";
-
-export function handleModalKeyDown(
-  event: Pick<
-    KeyboardEvent<HTMLDivElement>,
-    "key" | "defaultPrevented" | "preventDefault" | "stopPropagation"
-  >,
-  onDismissModal: (() => void) | undefined,
-): void {
-  if (
-    onDismissModal === undefined ||
-    event.key !== "Escape" ||
-    event.defaultPrevented
-  )
-    return;
-  event.preventDefault();
-  event.stopPropagation();
-  onDismissModal();
-}
 
 export type RoomFrameProps = {
   /** The sidebar, open or closed, its title in the window's top left corner. */
@@ -30,11 +14,11 @@ export type RoomFrameProps = {
   actions?: ReactNode;
   /** An optional docked right rail (3rd column at >= 90rem; bottom sheet above composer below). */
   rail?: ReactNode;
-  /** An optional centered popup dialog over a dimmed backdrop, separate from the rail. */
+  /** An optional screen in the app's shared dialog, separate from the rail. */
   modal?: ReactNode;
-  /** Accessible label for the active modal dialog. */
+  /** The dialog's name, read out; the screen in it shows its own title. */
   modalTitle?: string | undefined;
-  /** Host-level escape hatch to dismiss the active modal via close button or Escape key. */
+  /** Closes the dialog, by its close mark, Escape or a click outside; without it, it stays. */
   onDismissModal?: (() => void) | undefined;
   /** The main pane's view, which scrolls itself and centres what it holds. */
   children: ReactNode;
@@ -52,13 +36,9 @@ export function RoomFrame({
   const hasActions = actions !== undefined && actions !== null;
   const hasRail = rail !== undefined && rail !== null;
   const hasModal = modal !== undefined && modal !== null;
-  const modalDialogRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!hasModal) return;
-    const dialog = modalDialogRef.current;
-    if (dialog === null || dialog.contains(document.activeElement)) return;
-    dialog.focus();
-  }, [hasModal]);
+  const stay = (event: Event) => {
+    if (onDismissModal === undefined) event.preventDefault();
+  };
   return (
     <div
       className={styles.frame}
@@ -68,7 +48,7 @@ export function RoomFrame({
       <div
         className={styles.main}
         data-slot="room-frame-main"
-        inert={hasModal || undefined}
+        data-surface="page"
       >
         {children}
         {hasActions ? (
@@ -78,47 +58,34 @@ export function RoomFrame({
         ) : null}
       </div>
       {hasRail ? (
-        <aside
-          className={styles.rail}
-          data-slot="room-rail"
-          inert={hasModal || undefined}
-        >
+        <aside className={styles.rail} data-slot="room-rail">
           {rail}
         </aside>
       ) : null}
-      <div className={styles.left} inert={hasModal || undefined}>
-        {sidebar}
-      </div>
-      {hasModal ? (
-        <div className={styles.modalBackdrop} data-slot="room-modal-backdrop">
-          <div
-            ref={modalDialogRef}
-            tabIndex={-1}
-            className={styles.modalDialog}
-            role="dialog"
-            aria-modal="true"
-            aria-label={modalTitle ?? wording.room.modalFallbackTitle}
-            data-slot="room-modal"
-            onKeyDown={(event) => handleModalKeyDown(event, onDismissModal)}
+      <div className={styles.left}>{sidebar}</div>
+      <Dialog
+        open={hasModal}
+        onOpenChange={(open) => {
+          if (!open) onDismissModal?.();
+        }}
+      >
+        {hasModal ? (
+          <DialogContent
+            className={styles.modal}
+            data-width="wide"
+            aria-describedby={undefined}
+            onEscapeKeyDown={stay}
+            onInteractOutside={stay}
           >
-            {onDismissModal === undefined ? null : (
-              <UiButton
-                type="button"
-                size="icon"
-                variant="ghost"
-                className={styles.modalClose}
-                data-slot="room-modal-close"
-                aria-label={wording.action.close}
-                title={wording.action.closeHint}
-                onClick={onDismissModal}
-              >
-                <X style={uiIcon} aria-hidden="true" />
-              </UiButton>
-            )}
-            <div className={styles.modalBody}>{modal}</div>
-          </div>
-        </div>
-      ) : null}
+            <DialogTitle className={styles.modalTitle}>
+              {modalTitle ?? wording.room.modalFallbackTitle}
+            </DialogTitle>
+            <div className={styles.modalBody} data-slot="room-modal">
+              {modal}
+            </div>
+          </DialogContent>
+        ) : null}
+      </Dialog>
     </div>
   );
 }

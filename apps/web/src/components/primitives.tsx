@@ -1,5 +1,13 @@
-import { Fragment, type ComponentProps, type ReactNode, type Ref } from "react";
+import {
+  Fragment,
+  useState,
+  type ComponentProps,
+  type ReactElement,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { clsx } from "clsx";
+import { Slot } from "@radix-ui/react-slot";
 import { Loader2, type LucideIcon } from "lucide-react";
 import {
   Badge,
@@ -9,17 +17,16 @@ import {
   StatusDot,
   type StatusDotTone,
 } from "@corbits/react-ui";
-import { MenuContent, MenuItem } from "@corbits/react-ui/ui/menu";
+import { MenuItem } from "@corbits/react-ui/ui/menu";
+import type { TooltipSide } from "@corbits/react-ui/ui/tooltip";
+import { Tooltip } from "@corbits-builder/plugin-ui/tooltip";
 import corbitsMark from "../assets/corbits-mark.svg";
 import { wording } from "../config.ts";
 import styles from "./primitives.module.css";
 
 /* lucide sets an icon's size as width and height attributes, which cannot read a CSS variable; a
-   style can, so an icon beside interface text takes the interface icon size from styles.css. */
-export const uiIcon = {
-  width: "var(--icon-size-ui)",
-  height: "var(--icon-size-ui)",
-} as const;
+   class can, so an icon beside interface text takes the interface icon size from styles.css. */
+export const uiIconClass = styles.uiIcon;
 
 export type Tone =
   | "success"
@@ -165,7 +172,6 @@ export function Button({
       variant={variant}
       className={clsx(block && "w-full", className)}
       size={size}
-      data-size={size}
       disabled={inert}
       aria-busy={loading}
       onClick={click}
@@ -204,7 +210,7 @@ export function Banner({
       role={role}
     >
       {Icon === undefined ? null : (
-        <Icon className={styles.bannerIcon} style={uiIcon} aria-hidden="true" />
+        <Icon className={styles.bannerIcon} aria-hidden="true" />
       )}
       <p className={styles.bannerTitle}>{title}</p>
       {/* A div, not a p: banners can carry block children, such as a form,
@@ -317,16 +323,69 @@ export function FieldLine({ children }: { children: ReactNode }) {
   );
 }
 
-/** A menu's panel: a raised sheet of the overlay surface. */
-export function MenuPanel(
-  props: Omit<ComponentProps<typeof MenuContent>, "className">,
-) {
+/** A menu's panel, the one plugins draw too. */
+export { MenuPanel } from "@corbits-builder/plugin-ui/menu-panel";
+
+/**
+ * A menu's trigger, named by a tooltip that gives way to the menu. Set inside `MenuTrigger asChild`
+ * around the trigger's own button, it hands the menu's props and ref on to that button. Pressing
+ * the button quiets the tooltip, and it stays quiet while the menu is open and after it closes,
+ * though the menu hands focus back, until the pointer moves over the button again or focus moves
+ * on.
+ */
+export function MenuTooltip({
+  label,
+  side,
+  children,
+  ...props
+}: ComponentProps<typeof Slot> & {
+  label: ReactNode;
+  side?: TooltipSide | undefined;
+  children: ReactElement;
+}) {
+  const [hint, setHint] = useState(false);
+  const [quiet, setQuiet] = useState(false);
+  const open =
+    props["aria-expanded"] === true || props["aria-expanded"] === "true";
+  const hush = () => {
+    setQuiet(true);
+    setHint(false);
+  };
+  const wake = () => {
+    if (open || !quiet) return;
+    setQuiet(false);
+    // Drop the hint focus raised, so the tooltip waits for the pointer's usual delay.
+    setHint(false);
+  };
   return (
-    <MenuContent
-      {...props}
-      className={styles.menuPanel}
-      data-slot="menu-panel"
-    />
+    <Tooltip
+      label={label}
+      side={side}
+      open={hint && !open && !quiet}
+      onOpenChange={setHint}
+    >
+      <Slot
+        {...props}
+        onPointerDown={(event) => {
+          hush();
+          props.onPointerDown?.(event);
+        }}
+        onKeyDown={(event) => {
+          if (["Enter", " ", "ArrowDown"].includes(event.key)) hush();
+          props.onKeyDown?.(event);
+        }}
+        onPointerMove={(event) => {
+          wake();
+          props.onPointerMove?.(event);
+        }}
+        onBlur={(event) => {
+          wake();
+          props.onBlur?.(event);
+        }}
+      >
+        {children}
+      </Slot>
+    </Tooltip>
   );
 }
 
@@ -369,6 +428,34 @@ export function KeyHint({
   );
 }
 
+/**
+ * The heading an entry screen opens with, such as Home's, sign-in's or an invitation's: one title
+ * at the page's display size, with an optional lead under it.
+ */
+export function EntryHeading({
+  id,
+  title,
+  lead,
+  centered = false,
+}: {
+  id?: string;
+  title: string;
+  lead?: string;
+  /** Centred over a centred column, as on Home; otherwise at the column's start. */
+  centered?: boolean;
+}) {
+  return (
+    <hgroup
+      className={styles.entryHeading}
+      data-slot="entry-heading"
+      data-centered={dataFlag(centered)}
+    >
+      <h1 id={id}>{title}</h1>
+      {lead === undefined ? null : <p>{lead}</p>}
+    </hgroup>
+  );
+}
+
 export function Mark({ size = 26 }: { size?: number }) {
   return (
     <img
@@ -382,7 +469,7 @@ export function Mark({ size = 26 }: { size?: number }) {
   );
 }
 
-/** The one look for a select or a small action among words: borderless text that underlines on hover. */
+/** The one look for a select or a small action among words: borderless text, highlighted on hover. */
 export function QuietSelect(
   props: Omit<ComponentProps<typeof Select>, "className">,
 ) {

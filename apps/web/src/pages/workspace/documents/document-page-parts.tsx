@@ -1,10 +1,5 @@
 import { Button } from "@corbits/react-ui";
-import {
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuTrigger,
-} from "@corbits/react-ui/ui/menu";
+import { Menu, MenuItem, MenuTrigger } from "@corbits/react-ui/ui/menu";
 import { ChevronRight, MessageSquare, TableOfContents } from "lucide-react";
 import {
   useId,
@@ -20,7 +15,8 @@ import {
   Fault,
   MenuItemLabel,
   MenuPanel,
-  uiIcon,
+  MenuTooltip,
+  uiIconClass,
 } from "../../../components/primitives.tsx";
 import { wording } from "../../../config.ts";
 import {
@@ -150,7 +146,6 @@ export function PageSideColumn({
               type="button"
               variant="outline"
               size="sm"
-              data-size="sm"
               className={`${styles.file} ${styles.contentsToggle}`}
               aria-label={words.contentsToggle}
               title={words.contentsToggle}
@@ -202,17 +197,17 @@ function ContentsMenu({
   return (
     <Menu>
       <MenuTrigger asChild>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          data-size="sm"
-          className={`${styles.file} ${styles.contentsToggle} ${styles.contentsMenu}`}
-          aria-label={words.contentsToggle}
-          title={words.contentsToggle}
-        >
-          <TableOfContents aria-hidden="true" />
-        </Button>
+        <MenuTooltip label={words.contentsToggle} side="bottom">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className={`${styles.file} ${styles.contentsToggle} ${styles.contentsMenu}`}
+            aria-label={words.contentsToggle}
+          >
+            <TableOfContents aria-hidden="true" />
+          </Button>
+        </MenuTooltip>
       </MenuTrigger>
       <MenuPanel
         align="start"
@@ -236,7 +231,7 @@ function ContentsMenu({
               {section.title}
               {section.commented ? (
                 <MessageSquare
-                  style={uiIcon}
+                  className={uiIconClass}
                   aria-label={words.commented}
                   role="img"
                 />
@@ -419,9 +414,9 @@ function FileActions({ files }: { files: PaneBarGroup }) {
             type="button"
             variant="outline"
             size="sm"
-            data-size="sm"
             className={styles.file}
-            title={action.label}
+            // A menu's trigger is named by a tooltip that gives way to its menu.
+            title={action.menu === undefined ? action.label : undefined}
             aria-label={action.label}
             disabled={action.disabled}
             {...(action.menu === undefined ? { onClick: action.onSelect } : {})}
@@ -440,8 +435,12 @@ function FileActions({ files }: { files: PaneBarGroup }) {
           button
         ) : (
           <Menu key={action.id}>
-            <MenuTrigger asChild>{button}</MenuTrigger>
-            <MenuContent align="end">{action.menu}</MenuContent>
+            <MenuTrigger asChild>
+              <MenuTooltip label={action.label} side="bottom">
+                {button}
+              </MenuTooltip>
+            </MenuTrigger>
+            <MenuPanel align="end">{action.menu}</MenuPanel>
           </Menu>
         );
       })}

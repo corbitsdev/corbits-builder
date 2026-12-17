@@ -1,0 +1,5 @@
+/* What to export is one list, so its choices sit closer than the dialog's body sets its parts. */
+.sections {
+  display: grid;
+  gap: var(--space-2);
+}

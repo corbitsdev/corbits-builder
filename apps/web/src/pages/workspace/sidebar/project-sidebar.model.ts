@@ -19,9 +19,8 @@ import type { PluginTab } from "../screens/plugin-screens.tsx";
 import type {
   SidebarSection,
   SidebarSectionsProps,
-  SidebarStatusTone,
 } from "./sidebar-sections.tsx";
-import { statusTone } from "../screens/surface-status.ts";
+import { statusTone, type StatusTone } from "../screens/surface-status.ts";
 import { LIVE_TAB, MANUAL_TAB } from "../tab-follow.ts";
 
 const words = wording.projectShell;
@@ -122,7 +121,7 @@ function filesProps(
   };
 }
 
-function appStatusTone(app: OutlineAppState): SidebarStatusTone {
+function appStatusTone(app: OutlineAppState): StatusTone {
   switch (app) {
     case "running":
       return "success";

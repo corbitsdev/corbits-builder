@@ -106,7 +106,7 @@ describe("designer review screen", () => {
     expect(legacy).not.toContain('data-slot="review-grid"');
     expect(legacy).toContain('data-slot="page-frame"');
     expect(legacy).not.toContain("<img");
-    expect(legacy).not.toContain("<header");
+    expect(legacy).not.toContain("</h2>");
 
     expect(renderReview({ answer: CHANGES })).toContain("Darker header");
   });
@@ -125,7 +125,7 @@ describe("designer review screen", () => {
       ["Contributor", "3 states", "Default", "Link off", "Preview error"],
       ["Review", "1 state", "Default"],
     ]);
-    expect(html).not.toContain("<header");
+    expect(html).not.toContain(text.back);
 
     const alike = renderReview({
       shots: [".shots/billing-page.png", ".shots/billing_page.png"],
@@ -193,32 +193,38 @@ describe("designer review screen", () => {
     expect(html).toContain("top:19%");
   });
 
-  test("composer bridge stays untouched at 0 pins and wires chip + formatted feedback when pins exist", () => {
+  test("composer bridge stays untouched with no comments and shows the saved ones as the comments chip", () => {
+    const onShow = mock(() => {});
     const onClear = mock(() => {});
     const onSend = mock(() => true);
     expect(
       reviewComposerConfig({
-        pins: withWriting(NO_COMMENTS),
+        comments: NO_COMMENTS,
         submitting: false,
+        onShow,
         onClear,
         onSend,
       }),
     ).toEqual({});
 
     const { text: words, ...pin } = PIN_DETAIL;
-    const pins = withWriting({
+    const comments: Comments = {
       comments: [PIN_HOME],
       writing: { kind: "new", pin, words: `  ${words}  ` },
-    });
+    };
+    const pins = withWriting(comments);
     const config = reviewComposerConfig({
-      pins,
+      comments,
       submitting: false,
+      onShow,
       onClear,
       onSend,
     });
-    expect(config.tokens?.map((token) => token.label)).toEqual(["2 comments"]);
+    expect(config.comments?.count).toBe(1);
     expect(config.send).toBe(onSend);
-    config.tokens?.[0]?.onRemove();
+    config.comments?.onShow();
+    config.comments?.onRemove();
+    expect(onShow).toHaveBeenCalledTimes(1);
     expect(onClear).toHaveBeenCalledTimes(1);
 
     expect(feedbackMessage(pins, "")).toBe(

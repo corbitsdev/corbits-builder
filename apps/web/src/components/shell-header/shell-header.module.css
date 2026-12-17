@@ -2,6 +2,12 @@
    it needs no line of its own. Its height is the token the desktop app centres the traffic lights
    in. */
 .header {
+  /* The tab's own buttons: a box the content icon's size, with the code icon in it, hovering a step
+     past the tab's highlight they stand on, and pressing another. */
+  --tab-button: var(--icon-size-content);
+  --tab-button-hover: var(--neutral-200);
+  --tab-button-press: var(--neutral-300);
+
   position: relative;
   display: flex;
   align-items: center;
@@ -11,12 +17,17 @@
   background: var(--wb-background);
 }
 
+/* Dark lifts toward the words, so its steps past the tab's highlight are lighter. */
+:global(:root.dark) .header {
+  --tab-button-hover: var(--neutral-750);
+  --tab-button-press: var(--neutral-700);
+}
+
 /* In the desktop app the header is the title bar: the window is dragged by it, its start is the
    traffic lights', and what is pressed in it opts out of the drag. */
 :root[data-title-bar="hidden-inset"] .header {
   padding-inline-start: var(--traffic-lights-width);
   -webkit-app-region: drag;
-  user-select: none;
 }
 
 :root[data-title-bar="hidden-inset"] :is(.button, .tab, .tabActions) {
@@ -28,13 +39,13 @@
 .sidebarSlot {
   display: flex;
   flex: none;
-  width: 28px;
+  width: var(--control-height-sm);
 }
 
 .button {
   flex: none;
-  width: 28px;
-  height: 28px;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
   color: var(--wb-muted-foreground);
 }
 
@@ -59,7 +70,7 @@
 .list {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--row-gap);
   height: 100%;
   overflow-x: auto;
   scrollbar-width: none;
@@ -71,12 +82,12 @@
   flex: 0 1 12rem;
   align-items: center;
   min-width: 6rem;
-  height: 28px;
+  height: var(--control-height-sm);
   border-radius: var(--radius-control);
   color: var(--wb-muted-foreground);
   transition:
-    background-color 150ms var(--wb-ease-out),
-    color 150ms var(--wb-ease-out);
+    background-color var(--duration-micro) var(--wb-ease-out),
+    color var(--duration-micro) var(--wb-ease-out);
 }
 
 /* The tab under the pointer and the open one take the calm highlight; the open one is where you
@@ -99,7 +110,7 @@
   flex: 1;
   min-width: 0;
   height: 100%;
-  padding-inline: var(--space-3) calc(var(--space-2) + 18px);
+  padding-inline: var(--space-3) calc(var(--space-2) + var(--tab-button));
   border: 0;
   border-radius: inherit;
   background: none;
@@ -128,30 +139,30 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 18px;
-  height: 18px;
+  width: var(--tab-button);
+  height: var(--tab-button);
   padding: 0;
   border: 0;
   border-radius: 4px;
   background: none;
   color: var(--wb-muted-foreground);
   transition:
-    background-color 150ms var(--wb-ease-out),
-    color 150ms var(--wb-ease-out);
+    background-color var(--duration-micro) var(--wb-ease-out),
+    color var(--duration-micro) var(--wb-ease-out);
 }
 
 .tabButton svg {
-  width: 12px;
-  height: 12px;
+  width: var(--icon-size-code);
+  height: var(--icon-size-code);
 }
 
 .tabButton:is(:hover, [aria-expanded="true"]) {
-  background: color-mix(in oklab, var(--wb-foreground) 10%, transparent);
+  background: var(--tab-button-hover);
   color: var(--wb-foreground);
 }
 
 .tabButton:active {
-  background: color-mix(in oklab, var(--wb-foreground) 16%, transparent);
+  background: var(--tab-button-press);
 }
 
 /* The close sits over the tab's end, shown on the selected tab and the one under the pointer, as a
@@ -185,12 +196,16 @@
     position-anchor: --selected-tab;
     top: anchor(top);
     bottom: anchor(bottom);
-    right: calc(anchor(right) + var(--space-1) + 18px + 2px);
+    right: calc(
+      anchor(right) + var(--space-1) + var(--tab-button) + var(--row-gap)
+    );
     /* Hidden with the tab when the tabs scroll it out of sight. */
     position-visibility: anchors-visible;
   }
 
   .header:has(.tabActions:not(:empty)) .tab[data-selected] .trigger {
-    padding-inline-end: calc(var(--space-2) + 18px + 2px + 18px);
+    padding-inline-end: calc(
+      var(--space-2) + 2 * var(--tab-button) + var(--row-gap)
+    );
   }
 }

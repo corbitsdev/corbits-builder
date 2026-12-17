@@ -65,6 +65,22 @@ export function Preview({
   );
 }
 
+/**
+ * The preview's place before anything is picked, at the preview's size, so the first pick shows the
+ * preview where it stands rather than pushing the cards down.
+ */
+function PreviewSpace({
+  look,
+  draft,
+}: {
+  look: Look | undefined;
+  draft: Draft;
+}) {
+  if (look === undefined)
+    return <span className={styles.preview} data-empty="" aria-hidden="true" />;
+  return <Preview sample={STEP_SAMPLE} look={look} home={homeOf(draft)} />;
+}
+
 function recommendationOf(
   draft: Draft,
   element: Element,
@@ -101,10 +117,7 @@ export function ColorStep({ draft, setDraft, disabled }: LookStepProps) {
       row={text.row}
       recommended={recommendationOf(draft, "palette")}
       preview={
-        hasSelection &&
-        look && (
-          <Preview sample={STEP_SAMPLE} look={look} home={homeOf(draft)} />
-        )
+        <PreviewSpace look={hasSelection ? look : undefined} draft={draft} />
       }
     >
       {(palette, descriptionId) => (
@@ -141,9 +154,7 @@ export function TypographyStep({ draft, setDraft, disabled }: LookStepProps) {
         row={text.row}
         recommended={recommendationOf(draft, "pairing")}
         preview={
-          hasSelection && (
-            <Preview sample={STEP_SAMPLE} look={look} home={homeOf(draft)} />
-          )
+          <PreviewSpace look={hasSelection ? look : undefined} draft={draft} />
         }
       >
         {(item, descriptionId) => (

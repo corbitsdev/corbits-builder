@@ -16,6 +16,8 @@
   margin-bottom: var(--space-2);
 }
 
+/* The one size outside the interface's three: a tab's title stands a size over its groups'
+   headings, as a document's title does over its text, so the page reads before its groups. */
 .pageHead > h2 {
   font-size: var(--text-xl);
   font-weight: 600;
@@ -85,7 +87,7 @@
   margin: 0;
   font-size: var(--font-size-ui);
   line-height: 1.4;
-  color: var(--muted-foreground);
+  color: var(--wb-muted-foreground);
 }
 
 /* A group's actions hold the end of its heading's line. */
@@ -108,11 +110,5 @@
 
 .body > p {
   font-size: var(--font-size-ui);
-  color: var(--muted-foreground);
-}
-
-.subhead {
-  margin: var(--space-2) 0 0;
-  font-size: var(--font-size-ui);
-  font-weight: 500;
+  color: var(--wb-muted-foreground);
 }

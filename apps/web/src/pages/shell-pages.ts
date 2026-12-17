@@ -1,6 +1,9 @@
 import type { ComponentProps } from "react";
 import type { ModelProvider } from "@corbits-builder/schemas/models";
-import type { FeedbackDialogViewProps } from "../components/feedback-dialog/feedback-dialog.types.ts";
+import type {
+  Feedback,
+  FeedbackDialogViewProps,
+} from "../components/feedback-dialog/feedback-dialog.types.ts";
 import { wording } from "../config.ts";
 import { notify } from "../lib/notice.ts";
 import type { ServerUser } from "../api/auth.ts";
@@ -43,6 +46,8 @@ export type ShellPageArgs = {
   settledMissId: string | null;
   activeUser: ServerUser | null;
   settingsFrom: SettingsOrigin;
+  /** The technical feedback form, which Settings opens too. */
+  feedback: FeedbackDialogViewProps;
   onOpenProject: (projectId: string, openingMessage?: string) => void;
   onStarting: (start: StartingProject | null) => void;
   onCreated: (projectId: string) => void;
@@ -135,6 +140,7 @@ export function buildShellPage(args: ShellPageArgs): ShellPage | null {
     return {
       name: "settings",
       props: {
+        feedback: args.feedback,
         onChanged: args.onRefresh,
         user: args.activeUser,
         onUserChanged: args.onUserChanged,
@@ -165,7 +171,7 @@ export function buildShellSidebar(args: {
   onNavigate: (next: View) => void;
   onConnectModel: () => void;
   onOpenProject: (projectId: string) => void;
-  feedback: FeedbackDialogViewProps;
+  feedback: Feedback;
 }): AppViewProps["sidebar"] {
   const {
     sidebar,

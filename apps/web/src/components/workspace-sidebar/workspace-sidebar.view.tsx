@@ -17,14 +17,12 @@ export type { WorkspaceSidebarViewProps } from "./workspace-sidebar.types.ts";
 export function WorkspaceSidebarView({
   open,
   drawer,
-  current,
   needsProvider,
   recent,
   onDismiss,
   onNewProject,
   onConnectModel,
   onOpenProject,
-  onFeedback,
   feedback,
 }: WorkspaceSidebarViewProps) {
   return (
@@ -37,7 +35,6 @@ export function WorkspaceSidebarView({
       <SidebarSurface>
         <SidebarScroll>
           <WorkspaceRows
-            current={current}
             needsProvider={needsProvider}
             recent={recent}
             onNewProject={onNewProject}
@@ -45,10 +42,7 @@ export function WorkspaceSidebarView({
             onOpenProject={onOpenProject}
           />
         </SidebarScroll>
-        <SidebarFooter
-          {...(onFeedback === undefined ? {} : { onFeedback })}
-          feedback={feedback}
-        />
+        <SidebarFooter feedback={feedback} />
       </SidebarSurface>
     </SidebarShell>
   );
@@ -56,7 +50,6 @@ export function WorkspaceSidebarView({
 
 /** What starts or resumes work: a new project, connecting a model, and the projects last worked on. */
 function WorkspaceRows({
-  current,
   needsProvider,
   recent,
   onNewProject,
@@ -64,16 +57,12 @@ function WorkspaceRows({
   onOpenProject,
 }: Omit<
   WorkspaceSidebarViewProps,
-  "open" | "drawer" | "onDismiss" | "onFeedback" | "feedback"
+  "open" | "drawer" | "onDismiss" | "feedback"
 >) {
   return (
     <>
       <ul className={styles.rows}>
-        <Row
-          icon={Plus}
-          current={current === "newProject"}
-          onClick={onNewProject}
-        >
+        <Row icon={Plus} onClick={onNewProject}>
           {wording.shell.newProject}
         </Row>
         {needsProvider ? (
@@ -94,7 +83,9 @@ function WorkspaceRows({
                   title={project.title}
                   onClick={() => onOpenProject(project.id)}
                 >
-                  {project.title}
+                  <span className={styles.projectName} data-overflow="fade">
+                    {project.title}
+                  </span>
                 </button>
               </li>
             ))}
@@ -105,15 +96,13 @@ function WorkspaceRows({
   );
 }
 
-/** One of the sidebar's own rows, at the size of the plan's; marked while its page is on screen. */
+/** One of the sidebar's own rows, at the size of the plan's. */
 function Row({
   icon: Icon,
-  current = false,
   onClick,
   children,
 }: {
   icon: LucideIcon;
-  current?: boolean;
   onClick: () => void;
   children: ReactNode;
 }) {
@@ -123,11 +112,7 @@ function Row({
       className={styles.row}
       icon={<Icon aria-hidden="true" />}
     >
-      <button
-        type="button"
-        aria-current={current ? "page" : undefined}
-        onClick={onClick}
-      >
+      <button type="button" onClick={onClick}>
         {children}
       </button>
     </SidebarItem>

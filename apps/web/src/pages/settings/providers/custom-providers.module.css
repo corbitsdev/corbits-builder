@@ -1,8 +1,3 @@
-.dialogWide {
-  width: calc(100vw - 32px);
-  max-width: 600px;
-}
-
 .customForm {
   display: flex;
   flex-direction: column;
@@ -15,24 +10,18 @@
   gap: var(--space-4);
 }
 
-.formSection + .formSection {
-  padding-top: var(--space-5);
-  border-top: 1px solid var(--wb-divider);
-}
-
 .sectionSubhead {
   margin: 0;
   font-size: var(--font-size-ui);
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.35;
-  letter-spacing: -0.005em;
   color: var(--wb-foreground);
 }
 
 .fieldGroup {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -67,7 +56,7 @@
 .fieldError {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   margin: calc(var(--space-2) * -1) 0 0;
   font-size: var(--font-size-ui);
   line-height: 1.45;
@@ -111,37 +100,38 @@
 
 .searchIcon {
   position: absolute;
-  left: 10px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
+  left: var(--space-3);
   color: var(--wb-muted-foreground);
   pointer-events: none;
 }
 
 .searchInput {
-  padding-left: 32px;
-  padding-right: 32px;
+  padding-inline: calc(var(--space-3) + var(--icon-size-ui) + var(--space-2));
 }
 
 .searchClear {
   position: absolute;
-  right: 6px;
+  right: var(--space-1);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
   padding: 0;
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--wb-muted-foreground);
   transition:
-    background-color 150ms var(--wb-ease-out),
-    color 150ms var(--wb-ease-out);
+    background-color var(--duration-micro) var(--wb-ease-out),
+    color var(--duration-micro) var(--wb-ease-out);
 }
 
 .searchClear:hover:not(:disabled) {
   color: var(--wb-foreground);
-  background: var(--wb-canvas);
+  background: var(--surface-highlight);
 }
 
 .searchClear:focus-visible {
@@ -172,20 +162,18 @@
 .pickerEmpty {
   margin: 0;
   padding: var(--space-6) var(--space-4);
-  border: 1px dashed var(--wb-border);
-  border-radius: var(--radius-lg);
   font-size: var(--font-size-ui);
   text-align: center;
   color: var(--wb-muted-foreground);
 }
 
+/* A callout among the fields: the fields' own white on the sheet, with no edge of its own. */
 .oauthFallback {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
-  border: 1px solid var(--wb-border);
   border-radius: var(--radius-lg);
   background: var(--wb-canvas);
 }
@@ -218,30 +206,30 @@
   font: inherit;
   text-align: left;
   transition:
-    border-color 150ms var(--wb-ease-out),
-    background-color 150ms var(--wb-ease-out),
-    box-shadow 150ms var(--wb-ease-out),
-    transform 120ms var(--wb-ease-out);
+    border-color var(--duration-micro) var(--wb-ease-out),
+    background-color var(--duration-micro) var(--wb-ease-out),
+    box-shadow var(--duration-micro) var(--wb-ease-out),
+    transform var(--duration-micro) var(--wb-ease-out);
 }
 
 .compactTile {
   display: flex;
   align-items: center;
   height: 48px;
-  padding: 0 12px 0 var(--space-2);
+  padding: 0 var(--space-3);
 }
 
 .card {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px 12px var(--space-2);
+  gap: var(--space-2);
+  padding: var(--space-3);
 }
 
+/* The pointer brings the calm highlight, not a firmer edge. */
 .compactTile:hover:not(:disabled),
 .card:hover:not(:disabled) {
-  border-color: var(--wb-border-strong);
-  background: var(--wb-canvas);
+  background: var(--surface-highlight);
 }
 
 .compactTile:active:not(:disabled),
@@ -287,36 +275,9 @@
 .cardHead {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-3);
   min-width: 0;
   font-size: var(--font-size-ui);
-}
-
-/* The same mark square as the provider list, so a chosen provider reads the same in both places. */
-.cardLogo {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 30px;
-  height: 30px;
-  border: 1px solid var(--wb-border);
-  border-radius: var(--radius-md);
-  background: var(--wb-canvas);
-  color: var(--wb-foreground);
-  transition:
-    border-color 150ms var(--wb-ease-out),
-    background-color 150ms var(--wb-ease-out);
-}
-
-.cardLogo > [data-slot="provider-logo"] {
-  width: 16px;
-  height: 16px;
-}
-
-.compactTile[aria-checked="true"] .cardLogo,
-.card[aria-checked="true"] .cardLogo {
-  border-color: color-mix(in srgb, var(--wb-action) 40%, var(--wb-border));
-  background: var(--wb-card);
 }
 
 .hint {
@@ -325,18 +286,17 @@
   color: var(--wb-muted-foreground);
 }
 
-/* API paths sit under the name, past the mark square and its gap. */
+/* API paths sit under the name, past the mark and its gap. */
 .picker[data-layout="apis"] .hint {
-  padding-left: calc(30px + 10px);
+  padding-left: calc(var(--icon-size-content) + var(--space-3));
   font-family: var(--font-mono);
   font-size: var(--font-size-code);
   line-height: 1.45;
 }
 
+/* A custom server's models stand in under its row, set apart by the indent alone. */
 .customModels {
   padding-left: var(--space-4);
-  border-left: 2px solid var(--wb-divider);
-  margin-left: var(--space-1);
 }
 
 .tokenHead {
@@ -351,7 +311,7 @@
 }
 
 .tokenRemove {
-  width: 2.25rem;
+  width: var(--control-height-sm);
   flex: none;
 }
 
@@ -393,7 +353,7 @@
 }
 
 .effortChip {
-  padding: 4px 12px;
+  padding: var(--space-1) var(--space-3);
   border: 1px solid var(--wb-border);
   border-radius: 999px;
   background: var(--wb-card);
@@ -403,18 +363,18 @@
   font-weight: 500;
   line-height: 1.4;
   transition:
-    border-color 150ms var(--wb-ease-out),
-    background-color 150ms var(--wb-ease-out),
-    color 150ms var(--wb-ease-out),
-    transform 120ms var(--wb-ease-out);
+    border-color var(--duration-micro) var(--wb-ease-out),
+    background-color var(--duration-micro) var(--wb-ease-out),
+    color var(--duration-micro) var(--wb-ease-out),
+    transform var(--duration-micro) var(--wb-ease-out);
 }
 
 .effortChip:active:not(:disabled) {
   transform: scale(0.97);
 }
 
-.effortChip:hover:not(:disabled) {
-  border-color: var(--wb-border-strong);
+.effortChip:hover:not(:disabled):not([aria-pressed="true"]) {
+  background: var(--surface-highlight);
   color: var(--wb-foreground);
 }
 
@@ -441,8 +401,6 @@
 
   .customModels {
     padding-left: 0;
-    border-left: 0;
-    margin-left: 0;
   }
 }
 

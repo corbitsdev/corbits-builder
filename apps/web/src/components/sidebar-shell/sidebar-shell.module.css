@@ -73,7 +73,7 @@
 /* Over the page as a drawer it is lifted clear of the text beneath, as the room's floating cards
    are. */
 .sidebar[data-drawer][data-open] .panel {
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
+  box-shadow: var(--wb-raised-shadow);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -121,8 +121,8 @@
 }
 
 /* Without a bar, a row cut off at the edge looks like the last one. So rows past an edge fade into
-   the ground. Each fade follows the scroll: it shows only while there are rows past its edge, and a
-   list that fits has none. */
+   the ground, on the shared ramp. Each fade follows the scroll: it shows only while there are rows
+   past its edge, and a list that fits has none. */
 .scroll::before,
 .scroll::after {
   content: "";
@@ -130,6 +130,7 @@
   z-index: 1;
   display: block;
   height: var(--edge);
+  background: var(--ground);
   pointer-events: none;
   opacity: 0;
 }
@@ -137,13 +138,13 @@
 .scroll::before {
   inset-block-start: 0;
   margin-block-end: calc(-1 * var(--edge));
-  background: linear-gradient(to bottom, var(--ground), transparent);
+  mask-image: linear-gradient(to bottom, var(--wb-fade-ramp));
 }
 
 .scroll::after {
   inset-block-end: 0;
   margin-block-start: calc(-1 * var(--edge));
-  background: linear-gradient(to top, var(--ground), transparent);
+  mask-image: linear-gradient(to top, var(--wb-fade-ramp));
 }
 
 /* Whatever a row raises over its own line still stays under the fades. */
@@ -169,10 +170,4 @@
   to {
     opacity: 1;
   }
-}
-
-/* In the desktop app its rows are controls, not passages to copy, so a drag or double-click across
-   them selects nothing, as in a native sidebar; a web page keeps its text selectable. */
-:global(:root[data-shell="desktop"]) .panel {
-  user-select: none;
 }

@@ -11,11 +11,11 @@ import type { SurfaceStatusIcon } from "@corbits-builder/schemas/project";
 
 // Each icon a plugin surface's status may name, drawn the same wherever the status shows.
 const ICONS = {
-  "cloud-upload": CloudUpload,
-  "cloud-sync": CloudSync,
-  "cloud-check": CloudCheck,
-  "cloud-alert": CloudAlert,
-  "cloud-off": CloudOff,
+  upload: CloudUpload,
+  sync: CloudSync,
+  check: CloudCheck,
+  alert: CloudAlert,
+  off: CloudOff,
 } as const satisfies Record<SurfaceStatusIcon, LucideIcon>;
 
 /** The icon that leads a status: the one it names, else the mark of a plugin's tab. */

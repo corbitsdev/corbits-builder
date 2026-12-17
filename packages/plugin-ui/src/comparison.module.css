@@ -9,7 +9,7 @@
   margin-bottom: var(--space-3);
   padding: 0;
   font-size: var(--font-size-ui);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 /* The items side by side as far as the container allows; narrower modals and panes wrap them. */
@@ -22,47 +22,20 @@
   list-style: none;
 }
 
-.items > li {
+/* Each item is a surface a step off the ground it stands on, with no edge of its own; its row and
+   what it draws keep the surface's step from its edges. */
+.item {
   display: flex;
+  flex-direction: column;
+  gap: var(--surface-step);
   min-width: 0;
-}
-
-.items .item {
-  flex: 1;
-  min-width: 0;
-  gap: var(--space-3);
-  padding: var(--space-3);
-  border-color: var(--wb-border);
-  background: var(--wb-card);
-}
-
-/* The pick takes the action edge every chosen option takes. No tint, so the concept inside it
-   shows in its own colors. */
-.items .item[data-chosen] {
-  border-color: var(--wb-action);
-}
-
-.pick {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--font-size-ui);
-  font-weight: 600;
-}
-
-.pick input {
-  margin: 0;
-  accent-color: var(--wb-action);
+  padding: var(--surface-step);
+  border-radius: var(--radius-panel);
+  background: var(--surface-overlay);
 }
 
 .body {
   display: flex;
   flex-direction: column;
   min-width: 0;
-}
-
-.note {
-  margin: 0;
-  font-size: var(--font-size-ui);
-  color: var(--wb-muted-foreground);
 }

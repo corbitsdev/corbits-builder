@@ -1,10 +1,10 @@
+/* Folding takes the list's room at once and only its words fade, so nothing below slides with it. */
 .contents {
   display: grid;
   grid-template-rows: 1fr;
   opacity: 1;
   transition:
-    grid-template-rows var(--duration-standard) var(--ease-out),
-    opacity var(--duration-standard) var(--ease-out),
+    opacity var(--duration-standard) var(--wb-ease-out),
     visibility var(--duration-standard) allow-discrete;
 }
 
@@ -53,8 +53,8 @@
   line-height: 1.25rem;
   text-align: left;
   transition:
-    color 120ms ease,
-    background-color 120ms ease;
+    color var(--duration-micro) var(--wb-ease-out),
+    background-color var(--duration-micro) var(--wb-ease-out);
 }
 
 .section:hover {

@@ -12,8 +12,14 @@
   display: block;
   aspect-ratio: 2 / 1;
   overflow: hidden;
-  border-radius: 16px;
+  border-radius: var(--radius-dialog);
   box-shadow: var(--wb-raised-shadow);
+}
+
+/* Before the first pick the place stands empty, a calm step off the page with no lift. */
+.preview[data-empty] {
+  background: var(--surface-half-step);
+  box-shadow: none;
 }
 
 .page {

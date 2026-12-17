@@ -68,7 +68,6 @@ export function BackToChat({
     <UiButton
       type="button"
       size="sm"
-      data-size="sm"
       variant="outline"
       className={styles.close}
       data-slot="room-overlay-close"
@@ -97,6 +96,7 @@ export function TabStatusControls({
           <UiButton
             key={tab}
             type="button"
+            size="sm"
             variant="secondary"
             className={styles.control}
             data-tone={tone}

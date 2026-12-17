@@ -125,8 +125,8 @@
 .caption {
   grid-area: 1 / 1;
   margin: 0;
-  font-size: 0.8125rem;
-  line-height: 1.0625rem;
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
   color: var(--wb-foreground);
   visibility: hidden;
 }

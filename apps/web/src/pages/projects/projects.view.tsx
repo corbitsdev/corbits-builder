@@ -11,7 +11,12 @@ import {
   ShimmerText,
 } from "@corbits/react-ui";
 import { wording } from "../../config.ts";
-import { Banner, Button, uiIcon } from "../../components/primitives.tsx";
+import {
+  Banner,
+  Button,
+  EntryHeading,
+  uiIconClass,
+} from "../../components/primitives.tsx";
 import { pastedFiles } from "../../components/composer/pasted-files.ts";
 import { Dictated } from "../../components/dictation/dictation.jsx";
 import { Composer } from "../../components/composer/composer.tsx";
@@ -51,7 +56,7 @@ function ImportActions({
         onClick={() => importInput.current?.click()}
       >
         {activity === "importing" ? null : (
-          <FileArchive aria-hidden="true" style={uiIcon} />
+          <FileArchive aria-hidden="true" className={uiIconClass} />
         )}
         {wording.importProject.action}
       </Button>
@@ -74,7 +79,7 @@ function ImportActions({
         title={wording.importProject.folderSource}
         onClick={onPickFolder ?? (() => folderInput.current?.click())}
       >
-        <FolderOpen aria-hidden="true" style={uiIcon} />
+        <FolderOpen aria-hidden="true" className={uiIconClass} />
         {wording.importProject.folderAction}
       </Button>
       <input
@@ -110,13 +115,17 @@ function ApprovalsBanner({
     >
       <p>{wording.importProject.approvalsLead}</p>
       <div className={styles.importActions}>
-        <Button variant="primary" onClick={() => approvals.onImport(true)}>
+        <Button
+          variant="primary"
+          size="sm"
+          onClick={() => approvals.onImport(true)}
+        >
           {wording.importProject.withApprovals}
         </Button>
-        <Button onClick={() => approvals.onImport(false)}>
+        <Button size="sm" onClick={() => approvals.onImport(false)}>
           {wording.importProject.withoutApprovals}
         </Button>
-        <Button variant="ghost" onClick={approvals.onCancel}>
+        <Button variant="ghost" size="sm" onClick={approvals.onCancel}>
           {wording.action.cancel}
         </Button>
       </div>
@@ -274,10 +283,12 @@ export function ProjectsView(props: ProjectsViewProps) {
         className={styles.newProject}
         aria-labelledby="new-project-title"
       >
-        <hgroup className={styles.head}>
-          <h1 id="new-project-title">{wording.newProject.title}</h1>
-          <p>{wording.newProject.lead}</p>
-        </hgroup>
+        <EntryHeading
+          id="new-project-title"
+          title={wording.newProject.title}
+          lead={wording.newProject.lead}
+          centered
+        />
         <IdeaComposer
           idea={idea}
           onIdeaChange={onIdeaChange}
@@ -360,10 +371,15 @@ function FolderBanner({
         </div>
       ) : null}
       <div className={styles.importActions}>
-        <Button variant="primary" disabled={busy || empty} onClick={onImport}>
+        <Button
+          variant="primary"
+          size="sm"
+          disabled={busy || empty}
+          onClick={onImport}
+        >
           {text.folderImport}
         </Button>
-        <Button variant="ghost" disabled={busy} onClick={onCancel}>
+        <Button variant="ghost" size="sm" disabled={busy} onClick={onCancel}>
           {wording.action.cancel}
         </Button>
       </div>

@@ -1,5 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
+import { screen } from "storybook/test";
+import { wording } from "../../../config.ts";
 import { DevicePreview, type PreviewDevice } from "./device-preview.tsx";
 
 const ORDERS_PAGE = `data:text/html,${encodeURIComponent(`<!doctype html>
@@ -35,3 +37,15 @@ type Story = StoryObj<typeof meta>;
 export const Desktop: Story = {};
 
 export const Phone: Story = { args: { initialDevice: "phone" } };
+
+/** The app's permissions, one switch to each, all off until the person turns one on. */
+export const Permissions: Story = {
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      canvas.getByRole("button", { name: wording.preview.permissions }),
+    );
+    await screen.findByRole("dialog", {
+      name: wording.preview.permissionsTitle,
+    });
+  },
+};

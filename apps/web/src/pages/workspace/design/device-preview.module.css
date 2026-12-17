@@ -145,3 +145,22 @@
   width: min(100%, 24rem);
   margin-inline: auto;
 }
+
+/* The preview's permissions, one switch to a row at the row's end, as Settings lays its toggles. */
+.permissions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.permission {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--control-height-sm);
+  font-size: var(--font-size-ui);
+}

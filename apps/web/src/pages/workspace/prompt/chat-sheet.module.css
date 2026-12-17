@@ -52,8 +52,8 @@
   pointer-events: auto;
 }
 
-/* Anchored onto the box's top edge with its own fill so scrolling document text
-   never shows behind the grip bar. */
+/* Anchored onto the box's top edge, in the box's own edge and fill, so it reads as part of the box
+   and scrolling document text never shows behind the grip bar. */
 .grip > [data-slot="pull-handle"] {
   height: 15px;
   margin-bottom: -1px;
@@ -61,9 +61,7 @@
   border: 1px solid var(--wb-border);
   border-bottom: 0;
   border-radius: var(--radius-md) var(--radius-md) 0 0;
-  background: var(--wb-card);
-  box-shadow: 0 -1px 2px
-    color-mix(in srgb, var(--wb-foreground) 4%, transparent);
+  background: var(--surface-overlay);
 }
 
 /* The tab is the box's own top, so it takes the box's fill: the tray's half step while something
@@ -118,9 +116,7 @@
   inset: -10px -8px;
 }
 
-/* Focus is blue, as every ring in the box is; the library's ring is the brand orange. */
 .handle:focus-visible {
-  outline: 2px solid var(--wb-action);
   outline-offset: 2px;
 }
 
@@ -292,15 +288,8 @@
   inset: 100% var(--chat-bar) auto 0;
   z-index: -1;
   height: var(--space-5);
-  background: linear-gradient(
-    to bottom,
-    color-mix(in oklch, var(--wb-background) var(--wb-fade-full), transparent),
-    color-mix(in oklch, var(--wb-background) var(--wb-fade-mid), transparent)
-      35%,
-    color-mix(in oklch, var(--wb-background) var(--wb-fade-low), transparent)
-      70%,
-    transparent
-  );
+  background: var(--wb-background);
+  mask-image: linear-gradient(to bottom, var(--wb-fade-ramp));
   pointer-events: none;
   opacity: 0;
   transition: opacity var(--duration-micro) var(--ease-out);

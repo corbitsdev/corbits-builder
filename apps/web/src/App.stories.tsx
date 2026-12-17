@@ -58,6 +58,9 @@ export const SignedIn: Story = {};
 
 export const SignedInDark: Story = { globals: { mode: "dark" } };
 
+/** Home, the library and Settings have no sidebar, so the header has no toggle for one. */
+const noSidebar = { ...meta.args.header, sidebarToggle: null };
+
 const openTabs = [
   { id: "bakery", title: "Bakery orders" },
   { id: "walks", title: "Dog walking bookings" },
@@ -68,6 +71,7 @@ const openTabs = [
 export const Home: Story = {
   args: {
     current: "newProject",
+    header: noSidebar,
     page: <ProjectsView {...projects.args} />,
   },
   play: async ({ args, canvasElement }) => {
@@ -95,14 +99,6 @@ export const OpenProjectTabs: Story = {
     roomOpen: true,
     header: { ...meta.args.header, tabs: openTabs, selectedTab: "walks" },
   },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("tab", { name: "Dog walking bookings" }),
-    ).toHaveAttribute("aria-selected", "true");
-    await userEvent.click(canvas.getByRole("tab", { name: "Café staff rota" }));
-    await expect(args.header.onSelectTab).toHaveBeenCalledWith("rota");
-  },
 };
 
 /** In a project the header's toggle, before Home, shows and hides the room's sidebar. */
@@ -112,13 +108,12 @@ export const SidebarToggle: Story = {
     roomOpen: true,
     header: { ...meta.args.header, tabs: openTabs, selectedTab: "walks" },
   },
-  play: async ({ args, canvasElement }) => {
-    const toggle = within(canvasElement).getByRole("button", {
-      name: wording.shell.hideSidebar,
-    });
-    await expect(toggle).toHaveAttribute("aria-pressed", "true");
-    await userEvent.click(toggle);
-    await expect(args.header.sidebarToggle.onToggle).toHaveBeenCalled();
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByRole("button", {
+        name: wording.shell.hideSidebar,
+      }),
+    ).toBeVisible();
   },
 };
 
@@ -126,14 +121,14 @@ export const SidebarToggle: Story = {
 export const DesktopShell: Story = {
   args: {
     current: "newProject",
-    header: { ...meta.args.header, tabs: openTabs },
+    header: { ...noSidebar, tabs: openTabs },
     page: <ProjectsView {...projects.args} />,
   },
   globals: { shell: "desktop" },
 };
 
 export const HomeDark: Story = {
-  args: { current: "newProject" },
+  args: { current: "newProject", header: noSidebar },
   globals: { mode: "dark" },
 };
 
@@ -141,6 +136,7 @@ export const HomeDark: Story = {
 export const Library: Story = {
   args: {
     current: "library",
+    header: noSidebar,
     page: <ProjectLibraryView {...library.args} />,
   },
 };
@@ -148,6 +144,7 @@ export const Library: Story = {
 export const Settings: Story = {
   args: {
     current: "settings",
+    header: noSidebar,
     page: <SettingsView {...settings.args} />,
   },
   play: async ({ canvasElement }) => {

@@ -3,12 +3,16 @@ import {
   MessageContent,
   PromptInput,
   PromptInputSubmit,
-  PromptInputTextarea,
   PromptInputToolbar,
   ShimmerText,
 } from "@corbits/react-ui";
 import { useEffect, useRef } from "react";
 import { Composer } from "../../../components/composer/composer.tsx";
+import {
+  ComposerEditor,
+  type ComposerEditorToken,
+} from "../../../components/composer/composer-editor.tsx";
+import { focusAtEnd } from "../../../components/composer/typing-field.ts";
 import { Fault } from "../../../components/primitives.tsx";
 import { wording } from "../../../config.ts";
 import { ProjectSidebarView } from "../sidebar/project-sidebar.view.tsx";
@@ -24,6 +28,8 @@ import { StageView } from "./stage-view.tsx";
 const PLAN_ROWS = ["72%", "58%", "80%", "50%", "66%"];
 
 const nothing = () => {};
+
+const NO_TOKENS: readonly ComposerEditorToken[] = [];
 
 type SkeletonSidebarProps = {
   open: boolean;
@@ -111,14 +117,12 @@ export function RoomSkeleton({
   draft?: { value: string; onValueChange: (value: string) => void } | undefined;
 }) {
   const said = status ?? wording.message.projectLoading(title);
-  const boxRef = useRef<HTMLTextAreaElement>(null);
+  const boxRef = useRef<HTMLElement>(null);
   // A project just started was being typed about a moment ago, so the cursor stays in the box.
   const takesCursor = draft !== undefined && opening !== undefined;
   useEffect(() => {
     const box = boxRef.current;
-    if (!takesCursor || box === null) return;
-    box.focus();
-    box.setSelectionRange(box.value.length, box.value.length);
+    if (takesCursor && box !== null) focusAtEnd(box);
   }, [takesCursor]);
   return (
     <StageView aria-busy="true">
@@ -147,12 +151,17 @@ export function RoomSkeleton({
                   disabled={draft === undefined}
                   aria-hidden={draft === undefined ? "true" : undefined}
                 >
-                  {/* The room's own box, so nothing in it changes when the room arrives. What is
-                    opening is read out by the line above, not written into the box: a project's
-                    name can be the person's whole first message. */}
-                  <PromptInputTextarea
-                    ref={boxRef}
+                  {/* The room's own box and editor, so nothing in it changes when the room arrives.
+                    What is opening is read out by the line above, not written into the box: a
+                    project's name can be the person's whole first message. */}
+                  <ComposerEditor
+                    value={draft === undefined ? "" : draft.value}
+                    onValueChange={draft?.onValueChange ?? nothing}
                     placeholder={wording.composer.reply}
+                    label={wording.promptBox.message}
+                    tokens={NO_TOKENS}
+                    disabled={draft === undefined}
+                    inputRef={boxRef}
                   />
                   <PromptInputToolbar>
                     <PromptInputSubmit className="ms-auto" />

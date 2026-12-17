@@ -1,12 +1,15 @@
 import type { ReactNode } from "react";
-import { wording } from "../../config.ts";
+import { AuthLayout, DitherCanvas } from "@corbits/react-ui";
+import { productName, wording } from "../../config.ts";
 import {
   Banner,
   Button,
+  EntryHeading,
   Mark,
   StateLabel,
 } from "../../components/primitives.tsx";
 import type { InvitationAcceptViewProps } from "./invite-accept.types.ts";
+import styles from "./invite-accept.module.css";
 
 const text = wording.invitation;
 
@@ -15,6 +18,23 @@ type InvitedState = Extract<
   { status: "invited" }
 >;
 
+/** The entry screens' frame, as sign-in and model setup draw it: the brand, then one column. */
+function InvitationFrame({ children }: { children: ReactNode }) {
+  return (
+    <AuthLayout
+      brand={
+        <>
+          <Mark size={22} />
+          <span>{productName}</span>
+        </>
+      }
+      panel={<DitherCanvas />}
+    >
+      <div className={styles.column}>{children}</div>
+    </AuthLayout>
+  );
+}
+
 function InvitationDetails({
   invitation,
   pending,
@@ -22,33 +42,29 @@ function InvitationDetails({
   invitation: InvitedState;
   pending: boolean;
 }) {
-  const fields: readonly { label: string; value: string }[] = [
+  const fields: readonly { label: string; value: ReactNode }[] = [
     { label: text.invitedBy, value: invitation.invitedBy },
     { label: text.workspace, value: invitation.workspace },
     { label: text.role, value: invitation.role },
     { label: text.email, value: invitation.email },
+    {
+      label: text.stateLabel,
+      value: (
+        <StateLabel tone={pending ? "info" : "warning"}>
+          {text.state[invitation.state]}
+        </StateLabel>
+      ),
+    },
   ];
   return (
-    <div>
-      <div>
-        {fields.map(({ label, value }) => (
-          <div key={label}>
-            <div>
-              <b>{label}</b>
-            </div>
-            <span>{value}</span>
-          </div>
-        ))}
-        <div>
-          <div>
-            <b>{text.stateLabel}</b>
-          </div>
-          <StateLabel tone={pending ? "info" : "warning"}>
-            {text.state[invitation.state]}
-          </StateLabel>
+    <dl className={styles.details}>
+      {fields.map(({ label, value }) => (
+        <div key={label} className={styles.detail}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
         </div>
-      </div>
-    </div>
+      ))}
+    </dl>
   );
 }
 
@@ -60,65 +76,71 @@ export function InvitationAcceptView({
   onSignIn,
   onOpenProjects,
 }: InvitationAcceptViewProps) {
-  if (invitation.status === "accepted") {
+  if (invitation.status === "accepted")
     return (
-      <div>
-        <Mark size={26} />
-        <h1>{text.welcome}</h1>
-        <p>{text.member(invitation.role)}</p>
-        <Button variant="primary" onClick={onOpenProjects}>
-          {text.openProjects}
-        </Button>
-      </div>
+      <InvitationFrame>
+        <EntryHeading
+          title={text.welcome}
+          lead={text.member(invitation.role)}
+        />
+        <div className={styles.actions}>
+          <Button variant="primary" onClick={onOpenProjects}>
+            {text.openProjects}
+          </Button>
+        </div>
+      </InvitationFrame>
     );
-  }
 
-  if (invitation.status === "unreadable") {
+  if (invitation.status === "unreadable")
     return (
-      <div>
-        <Mark size={26} />
-        <h1>{text.unreadable}</h1>
+      <InvitationFrame>
+        <EntryHeading title={text.unreadable} lead={text.askAgain} />
         <Banner tone="error" title={invitation.reason} />
-        <p>{text.askAgain}</p>
-      </div>
+      </InvitationFrame>
     );
-  }
 
-  if (invitation.status === "opening") {
+  if (invitation.status === "opening")
     return (
-      <div>
-        <Mark size={26} />
-        <h1>{text.opening}</h1>
-      </div>
+      <InvitationFrame>
+        <EntryHeading title={text.opening} />
+      </InvitationFrame>
     );
-  }
 
   const pending = invitation.state === "pending";
   let answer: ReactNode;
   if (!pending)
-    answer = <p>{text.closed(text.state[invitation.state].toLowerCase())}</p>;
+    answer = (
+      <p className={styles.note}>
+        {text.closed(text.state[invitation.state].toLowerCase())}
+      </p>
+    );
   else if (!signedIn)
     answer = (
-      <Banner tone="warning" title={text.signInFirst}>
-        <p>{text.signInLead}</p>
-        <Button variant="primary" onClick={onSignIn}>
-          {wording.action.signIn}
-        </Button>
-      </Banner>
+      <>
+        <Banner tone="warning" title={text.signInFirst}>
+          <p>{text.signInLead}</p>
+        </Banner>
+        <div className={styles.actions}>
+          <Button variant="primary" onClick={onSignIn}>
+            {wording.action.signIn}
+          </Button>
+        </div>
+      </>
     );
   else
     answer = (
-      <Button variant="primary" disabled={accepting} onClick={onAccept}>
-        {accepting ? text.accepting : text.accept}
-      </Button>
+      <div className={styles.actions}>
+        <Button variant="primary" loading={accepting} onClick={onAccept}>
+          {accepting ? text.accepting : text.accept}
+        </Button>
+      </div>
     );
 
   return (
-    <div>
-      <Mark size={26} />
-      <h1>{text.title}</h1>
+    <InvitationFrame>
+      <EntryHeading title={text.title} />
       <InvitationDetails invitation={invitation} pending={pending} />
       {answer}
-    </div>
+    </InvitationFrame>
   );
 }

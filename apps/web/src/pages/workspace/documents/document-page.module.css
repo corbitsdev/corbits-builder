@@ -184,16 +184,24 @@
 }
 
 /* The contents' toggle and file actions wrap within the side rail so extra buttons such as
-   Approve never overflow into the document heading. They never take the selection's highlight. */
+   Approve never overflow into the document heading. */
 .bar,
 .files {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
   max-width: 100%;
-  user-select: none;
+}
+
+/* The contents arrow keeps its place at the start of the row; what does not fit beside it wraps
+   within the file controls, never below the arrow. */
+.bar {
+  align-items: flex-start;
+}
+
+.files {
+  flex-wrap: wrap;
 }
 
 /* Three labeled buttons overrun the column, so the toggle is a disclosure arrow, named for a
@@ -255,7 +263,7 @@
   align-items: center;
   gap: var(--space-1);
   height: 1.75rem;
-  padding-inline: var(--space-2);
+  /* Without an edge it needs no inset; the row's gap sets it apart. */
   color: var(--wb-muted-foreground);
   font-size: var(--font-size-ui);
   font-weight: 500;

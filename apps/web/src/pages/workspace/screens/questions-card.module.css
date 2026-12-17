@@ -34,15 +34,9 @@
   white-space: nowrap;
 }
 
+/* The question in the words' line; it reads as every card's title does (card-title.module.css). */
 .boxQuestion {
-  margin: 0;
   padding: 2px calc(var(--tray-words) - var(--surface-step)) var(--space-1);
-  font-size: 1rem;
-  font-weight: 600;
-  line-height: 1.5rem;
-  letter-spacing: -0.005em;
-  color: var(--wb-foreground);
-  text-wrap: pretty;
 }
 
 .boxHeader > .boxQuestion {
@@ -50,17 +44,9 @@
   margin: 0;
 }
 
-/* A question with nothing to pick reads at the size of the words, ruled off from the typing row. */
+/* A question with nothing to pick stands just clear of the typing row. */
 .inBox:has(.lone) {
   padding-bottom: var(--space-1);
-  border-bottom: 1px solid var(--wb-divider);
-}
-
-.lone {
-  margin: 0;
-  font-size: var(--font-size-content);
-  line-height: 20px;
-  letter-spacing: normal;
 }
 
 .step {
@@ -105,7 +91,7 @@
   height: 4px;
   border-radius: 999px;
   background: var(--wb-border);
-  transition: background-color 200ms var(--ease-out);
+  transition: background-color var(--duration-standard) var(--wb-ease-out);
 }
 
 .progress li[data-state="done"] {
@@ -148,11 +134,10 @@
 }
 
 .stepBack:hover {
-  background: color-mix(in oklab, var(--wb-foreground) 6%, transparent);
+  background: var(--surface-highlight);
 }
 
 .stepBack:focus-visible {
-  outline: 2px solid var(--wb-action);
   outline-offset: 1px;
 }
 
@@ -196,152 +181,18 @@
   content: " · ";
 }
 
+/* The shared choice rows (plugin-ui's ChoiceRow), a hair apart. */
 .choices {
   display: flex;
   flex-direction: column;
-  gap: var(--surface-step);
+  gap: var(--row-gap);
 }
 
-/* Each answer is a tile of its own, drawn by a quiet hairline on the tray's own ground, so the
-   choices read apart without another surface; under the pointer one lifts to white. A picked one
-   takes the action blue on its edge and a wash of it inside. */
-.choice {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  padding: 10px var(--space-3);
-  border: 1px solid var(--wb-border);
-  border-radius: calc(var(--radius-xl) - var(--surface-step));
-  background: transparent;
-  font-size: var(--font-size-ui);
-  line-height: 1.25rem;
-  color: var(--wb-foreground);
-  transition:
-    border-color 120ms ease,
-    background-color 120ms ease;
-}
-
-.choice:hover {
-  border-color: var(--wb-border-strong);
-  background: var(--surface-overlay);
-}
-
-/* A picked tile keeps the blue on its edge and only a light wash of it inside, so its words read as
-   plainly as an unpicked one's; the description, grey on the wash, steps up to near the words'
-   own color. */
-.choice[data-checked] {
-  border-color: var(--wb-action);
-  background: color-mix(in oklab, var(--wb-action) 7%, var(--surface-overlay));
-}
-
-.choice[data-checked] .choiceDescription {
-  color: color-mix(in oklab, var(--wb-foreground) 78%, var(--wb-action));
-}
-
-/* The radio or checkbox shows focus on its whole tile. */
-.choice:has(input:focus-visible) {
-  outline: 2px solid var(--wb-ring);
-  outline-offset: 1px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .choice {
-    transition: none;
-  }
-}
-
-.question:disabled .choice {
-  opacity: 0.6;
-  cursor: default;
-}
-
-/* The control itself, drawn to the label's first line: a box that fills with the action blue and
-   takes a white tick, or a ring whose center the blue closes in on. */
-.mark {
-  position: relative;
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  /* Centered on the label's first line. */
-  margin-top: 2px;
-}
-
-.mark input {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  border: 1px solid var(--wb-border-strong);
-  background: var(--wb-background);
-  appearance: none;
-  transition:
-    border-color 120ms ease,
-    background-color 120ms ease,
-    border-width 120ms ease;
-}
-
-.mark input[type="checkbox"] {
-  border-radius: 4px;
-}
-
-.mark input[type="radio"] {
-  border-radius: 50%;
-}
-
-.mark input:focus-visible {
-  outline: none;
-}
-
-.mark input[type="checkbox"]:checked {
-  border-color: var(--wb-action);
-  background: var(--wb-action);
-}
-
-.mark input[type="radio"]:checked {
-  border: 5px solid var(--wb-action);
-}
-
-.mark svg {
-  position: absolute;
-  width: 12px;
-  height: 12px;
-  color: var(--wb-action-foreground);
-  stroke-width: 3;
-  pointer-events: none;
-  scale: 0;
-  transition: scale 120ms ease;
-}
-
-.mark input:checked + svg {
-  scale: 1;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mark input,
-  .mark svg {
-    transition: none;
-  }
-}
-
-.choiceText {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
+/* A recommended option's tag beside its words. */
 .choiceLabel {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-}
-
-.choiceDescription {
-  font-size: var(--font-size-ui);
-  line-height: 1.125rem;
-  color: var(--wb-muted-foreground);
 }
 
 /* Why the answers did not send, just above the buttons that send them again. */

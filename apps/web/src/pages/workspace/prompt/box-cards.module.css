@@ -15,12 +15,7 @@
 .ask {
   flex: 1 1 0;
   min-width: 0;
-  margin: 0;
   padding-inline-start: 12px;
-  font-size: var(--font-size-ui);
-  font-weight: 500;
-  line-height: 20px;
-  overflow-wrap: anywhere;
 }
 
 /* The version is a fact about the document rather than part of its name: a small tag beside it,

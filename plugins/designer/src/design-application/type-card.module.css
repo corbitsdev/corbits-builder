@@ -1,15 +1,16 @@
 .face {
   display: flex;
   flex-direction: column;
-  padding: 8px 8px 10px;
+  padding: var(--space-2) var(--space-2) var(--space-3);
 }
 
+/* A sample of the pairing, drawn at its own sizes like the preview above it. */
 .specimen {
   display: flex;
   flex-direction: column;
   gap: 2px;
   height: 68px;
-  padding: 8px 10px;
+  padding: var(--space-2) var(--space-3);
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--wb-foreground) 9%, transparent);
   border-radius: var(--radius-md);
@@ -45,9 +46,8 @@
 .name {
   margin-top: var(--space-2);
   padding-inline: 2px;
-  font-size: 0.875rem;
-  font-weight: 600;
-  line-height: 1.3;
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
   color: var(--wb-foreground);
   white-space: nowrap;
   overflow: hidden;
@@ -55,10 +55,9 @@
 }
 
 .fonts {
-  margin-top: 2px;
   padding-inline: 2px;
-  font-size: 0.75rem;
-  line-height: 1.35;
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
   color: var(--wb-muted-foreground);
   white-space: nowrap;
   overflow: hidden;

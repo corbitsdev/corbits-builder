@@ -4,39 +4,10 @@
   gap: var(--space-6);
 }
 
-.heading {
-  margin: 0;
-  font-size: 1.875rem;
-  line-height: 1.1;
-  font-weight: 600;
-  letter-spacing: -0.025em;
-  text-wrap: balance;
-}
-
-.error {
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--wb-destructive);
-  border-radius: var(--radius-md);
-  color: var(--wb-destructive);
-  font-size: var(--font-size-ui);
-  line-height: 1.4;
-}
-
 .form {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-}
-
-.form button[type="submit"] {
-  height: 40px;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
 }
 
 .label {
@@ -44,42 +15,6 @@
   font-weight: 500;
   line-height: 1.4;
   color: var(--wb-foreground);
-}
-
-.input {
-  display: block;
-  width: 100%;
-  min-width: 0;
-  height: 44px;
-  padding: 8px 12px;
-  border: 1px solid var(--wb-border-control);
-  border-radius: var(--radius-md);
-  background: var(--wb-card);
-  color: var(--wb-foreground);
-  font-family: inherit;
-  font-size: var(--font-size-ui);
-  line-height: 1.4;
-  outline: none;
-  transition: border-color 150ms ease;
-}
-
-.input::placeholder {
-  color: var(--wb-muted-foreground);
-}
-
-.input:focus-visible {
-  border-color: var(--wb-action);
-  box-shadow: 0 0 0 2px color-mix(in oklab, var(--wb-ring) 25%, transparent);
-}
-
-.input:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
-.passwordInput {
-  height: 44px;
-  padding-left: 12px;
 }
 
 .hint {

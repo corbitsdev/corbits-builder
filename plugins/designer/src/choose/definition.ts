@@ -3,12 +3,11 @@ import { Input, Output } from "./schema.ts";
 
 export const text = {
   title: "Choose a design",
-  comment: "Comment",
   choose: "Choose this design",
   /** The forward button once a concept is picked. */
   use: (concept: string) => `Use ${concept}`,
   /** The prompt box once a concept is picked: words sent now go with it. */
-  addDetails: (concept: string) => `Add details for ${concept}…`,
+  addDetails: (concept: string) => `Say what to change in ${concept}…`,
   noConcepts: "There are no designs to choose from yet.",
   download: "Download",
   asked: "Selected design",
@@ -33,7 +32,7 @@ export default defineSurface({
       chose: (output) => `Chose ${output.concept}`,
     },
     summary:
-      "Opens every filed design side by side over the whole page, where the person tries each, picks one and may comment on any. Builder shows them, so the call takes only an optional note. The answer is { concept, option, version, comments }, each comment naming the design it is about. Picking is not approving: the person approves the design they picked on designer review.",
+      "Opens every filed design side by side over the whole page, where the person tries each, picks one and may say what to change in it. Builder shows them, so the call takes only an optional note. The answer is { concept, option, version, comments }, with what they asked to change in the picked design as its one comment, if any. Picking is not approving: the person approves the design they picked on designer review.",
     when: "Several designs or ideas are filed and the person is to pick one.",
     unless:
       "Only one design is filed, which review shows, or the person only asked a question about the designs.",

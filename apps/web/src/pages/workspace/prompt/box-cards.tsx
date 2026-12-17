@@ -1,10 +1,11 @@
 import type { PendingDocumentApproval } from "@corbits-builder/schemas/conversation";
 import { useComposerBridge } from "@corbits-builder/plugin-ui/composer-bridge";
 import { Markdown } from "@corbits-builder/plugin-ui/markdown";
-import { Badge, Button } from "@corbits/react-ui";
+import { Badge } from "@corbits/react-ui";
 import { wording } from "../../../config.ts";
 import { BookOpenText, ChevronUp } from "lucide-react";
-import { Button as SmallButton } from "../../../components/primitives.tsx";
+import { Button } from "../../../components/primitives.tsx";
+import titles from "../card-title.module.css";
 import styles from "./box-cards.module.css";
 
 export function ScreenCard({
@@ -24,12 +25,12 @@ export function ScreenCard({
       data-kind="screen"
     >
       <header className={styles.head}>
-        <p className={styles.ask}>{ask}</p>
+        <p className={`${titles.cardTitle} ${styles.ask}`}>{ask}</p>
         {onOpen === undefined ? null : (
-          <SmallButton size="sm" variant="outline" onClick={onOpen}>
+          <Button size="sm" variant="outline" onClick={onOpen}>
             <ChevronUp aria-hidden="true" />
             {wording.promptBox.waiting.openScreen}
-          </SmallButton>
+          </Button>
         )}
       </header>
     </section>
@@ -88,7 +89,7 @@ export function ApprovalCard({
       data-kind="approval"
     >
       <header className={styles.head}>
-        <p className={styles.ask}>
+        <p className={`${titles.cardTitle} ${styles.ask}`}>
           {docName}{" "}
           <Badge tone="neutral" className={styles.version}>
             {words.cardVersion(approval.version)}
@@ -98,10 +99,10 @@ export function ApprovalCard({
           ) : null}
         </p>
         {onOpen === undefined ? null : (
-          <SmallButton size="sm" variant="outline" onClick={onOpen}>
+          <Button size="sm" variant="outline" onClick={onOpen}>
             <BookOpenText aria-hidden="true" />
             {words.cardRead}
-          </SmallButton>
+          </Button>
         )}
       </header>
       {showSummary ? (

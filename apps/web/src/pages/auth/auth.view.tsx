@@ -1,8 +1,14 @@
 import { useId, type FormEvent } from "react";
-import { AuthLayout, DitherCanvas } from "@corbits/react-ui";
+import { AuthLayout, DitherCanvas, Input } from "@corbits/react-ui";
 import { PasswordInput } from "@corbits-builder/plugin-ui/password-input";
 import { productName, wording } from "../../config.ts";
-import { Button, Mark } from "../../components/primitives.tsx";
+import {
+  Banner,
+  Button,
+  EntryHeading,
+  Field,
+  Mark,
+} from "../../components/primitives.tsx";
 import type { AuthMode, AuthViewProps } from "./auth.types.ts";
 import styles from "./auth.module.css";
 
@@ -22,13 +28,11 @@ export function AuthView(props: AuthViewProps) {
       panel={<DitherCanvas />}
     >
       <div className={styles.container}>
-        <h1 className={styles.heading}>
-          {isSignUp ? text.signUpHeading : text.signInHeading}
-        </h1>
+        <EntryHeading
+          title={isSignUp ? text.signUpHeading : text.signInHeading}
+        />
         {props.error !== null ? (
-          <p role="alert" aria-live="assertive" className={styles.error}>
-            {props.error}
-          </p>
+          <Banner tone="error" role="alert" title={props.error} />
         ) : null}
         <AuthForm {...props} />
         <AuthFooter
@@ -62,11 +66,11 @@ function AuthTextField({
 }) {
   const id = useId();
   return (
-    <div className={styles.field}>
+    <Field>
       <label htmlFor={id} className={styles.label}>
         {label}
       </label>
-      <input
+      <Input
         id={id}
         type={type}
         name={name}
@@ -76,9 +80,8 @@ function AuthTextField({
         onChange={(event) => onChange(event.target.value)}
         disabled={disabled}
         required
-        className={styles.input}
       />
-    </div>
+    </Field>
   );
 }
 
@@ -134,7 +137,7 @@ function AuthForm({
         disabled={busy}
         onChange={onEmailChange}
       />
-      <div className={styles.field}>
+      <Field>
         <label htmlFor={passwordId} className={styles.label}>
           {text.passwordLabel}
         </label>
@@ -147,14 +150,13 @@ function AuthForm({
           disabled={busy}
           required
           aria-describedby={isSignUp ? passwordHintId : undefined}
-          className={styles.passwordInput}
         />
         {isSignUp ? (
           <p id={passwordHintId} className={styles.hint}>
             {text.passwordHint(passwordMin)}
           </p>
         ) : null}
-      </div>
+      </Field>
       <Button type="submit" variant="primary" block loading={busy}>
         {submitLabel}
       </Button>

@@ -163,11 +163,7 @@ function LibraryBody({
       />
     );
   const show = (next: ShownNext | null) => (
-    <Button
-      variant="outline"
-      className={styles.show}
-      onClick={() => onShowFilter(next)}
-    >
+    <Button variant="outline" size="sm" onClick={() => onShowFilter(next)}>
       {next === null ? wording.library.show.all : wording.library.show[next]}
     </Button>
   );
@@ -276,11 +272,7 @@ export function ProjectLibraryView(props: ProjectLibraryViewProps) {
   }, [focusAfterChange]);
 
   const newProject = (
-    <Button
-      variant="primary"
-      className={styles.newProject}
-      onClick={onNewProject}
-    >
+    <Button variant="primary" onClick={onNewProject}>
       <Plus aria-hidden="true" />
       {wording.shell.newProject}
     </Button>

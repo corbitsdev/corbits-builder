@@ -1,14 +1,12 @@
 import {
   createContext,
   useContext,
-  useState,
-  type ComponentProps,
   type ReactElement,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import { Ellipsis } from "lucide-react";
-import { Tooltip } from "@corbits-builder/plugin-ui/tooltip";
+import { MenuTooltip } from "../primitives.tsx";
 import { wording } from "../../config.ts";
 import styles from "./shell-header.module.css";
 
@@ -39,61 +37,19 @@ export function TabActions({
 }) {
   const slot = useContext(TabActionsSlot);
   if (slot === null) return null;
-  return createPortal(menu(<MoreButton />, PLACEMENT), slot);
-}
-
-/**
- * Takes the menu trigger's props and ref and hands them to the button inside the tooltip, which
- * would otherwise swallow them. The tooltip names a closed button: pressing it quiets the tooltip,
- * and it stays quiet after the menu closes, though the menu hands focus back, until the pointer
- * moves over the button again or focus moves on.
- */
-function MoreButton(props: ComponentProps<"button">) {
-  const [hint, setHint] = useState(false);
-  const [quiet, setQuiet] = useState(false);
-  const open =
-    props["aria-expanded"] === true || props["aria-expanded"] === "true";
-  const hush = () => {
-    setQuiet(true);
-    setHint(false);
-  };
-  const wake = () => {
-    if (open || !quiet) return;
-    setQuiet(false);
-    // Drop the hint focus raised, so the tooltip waits for the pointer's usual delay.
-    setHint(false);
-  };
-  return (
-    <Tooltip
-      label={wording.shell.projectActions}
-      side="bottom"
-      open={hint && !open && !quiet}
-      onOpenChange={setHint}
-    >
-      <button
-        {...props}
-        type="button"
-        className={styles.tabButton}
-        aria-label={wording.shell.projectActions}
-        onPointerDown={(event) => {
-          hush();
-          props.onPointerDown?.(event);
-        }}
-        onKeyDown={(event) => {
-          if (["Enter", " ", "ArrowDown"].includes(event.key)) hush();
-          props.onKeyDown?.(event);
-        }}
-        onPointerMove={(event) => {
-          wake();
-          props.onPointerMove?.(event);
-        }}
-        onBlur={(event) => {
-          wake();
-          props.onBlur?.(event);
-        }}
-      >
-        <Ellipsis aria-hidden="true" />
-      </button>
-    </Tooltip>
+  return createPortal(
+    menu(
+      <MenuTooltip label={wording.shell.projectActions} side="bottom">
+        <button
+          type="button"
+          className={styles.tabButton}
+          aria-label={wording.shell.projectActions}
+        >
+          <Ellipsis aria-hidden="true" />
+        </button>
+      </MenuTooltip>,
+      PLACEMENT,
+    ),
+    slot,
   );
 }

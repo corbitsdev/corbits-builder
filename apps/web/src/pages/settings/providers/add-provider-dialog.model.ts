@@ -241,7 +241,6 @@ export function useAddProviderDialog(
     notice: string | null;
   } | null>(null);
   const [secret, setSecret] = useState("");
-  const [keyOpen, setKeyOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const customDraft = useCustomProviderDraft(
     catalog.data?.customApis ?? NO_CUSTOM_APIS,
@@ -261,7 +260,6 @@ export function useAddProviderDialog(
 
   const reset = () => {
     setChosenId(null);
-    setKeyOpen(false);
     setFallback(null);
     setSecret("");
     customDraft.reset();
@@ -312,10 +310,11 @@ export function useAddProviderDialog(
       customForm: customDraft.form,
       onBackFromCustom:
         providerId === CUSTOM_ENDPOINT_TILE_ID ? undefined : backFromCustom,
-      keyOpen,
+      // A key provider's tile opens its key step; going back clears the tile.
+      keyOpen:
+        chosenId !== null && providers.some((entry) => entry.id === chosenId),
       onBackFromKey: () => {
         setSecret("");
-        setKeyOpen(false);
         setChosenId(null);
       },
       onChoose: (id) => {
@@ -327,7 +326,6 @@ export function useAddProviderDialog(
           () => setSecret(""),
           setChosenId,
         );
-        if (providers.some((entry) => entry.id === id)) setKeyOpen(true);
       },
     }),
     apiKey: secret,

@@ -6,6 +6,7 @@ import {
 } from "@corbits-builder/plugin-ui/screen-card";
 import { Button } from "@corbits/react-ui";
 import { Said } from "../said.tsx";
+import { shared } from "../text.ts";
 import takeDown, { text } from "./definition.ts";
 import type { Input, Output } from "./schema.ts";
 
@@ -33,7 +34,7 @@ export function TakeDown(props: Props) {
     <ScreenCard
       title={text.title}
       actions={
-        <ScreenActions note={text.orWrite}>
+        <ScreenActions note={shared.orWrite}>
           {/* Taking the app down cannot be undone, so its button is the danger red. */}
           <Button
             type="button"

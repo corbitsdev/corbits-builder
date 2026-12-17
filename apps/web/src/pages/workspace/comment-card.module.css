@@ -59,8 +59,18 @@
   padding: 2px;
   border-radius: var(--radius-md);
   background: var(--wb-background);
-  /* The words they cover fade into them instead of stopping at an edge. */
-  box-shadow: -16px 0 12px -4px var(--wb-background);
+}
+
+/* The words they cover fade into them through the shared ramp instead of stopping at an edge. */
+.actions::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 100%;
+  width: var(--space-4);
+  background: var(--wb-background);
+  mask-image: linear-gradient(to left, var(--wb-fade-ramp));
+  pointer-events: none;
 }
 
 /* Where there is a pointer they wait until the card or its passage is pointed at, or the card is

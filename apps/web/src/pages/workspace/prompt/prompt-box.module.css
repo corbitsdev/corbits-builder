@@ -62,15 +62,9 @@
   color: var(--wb-destructive);
 }
 
-/* A folded card's title, as bold as on its card and inset like the words below. */
+/* A folded card's title, as it reads on its card and inset like the words below. */
 .cardAsk {
-  margin: 0;
   padding: 10px var(--space-4) 0 17px;
-  color: var(--wb-foreground);
-  font-size: var(--font-size-ui);
-  font-weight: 600;
-  line-height: 20px;
-  overflow-wrap: anywhere;
 }
 
 [data-slot="composer-panel"]:has(> .cardAsk:last-child) {
@@ -83,8 +77,8 @@
   min-width: 0;
   max-width: 100%;
   align-items: center;
-  height: 22px;
-  border-radius: 6px;
+  height: 24px;
+  border-radius: var(--radius-md);
   background: var(--wb-muted);
   color: var(--wb-foreground);
   font-size: var(--font-size-ui);
@@ -102,14 +96,14 @@
   color: inherit;
   font: inherit;
   transition:
-    background-color 120ms ease,
-    color 120ms ease;
+    background-color var(--duration-micro) var(--wb-ease-out),
+    color var(--duration-micro) var(--wb-ease-out);
 }
 
 .tokenShow {
   gap: var(--space-1);
   padding: 0 4px 0 6px;
-  border-radius: 6px 0 0 6px;
+  border-radius: var(--radius-md) 0 0 var(--radius-md);
 }
 
 /* Plain words take the same padding as the show button, so the chip keeps its shape. */
@@ -123,8 +117,8 @@
 .tokenRemove {
   flex: none;
   justify-content: center;
-  width: 20px;
-  border-radius: 0 6px 6px 0;
+  width: 24px;
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
   color: var(--wb-muted-foreground);
 }
 
@@ -143,7 +137,6 @@
 
 .tokenShow:focus-visible,
 .tokenRemove:focus-visible {
-  outline: 2px solid var(--wb-action);
   outline-offset: -2px;
 }
 
@@ -152,4 +145,18 @@
   flex-wrap: wrap;
   gap: var(--space-2);
   padding-bottom: var(--space-2);
+}
+
+/* A fault Settings resolves keeps the fault's shape: the words, then its small actions under them. */
+.settingsFault {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.faultActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
