@@ -5,9 +5,9 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  /* Room for focus rings, which the scroll box would otherwise clip, without shifting the fields. */
-  margin: 0 -4px;
-  padding: 4px;
+  /* Inset as the dialog's header and footer are; the 4px above and below is room for focus rings,
+     which the scroll box would otherwise clip. */
+  padding: 4px var(--space-4);
 }
 
 .form[data-rows] {
