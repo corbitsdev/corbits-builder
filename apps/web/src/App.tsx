@@ -1,6 +1,8 @@
+import { useEffect } from "react";
 import { Toaster } from "sonner";
 import { useTheme } from "@corbits/react-ui";
 import { useApp, useBoot, type ShellPage } from "./App.model.ts";
+import { usePointerCursorsSetting } from "./lib/pointer-cursors-setting.ts";
 import {
   AppView,
   BootView,
@@ -24,7 +26,15 @@ import { RoomSkeleton } from "./pages/workspace/room/room-skeleton.tsx";
 
 export function App() {
   const { resolvedMode } = useTheme();
+  const pointerCursors = usePointerCursorsSetting();
   const app = useApp();
+
+  useEffect(() => {
+    document.documentElement.toggleAttribute(
+      "data-pointer-cursors",
+      pointerCursors,
+    );
+  }, [pointerCursors]);
 
   if (app.screen === "boot") return <Booting offline={app.offline} />;
   if (app.screen === "auth") return <Auth onSignedIn={app.onSignedIn} />;

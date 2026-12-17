@@ -48,6 +48,10 @@
   );
 }
 
+.step[data-opens] {
+  cursor: var(--wb-control-cursor, default);
+}
+
 .step:not(:first-child)::before,
 .step:not(:last-child)::after {
   content: "";

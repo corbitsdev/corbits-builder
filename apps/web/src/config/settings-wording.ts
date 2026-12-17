@@ -454,6 +454,9 @@ export const settingsWording = {
         whiteout: "Whiteout",
         wireframe: "Wireframe",
       },
+      pointerCursors: "Use pointer cursors",
+      pointerCursorsHint:
+        "Change the cursor to a pointer when hovering over interactive elements.",
     },
     account: {
       name: "Name",

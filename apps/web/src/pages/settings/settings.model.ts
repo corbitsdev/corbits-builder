@@ -9,6 +9,10 @@ import {
   useDesktopCommand,
   type AppIcon,
 } from "../../lib/desktop-bridge.ts";
+import {
+  usePointerCursorsSetting,
+  writePointerCursors,
+} from "../../lib/pointer-cursors-setting.ts";
 import type {
   AppIconProps,
   SettingsSlots,
@@ -120,6 +124,7 @@ export function useSettings({
   useDesktopCommand("openPreferences", () => setActiveTab("preferences"));
   const { mode, setMode } = useTheme();
   const appIcon = useAppIcon();
+  const pointerCursors = usePointerCursorsSetting();
   const features = useQuery({
     queryKey: ["server-features"],
     queryFn: getServerFeatures,
@@ -151,6 +156,8 @@ export function useSettings({
       theme: mode,
       onThemeChange: setMode,
       appIcon,
+      pointerCursors,
+      onPointerCursorsChange: writePointerCursors,
     },
     ...(back !== undefined ? { back } : {}),
     account: user && {
