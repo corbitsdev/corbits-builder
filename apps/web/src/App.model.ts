@@ -370,6 +370,7 @@ function assembleShellScreen(
         tabs: projectTabs.tabs,
         selectedTab,
         startingTab: data.starting?.title ?? null,
+        sidebarToggle: { open: sidebar.open, onToggle: sidebar.toggle },
         onHome: goHome,
         onSettings: () => {
           sidebar.leave();
