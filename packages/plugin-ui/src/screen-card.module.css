@@ -226,6 +226,11 @@
   margin: 0;
 }
 
+/* A plain answer sits as inset from the card's edges as a list of answers does. */
+.settled[data-ended="answered"] .settledBody > p {
+  padding: var(--space-3) var(--space-4);
+}
+
 /* "Answered", on a band a step down from the card, so it sets off the answers without a line. */
 .answersHeader {
   display: flex;
