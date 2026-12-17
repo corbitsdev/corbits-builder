@@ -6,7 +6,8 @@
 
   flex: 1;
   min-height: 0;
-  padding: var(--space-12) min(64px, 8%) 0;
+  /* The room already holds the view clear of its controls at the top. */
+  padding: 0 min(64px, 8%);
   overflow-y: auto;
 }
 
