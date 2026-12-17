@@ -29,9 +29,14 @@ export type AddProviderStep =
       onChoose: (id: string) => void;
     }
   | {
-      /** The key of the one provider the dialog was opened for, by name once it is known. */
+      /**
+       * The key of one provider: the one picked from the tiles, or the one the dialog was opened
+       * for, by name once it is known.
+       */
       kind: "key";
       provider: string | null;
+      /** Back to the tiles; absent when the dialog was opened for this provider alone. */
+      onBack?: (() => void) | undefined;
     }
   | {
       /** A custom endpoint's fields, reached from its card or opened directly. */
@@ -47,7 +52,7 @@ export type AddProviderDialogViewProps = {
   /** Why the providers could not be read. */
   fault: string | null;
   step: AddProviderStep;
-  /** The key being pasted, in the two steps that ask for one. */
+  /** The key being pasted, in the step that asks for one. */
   apiKey: string;
   onApiKeyChange: (apiKey: string) => void;
   /** Testing and saving; the fields and both buttons wait. */

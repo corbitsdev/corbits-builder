@@ -31,6 +31,9 @@ export function buildAddProviderStep(params: {
   picker: readonly ProviderPickerChoice[];
   customForm: CustomProviderFields;
   onBackFromCustom?: (() => void) | undefined;
+  /** An API-key provider was picked from the tiles, so its key is asked on a step of its own. */
+  keyOpen: boolean;
+  onBackFromKey: () => void;
   onChoose: (id: string) => void;
 }): AddProviderStep {
   if (params.custom) {
@@ -43,6 +46,13 @@ export function buildAddProviderStep(params: {
   }
   if (params.providerId) {
     return { kind: "key", provider: params.chosenLabel ?? null };
+  }
+  if (params.keyOpen) {
+    return {
+      kind: "key",
+      provider: params.chosenLabel ?? null,
+      onBack: params.onBackFromKey,
+    };
   }
   return {
     kind: "pick",

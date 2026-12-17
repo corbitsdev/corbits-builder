@@ -241,6 +241,7 @@ export function useAddProviderDialog(
     notice: string | null;
   } | null>(null);
   const [secret, setSecret] = useState("");
+  const [keyOpen, setKeyOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const customDraft = useCustomProviderDraft(
     catalog.data?.customApis ?? NO_CUSTOM_APIS,
@@ -260,6 +261,7 @@ export function useAddProviderDialog(
 
   const reset = () => {
     setChosenId(null);
+    setKeyOpen(false);
     setFallback(null);
     setSecret("");
     customDraft.reset();
@@ -297,7 +299,8 @@ export function useAddProviderDialog(
     step: buildAddProviderStep({
       custom: selection.custom,
       providerId,
-      chosenId: selection.chosenId,
+      // Nothing shows as picked until a tile is, though the key step falls back to the first.
+      chosenId: chosenId === null ? undefined : selection.chosenId,
       chosenLabel: selection.chosenLabel,
       chosenKind: selection.chosenKind,
       oauthFallback: buildOAuthFallbackOption(
@@ -309,7 +312,13 @@ export function useAddProviderDialog(
       customForm: customDraft.form,
       onBackFromCustom:
         providerId === CUSTOM_ENDPOINT_TILE_ID ? undefined : backFromCustom,
-      onChoose: (id) =>
+      keyOpen,
+      onBackFromKey: () => {
+        setSecret("");
+        setKeyOpen(false);
+        setChosenId(null);
+      },
+      onChoose: (id) => {
         applyTileChoice(
           id,
           selection.chosenId,
@@ -317,7 +326,9 @@ export function useAddProviderDialog(
           () => setFallback(null),
           () => setSecret(""),
           setChosenId,
-        ),
+        );
+        if (providers.some((entry) => entry.id === id)) setKeyOpen(true);
+      },
     }),
     apiKey: secret,
     onApiKeyChange: setSecret,
