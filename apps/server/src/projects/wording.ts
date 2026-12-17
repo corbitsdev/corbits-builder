@@ -4,6 +4,8 @@ export const WORDING = {
   noModel:
     "Connect an AI provider to get started — or choose your AI model in Settings → Models.",
   projectMissing: "This project does not exist.",
+  debugBundleDenied:
+    "A member of this workspace can read its diagnostics but not pack a debug bundle.",
   archived: "This project is archived. Restore it to work on it.",
   materialNote: attachedNote,
   materialRemoved: (path: string) =>

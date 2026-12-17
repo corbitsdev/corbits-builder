@@ -32,14 +32,14 @@ export type DiagnosticLogSnapshot = {
 const KEPT = 20;
 const MESSAGE_CHARS = 500;
 
+const WITHHELD = "[value withheld]";
+
+// Only an error's name and message, and words, go into the copied details: any other value logged
+// beside them, such as a request's body or a store's state, is left out rather than serialised.
 function describe(cause: unknown): string {
   if (cause instanceof Error) return `${cause.name}: ${cause.message}`;
   if (typeof cause === "string") return cause;
-  try {
-    return JSON.stringify(cause) ?? String(cause);
-  } catch {
-    return String(cause);
-  }
+  return WITHHELD;
 }
 
 type ErrorTarget = Pick<EventTarget, "addEventListener">;

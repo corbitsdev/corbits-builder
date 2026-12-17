@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@corbits-builder/plugin": "workspace:*",
+    "@corbits-builder/schemas": "workspace:*",
     "arktype": "catalog:"
   }
 }

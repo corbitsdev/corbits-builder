@@ -148,15 +148,15 @@ export const text = {
 // What leads each state's label, on its way up, up, out of date, in trouble or coming down, and how
 // much it asks of the person.
 const LOOK: Record<PublishState["state"], Omit<SurfaceStatus, "label">> = {
-  unpublished: { icon: "cloud-upload", tone: "neutral" },
-  publishing: { icon: "cloud-upload", tone: "neutral" },
-  stalled: { icon: "cloud-upload", tone: "needs_you" },
-  needsYou: { icon: "cloud-upload", tone: "needs_you" },
-  published: { icon: "cloud-check", tone: "success" },
-  changes: { icon: "cloud-upload", tone: "warning" },
-  failed: { icon: "cloud-alert", tone: "failed" },
-  takingDown: { icon: "cloud-off", tone: "neutral" },
-  takeDownFailed: { icon: "cloud-alert", tone: "failed" },
+  unpublished: { icon: "upload", tone: "neutral" },
+  publishing: { icon: "upload", tone: "neutral" },
+  stalled: { icon: "upload", tone: "needs_you" },
+  needsYou: { icon: "upload", tone: "needs_you" },
+  published: { icon: "check", tone: "success" },
+  changes: { icon: "upload", tone: "warning" },
+  failed: { icon: "alert", tone: "failed" },
+  takingDown: { icon: "off", tone: "neutral" },
+  takeDownFailed: { icon: "alert", tone: "failed" },
 };
 
 // A keep link with time left needs the person whatever the state, and after its deadline a

@@ -27,7 +27,6 @@ export const text = {
   },
   anyone: "Anyone with the address can open it.",
   go: (changes: boolean) => (changes ? "Publish changes" : "Publish"),
-  orWrite: "Or write below what you want instead.",
 };
 
 export default defineSurface({

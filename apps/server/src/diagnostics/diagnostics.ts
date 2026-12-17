@@ -6,26 +6,29 @@ import {
 } from "@corbits-builder/schemas/diagnostics";
 import { EXPORT_SECTIONS } from "@corbits-builder/schemas/project";
 import { type } from "arktype";
-import { personOf } from "../auth/auth.ts";
+import { personOf, requireWorkspaceChange } from "../auth/auth.ts";
 import { isSingleUserMode } from "../auth/local-session.ts";
 import {
   json,
   readJsonBody,
   Refused,
   refuse,
+  requireParam,
   type Router,
 } from "../auth/router.ts";
 import type { Core, CoreRunDiagnostics, RunLog } from "../core/runtime.ts";
 import type { PluginCredentials } from "../credentials/plugin-credentials.ts";
 import type { Vault } from "../credentials/vault.ts";
-import { env } from "../db/environment.ts";
+import { env, ISOLATION_MODE } from "../db/environment.ts";
 import type { ProjectRecord, Store } from "../db/store.ts";
 import { CATALOG, isDirectorPlugin } from "../plugins/catalog.ts";
 import { isTurnedOff } from "../plugins/settings.ts";
 import {
   projectDataFromModuleState,
+  readExistingProjectData,
   type ProjectData,
 } from "../projects/project.ts";
+import { isPrivateValue } from "../projects/session.ts";
 import { projectArchive } from "../projects/transfer.ts";
 import { WORDING } from "../projects/wording.ts";
 import type { Settings } from "../settings/settings.ts";
@@ -43,14 +46,55 @@ export type DiagnosticsDeps = {
   core: Core;
 };
 
-/** Every secret value the server knows, which nothing diagnostics answers may carry. */
-async function secretScrub(deps: DiagnosticsDeps): Promise<Scrub> {
+// A saved value reaches a log as an agent wrote it: a string as it is, anything else as JSON, and
+// each string inside it on its own, as when a tool prints just the link it holds.
+function writtenForms(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (value === null || value === undefined) return [];
+  return [
+    JSON.stringify(value),
+    ...(typeof value === "object"
+      ? Object.values(value).flatMap(writtenForms)
+      : []),
+  ];
+}
+
+/**
+ * The private values saved in each of the workspace's projects, such as a claim link. A server
+ * error or a run log can quote any project's, so a project's diagnostics scrub them all.
+ */
+async function privateProjectValues(
+  deps: DiagnosticsDeps,
+  tenantId: string,
+): Promise<string[]> {
+  const projects = deps.store.state.projects.filter(
+    (record) => record.tenantId === tenantId,
+  );
+  const saved = await Promise.all(
+    projects.map(
+      async ({ projectId }) =>
+        (await readExistingProjectData(projectId, deps.core)).values,
+    ),
+  );
+  return saved.flatMap((values) =>
+    Object.entries(values)
+      .filter(([name]) => isPrivateValue(name))
+      .flatMap(([, value]) => writtenForms(value)),
+  );
+}
+
+/** Every secret and private value the server knows, which no diagnostics answer may carry. */
+async function secretScrub(
+  deps: DiagnosticsDeps,
+  tenantId: string,
+): Promise<Scrub> {
   return scrubber([
     ...(await deps.vault.secretValues()),
     ...(await deps.credentials.issuedSecrets()),
     ...[env.BETTER_AUTH_SECRET, env.CREDENTIAL_ENCRYPTION_KEY].filter(
       (value) => value !== undefined,
     ),
+    ...(await privateProjectValues(deps, tenantId)),
   ]);
 }
 
@@ -74,7 +118,7 @@ function configuration(
             tier: role.tier,
             ...profile.tiers[role.tier],
           })),
-    isolation: env.BUILDER_ISOLATION ?? "seatbelt",
+    isolation: ISOLATION_MODE,
     credentials: [
       ...catalog.providers.map((provider) => ({
         name: `model:${provider.id}`,
@@ -123,10 +167,10 @@ function withAgent(
 type Diagnosis = {
   snapshot: WorkspaceDiagnostics | ProjectDiagnostics;
   // Inside a project: its record and state, and each of its runs' whole log.
-  project?: ProjectRead;
+  project?: ProjectLogs;
 };
 
-type ProjectRead = {
+type ProjectLogs = {
   record: ProjectRecord;
   data: ProjectData;
   coordinatorRunId: string | null;
@@ -200,7 +244,7 @@ async function diagnose(
 
 /** The project's export with every section, as the Export menu makes it, or why it failed. */
 async function projectExport(
-  { record, data }: ProjectRead,
+  { record, data }: ProjectLogs,
   dataDirectory: string,
 ) {
   try {
@@ -249,11 +293,18 @@ export function mountDiagnostics(router: Router, deps: DiagnosticsDeps) {
           ? ProjectDiagnostics.assert(snapshot)
           : WorkspaceDiagnostics.assert(snapshot);
       // A failure message can quote what a request carried, so even the snapshot is scrubbed.
-      const scrub = await secretScrub(deps);
+      const scrub = await secretScrub(deps, snapshot.tenantId);
       return json(JSON.parse(scrub.text(JSON.stringify(checked))));
     });
 
+    // The bundle holds every run's whole log: only someone who may change the workspace packs it.
     router.post(`${at}/bundle`, async (request, params) => {
+      requireWorkspaceChange(
+        store,
+        request,
+        requireParam(params, "tenantId"),
+        WORDING.debugBundleDenied,
+      );
       const { snapshot, project } = await read(request, params);
       const body = DebugBundleRequest(await readJsonBody(request));
       if (body instanceof type.errors)
@@ -261,7 +312,7 @@ export function mountDiagnostics(router: Router, deps: DiagnosticsDeps) {
       return debugBundleResponse({
         request: body,
         snapshot,
-        scrub: await secretScrub(deps),
+        scrub: await secretScrub(deps, snapshot.tenantId),
         project: project && {
           ...project,
           files: await projectExport(project, deps.dataDirectory),

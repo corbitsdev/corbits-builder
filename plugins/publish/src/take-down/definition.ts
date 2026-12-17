@@ -28,7 +28,6 @@ export const text = {
   nothing: "Nothing is published there now, so there's nothing to take down.",
   go: "Take it down",
   keep: "Keep it",
-  orWrite: "Or write below what you want instead.",
 };
 
 /** What a take-down by the offered plan would remove, as the person is shown it. */

@@ -20,9 +20,9 @@ describe("the Publish tab's status", () => {
     );
     expect(statusOf({ state: "stalled" })?.tone).toBe("needs_you");
     expect(statusOf({ state: "failed" })?.tone).toBe("failed");
-    expect(
-      statusOf({ state: "takeDownFailed", released: true })?.tone,
-    ).toBe("failed");
+    expect(statusOf({ state: "takeDownFailed", released: true })?.tone).toBe(
+      "failed",
+    );
   });
 
   test("a keep link needs the person whatever the state, keeping the state's icon", () => {

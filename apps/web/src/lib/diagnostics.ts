@@ -299,7 +299,7 @@ export function buildDiagnosticSummary(input: DiagnosticsInput): string {
   ].join("\n\n");
 }
 
-/** How many errors of each source the summary carries, for the form to say so. */
+/** How many errors the summary carries, from every source together, for the form to say so. */
 export function recentErrorCount(input: DiagnosticsInput): number {
   return (
     input.log.errors.length +

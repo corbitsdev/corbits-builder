@@ -76,14 +76,35 @@ test("hears uncaught errors, unhandled rejections and logged errors", () => {
       reason: new Error("stream closed"),
     }),
   );
-  terminal.error("Render failed:", { status: 500 });
+  terminal.error("Render failed:", new RangeError("no such step"));
 
   expect(
     log.snapshot().errors.map(({ kind, message }) => ({ kind, message })),
   ).toEqual([
     { kind: "uncaught", message: "TypeError: steps is undefined" },
     { kind: "rejection", message: "Error: stream closed" },
-    { kind: "console", message: 'Render failed: {"status":500}' },
+    { kind: "console", message: "Render failed: RangeError: no such step" },
   ]);
-  expect(logged).toEqual([["Render failed:", { status: 500 }]]);
+  expect(logged).toEqual([["Render failed:", new RangeError("no such step")]]);
+});
+
+test("keeps errors and words but not other logged values, which can hold secrets", () => {
+  const log = new DiagnosticLog(20, clock());
+  const page = new EventTarget();
+  const terminal: { error: (...args: unknown[]) => void } = {
+    error: () => undefined,
+  };
+  log.install(page, terminal);
+
+  terminal.error("Saving failed:", { headers: { authorization: "sk-live-1" } });
+  page.dispatchEvent(
+    Object.assign(new Event("unhandledrejection"), {
+      reason: { token: "sk-live-2" },
+    }),
+  );
+
+  const messages = log.snapshot().errors.map((error) => error.message);
+  expect(messages).toHaveLength(2);
+  expect(messages[0]).toStartWith("Saving failed: ");
+  for (const message of messages) expect(message).not.toContain("sk-live");
 });

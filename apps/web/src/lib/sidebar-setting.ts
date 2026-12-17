@@ -1,4 +1,5 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
+import { wording } from "../config.ts";
 import {
   useStoredPreference,
   writeStoredPreference,
@@ -12,6 +13,32 @@ const SIDEBAR_DEFAULT = "open";
 
 /** The sidebar's element, which the header's toggle names as what it shows and hides. */
 export const SIDEBAR_ID = "sidebar";
+
+// The platform's own modifier, so the shortcut, its announced keys and its tooltip agree.
+const mac =
+  typeof navigator !== "undefined" &&
+  /Mac|iPhone|iPad/.test(navigator.userAgent);
+
+/** The keys that show and hide the sidebar from anywhere, as announced and as written. */
+export const SIDEBAR_SHORTCUT = mac
+  ? { key: "Meta+Backslash", words: wording.shell.sidebarShortcut.mac }
+  : { key: "Control+Backslash", words: wording.shell.sidebarShortcut.other };
+
+/** Shows and hides the sidebar on its shortcut, from anywhere, while the page has a sidebar. */
+export function useSidebarShortcut(toggle: (() => void) | null) {
+  const toggleByKey = useEffectEvent(() => toggle?.());
+  const enabled = toggle !== null;
+  useEffect(() => {
+    if (!enabled) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "\\" || !(mac ? event.metaKey : event.ctrlKey)) return;
+      event.preventDefault();
+      toggleByKey();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [enabled]);
+}
 
 /**
  * The width below which the sidebar is a drawer over the page: the sidebar beside a 48rem column

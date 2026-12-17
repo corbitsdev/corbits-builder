@@ -1,12 +1,12 @@
 import { type } from "arktype";
 import { parsed } from "@corbits-builder/plugin";
 
+// The kind of the saved app's artifact, whose version a release records.
+export { APP_KIND } from "@corbits-builder/schemas/artifact";
+
 // The project value every publish target records its latest release under, so anything that shows
 // where the app is published reads one name without naming a plugin.
 export const PUBLISH_RELEASE = "publish.release";
-
-// The kind of the saved app's artifact, whose version a release records.
-export const APP_KIND = "app";
 
 // A release as a target records it. url is the address people open, version is the version of the
 // saved app artifact (of APP_KIND) that was published, so it compares with the artifact's own, and

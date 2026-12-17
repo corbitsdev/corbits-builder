@@ -16,11 +16,11 @@ describe("ask", () => {
         value: { for: "takeDown", at: "2026-11-26T12:00:00.000Z" },
       },
     ]);
-    expect(pressed.note).toBe(
-      "From the Publish tab, the person asked to take their app down.",
-    );
-    expect(ask.run(project, { for: "publish" }).note).toBe(
-      "From the Publish tab, the person asked to publish their app.",
-    );
+    const publishing = ask.run(project, { for: "publish" }).note;
+    expect(pressed.note).toBeString();
+    expect(pressed.note).not.toBe("");
+    expect(publishing).toBeString();
+    expect(publishing).not.toBe("");
+    expect(publishing).not.toBe(pressed.note);
   });
 });

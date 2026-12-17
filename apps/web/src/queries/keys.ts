@@ -1,5 +1,7 @@
 export const keys = {
   workspaceTenant: ["workspaceTenant"] as const,
+  /** Whether the person may change the open workspace. */
+  workspaceChange: ["workspaceChange"] as const,
   acceptedMaterials: {
     all: ["acceptedMaterials"] as const,
     of: (projectId: string) => ["acceptedMaterials", projectId] as const,

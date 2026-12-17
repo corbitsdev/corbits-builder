@@ -10,7 +10,11 @@ import {
   createInferenceScripted,
   say,
 } from "@corbits-experimental/core-adapter-inference-scripted";
-import { SINGLE_USER } from "../auth/local-session.ts";
+import { mountAuth } from "../auth/auth.ts";
+import {
+  createLocalSessionCookie,
+  SINGLE_USER,
+} from "../auth/local-session.ts";
 import { Router } from "../auth/router.ts";
 import { openCore, type Core } from "../core/runtime.ts";
 import { ChatGptKeys } from "../credentials/logins.ts";
@@ -18,6 +22,7 @@ import { PluginCredentials } from "../credentials/plugin-credentials.ts";
 import { Vault } from "../credentials/vault.ts";
 import * as dbModule from "../db/db.ts";
 import { migrate } from "../db/db.ts";
+import { env } from "../db/environment.ts";
 import { Store, type ProjectRecord } from "../db/store.ts";
 import { PLUGINS_FOLDER } from "../plugins/catalog.ts";
 import { Project, projectRoot } from "../projects/project.ts";
@@ -27,19 +32,27 @@ import { mountDiagnostics } from "./diagnostics.ts";
 const TENANT_ID = "ws-diagnostics-test";
 // A key with a quote and a backslash, as JSON writes them escaped inside a log line.
 const SECRET = 'sk-live-"diag"\\0123456789abcdef';
+const originalSingleUser = env.BUILDER_SINGLE_USER;
 const dirs: string[] = [];
 
 beforeAll(async () => {
+  env.BUILDER_SINGLE_USER = true;
   await migrate();
 });
 
 afterAll(async () => {
+  env.BUILDER_SINGLE_USER = originalSingleUser;
   for (const dir of dirs.splice(0))
     await rm(dir, { recursive: true, force: true });
 });
 
-// The diagnostics routes over a workspace holding a secret and, given one, a project.
-async function fixture(core: Core, record?: ProjectRecord) {
+// The diagnostics routes over a workspace holding a secret and, given one, a project, as its owner
+// or a plain member on this machine sees them.
+async function fixture(
+  core: Core,
+  record?: ProjectRecord,
+  role: "owner" | "member" = "owner",
+) {
   const dir = await mkdtemp(join(tmpdir(), "builder-diagnostics-"));
   dirs.push(dir);
   const readSpy = spyOn(dbModule, "readDoc").mockResolvedValue(undefined);
@@ -48,9 +61,16 @@ async function fixture(core: Core, record?: ProjectRecord) {
     store.state.workspaces.push({
       id: TENANT_ID,
       name: "Diagnostics Test",
-      ownerId: SINGLE_USER.id,
+      ownerId: role === "owner" ? SINGLE_USER.id : "someone-else",
       createdAt: new Date().toISOString(),
     });
+    if (role === "member")
+      store.state.members.push({
+        tenantId: TENANT_ID,
+        userId: SINGLE_USER.id,
+        roles: ["member"],
+        joinedAt: new Date().toISOString(),
+      });
     if (record !== undefined) store.state.projects.push(record);
     store.save = async () => {};
     const vault = await Vault.open(join(dir, "vault.key"));
@@ -67,6 +87,7 @@ async function fixture(core: Core, record?: ProjectRecord) {
       new URL("http://127.0.0.1:8100"),
     );
     const router = new Router(store);
+    mountAuth(router, store);
     mountDiagnostics(router, {
       store,
       settings: new Settings(store, vault, new ChatGptKeys(vault), credentials),
@@ -75,7 +96,25 @@ async function fixture(core: Core, record?: ProjectRecord) {
       dataDirectory: dir,
       core,
     });
-    return { dir, router };
+    const cookie =
+      createLocalSessionCookie(new Request("http://localhost:8100/")).split(
+        ";",
+      )[0] ?? "";
+    // A GET without a body, a POST with one.
+    const call = (path: string, body?: object) =>
+      router.fetch(
+        new Request(`http://localhost:8100/api/tenants/${TENANT_ID}${path}`, {
+          ...(body === undefined
+            ? {}
+            : { method: "POST", body: JSON.stringify(body) }),
+          headers: {
+            host: "localhost:8100",
+            cookie,
+            "content-type": "application/json",
+          },
+        }),
+      );
+    return { dir, call };
   } finally {
     readSpy.mockRestore();
   }
@@ -106,7 +145,7 @@ test("the debug bundle carries the project's logs and export but no secret value
       script: [callTool("shell", { command: `echo ${SECRET}` }), say("done")],
     }),
   });
-  const { dir, router } = await fixture(core, record);
+  const { dir, call } = await fixture(core, record);
   try {
     const project = await Project.open(
       projectId,
@@ -139,23 +178,14 @@ test("the debug bundle carries the project's logs and export but no secret value
     });
     core.unregisterChild(childKey);
 
-    const response = await router.fetch(
-      new Request(
-        `http://localhost:8100/api/tenants/${TENANT_ID}/projects/${projectId}/diagnostics/bundle`,
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            report: {
-              openedAt: now,
-              expected: "The key to stay out of the files",
-              happened: `The coder printed ${SECRET}`,
-            },
-            client: { failedRequests: [{ path: `/api?key=${SECRET}` }] },
-          }),
-        },
-      ),
-    );
+    const response = await call(`/projects/${projectId}/diagnostics/bundle`, {
+      report: {
+        openedAt: now,
+        expected: "The key to stay out of the files",
+        happened: `The coder printed ${SECRET}`,
+      },
+      client: { failedRequests: [{ path: `/api?key=${SECRET}` }] },
+    });
     expect(response.status).toBe(200);
     const entries = await unzip(new Uint8Array(await response.arrayBuffer()));
     const paths = entries.map((entry) => entry.path);
@@ -194,18 +224,14 @@ test("the project snapshot names each run of the project and the coordinator's f
     updatedAt: now,
   };
   const core = openCore({ dbPath: ":memory:" });
-  const { dir, router } = await fixture(core, record);
+  const { dir, call } = await fixture(core, record);
   try {
     await Project.open(projectId, projectRoot(dir, projectId), core, {
       tenantId: TENANT_ID,
       workspaceId: TENANT_ID,
       principal: SINGLE_USER.id,
     });
-    const response = await router.fetch(
-      new Request(
-        `http://localhost:8100/api/tenants/${TENANT_ID}/projects/${projectId}/diagnostics`,
-      ),
-    );
+    const response = await call(`/projects/${projectId}/diagnostics`);
     expect(response.status).toBe(200);
     const snapshot = (await response.json()) as {
       tenantId: string;
@@ -229,25 +255,16 @@ test("the project snapshot names each run of the project and the coordinator's f
 
 test("outside a project the debug bundle holds the report, the snapshot and what the interface saw", async () => {
   const core = openCore({ dbPath: ":memory:" });
-  const { router } = await fixture(core);
+  const { call } = await fixture(core);
   try {
-    const response = await router.fetch(
-      new Request(
-        `http://localhost:8100/api/tenants/${TENANT_ID}/diagnostics/bundle`,
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            report: {
-              openedAt: new Date().toISOString(),
-              expected: "Settings to save",
-              happened: `It showed ${SECRET}`,
-            },
-            client: {},
-          }),
-        },
-      ),
-    );
+    const response = await call("/diagnostics/bundle", {
+      report: {
+        openedAt: new Date().toISOString(),
+        expected: "Settings to save",
+        happened: `It showed ${SECRET}`,
+      },
+      client: {},
+    });
     expect(response.status).toBe(200);
     const entries = await unzip(new Uint8Array(await response.arrayBuffer()));
     expect(entries.map((entry) => entry.path).sort()).toEqual([
@@ -265,11 +282,9 @@ test("outside a project the debug bundle holds the report, the snapshot and what
 
 test("the snapshot lists each installed plugin with its version, and no ready-made plan", async () => {
   const core = openCore({ dbPath: ":memory:" });
-  const { router } = await fixture(core);
+  const { call } = await fixture(core);
   try {
-    const response = await router.fetch(
-      new Request(`http://localhost:8100/api/tenants/${TENANT_ID}/diagnostics`),
-    );
+    const response = await call("/diagnostics");
     const { plugins } = (await response.json()) as {
       plugins: { handle: string; version: string | null }[];
     };
@@ -280,6 +295,74 @@ test("the snapshot lists each installed plugin with its version, and no ready-ma
       installed.sort(),
     );
     for (const plugin of plugins) expect(plugin.version).not.toBeNull();
+  } finally {
+    await core.close();
+  }
+});
+
+test("a project's private value written in its run log does not reach the bundle", async () => {
+  const projectId = `sb-diag-${crypto.randomUUID().slice(0, 8)}`;
+  const now = new Date().toISOString();
+  const link = "https://claim.example.test/keep?token=7f3a9c2e";
+  const record: ProjectRecord = {
+    projectId,
+    tenantId: TENANT_ID,
+    title: "Private",
+    status: "active",
+    shippedAt: null,
+    profile: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const core = openCore({ dbPath: ":memory:" });
+  const { dir, call } = await fixture(core, record);
+  try {
+    const project = await Project.open(
+      projectId,
+      projectRoot(dir, projectId),
+      core,
+      {
+        tenantId: TENANT_ID,
+        workspaceId: TENANT_ID,
+        principal: SINGLE_USER.id,
+      },
+    );
+    await project.record({
+      type: "values.saved",
+      values: { "site.claimUrl": { link, until: now } },
+    });
+    await project.recordShellDone("shell-1", `open "${link}"`, link, 0);
+
+    const response = await call(`/projects/${projectId}/diagnostics/bundle`, {
+      report: { openedAt: now, expected: "", happened: "" },
+      client: {},
+    });
+    expect(response.status).toBe(200);
+    const entries = await unzip(new Uint8Array(await response.arrayBuffer()));
+    expect(entries.some((entry) => entry.path.endsWith("/events.jsonl"))).toBe(
+      true,
+    );
+    for (const entry of entries)
+      expect(new TextDecoder().decode(entry.data)).not.toContain(link);
+  } finally {
+    await core.close();
+  }
+});
+
+test("a member reads the snapshot but may not pack a debug bundle", async () => {
+  const core = openCore({ dbPath: ":memory:" });
+  const { call } = await fixture(core, undefined, "member");
+  try {
+    expect((await call("/diagnostics")).status).toBe(200);
+    const response = await call("/diagnostics/bundle", {
+      report: {
+        openedAt: new Date().toISOString(),
+        expected: "",
+        happened: "",
+      },
+      client: {},
+    });
+    expect(response.status).toBe(403);
   } finally {
     await core.close();
   }

@@ -1,5 +1,5 @@
 import { type } from "arktype";
-import { ArtifactKindWrite, DocumentContent } from "./artifact.ts";
+import { APP_KIND, ArtifactKindWrite, DocumentContent } from "./artifact.ts";
 import { ProfileId } from "./models.ts";
 
 export const ProjectId = type(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/);
@@ -93,10 +93,10 @@ export const ProjectShipReceipt = type({
 });
 export type ProjectShipReceipt = typeof ProjectShipReceipt.infer;
 
-// The icons a surface's status may lead with, by name, so a plugin can pick one without drawing it;
-// the room draws each.
+// The icons a surface's status may lead with, named for what they mean, so a plugin can pick one
+// without drawing it; the room draws each.
 export const SurfaceStatusIcon = type(
-  "'cloud-upload' | 'cloud-sync' | 'cloud-check' | 'cloud-alert' | 'cloud-off'",
+  "'upload' | 'sync' | 'check' | 'alert' | 'off'",
 );
 export type SurfaceStatusIcon = typeof SurfaceStatusIcon.infer;
 // Where a surface shown on its own stands, in a word or two, which the room shows wherever it lists
@@ -207,7 +207,7 @@ export const EXPORT_SECTIONS: readonly ExportSection[] = [
   "build",
 ];
 export function exportSection(kind: string): ExportSection {
-  if (kind === "app") return "build";
+  if (kind === APP_KIND) return "build";
   if (kind === "design" || kind === "design_option") return "design";
   return "planning";
 }

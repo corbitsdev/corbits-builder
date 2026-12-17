@@ -142,7 +142,10 @@ describe("publishing", () => {
 
   test("a run's end hands off to the coordinator: busy until it settles after the end", () => {
     const open = [{ plan: PLAN, state: "waiting" as const, finished: false }];
-    const ended = (settledAt: string, status: RunRead["status"] = "completed") =>
+    const ended = (
+      settledAt: string,
+      status: RunRead["status"] = "completed",
+    ) =>
       project({
         planned: open,
         settledAt,

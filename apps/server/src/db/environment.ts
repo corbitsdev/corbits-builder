@@ -65,6 +65,9 @@ function parseServerEnv(
 
 export const env: ServerEnvironment = parseServerEnv(raw);
 
+/** How agents are sandboxed: the macOS sandbox unless the environment names another. */
+export const ISOLATION_MODE = env.BUILDER_ISOLATION ?? "seatbelt";
+
 export function readEnv(name: string): string | undefined {
   return raw[name];
 }

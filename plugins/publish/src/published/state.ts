@@ -1,5 +1,9 @@
 // Where publishing the project's app stands, worked out from the project as a surface reads it.
-import { parsed, type ProjectRead, type RunRead } from "@corbits-builder/plugin";
+import {
+  parsed,
+  type ProjectRead,
+  type RunRead,
+} from "@corbits-builder/plugin";
 import {
   APP_KIND,
   PUBLISH_HOLDING,
@@ -15,7 +19,7 @@ import {
 } from "@corbits-builder/publish-contract";
 import { PUBLISH_ASKED, PUBLISH_GROUP, PublishAsked } from "../go-ahead.ts";
 
-// The fact Builder records once an app is filed, which the coder does only after its checks pass.
+// The fact Builder works out once the project has a saved app.
 const APP_FILED = "app_exists";
 
 /** Where publishing stands, with what each state shows. */
@@ -163,9 +167,7 @@ function recordsOf(project: ProjectRead): Records | undefined {
     // The press wakes the coordinator, which starts the work or tells the person why not before it
     // settles; until then nothing else records that the person asked.
     pressed:
-      asked === undefined || settledAfter(project, asked.at)
-        ? null
-        : asked.for,
+      asked === undefined || settledAfter(project, asked.at) ? null : asked.for,
     busy: busyOn(project),
   };
 }

@@ -16,7 +16,7 @@ import {
 } from "@corbits-builder/schemas/conversation";
 import { type } from "arktype";
 import { openCore, totalUsage, type Core } from "../core/runtime.ts";
-import { env } from "../db/environment.ts";
+import { env, ISOLATION_MODE } from "../db/environment.ts";
 import { CATALOG, type Catalog } from "../plugins/catalog.ts";
 import { execute, executePause } from "../plugins/execute.ts";
 import { serveTarget, serveTargetHttp } from "@corbits-builder/isolation/host";
@@ -604,8 +604,7 @@ export class Session implements SessionContext {
       "writable" | "readable" | "allowLocalPorts" | "network"
     > = {},
   ): Promise<{ target: Target; close: () => Promise<void> }> {
-    const mode = env.BUILDER_ISOLATION ?? "seatbelt";
-    const create = resolveTargetFactory(mode);
+    const create = resolveTargetFactory(ISOLATION_MODE);
     const paths = {
       workspace,
       home: join(root, "home"),
@@ -616,7 +615,7 @@ export class Session implements SessionContext {
         `${String(Bun.hash(root)).slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`,
       ),
     };
-    if (usesHttpBridge(mode)) {
+    if (usesHttpBridge(ISOLATION_MODE)) {
       return openContainerSandbox(
         create,
         tools,
@@ -630,7 +629,7 @@ export class Session implements SessionContext {
           cacheDir: this.cacheDir,
           ...reach,
         },
-        mode === "docker",
+        ISOLATION_MODE === "docker",
       );
     }
     const token = crypto.randomUUID();

@@ -1,11 +1,11 @@
 import { join } from "node:path";
 import {
-  checkSurfacePlacement,
   guidanceText,
   inputText,
   isActionStep,
   isIncludeStep,
   ReadyPlanBuilder,
+  surfacePlacement,
   validateActionInput,
   validateInput,
   validateOutput,
@@ -289,7 +289,8 @@ function installSurface(
     installing,
   );
   for (const [value] of writes) installing.protects.add(value);
-  checkSurfacePlacement(screen, name);
+  // Placing it refuses a slot, status or decision the host cannot show; the room places it itself.
+  surfacePlacement(screen, name);
   const installed: SurfaceAction = {
     kind: "surface",
     plugin: handle,

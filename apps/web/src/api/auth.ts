@@ -244,6 +244,21 @@ export function mePrincipals(
   return apiRequest(`/api/me/principals${qs ? `?${qs}` : ""}`, signal);
 }
 
+/** Whether the person may change the open workspace: the server lets owners and admins, not members. */
+export async function mayChangeWorkspace(
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const [tenantId, principals] = await Promise.all([
+    workspaceTenantId(),
+    mePrincipals(undefined, signal),
+  ]);
+  return (
+    principals.data
+      .find((principal) => principal.tenantId === tenantId)
+      ?.roles.some(({ name }) => name !== "member") ?? false
+  );
+}
+
 /** The person's workspaces under the install root, oldest first, read from their memberships. */
 export async function listWorkspaces(
   signal?: AbortSignal,

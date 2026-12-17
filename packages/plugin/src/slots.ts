@@ -68,7 +68,7 @@ const PANE_SLOTS: ReadonlySet<UiSlot> = new Set([
  * Refuses a slot the host does not know, and a status or decision the surface's state or slot rules
  * out: a status shows only where the room lists a stateful surface, which is the main pane.
  */
-export function checkSurfacePlacement<In, Out, Prepared, Resources>(
+function checkSurfacePlacement<In, Out, Prepared, Resources>(
   surface: SlottedSurface<In, Out, Prepared, Resources>,
   name = "surface",
 ): void {
@@ -99,7 +99,7 @@ export function checkSurfacePlacement<In, Out, Prepared, Resources>(
   }
 }
 
-/** Validates a surface's semantic slot and derives its room placement. */
+/** Validates a surface's semantic slot and derives its room placement; refuses one it rules out. */
 export function surfacePlacement<In, Out, Prepared, Resources>(
   surface: SlottedSurface<In, Out, Prepared, Resources>,
   name = "surface",
