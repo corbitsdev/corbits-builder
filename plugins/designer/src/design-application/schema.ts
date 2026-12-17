@@ -74,6 +74,10 @@ export const Input = type({
   ),
 });
 
+// The pictures the person attached while the screen was open, by file name, so the settled card can
+// show them. Only an inspiration answer made from attached files carries them.
+const AttachedNames = type("0 < string <= 255").array().atLeastLength(1);
+
 // Flat, so the host reads a draft back field by field. A union's draft would not read back.
 export const Output = type({
   "+": "reject",
@@ -81,6 +85,7 @@ export const Output = type({
   "design?": QuickDesignId,
   "details?": Words,
   "ideas?": Words,
+  "materials?": AttachedNames,
   "step?": StepName,
   "notes?": { "color?": Words, "typography?": Words },
   "sliders?": DesignSliders,
@@ -91,7 +96,12 @@ export const Output = type({
   const all = fieldsOf(output.path);
   const required =
     output.path === "inspiration" ? PATHS.inspiration.before : all;
-  const admitted = new Set<string>(["path", "details", ...all]);
+  const admitted = new Set<string>([
+    "path",
+    "details",
+    ...all,
+    ...(output.path === "inspiration" ? ["materials"] : []),
+  ]);
   const fits =
     required.every((field) => output[field] !== undefined) &&
     Object.entries(output).every(

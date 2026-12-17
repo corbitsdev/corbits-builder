@@ -193,6 +193,20 @@ function partsOf(output: Answer) {
   return { palette: paletteById(palette), pairing: pairingById(pairing) };
 }
 
+// The ideas of files sent with no words, for the model; the settled card shows the files instead.
+export const SHARED_FILES = "Shared inspiration files";
+
+/** Whether an answer carries files or words of the person's own beside the look it names. */
+export function addsOwn(output: Answer): boolean {
+  return [
+    output.materials,
+    output.ideas,
+    output.details,
+    output.sliders?.notes,
+    output.overrides?.notes,
+  ].some((part) => part !== undefined && part.length > 0);
+}
+
 export function chosenOf(output: Answer): string {
   if (output.path === "quick") return designOf(output).name;
   if (output.path === "guided-feedback") return text.steps.scorecard.sent;
@@ -307,7 +321,9 @@ export default defineSurface({
   describe: {
     says: {
       label: () => "Choose the look",
-      chose: chosenOf,
+      // An answer with pictures or words of the person's own is drawn by the screen's settled view,
+      // which shows them; a one-line summary could not.
+      chose: (output) => (addsOwn(output) ? undefined : chosenOf(output)),
     },
     summary:
       'Shows the person six quick designs over the whole page, each as a preview, and asks for their inspiration: take a quick design whole, be guided to a look of their own, or describe what they like. Quick, guided, and palette+pairing inspiration answers save the chosen design tokens, which design drafts then start from. The answer by path: { path: "quick", design, details }, the quick design whose id is design; { path: "inspiration", ideas, palette?, pairing?, details? }, the look they described, linked, or attached in ideas, optionally with a color palette and type pairing; { path: "guided", sliders, overrides, palette, pairing, details }, four aesthetic sliders and what they mean, then a palette and a pairing; { path: "guided-feedback", sliders, overrides, details? } chooses no look yet when the person comments on the scorecard. Pass ideas and details, when given, to the design draft as lookIdeas, and pass createTheme: true when inspiration was supplied without a palette and pairing. On guided-feedback, read overrides.comments.comments and details, adjust sliders (passing the person\'s values so unsaved moves stay) and/or cardOverrides ({ title?, not? } keyed by card target like "friendly-authority/corners"; prior overrides stay), and run builder execute designer design-application with step: "scorecard".',
@@ -332,8 +348,13 @@ export default defineSurface({
     ideas:
       message.trim() ||
       (names.length > 0
-        ? `Shared inspiration files: ${names.join(", ")}`
-        : "Shared inspiration files."),
+        ? `${SHARED_FILES}: ${names.join(", ")}`
+        : `${SHARED_FILES}.`),
+    ...(names.length === 0
+      ? {}
+      : {
+          materials: names.map((name) => name.slice(name.lastIndexOf("/") + 1)),
+        }),
   }),
   writes: {
     // Save tokens when a complete palette+pairing or quick design was chosen; inspiration-only answers

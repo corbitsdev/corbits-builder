@@ -40,3 +40,8 @@
   transform: scale(0.25);
   transform-origin: 0 0;
 }
+
+/* The pictures the person attached, under the answer and inset like it. */
+.settledFiles {
+  padding: 0 var(--space-4) var(--space-3);
+}
