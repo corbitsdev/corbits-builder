@@ -34,12 +34,16 @@ export function canonicalStories(registry: Registry, aliases: Aliases) {
   return (story: string) => canonical.get(story) ?? story;
 }
 
-// Every story an alias involves: the earlier names, and the current story of a scene with no
-// number, whose primary is not otherwise registered.
-export function aliasedStories(aliases: Aliases) {
-  return Object.entries(aliases).flatMap(([scene, others]) =>
-    REGISTERED.test(scene) ? others : [scene, ...others],
-  );
+// The stories to capture so a scene that is already being captured is found under either name.
+// A standing scene always is, so its earlier names come along. Any other scene is only paired when
+// a selection picked one of its names, and an alias never makes a story a pick by itself.
+export function aliasedStories(aliases: Aliases, picked: Iterable<string>) {
+  const chosen = new Set(picked);
+  return Object.entries(aliases).flatMap(([scene, others]) => {
+    if (REGISTERED.test(scene)) return others;
+    const names = [scene, ...others];
+    return names.some((name) => chosen.has(name)) ? names : [];
+  });
 }
 
 export function aliasProblems(registry: Registry, aliases: Aliases) {

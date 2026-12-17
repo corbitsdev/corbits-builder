@@ -69,10 +69,19 @@ test("an alias can name a scene without a number by its current story", () => {
   );
 });
 
-test("a scene without a number is captured under its current story too", () => {
-  expect(
-    aliasedStories({ "S-01": ["b--uno"], "c--new": ["c--old"] }).sort(),
-  ).toEqual(["b--uno", "c--new", "c--old"]);
+test("a standing scene brings its earlier names, any other only when picked", () => {
+  const aliases = { "S-01": ["b--uno"], "c--new": ["c--old"] };
+  expect(aliasedStories(aliases, []).sort()).toEqual(["b--uno"]);
+  expect(aliasedStories(aliases, ["c--new"]).sort()).toEqual([
+    "b--uno",
+    "c--new",
+    "c--old",
+  ]);
+  expect(aliasedStories(aliases, ["c--old"]).sort()).toEqual([
+    "b--uno",
+    "c--new",
+    "c--old",
+  ]);
 });
 
 test("alias problems are named", () => {

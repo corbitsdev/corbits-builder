@@ -388,9 +388,9 @@ export async function run(
     );
     const registry = await loadRegistry();
     const aliases = await loadAliases();
-    // Renamed stories are captured too, so a scene is found under either name.
+    // A picked scene is captured under its other names too, so it is found under either name.
     const ids = [
-      ...new Set([...selection.ids, ...aliasedStories(aliases)]),
+      ...new Set([...selection.ids, ...aliasedStories(aliases, selection.ids)]),
     ].filter((id) => indexes.some((index) => index.entries[id]));
     const scenes = sceneIds(registry, ids, aliases);
     if (!ids.length) throw new Error("No visual stories registered");
