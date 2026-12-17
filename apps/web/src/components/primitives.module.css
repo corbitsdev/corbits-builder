@@ -52,6 +52,30 @@
   margin: 0;
 }
 
+/* An icon heads the first line; the words keep a column of their own beside it. */
+.banner:has(> .bannerIcon) {
+  grid-template-columns: auto 1fr;
+  column-gap: var(--space-2);
+}
+
+.banner:has(> .bannerIcon) > :not(.bannerIcon) {
+  grid-column: 2;
+}
+
+.bannerIcon {
+  grid-area: 1 / 1;
+  margin-top: calc((1lh - var(--icon-size-ui)) / 2);
+  color: var(--wb-muted-foreground);
+}
+
+.banner[data-tone="okay"] .bannerIcon {
+  color: var(--wb-okay);
+}
+
+.banner[data-tone="error"] .bannerIcon {
+  color: var(--wb-destructive);
+}
+
 .bannerTitle {
   font-weight: 500;
 }

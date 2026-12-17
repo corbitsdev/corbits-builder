@@ -1,6 +1,6 @@
 import { Fragment, type ComponentProps, type ReactNode, type Ref } from "react";
 import { clsx } from "clsx";
-import { Loader2 } from "lucide-react";
+import { Loader2, type LucideIcon } from "lucide-react";
 import {
   Badge,
   Button as UiButton,
@@ -184,12 +184,15 @@ export function Button({
 export function Banner({
   tone = "warning",
   role = "status",
+  icon: Icon,
   title,
   children,
 }: {
   tone?: "warning" | "error" | "okay";
   /** An alert interrupts a screen reader; a status waits its turn. */
   role?: "status" | "alert";
+  /** Stands before the title in the tone's color, for a banner whose kind reads at a glance. */
+  icon?: LucideIcon;
   title: string;
   children?: ReactNode;
 }) {
@@ -200,6 +203,9 @@ export function Banner({
       data-tone={tone}
       role={role}
     >
+      {Icon === undefined ? null : (
+        <Icon className={styles.bannerIcon} style={uiIcon} aria-hidden="true" />
+      )}
       <p className={styles.bannerTitle}>{title}</p>
       {/* A div, not a p: banners can carry block children, such as a form,
           and a form inside a p is invalid HTML. */}

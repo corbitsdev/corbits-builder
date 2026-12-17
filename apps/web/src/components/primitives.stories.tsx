@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { ShieldCheck } from "lucide-react";
 import { fn } from "storybook/test";
 import { notify } from "../lib/notice.ts";
 import {
@@ -124,6 +125,11 @@ export const Banners: StoryObj = {
         </BannerAction>
       </Banner>
       <Banner tone="okay" title="Connected." />
+      <Banner
+        tone="okay"
+        icon={ShieldCheck}
+        title="Secret values are removed."
+      />
     </div>
   ),
 };
