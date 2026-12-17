@@ -512,6 +512,12 @@
   .margin {
     grid-row: 2;
   }
+
+  /* The buttons' row already holds the page clear of the top, so the title drops only a step
+     below it. A sheet of paper keeps its own margin. */
+  .sheet:not([data-ground="grey"] *) {
+    padding-top: var(--space-4);
+  }
 }
 
 @container (width < 720px) {
