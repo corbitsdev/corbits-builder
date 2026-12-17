@@ -43,6 +43,17 @@ export function composerAction(box: ComposerBox): ComposerAction {
   };
 }
 
+/** Offers typed words to the open screen without falling through to chat or comments. */
+export function submitScreen(
+  text: string,
+  to: Pick<SendTo, "files" | "screen">,
+): boolean {
+  if (to.files || to.screen === undefined) return false;
+  const words = text.trim();
+  if (words === "" && !to.screen.alone) return false;
+  return to.screen.take(words);
+}
+
 export function submit(text: string, to: SendTo): Sent {
   const words = text.trim();
   if (!to.files) {
@@ -50,12 +61,7 @@ export function submit(text: string, to: SendTo): Sent {
       to.comments();
       return "comments";
     }
-    if (
-      to.screen !== undefined &&
-      (words !== "" || to.screen.alone) &&
-      to.screen.take(words)
-    )
-      return "screen";
+    if (submitScreen(text, to)) return "screen";
     if (to.comments !== null) {
       to.comments(words);
       return "comments";

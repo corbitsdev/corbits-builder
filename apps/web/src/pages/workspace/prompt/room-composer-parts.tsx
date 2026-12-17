@@ -339,9 +339,11 @@ export function ComposerPanelContent({
   cardAsk,
   comments,
   commentsBlocked,
+  onSend,
 }: {
   screenState: ReactNode;
   ports: BoxPorts;
+  onSend: () => void;
   waiting: ReactNode;
   actionOnly: boolean;
   cardAsk: string | null;
@@ -351,7 +353,7 @@ export function ComposerPanelContent({
   return (
     <>
       {screenState}
-      {ports.ask !== undefined && <ScreenAsk ask={ports.ask} />}
+      {ports.ask !== undefined && <ScreenAsk ask={ports.ask} onSend={onSend} />}
       <InBox ports={ports} as={waiting === undefined ? null : "card"}>
         {waiting}
       </InBox>

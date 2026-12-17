@@ -10,7 +10,12 @@ import {
 import { pastedFiles } from "../../../components/composer/pasted-files.ts";
 import { Dictated } from "../../../components/dictation/dictation.jsx";
 import { useBoxPorts, type BoxPorts } from "./box-ports.tsx";
-import { composerAction, submit, type SendTo } from "./box-submit.ts";
+import {
+  composerAction,
+  submit,
+  submitScreen,
+  type SendTo,
+} from "./box-submit.ts";
 import { ChatSheet, type ChatSheetProps } from "./chat-sheet.tsx";
 import {
   ComposerNotes,
@@ -108,6 +113,13 @@ function useComposerSubmission(props: RoomComposerViewProps, ports: BoxPorts) {
       message: props.onSend,
     });
   };
+  const sendScreenAnswer = () => {
+    if (busy) return;
+    submitScreen(props.text, {
+      files: props.attachments.files.length > 0,
+      screen,
+    });
+  };
   const action = composerAction({
     needsProvider: props.needsProvider,
     typed,
@@ -132,6 +144,7 @@ function useComposerSubmission(props: RoomComposerViewProps, ports: BoxPorts) {
     action,
     toScreen,
     send,
+    sendScreenAnswer,
   };
 }
 
@@ -272,6 +285,7 @@ export function RoomComposerView(props: RoomComposerViewProps) {
             cardAsk={props.cardAsk}
             comments={sub.comments}
             commentsBlocked={sub.commentsBlocked}
+            onSend={sub.sendScreenAnswer}
           />
         ) : undefined
       }
