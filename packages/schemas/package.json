@@ -9,6 +9,7 @@
     "./artifact": "./src/artifact.ts",
     "./conversation": "./src/conversation.ts",
     "./described-schema": "./src/described-schema.ts",
+    "./diagnostics": "./src/diagnostics.ts",
     "./installed-workflows": "./src/installed-workflows.ts",
     "./plan": "./src/plan.ts",
     "./plugin-settings": "./src/plugin-settings.ts",

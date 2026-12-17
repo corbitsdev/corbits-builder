@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { createRoutedShellTool, type Tool } from "@corbits-builder/ai";
 import { defineDirector } from "@corbits-experimental/core";
 import { createBlobsSqlite } from "@corbits-experimental/core-adapter-blobs-sqlite";
@@ -58,11 +59,13 @@ import {
   emptyBuilderModuleState,
   type BuilderModuleState,
 } from "./project-module.ts";
+import { runLog, type RunLog } from "./run-diagnostics.ts";
 import { createVaultSecrets } from "./secrets.ts";
 
 export { totalUsage } from "@corbits-experimental/core-protocol";
 export type { Access } from "@corbits-experimental/core-protocol";
 export { createProjectDirector } from "./project-director.ts";
+export type { CoreRunDiagnostics, RunLog } from "./run-diagnostics.ts";
 export type { ProjectCoreWatchEvent } from "./project-log.ts";
 export {
   builderModule,
@@ -159,8 +162,24 @@ export interface Core {
   readChildStatus(childRunId: string): Promise<ChildRunStatus | undefined>;
   cancelChild(childRunId: string, reason?: string): Promise<void>;
   listRunsByProject(projectId: string): Promise<readonly string[]>;
+  /** Each run of the project, the coordinator's and every child's, with its whole log read out. */
+  readRunLogs(projectId: string): Promise<readonly RunLog[]>;
   deleteRun(runId: string): Promise<void>;
   close(): Promise<void>;
+}
+
+/** The Corbits Core version installed beside the server, as its protocol package names it. */
+export function coreVersion(): string {
+  // Read beside the entry point: the package's exports do not offer its package.json.
+  const entry = Bun.resolveSync(
+    "@corbits-experimental/core-protocol",
+    import.meta.dir,
+  );
+  return (
+    JSON.parse(
+      readFileSync(join(dirname(entry), "..", "package.json"), "utf8"),
+    ) as { version: string }
+  ).version;
 }
 
 const DEFAULT_EXECUTOR_ID = "builder-local";
@@ -761,6 +780,18 @@ export function openCore(options: OpenCoreOptions = {}): Core {
     async listRunsByProject(projectId) {
       const { runIds } = await rawLogStore.listRuns({ labels: { projectId } });
       return runIds;
+    },
+    async readRunLogs(projectId) {
+      const { runIds } = await rawLogStore.listRuns({ labels: { projectId } });
+      return Promise.all(
+        runIds.map(async (runId) =>
+          runLog(
+            runId,
+            await runtime.state(runId),
+            await runtime.events(runId),
+          ),
+        ),
+      );
     },
     async deleteRun(runId) {
       const state = await readRunState(runId);

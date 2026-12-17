@@ -158,6 +158,8 @@ export type Catalog = {
   appStarters: ReadonlyMap<string, StarterFiles>;
   skills: ReadonlyMap<string, CatalogSkill>;
   pluginSettings: ReadonlyMap<string, Settings>;
+  // Each installed plugin's version by handle, as its package.json gives it.
+  versions: ReadonlyMap<string, string>;
 };
 
 export const startsAgent = (
@@ -705,6 +707,7 @@ export async function loadCatalog(found: readonly Found[]): Promise<Catalog> {
   const factText = factWords(manifests, FACTS);
   const { starters, packages, appStarters, skills } =
     await loadAssets(manifests);
+  const versions = await pluginVersions(manifests);
   const directors = manifests.map(({ builder, about, actions }) =>
     directorPlugin(builder, actions, about, {
       known: FACTS,
@@ -751,7 +754,22 @@ export async function loadCatalog(found: readonly Found[]): Promise<Catalog> {
     appStarters,
     skills,
     pluginSettings,
+    versions,
   };
+}
+
+async function pluginVersions(
+  manifests: readonly { found: Found; builder: { handle: string } }[],
+): Promise<Map<string, string>> {
+  const versions = new Map<string, string>();
+  for (const { found, builder } of manifests) {
+    if (!(await found.has("package.json"))) continue;
+    const { version } = JSON.parse(await found.text("package.json")) as {
+      version?: unknown;
+    };
+    if (typeof version === "string") versions.set(builder.handle, version);
+  }
+  return versions;
 }
 
 export const PLUGINS_FOLDER = join(

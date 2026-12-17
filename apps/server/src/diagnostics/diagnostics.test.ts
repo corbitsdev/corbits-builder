@@ -1,0 +1,286 @@
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Tool } from "@corbits-builder/ai";
+import { unzip } from "@corbits/zip";
+import { defineAgent } from "@corbits-experimental/core";
+import {
+  callTool,
+  createInferenceScripted,
+  say,
+} from "@corbits-experimental/core-adapter-inference-scripted";
+import { SINGLE_USER } from "../auth/local-session.ts";
+import { Router } from "../auth/router.ts";
+import { openCore, type Core } from "../core/runtime.ts";
+import { ChatGptKeys } from "../credentials/logins.ts";
+import { PluginCredentials } from "../credentials/plugin-credentials.ts";
+import { Vault } from "../credentials/vault.ts";
+import * as dbModule from "../db/db.ts";
+import { migrate } from "../db/db.ts";
+import { Store, type ProjectRecord } from "../db/store.ts";
+import { PLUGINS_FOLDER } from "../plugins/catalog.ts";
+import { Project, projectRoot } from "../projects/project.ts";
+import { Settings } from "../settings/settings.ts";
+import { mountDiagnostics } from "./diagnostics.ts";
+
+const TENANT_ID = "ws-diagnostics-test";
+// A key with a quote and a backslash, as JSON writes them escaped inside a log line.
+const SECRET = 'sk-live-"diag"\\0123456789abcdef';
+const dirs: string[] = [];
+
+beforeAll(async () => {
+  await migrate();
+});
+
+afterAll(async () => {
+  for (const dir of dirs.splice(0))
+    await rm(dir, { recursive: true, force: true });
+});
+
+// The diagnostics routes over a workspace holding a secret and, given one, a project.
+async function fixture(core: Core, record?: ProjectRecord) {
+  const dir = await mkdtemp(join(tmpdir(), "builder-diagnostics-"));
+  dirs.push(dir);
+  const readSpy = spyOn(dbModule, "readDoc").mockResolvedValue(undefined);
+  try {
+    const store = await Store.open();
+    store.state.workspaces.push({
+      id: TENANT_ID,
+      name: "Diagnostics Test",
+      ownerId: SINGLE_USER.id,
+      createdAt: new Date().toISOString(),
+    });
+    if (record !== undefined) store.state.projects.push(record);
+    store.save = async () => {};
+    const vault = await Vault.open(join(dir, "vault.key"));
+    vault.save = async () => {};
+    await vault.addCredential({
+      tenantId: TENANT_ID,
+      providerId: "anthropic",
+      name: "anthropic",
+      type: "api_key",
+      secret: SECRET,
+    });
+    const credentials = await PluginCredentials.open(
+      vault,
+      new URL("http://127.0.0.1:8100"),
+    );
+    const router = new Router(store);
+    mountDiagnostics(router, {
+      store,
+      settings: new Settings(store, vault, new ChatGptKeys(vault), credentials),
+      vault,
+      credentials,
+      dataDirectory: dir,
+      core,
+    });
+    return { dir, router };
+  } finally {
+    readSpy.mockRestore();
+  }
+}
+
+test("the debug bundle carries the project's logs and export but no secret value anywhere", async () => {
+  const projectId = `sb-diag-${crypto.randomUUID().slice(0, 8)}`;
+  const now = new Date().toISOString();
+  const record: ProjectRecord = {
+    projectId,
+    tenantId: TENANT_ID,
+    title: "Diagnostics",
+    status: "active",
+    shippedAt: null,
+    profile: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const shellTool: Tool = {
+    name: "shell",
+    description: "Test shell",
+    inputSchema: { type: "object", properties: {} },
+    handler: () => `exit code 0\nANTHROPIC_API_KEY=${SECRET}`,
+  };
+  const core = openCore({
+    dbPath: ":memory:",
+    inference: createInferenceScripted({
+      script: [callTool("shell", { command: `echo ${SECRET}` }), say("done")],
+    }),
+  });
+  const { dir, router } = await fixture(core, record);
+  try {
+    const project = await Project.open(
+      projectId,
+      projectRoot(dir, projectId),
+      core,
+      {
+        tenantId: TENANT_ID,
+        workspaceId: TENANT_ID,
+        principal: SINGLE_USER.id,
+      },
+    );
+    await project.file({
+      kind: "product_requirements",
+      title: "PRD",
+      content: `# Keys\n\nUse ${SECRET} to call the model.`,
+    });
+    const childKey = `${projectId}/agent-1`;
+    core.registerChild(childKey, {
+      director: defineAgent({
+        id: "specialist",
+        systemPrompt: "You are a specialist.",
+        conversation: "open",
+        tools: [shellTool],
+      }),
+      shellTool,
+    });
+    await core.runtime.run(core.childDirector, {
+      trigger: { type: "message", payload: "print the key" },
+      labels: { projectId, childKey },
+    });
+    core.unregisterChild(childKey);
+
+    const response = await router.fetch(
+      new Request(
+        `http://localhost:8100/api/tenants/${TENANT_ID}/projects/${projectId}/diagnostics/bundle`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            report: {
+              openedAt: now,
+              expected: "The key to stay out of the files",
+              happened: `The coder printed ${SECRET}`,
+            },
+            client: { failedRequests: [{ path: `/api?key=${SECRET}` }] },
+          }),
+        },
+      ),
+    );
+    expect(response.status).toBe(200);
+    const entries = await unzip(new Uint8Array(await response.arrayBuffer()));
+    const paths = entries.map((entry) => entry.path);
+    expect(paths).toContain("report.json");
+    expect(paths).toContain("snapshot.json");
+    expect(paths).toContain("client.json");
+    expect(paths).toContain("project/project.json");
+    expect(paths.filter((path) => path.endsWith("/events.jsonl")).length).toBe(
+      2,
+    );
+
+    const texts = entries.map((entry) => new TextDecoder().decode(entry.data));
+    const everything = texts.join("\n");
+    expect(everything).toContain("[secret removed]");
+    expect(everything).toContain("The coder printed [secret removed]");
+    for (const text of texts) {
+      expect(text).not.toContain(SECRET);
+      expect(text).not.toContain(JSON.stringify(SECRET).slice(1, -1));
+    }
+  } finally {
+    await core.close();
+  }
+});
+
+test("the project snapshot names each run of the project and the coordinator's first", async () => {
+  const projectId = `sb-diag-${crypto.randomUUID().slice(0, 8)}`;
+  const now = new Date().toISOString();
+  const record: ProjectRecord = {
+    projectId,
+    tenantId: TENANT_ID,
+    title: "Snapshot",
+    status: "active",
+    shippedAt: null,
+    profile: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const core = openCore({ dbPath: ":memory:" });
+  const { dir, router } = await fixture(core, record);
+  try {
+    await Project.open(projectId, projectRoot(dir, projectId), core, {
+      tenantId: TENANT_ID,
+      workspaceId: TENANT_ID,
+      principal: SINGLE_USER.id,
+    });
+    const response = await router.fetch(
+      new Request(
+        `http://localhost:8100/api/tenants/${TENANT_ID}/projects/${projectId}/diagnostics`,
+      ),
+    );
+    expect(response.status).toBe(200);
+    const snapshot = (await response.json()) as {
+      tenantId: string;
+      project: {
+        projectId: string;
+        coordinatorRunId: string | null;
+        runs: { runId: string; director: string }[];
+      };
+    };
+    expect(snapshot.tenantId).toBe(TENANT_ID);
+    expect(snapshot.project.projectId).toBe(projectId);
+    expect(snapshot.project.coordinatorRunId).not.toBeNull();
+    expect(snapshot.project.runs[0]?.runId).toBe(
+      snapshot.project.coordinatorRunId ?? "",
+    );
+    expect(JSON.stringify(snapshot)).not.toContain(SECRET);
+  } finally {
+    await core.close();
+  }
+});
+
+test("outside a project the debug bundle holds the report, the snapshot and what the interface saw", async () => {
+  const core = openCore({ dbPath: ":memory:" });
+  const { router } = await fixture(core);
+  try {
+    const response = await router.fetch(
+      new Request(
+        `http://localhost:8100/api/tenants/${TENANT_ID}/diagnostics/bundle`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            report: {
+              openedAt: new Date().toISOString(),
+              expected: "Settings to save",
+              happened: `It showed ${SECRET}`,
+            },
+            client: {},
+          }),
+        },
+      ),
+    );
+    expect(response.status).toBe(200);
+    const entries = await unzip(new Uint8Array(await response.arrayBuffer()));
+    expect(entries.map((entry) => entry.path).sort()).toEqual([
+      "README.md",
+      "client.json",
+      "report.json",
+      "snapshot.json",
+    ]);
+    for (const entry of entries)
+      expect(new TextDecoder().decode(entry.data)).not.toContain(SECRET);
+  } finally {
+    await core.close();
+  }
+});
+
+test("the snapshot lists each installed plugin with its version, and no ready-made plan", async () => {
+  const core = openCore({ dbPath: ":memory:" });
+  const { router } = await fixture(core);
+  try {
+    const response = await router.fetch(
+      new Request(`http://localhost:8100/api/tenants/${TENANT_ID}/diagnostics`),
+    );
+    const { plugins } = (await response.json()) as {
+      plugins: { handle: string; version: string | null }[];
+    };
+    const installed = (await readdir(PLUGINS_FOLDER, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name);
+    expect(plugins.map((plugin) => plugin.handle).sort()).toEqual(
+      installed.sort(),
+    );
+    for (const plugin of plugins) expect(plugin.version).not.toBeNull();
+  } finally {
+    await core.close();
+  }
+});

@@ -194,7 +194,7 @@ async function projectFile(
 }
 
 /** Project zip archive: project.json, then planning/, design/ and build/ as the sections ask. */
-async function projectArchive(
+export async function projectArchive(
   record: ProjectRecord,
   data: ProjectData,
   dataDirectory: string,

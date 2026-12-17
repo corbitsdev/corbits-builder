@@ -54,6 +54,8 @@ COPY --from=build /app/packages ./packages
 COPY --from=build /app/plugins ./plugins
 COPY --from=build /app/apps/server ./apps/server
 COPY --from=build /app/apps/web/dist ./apps/web/dist
+# The product's version, which the server reports beside the interface's own.
+COPY --from=build /app/apps/web/package.json ./apps/web/package.json
 
 RUN mkdir -p /data
 
