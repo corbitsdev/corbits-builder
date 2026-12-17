@@ -43,6 +43,7 @@ FROM oven/bun:1.4.5-debian AS runtime
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates git curl bubblewrap socat ripgrep openssh-client netcat-openbsd \
+    libasound2 libatk-bridge2.0-0 libcups2 libgbm1 libnss3 libpango-1.0-0 libcairo2 libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libxrandr2 \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
