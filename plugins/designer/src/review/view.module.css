@@ -47,3 +47,53 @@
 .toolButton:hover:not([aria-pressed="true"]) {
   background: var(--surface-highlight);
 }
+
+/* Changes asked for: each pin beside a thumbnail of its screen, inset like the card's answers. */
+.pinned {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.pinned > li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.pinned p {
+  margin: 0;
+}
+
+.pinScreen {
+  font-size: var(--font-size-ui);
+  color: var(--wb-muted-foreground);
+}
+
+/* One size for every thumbnail, whatever the screenshot's shape. */
+.pinTile {
+  width: 7.5rem;
+  max-width: none;
+  height: 5rem;
+}
+
+.pinTile img {
+  width: 100%;
+  max-width: none;
+  object-position: var(--pin-x) var(--pin-y);
+}
+
+.pinDot {
+  position: absolute;
+  left: var(--pin-x);
+  top: var(--pin-y);
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 2px solid var(--wb-card);
+  border-radius: 999px;
+  background: var(--wb-action);
+  transform: translate(-50%, -50%);
+}

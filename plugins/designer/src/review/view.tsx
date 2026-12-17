@@ -2,8 +2,13 @@ import type {
   ReviewedDesign,
   ScreenViewProps,
 } from "@corbits-builder/plugin-ui/screen";
-import { useRef, useState, type RefObject } from "react";
-import { Button } from "@corbits/react-ui";
+import { useRef, useState, type CSSProperties, type RefObject } from "react";
+import {
+  Attachment,
+  AttachmentPreview,
+  Attachments,
+  Button,
+} from "@corbits/react-ui";
 import { Download, Monitor, Smartphone } from "lucide-react";
 import { ScreenshotPins } from "@corbits-builder/plugin-ui/comment-layer";
 import {
@@ -114,6 +119,76 @@ export function reviewComposerConfig({
   };
 }
 
+/** The words the person typed under their pins, which the message carries after the pins' lines. */
+export function typedWords(answer: Answer): string {
+  const message = answer.message ?? "";
+  const pins = answer.comments?.comments ?? [];
+  if (pins.length === 0) return message;
+  const lines = feedbackMessage(pins, "");
+  return message.startsWith(lines)
+    ? message.slice(lines.length).trim()
+    : message;
+}
+
+/**
+ * What the person asked to change: each pin on a thumbnail of its screen, the dot where they put
+ * it, then their words. A pin is shown where it was put only on the version they reviewed, so a
+ * later design keeps the pin's words and screen name without a picture that no longer matches.
+ */
+function ReviewSettled({
+  answer,
+  design,
+}: {
+  answer: Answer;
+  design: ReviewedDesign | null;
+}) {
+  // Only changes sent with pins reach here; `chose` has the host draw the rest as one line.
+  const pins = answer.comments?.comments ?? [];
+  const base =
+    design !== null && design.version === answer.version
+      ? design.files.url
+      : undefined;
+  const words = typedWords(answer);
+  return (
+    <>
+      <ul className={styles.pinned}>
+        {pins.map((pin) => (
+          <li key={pin.id}>
+            {base === undefined ? null : (
+              <Attachments variant="tiles">
+                <Attachment
+                  className={styles.pinTile}
+                  // The picture is cropped toward the pin by the fractions that place the dot, so
+                  // the dot marks the spot whatever the screenshot's shape.
+                  style={
+                    {
+                      "--pin-x": `${String(pin.at.x * 100)}%`,
+                      "--pin-y": `${String(pin.at.y * 100)}%`,
+                    } as CSSProperties
+                  }
+                  data={{
+                    name: nameOf(pin.target),
+                    mediaType: "image/png",
+                    url: base + pin.target,
+                  }}
+                >
+                  <AttachmentPreview />
+                  <span className={styles.pinDot} aria-hidden="true" />
+                </Attachment>
+              </Attachments>
+            )}
+            <div>
+              <p className={styles.pinScreen}>{nameOf(pin.target)}</p>
+              <p>{pin.text}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {words === "" ? null : <ScreenSettledLine>{words}</ScreenSettledLine>}
+    </>
+  );
+}
+
 /**
  * The design exactly as it was filed, filling the page, for the person to try. Approving it and
  * saying what to change both happen in the prompt box.
@@ -126,13 +201,7 @@ function MockupReview(props: Props) {
     prepared: { resources: host },
   } = props;
   if (answer !== undefined)
-    return (
-      <ScreenSettledLine>
-        {answer.decision === "approved"
-          ? text.approved
-          : (answer.message ?? text.sendChanges)}
-      </ScreenSettledLine>
-    );
+    return <ReviewSettled answer={answer} design={host?.design ?? null} />;
   if (host === undefined || host.design === null)
     return <p className={styles.note}>{text.noDesign}</p>;
   return (
@@ -303,6 +372,10 @@ function Review({
       decision: "changes",
       version,
       message: feedbackMessage(pins, words),
+      // Kept beside the message so the settled card can draw each pin on its screen.
+      ...(pins.length === 0
+        ? {}
+        : { comments: { comments: [...pins], writing: null } }),
     });
     if (sent) onComment(NO_COMMENTS);
     return sent;

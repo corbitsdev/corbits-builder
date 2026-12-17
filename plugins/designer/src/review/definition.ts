@@ -18,7 +18,6 @@ export const text = {
   desktop: "Try it on desktop",
   phone: "Try it on a phone",
   noDesign: "There is no design to review yet.",
-  approved: "You approved the design",
   commentOn: (route: string) => `Comment on ${route}`,
   pin: (number: number, route: string) =>
     `Comment ${String(number)} on ${route}`,
@@ -61,8 +60,14 @@ export default defineSurface({
   describe: {
     says: {
       label: () => "Approve the design",
+      // Changes pinned to screenshots are drawn by the screen's settled view, on their pictures; the
+      // message names them only for the model.
       chose: (output) =>
-        output.decision === "approved" ? "Approved" : output.message,
+        output.decision === "approved"
+          ? "Approved"
+          : output.comments?.comments.length
+            ? undefined
+            : output.message,
     },
     summary:
       'Opens the newest design option over the whole page, where the person looks over its screens, tries it and approves it or says what to change. Builder shows the design, so the call takes no input. An approval answers { decision: "approved" }, and Builder files the option as the design. Words instead are changes to pass to designer mockup.',

@@ -14,6 +14,7 @@ import MockupReview, {
   ShotStage,
   feedbackMessage,
   reviewComposerConfig,
+  typedWords,
 } from "./view.tsx";
 
 const CHANGES: typeof Output.infer = {
@@ -77,6 +78,38 @@ const wordsIn = (html: string) =>
   [...html.matchAll(/>([^<]+)</g)].map(([, words]) => words);
 
 describe("designer review screen", () => {
+  test("changes sent with pins settle as each screen's thumbnail, its dot, clean name and words", () => {
+    const answer: typeof Output.infer = {
+      decision: "changes",
+      version: 1,
+      message: feedbackMessage([PIN_DETAIL], "And more motion"),
+      comments: { comments: [PIN_DETAIL], writing: null },
+    };
+    expect(Output(answer)).not.toBeInstanceOf(type.errors);
+    expect(typedWords(answer)).toBe("And more motion");
+    const html = renderReview({ answer });
+    expect(html).toContain(
+      'src="http://127.0.0.1:8101/opt/1/.shots/items/detail.png"',
+    );
+    expect(html).toContain("--pin-x:15%");
+    expect(html).toContain("--pin-y:70%");
+    const words = wordsIn(html);
+    expect(words).toContain("Items — Detail");
+    expect(words).toContain("Larger price");
+    expect(words).toContain("And more motion");
+    expect(html).not.toContain(".shots/items/detail.png (");
+    // A pin on another version keeps its words but draws no picture that would no longer match.
+    // The host's one-line summary would show the model's lines, so the view draws these.
+    expect(reviewDefinition.describe.says?.chose?.(answer)).toBeUndefined();
+    expect(reviewDefinition.describe.says?.chose?.(CHANGES)).toBe(
+      "Darker header",
+    );
+    const later = renderReview({ answer: { ...answer, version: 2 } });
+    expect(later).not.toContain("<img");
+    expect(later).not.toContain('data-slot="attachment"');
+    expect(wordsIn(later)).toContain("Larger price");
+  });
+
   test("an approval names its option and a change its words, and only an approval approves or settles", () => {
     expect(
       Output({ decision: "approved", version: 1, option: "opt-1" }),
