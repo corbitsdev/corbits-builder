@@ -5,28 +5,24 @@
 }
 
 .header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--space-3) var(--space-4);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
 }
 
+/* The title shares a line with the actions; the lead runs the section's width beneath both. */
 .headerText {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  flex: 1 1 0;
-  min-width: 0;
+  display: contents;
 }
 
 @media (max-width: 560px) {
   .header {
-    flex-wrap: wrap;
-    align-items: flex-start;
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .headerText {
-    flex: 1 1 100%;
+  .headerActions {
+    grid-area: auto;
   }
 }
 
@@ -40,14 +36,15 @@
 }
 
 .lead {
+  grid-column: 1 / -1;
   margin: 0;
-  max-width: 60ch;
   font-size: var(--font-size-ui);
   line-height: 1.5;
   color: var(--wb-muted-foreground);
 }
 
 .headerActions {
+  grid-area: 1 / 2;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
