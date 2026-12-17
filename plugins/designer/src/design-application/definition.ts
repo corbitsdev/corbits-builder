@@ -66,7 +66,6 @@ export const text = {
       send: "Send comments",
       sent: "Sent scorecard comments",
       placeholder: "Add more details…",
-      comments: (n: number) => (n === 1 ? "1 comment" : `${n} comments`),
     },
     color: {
       eyebrow: "Look",

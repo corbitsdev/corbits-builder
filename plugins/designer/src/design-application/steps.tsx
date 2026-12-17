@@ -21,6 +21,7 @@ import {
   overridesOf,
   sendOn,
   slidersOf,
+  unsentComments,
   withInspirationImages,
   withoutInspirationImages,
   type Draft,
@@ -129,7 +130,11 @@ export function DesignStep(props: Props) {
         renderForward?.(
           <Button
             type="button"
-            disabled={submitting || box.chip !== undefined || writing !== null}
+            disabled={
+              submitting ||
+              unsentComments(active).length > 0 ||
+              writing !== null
+            }
             onClick={() =>
               setDraft({ ...active, ...openingOn(active, "color") })
             }

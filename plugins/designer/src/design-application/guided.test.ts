@@ -142,7 +142,7 @@ test("scorecard feedback carries the open comment and typed words, and saves onl
       },
     },
   };
-  expect(stepBoxOf("scorecard", draft).chip).toBe("1 comment");
+  expect(stepBoxOf("scorecard", draft).label).toBe("Send comments");
 
   const answer = answered(draft, WORDS);
   expect(answer).toMatchObject({
