@@ -67,6 +67,12 @@ const RETRY_WORDING = /try again in (\d+(?:\.\d+)?) ?(ms|s)/iu;
 // Core refuses a Failure that asks for a longer wait.
 const LONGEST_RETRY_SECONDS = 86_400;
 
+// OpenAI Responses and ChatGPT streams can leak internal PUA citation markers into `output_text`.
+const OPENAI_CITATION_MARKER =
+  /\uE200(?:cite|filecite|navlist)\uE202[^\uE200\uE201]*\uE201/gu;
+const OPENAI_CITATION_TAIL =
+  /\uE200(?:cite|filecite|navlist)\uE202[^\uE200\uE201]*$/u;
+
 const ReasoningItem = type({
   "+": "delete",
   type: "'reasoning'",
@@ -357,9 +363,16 @@ function validSpan(
   return { start, end };
 }
 
+function stripOpenAiCitations(text: string, flush = true): string {
+  if (!text.includes("\uE200")) return text;
+  const clean = text.replace(OPENAI_CITATION_MARKER, "");
+  return flush ? clean.replace(OPENAI_CITATION_TAIL, "") : clean;
+}
+
 /** A part's citations, moved from offsets in that part to offsets in the whole reply, where it starts at `partStart`. */
 function extractUrlCitations(part: Json, partStart: number): CitationBlock[] {
-  const text = asString(part["text"]);
+  const rawText = asString(part["text"]);
+  const text = stripOpenAiCitations(rawText);
   const annotations = Array.isArray(part["annotations"])
     ? part["annotations"]
     : [];
@@ -370,7 +383,14 @@ function extractUrlCitations(part: Json, partStart: number): CitationBlock[] {
     const url = asString(ann["url"]);
     if (url === "") continue;
     const title = typeof ann["title"] === "string" ? ann["title"] : undefined;
-    const span = validSpan(ann["start_index"], ann["end_index"], text.length);
+    const at = validSpan(ann["start_index"], ann["end_index"], rawText.length);
+    const span = at
+      ? validSpan(
+          stripOpenAiCitations(rawText.slice(0, at.start)).length,
+          stripOpenAiCitations(rawText.slice(0, at.end)).length,
+          text.length,
+        )
+      : undefined;
     const source = title === undefined ? { uri: url } : { uri: url, title };
     citations.push(
       span
@@ -417,6 +437,7 @@ class ResponsesStream implements ProviderStream {
   private stopReason: StopReason = "end";
   private text = "";
   private partStart = 0;
+  private pendingText = "";
   // Thinking streamed since the last block placed.
   private thinking = "";
   // Reasoning, calls and the text between them in stream order, as the next turn must replay them;
@@ -458,11 +479,7 @@ class ResponsesStream implements ProviderStream {
     const kind = asString(event["type"]);
     switch (kind) {
       case "response.output_text.delta": {
-        const delta = asString(event["delta"]);
-        if (delta !== "") {
-          this.text += delta;
-          this.emit({ type: "text", text: delta });
-        }
+        this.pushText(asString(event["delta"]));
         break;
       }
       case "response.reasoning_summary_text.delta":
@@ -487,6 +504,7 @@ class ResponsesStream implements ProviderStream {
         break;
       }
       case "response.content_part.added": {
+        this.pushText("", true);
         // Core joins a reply's text blocks with a newline, which offsets into the reply must count.
         this.partStart =
           this.text.length +
@@ -524,6 +542,7 @@ class ResponsesStream implements ProviderStream {
         break;
       }
       case "response.content_part.done": {
+        this.pushText("", true);
         const part = asObject(event["part"]);
         if (part["type"] === "output_text") {
           this.citations.push(...extractUrlCitations(part, this.partStart));
@@ -600,6 +619,19 @@ class ResponsesStream implements ProviderStream {
     if (call) call.cut = true;
   }
 
+  private pushText(delta: string, flush = false): void {
+    const chunk = this.pendingText + delta;
+    if (chunk === "") return;
+    const open = flush ? -1 : chunk.lastIndexOf("\uE200");
+    const hold = open !== -1 && chunk.indexOf("\uE201", open + 1) === -1;
+    this.pendingText = hold ? chunk.slice(open) : "";
+    const head = hold ? chunk.slice(0, open) : chunk;
+    const clean = stripOpenAiCitations(head, flush);
+    if (clean === "") return;
+    this.text += clean;
+    this.emit({ type: "text", text: clean });
+  }
+
   private placeThinking(): void {
     if (this.thinking !== "")
       this.blocks.push({ type: "thinking", thinking: this.thinking });
@@ -607,12 +639,14 @@ class ResponsesStream implements ProviderStream {
   }
 
   private placeText(): void {
+    this.pushText("", true);
     if (this.text.length > this.placed)
       this.blocks.push({ type: "text", text: this.text.slice(this.placed) });
     this.placed = this.text.length;
   }
 
   private handleCompleted(kind: string, event: Json): void {
+    this.pushText("", true);
     const response = asObject(event["response"]);
     this.model = asString(response["model"]) || this.model;
     this.readUsage(asObject(response["usage"]));
