@@ -118,6 +118,20 @@
   white-space: nowrap;
 }
 
+.none {
+  display: inline-grid;
+  justify-items: center;
+}
+
+.none > * {
+  grid-area: 1 / 1;
+}
+
+.none > [aria-hidden] {
+  visibility: hidden;
+  font-weight: 600;
+}
+
 .configSummary {
   font-size: var(--font-size-ui);
   color: var(--wb-muted-foreground);

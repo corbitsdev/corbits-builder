@@ -137,8 +137,19 @@ function pluginDescription(group: PluginGroup): string {
   return group.fields.map((field) => field.label).join(" · ");
 }
 
+const CONFIG_HEAD = "Configuration";
+
 function configSummary(group: PluginGroup): ReactNode {
-  if (group.fields.length === 0) return "—";
+  if (group.fields.length === 0) {
+    // Held under the middle of the column's heading: the dash shares one cell with an unseen copy
+    // of the heading, so the two are the same width and end on the same edge.
+    return (
+      <span className={styles.none}>
+        <span aria-hidden="true">{CONFIG_HEAD}</span>
+        <span>—</span>
+      </span>
+    );
+  }
   const problemCount = group.fields.filter(
     (field) => field.problem !== null,
   ).length;
@@ -176,7 +187,7 @@ function PluginTable({
             <th scope="col">Plugin</th>
             <th scope="col">Status</th>
             <th scope="col" className={styles.configHead}>
-              Configuration
+              {CONFIG_HEAD}
             </th>
           </tr>
         </thead>
