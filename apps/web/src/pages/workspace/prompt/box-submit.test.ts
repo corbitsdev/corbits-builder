@@ -2,6 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import {
   composerAction,
   submit,
+  submitScreen,
   type ComposerAction,
   type ComposerBox,
   type SendTo,
@@ -71,6 +72,36 @@ describe("submit", () => {
     expect(submit("", to)).toBe("message");
     expect(comments).not.toHaveBeenCalled();
     expect(offer.take).not.toHaveBeenCalled();
+  });
+});
+
+describe("submitScreen", () => {
+  test("passes trimmed words to a ready screen offer", () => {
+    const offer = screen(false, true);
+    expect(
+      submitScreen("  warm editorial  ", { files: false, screen: offer }),
+    ).toBe(true);
+    expect(offer.take).toHaveBeenCalledWith("warm editorial");
+  });
+
+  test("returns false without side effects when an unready screen rejects typed words", () => {
+    const offer = screen(true, false);
+    expect(
+      submitScreen("warm editorial", { files: false, screen: offer }),
+    ).toBe(false);
+    expect(offer.take).toHaveBeenCalledWith("warm editorial");
+  });
+
+  test("skips taking when files are attached or empty words cannot go alone", () => {
+    const alone = screen(true, true);
+    expect(submitScreen("notes", { files: true, screen: alone })).toBe(false);
+    expect(alone.take).not.toHaveBeenCalled();
+
+    const wordsOnly = screen(false, true);
+    expect(submitScreen("   ", { files: false, screen: wordsOnly })).toBe(
+      false,
+    );
+    expect(wordsOnly.take).not.toHaveBeenCalled();
   });
 });
 

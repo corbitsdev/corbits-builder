@@ -6,6 +6,7 @@ import type { BoxPorts } from "./box-ports.tsx";
 import { composerTokens } from "./room-composer-parts.tsx";
 import {
   RoomComposerView,
+  useComposerSubmission,
   type RoomComposerViewProps,
 } from "./room-composer.view.tsx";
 
@@ -174,4 +175,62 @@ test("a screen's comments cannot be removed while the box is busy", () => {
     }),
   });
   expect(chip?.onRemove).toBeUndefined();
+});
+
+function captureSubmission(
+  overrides: Partial<RoomComposerViewProps>,
+  ports: BoxPorts,
+): ReturnType<typeof useComposerSubmission> {
+  let captured: ReturnType<typeof useComposerSubmission> | undefined;
+  function Probe() {
+    captured = useComposerSubmission({ ...baseComposer, ...overrides }, ports);
+    return null;
+  }
+  renderToStaticMarkup(<Probe />);
+  if (captured === undefined) throw new Error("Expected composer submission");
+  return captured;
+}
+
+describe("sendScreenAnswer", () => {
+  test("passes typed notes to a ready screen offer and never sends a chat message", () => {
+    const onSend = mock(() => {});
+    const onTextChange = mock((_next: string) => {});
+    const take = mock((_words: string) => true);
+    const ports: BoxPorts = {
+      ...screenPorts(null),
+      offer: { take, label: null },
+    };
+
+    const sub = captureSubmission(
+      { text: "  warm editorial  ", onSend, onTextChange },
+      ports,
+    );
+    sub.sendScreenAnswer();
+
+    expect(take).toHaveBeenCalledTimes(1);
+    expect(take).toHaveBeenCalledWith("warm editorial");
+    expect(onTextChange).toHaveBeenCalledWith("");
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  test("stays on screen and never calls onSend when an unready option rejects typed notes", () => {
+    const onSend = mock(() => {});
+    const onTextChange = mock((_next: string) => {});
+    const take = mock((_words: string) => false);
+    const ports: BoxPorts = {
+      ...screenPorts("Guide me"),
+      offer: { take, label: "Guide me" },
+    };
+
+    const sub = captureSubmission(
+      { text: "warm editorial", onSend, onTextChange },
+      ports,
+    );
+    sub.sendScreenAnswer();
+
+    expect(take).toHaveBeenCalledTimes(1);
+    expect(take).toHaveBeenCalledWith("warm editorial");
+    expect(onTextChange).not.toHaveBeenCalled();
+    expect(onSend).not.toHaveBeenCalled();
+  });
 });

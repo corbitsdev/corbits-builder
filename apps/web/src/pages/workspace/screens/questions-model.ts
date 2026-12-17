@@ -266,11 +266,11 @@ export function refocus(card: HTMLElement, choices: HTMLElement) {
   target?.focus();
 }
 
-export function movedTo(
-  inputs: readonly HTMLInputElement[],
+export function movedTo<Item>(
+  inputs: readonly Item[],
   at: number,
   by: 1 | -1,
-): HTMLInputElement | undefined {
+): Item | undefined {
   let from = at;
   if (at === -1 && by < 0) from = inputs.length;
   return inputs[Math.max(0, Math.min(from + by, inputs.length - 1))];
