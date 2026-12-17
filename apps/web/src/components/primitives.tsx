@@ -160,7 +160,7 @@ export function Button({
   /** Names a control whose words alone do not say what it acts on. */
   "aria-label"?: string;
   /** A caller's own shaping, such as a square control that is its icon alone. */
-  className?: string;
+  className?: string | undefined;
   ref?: Ref<HTMLButtonElement>;
 }) {
   const inert = disabled || loading;
