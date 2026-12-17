@@ -24,7 +24,6 @@ export type ChildStatus = ChildMeta["status"];
 
 export type BuilderModuleState = {
   readonly artifacts: readonly Artifact[];
-  readonly allArtifactKeys: readonly string[];
   readonly plan: Plan | null;
   readonly following: readonly string[];
   readonly values: Readonly<Record<string, unknown>>;
@@ -173,7 +172,6 @@ export const builderModule = defineModule({
 export function emptyBuilderModuleState(): BuilderModuleState {
   return {
     artifacts: [],
-    allArtifactKeys: [],
     plan: null,
     following: [],
     values: {},
@@ -192,10 +190,6 @@ function reduceArtifactFiled(
     (a) => a.artifactId === data.artifactId,
   );
   if (existing?.versions.at(-1)?.sha256 === data.version.sha256) return state;
-  const key = `artifact:${data.artifactId}:${String(data.version.version)}`;
-  const allArtifactKeys = state.allArtifactKeys.includes(key)
-    ? state.allArtifactKeys
-    : [...state.allArtifactKeys, key];
   const artifacts = existing
     ? state.artifacts.map((a) =>
         a.artifactId === data.artifactId
@@ -211,7 +205,7 @@ function reduceArtifactFiled(
           versions: [data.version],
         },
       ];
-  return { ...state, artifacts, allArtifactKeys };
+  return { ...state, artifacts };
 }
 
 export function reduceBuilderModuleState(

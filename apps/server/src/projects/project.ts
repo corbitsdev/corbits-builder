@@ -22,7 +22,6 @@ import {
   type BlobDescriptor,
 } from "../core/attachment.ts";
 import type { ChildMeta } from "../core/project-module.ts";
-import { readBlob } from "../db/db.ts";
 import { createSerialQueue } from "../db/serial-queue.ts";
 import {
   ArtifactVersion,
@@ -79,8 +78,6 @@ export const projectRoot = (dataDirectory: string, id: string) =>
 
 const sha256 = (content: string | Uint8Array) =>
   new Bun.CryptoHasher("sha256").update(content).digest("hex");
-const contentKey = (artifactId: string, version: number) =>
-  `artifact:${artifactId}:${String(version)}`;
 const inputId = (prefix: string) =>
   `${prefix}:${crypto.randomUUID().slice(0, 12)}`;
 
@@ -226,10 +223,8 @@ export async function readArtifactContent(
   version?: number,
 ): Promise<{ version: ArtifactVersion; content: string } | undefined> {
   const entry = versionOf(artifact, version);
-  if (!entry) return undefined;
-  const raw = entry.blob
-    ? await readProjectBytes(core, projectId, entry.blob)
-    : await readBlob(contentKey(artifact.artifactId, entry.version));
+  if (!entry?.blob) return undefined;
+  const raw = await readProjectBytes(core, projectId, entry.blob);
   if (!raw) return undefined;
   // Keeps a leading byte-order mark, so an attached text file reads back as its own bytes.
   const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
