@@ -7,9 +7,20 @@ import styles from "./sidebar-shell.module.css";
  * hairline. One that holds a `SidebarScroll` gives way when the parts are taller than the window,
  * and that list scrolls; the rest keep their size.
  */
-export function SidebarSurface({ children }: { children: ReactNode }) {
+export function SidebarSurface({
+  foot = false,
+  children,
+}: {
+  /** Held to the bottom edge of the sidebar, however little the parts above it hold. */
+  foot?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <div className={styles.surface} data-slot="sidebar-surface">
+    <div
+      className={styles.surface}
+      data-slot="sidebar-surface"
+      data-foot={foot ? "" : undefined}
+    >
       {children}
     </div>
   );

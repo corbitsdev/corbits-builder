@@ -1,0 +1,81 @@
+/* Its rule runs the panel's full width, out through the part's padding; its buttons stay level
+   with the rows of the part it sits in. */
+.footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  margin-block-start: var(--space-1);
+  margin-inline: calc(-1 * var(--space-1));
+  padding: var(--space-1) var(--space-1) 0;
+  border-top: 1px solid var(--wb-divider);
+}
+
+.version,
+.feedback {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 1.5rem;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--wb-muted-foreground);
+  /* A size under the rows above, as the sidebar's headings are: a quiet aside, not a row. */
+  font-size: var(--font-size-code);
+  line-height: var(--line-height-ui);
+}
+
+.version {
+  font-family: var(--wb-font-mono);
+}
+
+.feedback {
+  font-family: inherit;
+}
+
+.feedback > svg {
+  flex: none;
+  width: var(--icon-size-code);
+  height: var(--icon-size-code);
+}
+
+.version:hover,
+.feedback:hover {
+  background: var(--surface-highlight);
+  color: var(--wb-foreground);
+}
+
+.version:focus-visible,
+.feedback:focus-visible {
+  outline: 2px solid var(--wb-ring);
+  outline-offset: -2px;
+}
+
+.dialog {
+  max-width: 26rem;
+}
+
+.diagnostics {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  overflow-x: auto;
+  border: 1px solid var(--wb-border);
+  border-radius: var(--radius-md);
+  background: var(--wb-muted);
+  color: var(--wb-foreground);
+  font-family: var(--wb-font-mono);
+  font-size: var(--font-size-code);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.dialogError {
+  margin: 0;
+  color: var(--wb-destructive);
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
+}

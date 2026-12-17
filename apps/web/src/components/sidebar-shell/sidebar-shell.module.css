@@ -94,7 +94,11 @@
 }
 
 .surface + .surface {
-  padding-block-start: var(--space-2);
+  padding-block-start: var(--space-1);
+}
+
+.surface[data-foot] {
+  margin-block-start: auto;
 }
 
 /* When the parts are more than the window, a part with a list that scrolls gives way to the rest. */

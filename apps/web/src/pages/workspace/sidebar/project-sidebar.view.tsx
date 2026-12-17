@@ -6,6 +6,7 @@ import {
   SidebarShell,
   SidebarSurface,
 } from "../../../components/sidebar-shell/sidebar-shell.tsx";
+import { SidebarFooter } from "../../../components/sidebar-shell/sidebar-footer.tsx";
 import type { ProjectSidebarViewProps } from "./project-sidebar.types.ts";
 
 export type { ProjectSidebarViewProps };
@@ -38,6 +39,9 @@ export function ProjectSidebarView({
       {sections !== undefined && sections.sections.length > 0 ? (
         <SidebarSections {...sections} />
       ) : null}
+      <SidebarSurface foot>
+        <SidebarFooter />
+      </SidebarSurface>
     </SidebarShell>
   );
 }
