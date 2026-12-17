@@ -344,11 +344,11 @@ function fitTailToBudget(
  * preserves the full original turns in the event log.
  */
 export function keepRecent(
-  model: Model,
+  model: Model | (() => Model),
   rules: () => string = () => "",
   options?: { keep?: number },
 ): Compactor {
-  const room = roomOf(model);
+  const resolveModel = typeof model === "function" ? model : () => model;
   const keep = options?.keep ?? DEFAULT_KEEP_TURNS;
   return {
     name: COMPACTOR,
@@ -356,6 +356,7 @@ export function keepRecent(
     summarize(turns: readonly Turn[]): Turn[] {
       const [first, ...rest] = turns;
       if (!first) return [];
+      const room = roomOf(resolveModel());
       const budget =
         room === undefined ? Infinity : Math.floor(room * KEPT_SHARE);
       const current = rules();

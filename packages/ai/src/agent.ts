@@ -266,7 +266,7 @@ export function createShellTool(options: ShellToolOptions): Tool {
 export type BuilderDirectorOptions = {
   id: string;
   systemPrompt: string | ((ctx: AgentContext) => string);
-  model: Model;
+  model: Model | (() => Model);
   source?: InferenceSourceRef | ((ctx: AgentContext) => InferenceSourceRef);
   inferenceOptions?:
     | Omit<InferenceOptions, "systemPrompt">
@@ -291,18 +291,27 @@ export function defineBuilderDirector(
   options: BuilderDirectorOptions,
 ): Director {
   const { model, deadline = () => undefined, onOutOfTime } = options;
-  const threshold = compactAtTokens(model);
-  const compactor = options.compactor ?? keepRecent(model, options.rules);
-  const defaultInference: Omit<InferenceOptions, "systemPrompt"> = {
-    ...(model.maxTokens !== undefined ? { maxTokens: model.maxTokens } : {}),
-    ...(model.effort !== undefined ? { effort: model.effort } : {}),
+  const isDynamicModel = typeof model === "function";
+  const resolveModel = isDynamicModel ? model : () => model;
+  const threshold = isDynamicModel ? undefined : compactAtTokens(model);
+  const compactor =
+    options.compactor ?? keepRecent(resolveModel, options.rules);
+  const defaultInference = (): Omit<InferenceOptions, "systemPrompt"> => {
+    const current = resolveModel();
+    return {
+      ...(current.maxTokens !== undefined
+        ? { maxTokens: current.maxTokens }
+        : {}),
+      ...(current.effort !== undefined ? { effort: current.effort } : {}),
+    };
   };
 
   return defineAgent({
     id: normalizeDirectorId(options.id),
     systemPrompt: options.systemPrompt,
     source:
-      options.source ?? (() => ({ sourceId: "default", model: model.model })),
+      options.source ??
+      (() => ({ sourceId: "default", model: resolveModel().model })),
     inference: options.inferenceOptions ?? defaultInference,
     conversation: "open",
     ...(options.tools !== undefined ? { tools: options.tools } : {}),
@@ -331,7 +340,23 @@ export function defineBuilderDirector(
       }
       const thrash = detectThrash(ctx.state);
       if (thrash !== undefined) return thrash;
-      return options.before?.(ctx);
+      const custom = options.before?.(ctx);
+      if (custom !== undefined) return custom;
+      if (isDynamicModel) {
+        const liveThreshold = compactAtTokens(resolveModel());
+        const last = ctx.state.usage.last;
+        if (
+          liveThreshold !== undefined &&
+          last !== undefined &&
+          last.usage.input + last.usage.output >= liveThreshold &&
+          ctx.state.conversation.some(
+            (entry) => entry.turn.role === "assistant",
+          )
+        ) {
+          return { compact: "context-budget" };
+        }
+      }
+      return undefined;
     },
     ...(options.after ? { after: options.after } : {}),
   });

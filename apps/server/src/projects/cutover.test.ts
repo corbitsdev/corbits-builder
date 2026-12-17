@@ -3,18 +3,24 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as aiModule from "@corbits-builder/ai";
 import type { Model } from "@corbits-builder/ai";
+import type { HostTool } from "@corbits-builder/isolation/tools";
 import { MaterialReceipt } from "@corbits-builder/schemas/artifact";
 import { ProjectConversation } from "@corbits-builder/schemas/conversation";
 import { type } from "arktype";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import * as authModule from "../auth/auth.ts";
 import { Router } from "../auth/router.ts";
 import { questionCommand } from "../coordinator/command-handlers.ts";
 import { adapter } from "../coordinator/commands.ts";
 import { Forwarder } from "../credentials/forward.ts";
+import { ChatGptKeys } from "../credentials/logins.ts";
+import { PluginCredentials } from "../credentials/plugin-credentials.ts";
+import { stamp, Vault } from "../credentials/vault.ts";
 import * as dbModule from "../db/db.ts";
 import { Store, type ProjectRecord } from "../db/store.ts";
 import { CATALOG } from "../plugins/catalog.ts";
 import { executePause } from "../plugins/execute.ts";
+import { Settings } from "../settings/settings.ts";
 import { mountArtifactRoutes } from "./artifact-routes.ts";
 import { readyPlanSteps } from "./plan.ts";
 import {
@@ -919,6 +925,125 @@ describe("Core-backed project routes and conversation cutover", () => {
       }
     } finally {
       await projects.stop();
+    }
+  });
+
+  test("live key/provider updates, contextWindow, searchTools, and OAuth unauthorized handling", async () => {
+    const readSpy = spyOn(dbModule, "readDoc").mockResolvedValue(undefined);
+    const spies: { mockRestore(): void }[] = [readSpy];
+    let projects: Projects | undefined;
+    try {
+      const store = await Store.open();
+      const vault = await Vault.open(join(tempDir, "vault.key"));
+      store.save = vault.save = async () => {};
+      const tid = record.tenantId;
+      const p = "/projects/proj-live";
+      store.state.projects.push({
+        ...record,
+        projectId: "proj-live",
+        profile: "chatgpt_default",
+      });
+      const cred = await vault.addCredential({
+        tenantId: tid,
+        providerId: "chatgpt",
+        name: "c",
+        type: "oauth_token",
+        secret: '{"access":"a"}',
+      });
+      vault.data.catalog.push({
+        ...stamp(tid),
+        name: "c",
+        plugin: "chatgpt",
+        baseURL: "https://x",
+        credentialId: cred.id,
+        disabled: false,
+      });
+      const keys = new ChatGptKeys(vault);
+      const creds = await PluginCredentials.open(
+        vault,
+        new URL("http://127.0.0.1:1"),
+      );
+      const settings = new Settings(store, vault, keys, creds);
+      projects = new Projects(store, settings, tempDir, forwarder);
+      const appRouter = new Router(store);
+      settings.mount(appRouter);
+      projects.mount(appRouter);
+      let tools: () => readonly HostTool[] = () => [];
+      const usedModels: Model[] = [];
+      const baseImpl = inferenceSpy.getMockImplementation();
+      const u = { id: "u1", name: "U", email: "u@e" };
+      const keyForSpy = spyOn(keys, "keyFor");
+      spies.push(
+        keyForSpy,
+        spyOn(authModule, "personOf").mockReturnValue(u),
+        spyOn(authModule, "mayChange").mockReturnValue(true),
+        spyOn(authModule, "requireWorkspaceChange").mockImplementation(
+          () => {},
+        ),
+      );
+      sandboxSpy.mockImplementation(
+        async (_r: string, next: () => HostTool[]) => {
+          tools = next;
+          return { target: makeStubTarget(), close: async () => {} };
+        },
+      );
+      inferenceSpy.mockImplementation(
+        (model: Model, opts?: aiModule.ModelInferenceOptions) => {
+          usedModels.push(model);
+          if (!baseImpl) throw new Error("missing base");
+          return baseImpl(model, opts);
+        },
+      );
+      const req = (s: string, body?: object) =>
+        appRouter.fetch(
+          new Request(
+            `http://localhost/api/tenants/${tid}${s}`,
+            body ? { method: "POST", body: JSON.stringify(body) } : undefined,
+          ),
+        );
+      const core = projects.core();
+      const turn = async (content: string) => {
+        expect((await req(`${p}/messages`, { content })).status).toBe(202);
+        const id = await core.findProjectRun("proj-live");
+        if (id) await core.waitIdle(id);
+      };
+      keyForSpy.mockRejectedValueOnce(new Error("Expired."));
+      expect((await req(`${p}/messages`, { content: "a" })).status).toBe(409);
+      expect((await req(`${p}/plan`)).status).toBe(200);
+      await turn("Open");
+      expect(usedModels.at(-1)?.provider).toBe("chatgpt");
+      expect(tools().some((t) => t.name === "search")).toBe(false);
+      keyForSpy.mockRejectedValue(new Error("Gone."));
+      await turn("Fail");
+      expect(usedModels.length).toBe(1);
+      const conv = await (await req(`${p}/conversation`)).json();
+      expect(conv).toMatchObject({ status: "error", error: "Gone." });
+      vault.data.catalog.forEach((row) => (row.disabled = true));
+      await req("/settings/custom-providers", {
+        name: "Q",
+        connection: {
+          api: "openai-compatible",
+          baseURL: "http://127.0.0.1:2",
+          secret: "sk-1",
+        },
+        models: [{ id: "qwen/q3", contextWindow: 65_536 }],
+      });
+      await turn("Qwen");
+      expect(usedModels.at(-1)?.key).toBe("sk-1");
+      expect(usedModels.at(-1)?.provider).toBe("openai-compatible");
+      expect(tools().some((t) => t.name === "search")).toBe(true);
+      const uTool = tools().find((t) => t.name === "usage");
+      const uRes = await uTool?.run({}, { cwd: tempDir });
+      expect(uRes).toMatchObject({
+        data: { model: { contextWindow: 65_536 } },
+      });
+      const customCred = vault.data.credentials.at(-1);
+      if (customCred) await vault.replaceSecret(tid, customCred.id, "sk-2");
+      await turn("Rotated");
+      expect(usedModels.at(-1)?.key).toBe("sk-2");
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+      await projects?.stop();
     }
   });
 });

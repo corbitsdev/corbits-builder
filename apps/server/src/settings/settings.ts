@@ -253,12 +253,10 @@ export class Settings {
     );
     const matching = liveCatalogRows(this.vault, tenantId).filter(
       (candidate) =>
-        (custom
+        custom
           ? candidate.id === custom.catalogId
           : !customCatalogIds.has(candidate.id) &&
-            candidate.plugin === shipped?.plugin) &&
-        (candidate.credentialId === null ||
-          this.vault.isActive(tenantId, candidate.credentialId)),
+            candidate.plugin === shipped?.plugin,
     );
     const row = matching.reduce<CatalogRow | undefined>(
       (latest, candidate) =>

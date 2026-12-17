@@ -265,7 +265,7 @@ export async function usageCommand(
   const call = UsageCall(raw);
   if (call instanceof type.errors)
     return refused(`builder usage takes no fields: ${call.summary}`);
-  const { model } = session.options;
+  const model = await session.refreshModel();
   const coordinator = tokensOf(model, await session.usageOf("coordinator"));
   const agents = await Promise.all(
     session.project.data.runs.map(async (run) => ({
