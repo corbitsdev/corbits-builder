@@ -1,5 +1,9 @@
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  DEFAULT_QUESTIONS,
+  QuestionsPreference,
+} from "@corbits-builder/schemas/settings";
 import { type } from "arktype";
 import { workspaceTenantId } from "../../api/auth.ts";
 import {
@@ -20,6 +24,7 @@ const DEFAULT_PREFERENCES: BuilderPreferencesValue = {
   personality: "warm",
   verbosity: "balanced",
   technicalSpeak: "plain",
+  questions: DEFAULT_QUESTIONS,
   askBeforeDesign: true,
   askBeforeBuild: true,
 };
@@ -28,6 +33,7 @@ const BuilderPreferencesSchema = type({
   "personality?": "'warm' | 'direct' | 'playful' | 'formal'",
   "verbosity?": "'terse' | 'balanced' | 'detailed'",
   "technicalSpeak?": "'plain' | 'mixed' | 'technical'",
+  "questions?": QuestionsPreference,
   "askBeforeDesign?": "boolean",
   "askBeforeBuild?": "boolean",
 });
@@ -266,6 +272,7 @@ export function useBuilderPreferences(): BuilderPreferencesViewProps {
     onChangePersonality: (personality) => update({ personality }),
     onChangeVerbosity: (verbosity) => update({ verbosity }),
     onChangeTechnicalSpeak: (technicalSpeak) => update({ technicalSpeak }),
+    onChangeQuestions: (questions) => update({ questions }),
     onToggleAskBeforeDesign: (askBeforeDesign) => update({ askBeforeDesign }),
     onToggleAskBeforeBuild: (askBeforeBuild) => update({ askBeforeBuild }),
   };

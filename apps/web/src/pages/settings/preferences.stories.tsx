@@ -11,6 +11,7 @@ const defaultPreferences: BuilderPreferencesValue = {
   personality: "warm",
   verbosity: "balanced",
   technicalSpeak: "plain",
+  questions: "every_decision",
   askBeforeDesign: true,
   askBeforeBuild: true,
 };
@@ -40,6 +41,10 @@ function Host(args: BuilderPreferencesViewProps) {
         patch({ technicalSpeak: value });
         args.onChangeTechnicalSpeak(value);
       }}
+      onChangeQuestions={(value) => {
+        patch({ questions: value });
+        args.onChangeQuestions(value);
+      }}
       onToggleAskBeforeDesign={(value) => {
         patch({ askBeforeDesign: value });
         args.onToggleAskBeforeDesign(value);
@@ -64,6 +69,7 @@ const meta = {
     onChangePersonality: fn(),
     onChangeVerbosity: fn(),
     onChangeTechnicalSpeak: fn(),
+    onChangeQuestions: fn(),
     onToggleAskBeforeDesign: fn(),
     onToggleAskBeforeBuild: fn(),
   },
@@ -81,6 +87,7 @@ export const DirectTechnicalHandsOff: Story = {
       personality: "direct",
       verbosity: "terse",
       technicalSpeak: "technical",
+      questions: "decide_for_me",
       askBeforeDesign: false,
       askBeforeBuild: false,
     },

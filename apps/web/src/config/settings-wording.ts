@@ -391,6 +391,20 @@ export const settingsWording = {
           technical: "Added SQLite persistence via Drizzle in server/db.ts.",
         },
       },
+      questions: {
+        label: "Questions",
+        prompt: "Build a weather app.",
+        options: {
+          every_decision: "Every decision",
+          essentials: "Only essentials",
+          decide_for_me: "Decide for me",
+        },
+        samples: {
+          every_decision: `${productName} asks about each choice that shapes the app before planning it.`,
+          essentials: `${productName} asks only what it cannot reasonably decide.`,
+          decide_for_me: `${productName} asks nothing and lists its choices for you to correct.`,
+        },
+      },
       askBeforeDesign: {
         label: "Ask before starting design work",
         prompt: "Design a bakery site.",
