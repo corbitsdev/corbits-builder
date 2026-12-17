@@ -287,14 +287,12 @@ export const settingsWording = {
       version: "Version",
       versionHint: "Include this when reporting issues.",
       copyVersion: "Copy version",
-      copied: "Copied",
       copyVersionFailed: "Could not copy. Copy the version above manually.",
       feedback: "Technical feedback",
       feedbackLabel: "Diagnostics",
       feedbackHint:
-        "Copy this summary and include what you expected and what happened.",
-      copyDiagnostics: "Copy diagnostics",
-      copyDiagnosticsFailed: "Could not copy. Copy the summary above manually.",
+        "Say what you expected and what happened, with the versions, ids and recent errors a developer needs.",
+      shareFeedback: "Share technical feedback",
       openSource: "Open source",
       openSourceLabel: "Third-party notices",
       openSourceLead:

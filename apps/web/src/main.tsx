@@ -9,7 +9,10 @@ import "./pages/workspace/screens/screen-files.ts";
 import { queryClient } from "./queries/client.ts";
 import { redirectHashLink } from "./lib/routes.ts";
 import { trackFocusSource } from "./lib/focus-source.ts";
+import { diagnosticLog } from "./lib/diagnostic-log.ts";
 
+// First, so the feedback form can report errors from the very start.
+diagnosticLog.install(window, console);
 redirectHashLink();
 trackFocusSource();
 const root = document.getElementById("root");

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { type } from "arktype";
+import { diagnosticLog } from "../lib/diagnostic-log.ts";
 import { readJson } from "../lib/json.ts";
 import { keys } from "../queries/keys.ts";
 import { workspaceTenantId } from "./auth.ts";
@@ -90,6 +91,7 @@ export function useProjectStream({
       ) {
         cursorRef.current.seq = seq;
       }
+      diagnosticLog.stream(projectId, seq);
     };
 
     const invalidateConversation = () => {
@@ -135,6 +137,7 @@ export function useProjectStream({
 
       es.addEventListener("open", () => {
         if (closed) return;
+        diagnosticLog.stream(projectId, "opened");
         attempt = 0;
         setDeltaState(null);
         invalidateRoom();
@@ -212,6 +215,7 @@ export function useProjectStream({
 
       es.addEventListener("error", () => {
         if (closed) return;
+        diagnosticLog.stream(projectId, "dropped");
         es.close();
         source = null;
         retryTimer = window.setTimeout(
@@ -228,6 +232,7 @@ export function useProjectStream({
       closed = true;
       if (retryTimer !== null) window.clearTimeout(retryTimer);
       source?.close();
+      diagnosticLog.stream(projectId, "closed");
     };
   }, [streamSession, projectId, queryClient]);
 

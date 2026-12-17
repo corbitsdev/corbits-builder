@@ -1,3 +1,5 @@
+import type { FeedbackDialogViewProps } from "../feedback-dialog/feedback-dialog.types.ts";
+
 export type WorkspaceSidebarViewProps = {
   /** Shown; hidden, the page takes the sidebar's room. */
   open: boolean;
@@ -14,8 +16,8 @@ export type WorkspaceSidebarViewProps = {
   onNewProject: () => void;
   onConnectModel: () => void;
   onOpenProject: (projectId: string) => void;
-  /** Opens Settings on its About tab when the version badge is clicked. */
-  onAbout?: () => void;
-  /** Opens or triggers the technical feedback flow when wired by the host. */
+  /** Opens the host's own feedback flow in place of the technical feedback form. */
   onFeedback?: () => void;
+  /** The technical feedback form for the workspace. */
+  feedback?: FeedbackDialogViewProps | undefined;
 };

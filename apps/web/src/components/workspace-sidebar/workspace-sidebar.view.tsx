@@ -24,8 +24,8 @@ export function WorkspaceSidebarView({
   onNewProject,
   onConnectModel,
   onOpenProject,
-  onAbout,
   onFeedback,
+  feedback,
 }: WorkspaceSidebarViewProps) {
   return (
     <SidebarShell
@@ -46,8 +46,8 @@ export function WorkspaceSidebarView({
           />
         </SidebarScroll>
         <SidebarFooter
-          {...(onAbout === undefined ? {} : { onAbout })}
           {...(onFeedback === undefined ? {} : { onFeedback })}
+          feedback={feedback}
         />
       </SidebarSurface>
     </SidebarShell>
@@ -64,7 +64,7 @@ function WorkspaceRows({
   onOpenProject,
 }: Omit<
   WorkspaceSidebarViewProps,
-  "open" | "drawer" | "onDismiss" | "onAbout" | "onFeedback"
+  "open" | "drawer" | "onDismiss" | "onFeedback" | "feedback"
 >) {
   return (
     <>

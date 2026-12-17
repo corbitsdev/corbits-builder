@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import babel from "@rolldown/plugin-babel";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
@@ -7,6 +8,19 @@ import { productName } from "./src/config.ts";
 import packageJson from "./package.json" with { type: "json" };
 
 const { UI_PORT, UI_SERVER_ORIGIN } = readWebEnvironment();
+
+// The commit the interface is built from, so a report can tell a stale tab from a newer server. A
+// build outside a git checkout does not know it.
+function buildCommit(): string | null {
+  try {
+    return execFileSync("git", ["rev-parse", "HEAD"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return null;
+  }
+}
 
 export default defineConfig({
   plugins: [
@@ -18,7 +32,11 @@ export default defineConfig({
         html.replace("%PRODUCT_NAME%", productName),
     },
   ],
-  define: { __BUILDER_VERSION__: JSON.stringify(packageJson.version) },
+  define: {
+    __BUILDER_VERSION__: JSON.stringify(packageJson.version),
+    __BUILDER_COMMIT__: JSON.stringify(buildCommit()),
+    __BUILDER_BUILT_AT__: JSON.stringify(new Date().toISOString()),
+  },
   resolve: {
     alias: {
       "@plugins": fileURLToPath(new URL("../../plugins", import.meta.url)),

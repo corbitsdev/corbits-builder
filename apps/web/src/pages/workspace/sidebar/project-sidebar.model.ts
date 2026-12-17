@@ -5,6 +5,7 @@ import type { MenuProject, ProjectMenuHost } from "../../project-menu.model.ts";
 import type { PaneDocument } from "../pane/pane-documents.ts";
 import { wording } from "../../../config.ts";
 import { useSidebar } from "../../../lib/sidebar-setting.ts";
+import { useFeedbackDialog } from "../../../components/feedback-dialog/feedback-dialog.model.ts";
 import { liveAppQuery } from "../app/live-app.model.ts";
 import type { FilesListProps } from "./files-list.tsx";
 import {
@@ -68,8 +69,10 @@ export function useProjectSidebar(
   };
   // The step opened from the plan, apart from the file on the page, so neither marks the other.
   const [step, setStep] = useState<string | null>(null);
+  const feedback = useFeedbackDialog(projectId);
   return {
     sidebar: {
+      feedback,
       open: frame.open,
       drawer: frame.drawer,
       onDismiss: frame.leave,

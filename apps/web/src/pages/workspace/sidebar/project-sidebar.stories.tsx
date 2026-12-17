@@ -1,5 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
+import feedback from "../../../components/feedback-dialog/feedback-dialog.stories.tsx";
+import { wording } from "../../../config.ts";
 import filesList from "./files-list.stories.tsx";
 import planTimeline from "./plan-timeline.stories.tsx";
 import { ProjectSidebarView } from "./project-sidebar.view.tsx";
@@ -16,6 +18,11 @@ const meta = {
     files: filesList.args,
     sections: sidebarSections.args,
     onDismiss: fn(),
+    feedback: {
+      ...feedback.args,
+      open: false,
+      onOpenChange: fn(),
+    },
   },
   decorators: [
     (Story) => (
@@ -36,7 +43,19 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Default: Story = {};
+export const Default: Story = {
+  play: async ({ args, canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", {
+        name: wording.feedback.open,
+      }),
+    );
+    await expect(args.feedback?.onOpenChange).toHaveBeenCalledWith(true);
+  },
+};
+
+/** While the project is still opening there is no form to open, so no Feedback button. */
+export const NoFeedbackForm: Story = { args: { feedback: undefined } };
 
 export const NewProject: Story = {
   args: {

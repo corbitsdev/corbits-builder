@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { ThemeMode } from "@corbits/react-ui";
 import type { SettingsTab } from "../../config.ts";
+import type { FeedbackDialogViewProps } from "../../components/feedback-dialog/feedback-dialog.types.ts";
 
 /** The sections that read the server for themselves, each drawn only while its tab is open. */
 export type SettingsSlots = {
@@ -38,4 +39,6 @@ export type SettingsViewProps = SettingsSlots & {
   showAccount?: boolean;
   /** Where Settings was opened; the arrow and Escape return there. */
   back?: { to: string; onBack: () => void };
+  /** The technical feedback form About opens, the same one the sidebars do. */
+  feedback: FeedbackDialogViewProps;
 };

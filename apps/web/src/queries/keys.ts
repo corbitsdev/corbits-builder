@@ -28,6 +28,9 @@ export const keys = {
     of: (id: string) => ["tenant", id] as const,
   },
   projects: ["projects"] as const,
+  /** The server's diagnostics as one opening of the feedback form read them. */
+  diagnostics: (projectId: string | null, openedAt: string) =>
+    ["diagnostics", projectId, openedAt] as const,
   /** Core-native project conversation: messages, questions, pending document approval, status. */
   conversation: {
     all: ["conversation"] as const,

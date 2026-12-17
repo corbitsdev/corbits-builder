@@ -1,5 +1,6 @@
 import type { ComponentProps } from "react";
 import type { ModelProvider } from "@corbits-builder/schemas/models";
+import type { FeedbackDialogViewProps } from "../components/feedback-dialog/feedback-dialog.types.ts";
 import { wording } from "../config.ts";
 import { notify } from "../lib/notice.ts";
 import type { ServerUser } from "../api/auth.ts";
@@ -164,6 +165,7 @@ export function buildShellSidebar(args: {
   onNavigate: (next: View) => void;
   onConnectModel: () => void;
   onOpenProject: (projectId: string) => void;
+  feedback: FeedbackDialogViewProps;
 }): AppViewProps["sidebar"] {
   const {
     sidebar,
@@ -173,8 +175,10 @@ export function buildShellSidebar(args: {
     onNavigate,
     onConnectModel,
     onOpenProject,
+    feedback,
   } = args;
   return {
+    feedback,
     open: sidebar.open,
     drawer: sidebar.drawer,
     needsProvider: providersLoaded && needsModelSetup(providers),

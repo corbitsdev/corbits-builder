@@ -427,4 +427,35 @@ export const coreWording = {
   room: {
     modalFallbackTitle: "Dialog",
   },
+  feedback: {
+    open: "Share technical feedback",
+    button: "Feedback",
+    title: "Share technical feedback",
+    lead: "Download a bundle that helps the Corbits team investigate an issue.",
+    expected: "What was the desired outcome?",
+    expectedPlaceholder:
+      "Describe what you were doing and what was the desired or expected outcome",
+    happened: "What actually happened?",
+    happenedPlaceholder:
+      "Describe the problem, bug or incorrect behavior you've encountered instead",
+    details: "Details",
+    detailsTip:
+      "Details contain versions, ids, run states and recent errors. No secrets or transcripts are included, and they're safe to paste anywhere.",
+    openedAt: (time: string) => `Form opened ${time}`,
+    reading: "Reading the server's state…",
+    readFailed:
+      "The server state could not be read. Debug bundle is unavailable.",
+    recentErrors: (count: number) =>
+      count === 1
+        ? "Includes 1 recent error."
+        : `Includes ${String(count)} recent errors.`,
+    copy: "Copy details",
+    copied: "Copied",
+    copyFailed: "Could not copy. Select the details above and copy them.",
+    copyEnvironment: "Copy the environment details",
+    copyVersion: "Copy the version",
+    bundle: "Download debug bundle",
+    bundleNote: "Secret values are removed from the bundle.",
+    bundleFailed: "The debug bundle could not be made.",
+  },
 } as const;

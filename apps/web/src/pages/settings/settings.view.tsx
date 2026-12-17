@@ -1,9 +1,10 @@
 import { wording, type SettingsTab } from "../../config.ts";
-import { Section, Select, useCopy, type ThemeMode } from "@corbits/react-ui";
+import { Section, Select, type ThemeMode } from "@corbits/react-ui";
 import { Tooltip } from "@corbits-builder/plugin-ui/tooltip";
-import { ArrowLeft, Check, Copy } from "lucide-react";
-import { useEffect, useState } from "react";
-import { buildDiagnosticSummary } from "../../lib/diagnostics.ts";
+import { ArrowLeft, MessageSquare } from "lucide-react";
+import { useEffect } from "react";
+import { FeedbackDialogView } from "../../components/feedback-dialog/feedback-dialog.view.tsx";
+import type { FeedbackDialogViewProps } from "../../components/feedback-dialog/feedback-dialog.types.ts";
 import { SettingsRow, SettingsRowValue } from "./settings-row.tsx";
 import {
   SettingsGroup,
@@ -48,6 +49,7 @@ export function SettingsView({
   showCollaborators = false,
   showAccount = true,
   back,
+  feedback,
 }: SettingsViewProps) {
   useEscapeBack(back?.onBack);
   const visibleTabs = SETTINGS_TABS.filter((item) => {
@@ -65,7 +67,7 @@ export function SettingsView({
     if (active === "plugins") return plugins;
     if (active === "secrets") return secrets;
     if (active === "account") return <Account account={account} />;
-    if (active === "about") return <About />;
+    if (active === "about") return <About feedback={feedback} />;
     return (
       <>
         <Appearance {...appearance} />
@@ -221,7 +223,7 @@ function Account({ account }: { account: AccountProps | null }) {
   );
 }
 
-function About() {
+function About({ feedback }: { feedback: FeedbackDialogViewProps }) {
   const copy = wording.settings.about;
 
   return (
@@ -234,7 +236,18 @@ function About() {
             >{`v${__BUILDER_VERSION__}`}</code>
           </SettingsRowValue>
         </SettingsRow>
-        <AboutFeedback />
+        <SettingsSubhead>{copy.feedback}</SettingsSubhead>
+        <SettingsRow label={copy.feedbackLabel} hint={copy.feedbackHint}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => feedback.onOpenChange(true)}
+          >
+            <MessageSquare aria-hidden="true" />
+            {copy.shareFeedback}
+          </Button>
+        </SettingsRow>
+        <FeedbackDialogView {...feedback} />
         <SettingsSubhead>{copy.openSource}</SettingsSubhead>
         <SettingsRow label={copy.openSourceLabel} hint={copy.openSourceLead}>
           <SettingsRowValue>
@@ -249,42 +262,5 @@ function About() {
         </SettingsRow>
       </SettingsSectionBody>
     </Section>
-  );
-}
-
-function AboutFeedback() {
-  const copy = wording.settings.about;
-  const { copied, copy: copyText } = useCopy();
-  const [copyFailed, setCopyFailed] = useState(false);
-  const diagnostics = buildDiagnosticSummary();
-
-  const handleCopyDiagnostics = () => {
-    void (async () => {
-      const ok = await copyText(diagnostics);
-      setCopyFailed(!ok);
-    })();
-  };
-
-  return (
-    <>
-      <SettingsSubhead>{copy.feedback}</SettingsSubhead>
-      <SettingsRow label={copy.feedbackLabel} hint={copy.feedbackHint}>
-        <Button variant="outline" size="sm" onClick={handleCopyDiagnostics}>
-          {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-          {copied ? copy.copied : copy.copyDiagnostics}
-        </Button>
-      </SettingsRow>
-      <details className={styles.diagnosticsDisclosure}>
-        <summary className={styles.diagnosticsSummary}>
-          View diagnostics
-        </summary>
-        <pre className={styles.diagnostics}>{diagnostics}</pre>
-      </details>
-      {copyFailed ? (
-        <p className={styles.copyError} role="alert">
-          {copy.copyDiagnosticsFailed}
-        </p>
-      ) : null}
-    </>
   );
 }

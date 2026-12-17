@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
+import feedback from "../../components/feedback-dialog/feedback-dialog.stories.tsx";
 import collaborators from "./collaborators/collaborators.stories.tsx";
 import { CollaboratorsView } from "./collaborators/collaborators.view.tsx";
 import pluginSettings from "./plugins/plugin-settings.stories.tsx";
@@ -11,6 +12,7 @@ import providers from "./providers/providers.stories.tsx";
 import { ProvidersSectionView } from "./providers/providers.view.tsx";
 import secrets from "./secrets.stories.tsx";
 import { SecretsSectionView } from "./secrets.view.tsx";
+import { wording } from "../../config.ts";
 import type { AccountProps, SettingsViewProps } from "./settings.types.ts";
 import { SettingsView } from "./settings.view.tsx";
 
@@ -50,6 +52,7 @@ const meta = {
     account,
     showCollaborators: true,
     back: { to: "Bakery orders", onBack: fn() },
+    feedback: { ...feedback.args, open: false, onOpenChange: fn() },
   },
   render: (args) => <Host {...args} />,
 } satisfies Meta<typeof SettingsView>;
@@ -94,4 +97,15 @@ export const SignedOut: Story = { args: { tab: "account", account: null } };
 /** Single-user mode has no account to show. */
 export const SingleUser: Story = { args: { showAccount: false } };
 
-export const About: Story = { args: { tab: "about" } };
+export const About: Story = {
+  args: { tab: "about" },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", {
+        name: wording.settings.about.shareFeedback,
+      }),
+    );
+    await expect(args.feedback.onOpenChange).toHaveBeenCalledWith(true);
+  },
+};

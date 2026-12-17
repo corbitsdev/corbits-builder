@@ -18,6 +18,8 @@ import { humanFault, responseCode } from "./lib/human-fault.ts";
 import { neighbourTab, useProjectTabs } from "./lib/project-tabs.ts";
 import { projectInUrl, writeProjectUrl } from "./lib/routes.ts";
 import { useSidebar } from "./lib/sidebar-setting.ts";
+import { useFeedbackDialog } from "./components/feedback-dialog/feedback-dialog.model.ts";
+import type { FeedbackDialogViewProps } from "./components/feedback-dialog/feedback-dialog.types.ts";
 import type { AppViewProps, BootViewProps } from "./App.types.ts";
 import {
   FOLD_POLL_MS,
@@ -284,6 +286,7 @@ function assembleShellScreen(
   data: ReturnType<typeof useAppShellData>,
   sidebar: ReturnType<typeof useSidebar>,
   projectTabs: ReturnType<typeof useProjectTabs>,
+  feedback: FeedbackDialogViewProps,
 ): AppScreen {
   const { nav, authState, providersRead, projectsRead } = data;
   const { projects, providers, selected, offline, refreshVoid } = data;
@@ -365,6 +368,7 @@ function assembleShellScreen(
         onNavigate: (next) => nav.navigate(next, selected),
         onConnectModel: () => data.setSetupLater(false),
         onOpenProject: (projectId) => openProject(projectId),
+        feedback,
       }),
       header: {
         tabs: projectTabs.tabs,
@@ -388,6 +392,7 @@ function assembleShellScreen(
 
 export function useApp(): AppScreen {
   const sidebar = useSidebar();
+  const feedback = useFeedbackDialog();
   const data = useAppShellData();
   const projectTabs = useProjectTabs({
     shown: data.nav.view === "project" ? data.selected : null,
@@ -412,5 +417,5 @@ export function useApp(): AppScreen {
     onRefresh: data.refreshVoid,
   });
   if (early !== null) return early;
-  return assembleShellScreen(data, sidebar, projectTabs);
+  return assembleShellScreen(data, sidebar, projectTabs, feedback);
 }

@@ -18,6 +18,7 @@ export function ProjectSidebarView({
   plan,
   files,
   sections,
+  feedback,
 }: ProjectSidebarViewProps) {
   return (
     <SidebarShell
@@ -40,7 +41,7 @@ export function ProjectSidebarView({
         <SidebarSections {...sections} />
       ) : null}
       <SidebarSurface foot>
-        <SidebarFooter />
+        <SidebarFooter feedback={feedback} />
       </SidebarSurface>
     </SidebarShell>
   );

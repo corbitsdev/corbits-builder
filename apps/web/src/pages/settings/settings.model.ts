@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { getServerFeatures, type ServerUser } from "../../api/auth.ts";
 import type { SettingsSlots, SettingsViewProps } from "./settings.types.ts";
+import { useFeedbackDialog } from "../../components/feedback-dialog/feedback-dialog.model.ts";
 
 export type SettingsProps = {
   onChanged: () => void;
@@ -91,6 +92,7 @@ export function useSettings({
   if (resolvedTab === "collaborators" && !showCollaborators)
     resolvedTab = "providers";
   if (resolvedTab === "account" && !showAccount) resolvedTab = "providers";
+  const feedback = useFeedbackDialog();
   const [signingOut, setSigningOut] = useState(false);
   const signOut = async (leave: () => Promise<void>) => {
     setSigningOut(true);
@@ -101,6 +103,7 @@ export function useSettings({
     }
   };
   return {
+    feedback,
     tab: resolvedTab,
     onTabChange: setActiveTab,
     showCollaborators,

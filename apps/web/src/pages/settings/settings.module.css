@@ -140,55 +140,8 @@
   line-height: var(--text-xs--line-height);
 }
 
-.diagnosticsDisclosure {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.diagnosticsSummary {
-  width: fit-content;
-  font-size: var(--font-size-ui);
-  line-height: var(--line-height-ui);
-  font-weight: 500;
-  color: var(--wb-muted-foreground);
-  user-select: none;
-}
-
-.diagnosticsSummary:hover {
-  color: var(--wb-foreground);
-}
-
-.diagnosticsSummary:focus-visible {
-  outline: 2px solid var(--wb-ring);
-  outline-offset: 2px;
-  border-radius: var(--radius-sm, 4px);
-}
-
-.diagnostics {
-  margin: 0;
-  padding: var(--space-3);
-  overflow-x: auto;
-  border: 1px solid var(--wb-border);
-  border-radius: var(--radius-md);
-  background: var(--wb-muted);
-  color: var(--wb-foreground);
-  font-family: var(--wb-font-mono);
-  font-size: var(--font-size-code);
-  line-height: 1.5;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.copyError {
-  margin: 0;
-  color: var(--wb-destructive);
-  font-size: var(--font-size-ui);
-  line-height: var(--line-height-ui);
-}
-
 /* In the desktop app its words are labels and controls rather than passages, so a drag across it
-   selects nothing, as in a native app's settings; fields and the diagnostics to copy still select.
+   selects nothing, as in a native app's settings; fields and preformatted text still select.
    A web page keeps its text selectable. */
 :global(:root[data-shell="desktop"]) .page {
   user-select: none;
