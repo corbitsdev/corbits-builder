@@ -1,5 +1,5 @@
 import { wording, type SettingsTab } from "../../config.ts";
-import { Section, Select, type ThemeMode } from "@corbits/react-ui";
+import { Select, type ThemeMode } from "@corbits/react-ui";
 import { Tooltip } from "@corbits-builder/plugin-ui/tooltip";
 import { ArrowLeft, MessageSquare } from "lucide-react";
 import { useEffect } from "react";
@@ -8,6 +8,7 @@ import type { FeedbackDialogViewProps } from "../../components/feedback-dialog/f
 import { SettingsRow, SettingsRowValue } from "./settings-row.tsx";
 import {
   SettingsGroup,
+  SettingsPage,
   SettingsSectionBody,
   SettingsSubhead,
 } from "./settings-section.tsx";
@@ -69,10 +70,10 @@ export function SettingsView({
     if (active === "account") return <Account account={account} />;
     if (active === "about") return <About feedback={feedback} />;
     return (
-      <>
+      <SettingsPage title={wording.settings.tab.preferences}>
         <Appearance {...appearance} />
         {preferences}
-      </>
+      </SettingsPage>
     );
   };
   return (
@@ -193,33 +194,34 @@ function Appearance({ theme, onThemeChange }: AppearanceProps) {
  * password-change endpoints, so there are no controls for them. */
 function Account({ account }: { account: AccountProps | null }) {
   const copy = wording.settings.account;
-  if (account === null) {
-    return (
-      <SettingsGroup title={copy.section}>
-        <SettingsRow label={copy.signedOut} />
-      </SettingsGroup>
-    );
-  }
   return (
-    <SettingsGroup title={copy.section}>
-      <SettingsRow label={copy.name}>
-        <SettingsRowValue>{account.name}</SettingsRowValue>
-      </SettingsRow>
-      <SettingsRow label={copy.email}>
-        <SettingsRowValue>{account.email}</SettingsRowValue>
-      </SettingsRow>
-      {account.onSignOut ? (
-        <SettingsRow label={copy.session}>
-          <Button
-            variant="outline"
-            loading={account.signingOut}
-            onClick={account.onSignOut}
-          >
-            {wording.action.signOut}
-          </Button>
-        </SettingsRow>
-      ) : null}
-    </SettingsGroup>
+    <SettingsPage title={wording.settings.tab.account}>
+      <SettingsSectionBody>
+        {account === null ? (
+          <SettingsRow label={copy.signedOut} />
+        ) : (
+          <>
+            <SettingsRow label={copy.name}>
+              <SettingsRowValue>{account.name}</SettingsRowValue>
+            </SettingsRow>
+            <SettingsRow label={copy.email}>
+              <SettingsRowValue>{account.email}</SettingsRowValue>
+            </SettingsRow>
+            {account.onSignOut ? (
+              <SettingsRow label={copy.session}>
+                <Button
+                  variant="outline"
+                  loading={account.signingOut}
+                  onClick={account.onSignOut}
+                >
+                  {wording.action.signOut}
+                </Button>
+              </SettingsRow>
+            ) : null}
+          </>
+        )}
+      </SettingsSectionBody>
+    </SettingsPage>
   );
 }
 
@@ -227,7 +229,7 @@ function About({ feedback }: { feedback: FeedbackDialogViewProps }) {
   const copy = wording.settings.about;
 
   return (
-    <Section title={copy.section} description={copy.lead}>
+    <SettingsPage title={wording.settings.tab.about} lead={copy.lead}>
       <SettingsSectionBody>
         <SettingsRow label={copy.version} hint={copy.versionHint}>
           <SettingsRowValue>
@@ -261,6 +263,6 @@ function About({ feedback }: { feedback: FeedbackDialogViewProps }) {
           </SettingsRowValue>
         </SettingsRow>
       </SettingsSectionBody>
-    </Section>
+    </SettingsPage>
   );
 }

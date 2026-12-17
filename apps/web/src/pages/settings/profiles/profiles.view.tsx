@@ -1,5 +1,5 @@
 import { wording } from "../../../config.ts";
-import { Input, Section, Switch } from "@corbits/react-ui";
+import { Input, Switch } from "@corbits/react-ui";
 import {
   Dialog,
   DialogContent,
@@ -21,7 +21,7 @@ import {
 } from "../../../components/primitives.tsx";
 import { ProviderFormBody } from "../providers/provider-form.tsx";
 import { SettingsRow, SettingsRowValue } from "../settings-row.tsx";
-import { SettingsSectionBody } from "../settings-section.tsx";
+import { SettingsGroup, SettingsSectionBody } from "../settings-section.tsx";
 import type {
   EditorTier,
   ProfileEditorProps,
@@ -41,7 +41,7 @@ function profileSubtitle(profile: ProfileRow) {
 
 function ProfileDetailSection({ profile }: { profile: ProfileRow }) {
   return (
-    <Section title={copy.detail(profile.label)}>
+    <SettingsGroup title={copy.detail(profile.label)}>
       <SettingsSectionBody>
         {profile.tiers.map((tier) => (
           <SettingsRow
@@ -55,7 +55,7 @@ function ProfileDetailSection({ profile }: { profile: ProfileRow }) {
           </SettingsRow>
         ))}
       </SettingsSectionBody>
-    </Section>
+    </SettingsGroup>
   );
 }
 
@@ -68,10 +68,12 @@ export function ProfilesView({
   const [viewing, setViewing] = useState<string | null>(null);
   if (list === null)
     return (
-      <Section title={copy.section} description={copy.lead}>
-        {profilesFault ? <Banner tone="error" title={profilesFault} /> : null}
-        {choiceFault ? <Banner tone="error" title={choiceFault} /> : null}
-      </Section>
+      <SettingsGroup title={copy.section} lead={copy.lead}>
+        <SettingsSectionBody>
+          {profilesFault ? <Banner tone="error" title={profilesFault} /> : null}
+          {choiceFault ? <Banner tone="error" title={choiceFault} /> : null}
+        </SettingsSectionBody>
+      </SettingsGroup>
     );
 
   const { profiles, notice, onNew, onEdit, onDelete, onUse } = list;
@@ -81,10 +83,10 @@ export function ProfilesView({
 
   return (
     <>
-      <Section
+      <SettingsGroup
         title={copy.section}
-        description={copy.lead}
-        action={<Button onClick={onNew}>{copy.newProfile}</Button>}
+        lead={copy.lead}
+        actions={<Button onClick={onNew}>{copy.newProfile}</Button>}
       >
         <SettingsSectionBody>
           {notice ? <Banner title={notice} /> : null}
@@ -127,7 +129,7 @@ export function ProfilesView({
           ))}
           {choiceFault ? <Banner tone="error" title={choiceFault} /> : null}
         </SettingsSectionBody>
-      </Section>
+      </SettingsGroup>
       {viewed ? <ProfileDetailSection profile={viewed} /> : null}
       {editor ? <ProfileEditor {...editor} /> : null}
     </>

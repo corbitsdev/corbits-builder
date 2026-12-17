@@ -61,7 +61,6 @@ export const settingsWording = {
     memberReadOnly: "Only workspace owners and admins can change app secrets.",
   },
   providers: {
-    section: "Models",
     lead: "Where the models come from. Keys are kept encrypted and never shown again.",
     configuration: "Manage profiles",
     tiersHeading: "Tiers",
@@ -282,7 +281,6 @@ export const settingsWording = {
       about: "About",
     },
     about: {
-      section: `About ${productName}`,
       lead: "Describe what you want built, changed, or written.",
       version: "Version",
       versionHint: "Include this when reporting issues.",
@@ -329,14 +327,12 @@ export const settingsWording = {
       themes: { light: "Light", system: "System", dark: "Dark" },
     },
     account: {
-      section: "Account",
       name: "Name",
       email: "Email",
       session: "Session",
       signedOut: "You are not signed in.",
     },
     collaborators: {
-      title: "Collaborators",
       lead: "Who works in this workspace, and what they may do.",
       member: "Member",
       roles: "Workspace roles",

@@ -16,6 +16,7 @@ import {
   uiIcon,
 } from "../../../components/primitives.tsx";
 import { ProviderLogo } from "./provider-logos.tsx";
+import { SettingsPage } from "../settings-section.tsx";
 import { RoutingMapView } from "./routing-map.view.tsx";
 import type {
   ProviderItem,
@@ -232,32 +233,6 @@ function RoutingDialog({
   );
 }
 
-function ModelRoutingHeader({
-  onAddProvider,
-  onOpenProfiles,
-}: {
-  onAddProvider: () => void;
-  onOpenProfiles: () => void;
-}) {
-  return (
-    <header className={styles.header}>
-      <div className={styles.headerText}>
-        <h2 className={styles.title}>{copy.section}</h2>
-        <p className={styles.lead}>{copy.lead}</p>
-      </div>
-      <div className={styles.headerActions}>
-        <Button variant="outline" size="sm" onClick={onOpenProfiles}>
-          {copy.configuration}
-        </Button>
-        <Button variant="outline" size="sm" onClick={onAddProvider}>
-          <Plus aria-hidden="true" style={uiIcon} />
-          {copy.add}
-        </Button>
-      </div>
-    </header>
-  );
-}
-
 export function ProvidersSectionView({
   fault,
   providers,
@@ -282,56 +257,71 @@ export function ProvidersSectionView({
   const showRoutingMap = activeModel !== null && activeModel.options.length > 0;
 
   return (
-    <div className={styles.root} data-slot="model-routing-section">
-      <ModelRoutingHeader
-        onAddProvider={onAddProvider}
-        onOpenProfiles={() => onRoutingOpenChange(true)}
-      />
+    <SettingsPage
+      title={wording.settings.tab.providers}
+      lead={copy.lead}
+      actions={
+        <>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => onRoutingOpenChange(true)}
+          >
+            {copy.configuration}
+          </Button>
+          <Button variant="outline" size="sm" onClick={onAddProvider}>
+            <Plus aria-hidden="true" style={uiIcon} />
+            {copy.add}
+          </Button>
+        </>
+      }
+    >
+      <div className={styles.root} data-slot="model-routing-section">
+        {fault === null ? null : <Banner tone="error" title={fault} />}
 
-      {fault === null ? null : <Banner tone="error" title={fault} />}
+        {hasConnected ? (
+          <div className={styles.providerList} data-slot="connected-providers">
+            {connectedProviders.map((provider) => (
+              <ConnectedProviderRow
+                key={provider.id}
+                provider={provider}
+                signingIn={signingIn}
+                onSignIn={onSignIn}
+                onConnectProvider={onConnectProvider}
+              />
+            ))}
+            {customEndpoints.map((entry) => (
+              <div key={entry.id} className={styles.customRowWrap}>
+                {entry.endpoint}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <QuickConnectEmptyState
+            providers={providers}
+            signingIn={signingIn}
+            canAddCustom={canAddCustom}
+            onSignIn={onSignIn}
+            onConnectProvider={onConnectProvider}
+            onAddCustom={onAddCustom}
+          />
+        )}
 
-      {hasConnected ? (
-        <div className={styles.providerList} data-slot="connected-providers">
-          {connectedProviders.map((provider) => (
-            <ConnectedProviderRow
-              key={provider.id}
-              provider={provider}
-              signingIn={signingIn}
-              onSignIn={onSignIn}
-              onConnectProvider={onConnectProvider}
-            />
-          ))}
-          {customEndpoints.map((entry) => (
-            <div key={entry.id} className={styles.customRowWrap}>
-              {entry.endpoint}
-            </div>
-          ))}
-        </div>
-      ) : (
-        <QuickConnectEmptyState
-          providers={providers}
-          signingIn={signingIn}
-          canAddCustom={canAddCustom}
-          onSignIn={onSignIn}
-          onConnectProvider={onConnectProvider}
-          onAddCustom={onAddCustom}
+        {showRoutingMap ? (
+          <RoutingMapView
+            model={activeModel}
+            onOpenRouting={() => onRoutingOpenChange(true)}
+          />
+        ) : null}
+
+        {addDialog}
+
+        <RoutingDialog
+          open={routingOpen}
+          onOpenChange={onRoutingOpenChange}
+          profiles={profiles}
         />
-      )}
-
-      {showRoutingMap ? (
-        <RoutingMapView
-          model={activeModel}
-          onOpenRouting={() => onRoutingOpenChange(true)}
-        />
-      ) : null}
-
-      {addDialog}
-
-      <RoutingDialog
-        open={routingOpen}
-        onOpenChange={onRoutingOpenChange}
-        profiles={profiles}
-      />
-    </div>
+      </div>
+    </SettingsPage>
   );
 }

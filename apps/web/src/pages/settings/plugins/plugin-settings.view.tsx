@@ -33,6 +33,7 @@ import type {
   PluginSave,
   PluginSettingsViewProps,
 } from "./plugin-settings.types.ts";
+import { SettingsPage } from "../settings-section.tsx";
 import styles from "./plugin-settings.module.css";
 
 export type { PluginListRow };
@@ -66,7 +67,15 @@ function PluginSettingsEmpty() {
 }
 
 /** Installed plugins as a scannable table with a click-to-open configuration dialog. */
-export function PluginSettingsView({
+export function PluginSettingsView(props: PluginSettingsViewProps) {
+  return (
+    <SettingsPage title={wording.settings.tab.plugins}>
+      <PluginSettingsBody {...props} />
+    </SettingsPage>
+  );
+}
+
+function PluginSettingsBody({
   plugins,
   fault,
   onRetryRead,

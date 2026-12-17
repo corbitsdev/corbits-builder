@@ -95,13 +95,6 @@
   min-width: 0;
 }
 
-/* Every section's heading, the library's and Builder's own groups alike, at the content size. */
-.content h2 {
-  font-size: var(--font-size-content);
-  font-weight: 600;
-  line-height: var(--line-height-ui);
-}
-
 .mobileTabs {
   display: none;
   min-width: 0;

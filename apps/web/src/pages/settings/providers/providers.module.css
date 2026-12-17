@@ -4,54 +4,6 @@
   gap: var(--space-5);
 }
 
-.header {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-1) var(--space-4);
-}
-
-/* The title shares a line with the actions; the lead runs the section's width beneath both. */
-.headerText {
-  display: contents;
-}
-
-@media (max-width: 560px) {
-  .header {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .headerActions {
-    grid-area: auto;
-  }
-}
-
-.title {
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: -0.015em;
-  color: var(--wb-foreground);
-}
-
-.lead {
-  grid-column: 1 / -1;
-  margin: 0;
-  font-size: var(--font-size-ui);
-  line-height: 1.5;
-  color: var(--wb-muted-foreground);
-}
-
-.headerActions {
-  grid-area: 1 / 2;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  flex: none;
-}
-
 .providerList {
   display: flex;
   flex-direction: column;

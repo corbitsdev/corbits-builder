@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { Badge, EmptyState, Section } from "@corbits/react-ui";
+import { Badge, EmptyState } from "@corbits/react-ui";
 import { Plus } from "lucide-react";
 import { wording } from "../../config.ts";
 import { Banner, Button, QuietState } from "../../components/primitives.tsx";
 import { AddSecretDialog, ReplaceSecret } from "./secrets-dialogs.tsx";
 import { SettingsRowActions } from "./settings-row.tsx";
-import { SettingsSectionBody } from "./settings-section.tsx";
+import { SettingsPage, SettingsSectionBody } from "./settings-section.tsx";
 import type {
   SavedSecret,
   SecretGroup,
@@ -66,10 +66,10 @@ export function SecretsSectionView({
   };
 
   return (
-    <Section
+    <SettingsPage
       title={wording.settings.tab.secrets}
-      description={copy.lead}
-      action={
+      lead={copy.lead}
+      actions={
         canManage ? (
           <Button variant="primary" size="sm" onClick={openDialog}>
             <Plus aria-hidden="true" />
@@ -123,7 +123,7 @@ export function SecretsSectionView({
           onClose={closeDialog}
         />
       ) : null}
-    </Section>
+    </SettingsPage>
   );
 }
 

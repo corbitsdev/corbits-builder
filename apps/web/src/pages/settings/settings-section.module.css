@@ -1,3 +1,57 @@
+/* A tab's groups stand apart by the content column's own gap; the header takes one step more, so
+   it reads as the page's title rather than the first group's. */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+/* The title shares a line with the actions; the lead runs the page's width beneath both. */
+.pageHead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-2);
+}
+
+.pageHead > h2 {
+  font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: var(--text-xl--line-height);
+  letter-spacing: var(--tracking-tight);
+  color: var(--wb-foreground);
+}
+
+.pageHead > p {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: var(--font-size-ui);
+  line-height: 1.5;
+  color: var(--wb-muted-foreground);
+}
+
+.pageActions,
+.groupActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+@media (max-width: 560px) {
+  .pageHead {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Under the lead, a step clear of it. */
+  .pageActions {
+    grid-row: 3;
+    margin-top: var(--space-2);
+  }
+}
+
 .group {
   display: flex;
   flex-direction: column;
@@ -16,7 +70,7 @@
   padding-bottom: var(--space-1);
 }
 
-.groupHead > h2 {
+.groupHead > h3 {
   font-size: var(--font-size-content);
   font-weight: 600;
   line-height: var(--line-height-ui);
@@ -32,6 +86,12 @@
   font-size: var(--font-size-ui);
   line-height: 1.4;
   color: var(--muted-foreground);
+}
+
+/* A group's actions hold the end of its heading's line. */
+.groupActions {
+  align-self: center;
+  margin-inline-start: auto;
 }
 
 .body {
