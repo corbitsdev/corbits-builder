@@ -311,6 +311,9 @@ function assembleRoomDock(args: {
       onSend: ws.send,
       ...(onStop === undefined ? {} : { onStop }),
       conversationFault: conv.conversationError,
+      ...(conv.conversationErrorCode === undefined
+        ? {}
+        : { conversationFaultCode: conv.conversationErrorCode }),
       onRetryConversation: () =>
         void ws.deliver(wording.promptBox.status.tryAgainMessage),
       onEnableAi: () => args.setEnablingAi(true),

@@ -252,6 +252,7 @@ export const ProjectConversation = type({
   activeRun: ActiveRun.or("null"),
   seq: "number.integer >= 0",
   "error?": "string > 0",
+  "errorCode?": "string > 0",
 });
 export type ProjectConversation = typeof ProjectConversation.infer;
 

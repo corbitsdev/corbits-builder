@@ -2,6 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { PromptComments } from "@corbits-builder/plugin-ui/composer-bridge";
 import { wording } from "../../../config.ts";
+import { replyFault } from "../../../lib/human-fault.ts";
 import type { BoxPorts } from "./box-ports.tsx";
 import { composerTokens } from "./room-composer-parts.tsx";
 import {
@@ -174,4 +175,32 @@ test("a screen's comments cannot be removed while the box is busy", () => {
     }),
   });
   expect(chip?.onRemove).toBeUndefined();
+});
+test("composer faults render with Fault alert semantics and link Settings only for settings-fixable codes", () => {
+  const authFault = replyFault("openai 401", "unauthorized");
+  const authHtml = renderToStaticMarkup(
+    <RoomComposerView
+      {...baseComposer}
+      conversationFault={authFault}
+      conversationFaultCode="unauthorized"
+      onRetryConversation={ignore}
+    />,
+  );
+  expect(authHtml).toContain('data-slot="fault"');
+  expect(authHtml).toContain('role="alert"');
+  expect(authHtml).toContain(wording.action.openSettings);
+  expect(authHtml).toContain(wording.action.retry);
+  expect(authHtml).not.toContain("data-tone=");
+
+  const rateHtml = renderToStaticMarkup(
+    <RoomComposerView
+      {...baseComposer}
+      conversationFault={replyFault("openai 429", "rate-limited")}
+      conversationFaultCode="rate-limited"
+      onRetryConversation={ignore}
+    />,
+  );
+  expect(rateHtml).toContain('data-slot="fault"');
+  expect(rateHtml).not.toContain(wording.action.openSettings);
+  expect(rateHtml).toContain(wording.action.retry);
 });

@@ -405,7 +405,12 @@ function deriveStatus(
   log: Log,
   hasOpenQuestion: boolean,
   runningRuns: readonly RunRecord[],
-): { status: ConversationStatus; activeRun: ActiveRun | null; error?: string } {
+): {
+  status: ConversationStatus;
+  activeRun: ActiveRun | null;
+  error?: string;
+  errorCode?: string;
+} {
   const waking = wakingUnhandled(log);
   if (active && waking.length > 0 && waking[0] !== undefined) {
     return {
@@ -436,10 +441,12 @@ function deriveStatus(
   );
   if (lastError) {
     const error = redactGrantUrls(lastError.text).trim();
+    const errorCode = lastError.code?.trim() ?? "";
     return {
       status: "error",
       activeRun: null,
       ...(error !== "" ? { error } : {}),
+      ...(errorCode !== "" ? { errorCode } : {}),
     };
   }
   return { status: "idle", activeRun: null };
@@ -479,6 +486,9 @@ export function projectConversation(
     activeRun: current.activeRun,
     seq: log.at(-1)?.seq ?? 0,
     ...(current.error !== undefined ? { error: current.error } : {}),
+    ...(current.errorCode !== undefined
+      ? { errorCode: current.errorCode }
+      : {}),
   };
 }
 

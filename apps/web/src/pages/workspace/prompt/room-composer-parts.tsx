@@ -39,6 +39,7 @@ export type RoomComposer = {
   };
   sendFault: string | null;
   conversationFault?: string | null;
+  conversationFaultCode?: string | undefined;
   onRetryConversation?: () => void;
   suggestedReplies: readonly string[];
   onReply: (reply: string) => void;
@@ -55,12 +56,12 @@ export type RoomComposer = {
 };
 
 const SETTINGS_MODELS_PATH = "/?view=settings&tab=providers";
-const SETTINGS_FAULT_PATTERN =
-  /\b(?:api[\s-]*key|unauthorized|expired|401|403|settings)\b/iu;
-
-function needsSettingsLink(fault: string): boolean {
-  return SETTINGS_FAULT_PATTERN.test(fault);
-}
+const SETTINGS_FAULT_CODES = new Set([
+  "unauthorized",
+  "invalid-request",
+  "context-overflow",
+  "not-found",
+]);
 
 function BoxToken({
   show,
@@ -281,6 +282,7 @@ export function ComposerNotes({
   attachFault,
   sendFault,
   conversationFault,
+  conversationFaultCode,
   onRetryConversation,
   suggestedReplies,
   needsProvider,
@@ -289,6 +291,7 @@ export function ComposerNotes({
   attachFault: string | null;
   sendFault: string | null;
   conversationFault?: string | null | undefined;
+  conversationFaultCode?: string | undefined;
   onRetryConversation?: (() => void) | undefined;
   suggestedReplies: readonly string[];
   needsProvider: boolean;
@@ -301,7 +304,8 @@ export function ComposerNotes({
       {sendFault === null &&
       conversationFault !== undefined &&
       conversationFault !== null ? (
-        needsSettingsLink(conversationFault) ? (
+        conversationFaultCode !== undefined &&
+        SETTINGS_FAULT_CODES.has(conversationFaultCode) ? (
           <SettingsFault onRetry={onRetryConversation}>
             {conversationFault}
           </SettingsFault>
