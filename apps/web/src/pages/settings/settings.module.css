@@ -80,6 +80,12 @@
   color: var(--wb-muted-foreground);
 }
 
+/* The arrow's stroke starts a few pixels inside its box, so it is pulled back until its tip stands
+   on the edge the heading and the rows' words start at. */
+[data-slot="settings-back"] > svg {
+  margin-inline-start: -2px;
+}
+
 .content {
   display: flex;
   flex-direction: column;
