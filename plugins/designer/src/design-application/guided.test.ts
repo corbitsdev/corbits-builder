@@ -91,13 +91,12 @@ test("Back preserves sliders and replaces retyped notes once before later notes"
 test("long notes stay valid and path switches clear stale state", () => {
   const onSliders: Draft = {
     ...GUIDED_START,
-    sliders: { values: MOVED },
+    sliders: { values: MOVED, notes: "s".repeat(MAX_NOTES_LENGTH) },
     overrides: COMMENTED,
     palette: "glass",
     pairing: "console",
   };
-  const tooLong = "s".repeat(MAX_NOTES_LENGTH + 500);
-  const onColor: Draft = { ...advance(onSliders, tooLong), step: "color" };
+  const onColor: Draft = { ...advance(onSliders, ""), step: "color" };
   const onTypography = advance(onColor, "a".repeat(3000));
   const capped = answered(onTypography, "b".repeat(3000));
   expect(Output(capped)).not.toBeInstanceOf(type.errors);
@@ -121,6 +120,20 @@ test("long notes stay valid and path switches clear stale state", () => {
     { path: "inspiration", ideas: WORDS, step: "", ...pathChange("guided") }
       .ideas,
   ).toBe("");
+});
+
+test("sliders step leaves typed questions to chat and advances only without typed text", () => {
+  const onSliders: Draft = {
+    ...GUIDED_START,
+    sliders: { values: MOVED },
+  };
+  expect(
+    sendOn(onSliders, "which of these fits a weather app best?"),
+  ).toBeUndefined();
+  expect(advance(onSliders, "")).toEqual({
+    ...onSliders,
+    step: "scorecard",
+  });
 });
 
 test("scorecard feedback carries the open comment and typed words, and saves only overrides", () => {

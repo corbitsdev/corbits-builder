@@ -59,8 +59,8 @@ export const text = {
       feel: "How should it feel?",
       suggestion: "Suggested starting points for your app",
       question: "Do these settings feel right?",
-      send: "Continue",
-      placeholder: "It's also important to me that…",
+      forward: "Continue",
+      placeholder: "Ask a question…",
     },
     scorecard: {
       eyebrow: "Design scorecard",
