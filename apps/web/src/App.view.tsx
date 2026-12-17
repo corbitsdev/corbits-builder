@@ -3,7 +3,8 @@ import { toast } from "sonner";
 import { useCopy } from "@corbits/react-ui";
 import { wording } from "./config.ts";
 import styles from "./App.module.css";
-import { Banner, Button, Mark } from "./components/primitives.tsx";
+import { Banner, Button } from "./components/primitives.tsx";
+import { Ridgeline } from "./components/ridgeline/ridgeline.tsx";
 import { ShellHeaderView } from "./components/shell-header/shell-header.view.tsx";
 import { TabActionsSlot } from "./components/shell-header/tab-actions.tsx";
 import { WorkspaceSidebarView } from "./components/workspace-sidebar/workspace-sidebar.view.tsx";
@@ -22,8 +23,6 @@ export function AppView({
 }: AppViewProps) {
   const home = current === "newProject";
   const bare = home || current === "library" || current === "settings";
-  // A project starting from home already stands in its room, sidebar and all.
-  const sidebarShown = !bare || header.startingTab !== null;
   // State, not a ref, so the page draws into the selected tab's slot as soon as it is there.
   const [tabActions, setTabActions] = useState<HTMLDivElement | null>(null);
   return (
@@ -34,7 +33,6 @@ export function AppView({
     >
       <ShellHeaderView
         {...header}
-        sidebarToggle={sidebarShown ? header.sidebarToggle : null}
         current={
           // The starting project's tab is the one selected, though its page is still home's.
           home && header.startingTab === null
@@ -46,12 +44,7 @@ export function AppView({
         tabActionsRef={setTabActions}
       />
 
-      {roomOpen || bare ? null : (
-        <WorkspaceSidebarView
-          {...sidebar}
-          current={current === "project" ? null : current}
-        />
-      )}
+      {roomOpen || bare ? null : <WorkspaceSidebarView {...sidebar} />}
 
       <main className={styles.canvas}>
         {/* Floats over the page, so it stands outside the page's own column. */}
@@ -59,6 +52,10 @@ export function AppView({
         <div
           className={styles.canvasBody}
           data-fill={current === "project" ? "" : undefined}
+          // A project's room, open or starting from Home, draws its own surfaces.
+          data-surface={
+            roomOpen || header.startingTab !== null ? undefined : "page"
+          }
         >
           {server.state === "answering" && setupFault ? (
             <Banner tone="error" title={wording.workspace.setupIncomplete}>
@@ -104,9 +101,7 @@ const BOOT_MESSAGES = {
 export function BootView({ wait }: BootViewProps) {
   return (
     <div className={styles.bootScreen} role="status" aria-live="polite">
-      <span className={styles.bootMark} aria-hidden="true">
-        <Mark size={44} />
-      </span>
+      <Ridgeline size={160} />
       <p className={styles.bootMessage}>{BOOT_MESSAGES[wait]}</p>
     </div>
   );

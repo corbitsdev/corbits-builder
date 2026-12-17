@@ -1,0 +1,14 @@
+/* Both canvases' pictures are in the page and the theme hides one, so the view stays stateless and
+   follows a theme switch as it happens. `.dark` can mark a subtree as well as the root. */
+.ridgeline {
+  display: inline-flex;
+}
+
+.onDark,
+:global(.dark) .onLight {
+  display: none;
+}
+
+:global(.dark) .onDark {
+  display: block;
+}

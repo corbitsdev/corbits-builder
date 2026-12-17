@@ -66,19 +66,10 @@
   background: transparent;
 }
 
-/* Every page stands on the shell's page as a surface of its own, set in from the window and from
-   the header, and clipped to its corners. Its grounds are the surface's white, so what is painted
-   in the page's color inside is too. A project's room, starting or open, draws its own surfaces. */
-.app:not([data-room]) .canvasBody:not(:has(> [data-slot="starting-room"])) {
-  --background: var(--surface-room);
-  --wb-background: var(--surface-room);
-  --wb-card: var(--surface-room);
-
+/* A page's surface is set in from the window and from the header. A project's room, starting or
+   open, draws its own. */
+.canvasBody[data-surface="page"] {
   margin: 0 var(--surface-step) var(--surface-step);
-  border-radius: var(--surface-corners);
-  background: var(--surface-room);
-  outline: 0.5px solid var(--surface-edge);
-  outline-offset: -0.5px;
 }
 
 /* Everything beside the sidebar. Scrolls, except where a surface fills instead. The scroller
@@ -191,7 +182,7 @@
 .loadFailureTitle {
   margin: 0;
   font-size: 1rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .loadFailureActions {
@@ -214,9 +205,8 @@
 .loadFailureDetails pre {
   margin: var(--space-2) 0;
   padding: var(--space-3);
-  border: 1px solid var(--wb-border-strong);
   border-radius: var(--radius-panel);
-  background: var(--wb-card);
+  background: var(--surface-fill);
   white-space: pre-wrap;
   word-break: break-word;
   font-family: var(--wb-font-mono);
@@ -238,14 +228,14 @@
   border-radius: 9999px;
   background: var(--wb-foreground);
   color: var(--wb-background);
-  box-shadow: 0 4px 14px rgb(0 0 0 / 0.14);
+  box-shadow: var(--wb-raised-shadow);
   font-size: var(--font-size-ui);
   font-weight: 500;
   line-height: var(--line-height-ui);
   white-space: nowrap;
   pointer-events: none;
   translate: -50% 0;
-  animation: serverNoticeIn 200ms var(--ease-out);
+  animation: serverNoticeIn var(--duration-standard) var(--ease-out);
 }
 
 .serverRing {
@@ -285,13 +275,6 @@
   padding: var(--space-6);
 }
 
-.bootMark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  animation: boot-breathe 2s var(--wb-ease-out) infinite;
-}
-
 .bootMessage {
   margin: 0;
   max-width: 32ch;
@@ -299,16 +282,4 @@
   font-size: var(--font-size-ui);
   line-height: 1.5;
   color: var(--wb-muted-foreground);
-}
-
-@keyframes boot-breathe {
-  0%,
-  100% {
-    opacity: 0.65;
-    transform: translateY(0) scale(0.96);
-  }
-  50% {
-    opacity: 1;
-    transform: translateY(-3px) scale(1.03);
-  }
 }
