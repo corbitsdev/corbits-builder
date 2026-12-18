@@ -106,7 +106,7 @@ export type RouteContext = {
 
 type SendSse = (event: string, data: unknown, id?: string) => void;
 
-const POST_DOCUMENT_KINDS = new Set(["app", "design", "design_option"]);
+const DESIGN_KINDS = new Set(["design", "design_option"]);
 const GRANT_URL =
   /(https?:\/\/(?:127\.0\.0\.1|localhost):\d+\/)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 // Any file is taken: agents read it with their shell. One upload is one request, and Bun refuses a
@@ -311,22 +311,28 @@ export function pendingDocumentApproval(
   approvalGates: ApprovalGates,
 ): PendingDocumentApproval | null {
   const gated = gatedDocumentKinds(steps, approvalGates);
-  const progressedPastDocs =
-    data.artifacts.some(({ kind }) => POST_DOCUMENT_KINDS.has(kind)) ||
-    data.runs.some(
-      ({ kind }) => kind !== undefined && POST_DOCUMENT_KINDS.has(kind),
-    );
-  let latestApprovedAt = "";
+  // Once an app exists every ungated document is past history, the user manual written after it
+  // included. Before that, one first written before the latest approval or design is one the project
+  // has moved past; one first written after them is new work the person still approves.
+  const buildStarted =
+    data.artifacts.some(({ kind }) => kind === "app") ||
+    data.runs.some(({ kind }) => kind === "app");
+  let movedOnAt = "";
   for (const artifact of data.artifacts) {
+    const at = DESIGN_KINDS.has(artifact.kind)
+      ? artifact.versions.at(-1)?.filedAt
+      : isDocumentKind(artifact.kind) && artifact.kind !== FILE_KIND
+        ? artifact.approvedAt
+        : undefined;
+    if (at !== undefined && at > movedOnAt) movedOnAt = at;
+  }
+  for (const run of data.runs) {
     if (
-      !isDocumentKind(artifact.kind) ||
-      artifact.kind === FILE_KIND ||
-      artifact.approvedAt === undefined
+      run.kind !== undefined &&
+      DESIGN_KINDS.has(run.kind) &&
+      run.startedAt > movedOnAt
     )
-      continue;
-    if (artifact.approvedAt > latestApprovedAt) {
-      latestApprovedAt = artifact.approvedAt;
-    }
+      movedOnAt = run.startedAt;
   }
   let latestPending:
     | { filedAt: string; item: PendingDocumentApproval }
@@ -337,12 +343,7 @@ export function pendingDocumentApproval(
     if (!latest || artifact.approvedVersion !== undefined) continue;
     const isGated = gated.has(artifact.kind);
     const firstFiledAt = artifact.versions[0]?.filedAt ?? latest.filedAt;
-    if (
-      !isGated &&
-      (progressedPastDocs ||
-        (latestApprovedAt !== "" && firstFiledAt < latestApprovedAt))
-    )
-      continue;
+    if (!isGated && (buildStarted || firstFiledAt < movedOnAt)) continue;
     const takesPrecedence =
       latestPending === undefined ||
       (isGated && !latestPending.item.gated) ||

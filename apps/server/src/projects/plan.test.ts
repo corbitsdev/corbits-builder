@@ -1011,6 +1011,92 @@ describe("ungated document approval", () => {
   );
 });
 
+describe("custom plan approvals", () => {
+  const design: PlanStep = {
+    id: "c-design",
+    title: "Design",
+    plugin: "designer",
+    action: "mockup",
+    input: {},
+  };
+  const buildPlan: PlanStep = {
+    id: "c-plan",
+    title: "Build plan",
+    kind: "build_plan",
+    added: "2026-01-02T00:00:00.000Z",
+  };
+  const build: PlanStep = {
+    id: "c-build",
+    title: "Build",
+    plugin: "coder",
+    action: "build",
+    input: {},
+  };
+  const filed = (kind: string, filedAt: string) => ({
+    artifactId: `art-${kind}`,
+    kind,
+    title: kind,
+    versions: [{ version: 1, sha256: kind, filedAt }],
+  });
+  const designThenPlan = [
+    filed("design_option", "2026-01-02T00:01:00.000Z"),
+    filed("build_plan", "2026-01-02T00:02:00.000Z"),
+  ];
+  const withSteps = (
+    steps: PlanStep[],
+    artifacts: ProjectData["artifacts"],
+  ): ProjectData => ({
+    ...EMPTY_DATA,
+    plan: { steps, updatedAt: "2026-01-02T00:00:00.000Z" },
+    artifacts,
+  });
+  const pending = (data: ProjectData, asksApprovals: boolean) =>
+    pendingDocumentApproval(
+      data,
+      planFor(CATALOG, data, { open: [], answered: [] }),
+      { design: asksApprovals, build: asksApprovals },
+    );
+
+  test("gates a build plan filed after design as the ready-made plan does", () => {
+    const custom = withSteps([design, buildPlan, build], designThenPlan);
+    const ready = { ...makeProjectData({}), artifacts: designThenPlan };
+    expect(pending(custom, true)).toEqual({
+      artifactId: "art-build_plan",
+      kind: "build_plan",
+      title: "build_plan",
+      version: 1,
+      gated: true,
+    });
+    expect(pending(custom, true)).toEqual(pending(ready, true));
+  });
+
+  test("shows an ungated build plan filed after design but no ungated user manual filed after the app", () => {
+    const steps = [design, buildPlan, build];
+    expect(pending(withSteps(steps, designThenPlan), false)).toMatchObject({
+      kind: "build_plan",
+      gated: false,
+    });
+    expect(
+      pending(
+        withSteps(steps, [
+          ...designThenPlan,
+          filed("app", "2026-01-02T00:03:00.000Z"),
+          filed("user_manual", "2026-01-02T00:04:00.000Z"),
+        ]),
+        false,
+      ),
+    ).toBeNull();
+  });
+
+  test("waits only on documents its own plan makes", () => {
+    const views = planFor(CATALOG, withSteps([build], []), {
+      open: [],
+      answered: [],
+    });
+    expect(views[0]).not.toHaveProperty("approval");
+  });
+});
+
 describe("builder agents start approval gate", () => {
   const gateRefusal = (
     data: ProjectData,
