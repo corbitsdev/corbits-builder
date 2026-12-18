@@ -193,6 +193,16 @@ function partsOf(output: Answer) {
   return { palette: paletteById(palette), pairing: pairingById(pairing) };
 }
 
+/** Whether an answer carries words of the person's own beside the look it names. */
+function addsOwn(output: Answer): boolean {
+  return [
+    output.ideas,
+    output.details,
+    output.sliders?.notes,
+    output.overrides?.notes,
+  ].some((part) => part !== undefined && part.length > 0);
+}
+
 export function chosenOf(output: Answer): string {
   if (output.path === "quick") return designOf(output).name;
   if (output.path === "guided-feedback") return text.steps.scorecard.sent;
@@ -307,7 +317,9 @@ export default defineSurface({
   describe: {
     says: {
       label: () => "Choose the look",
-      chose: chosenOf,
+      // An answer with words of the person's own is drawn by the screen's settled view, which
+      // shows them; a one-line summary could not.
+      chose: (output) => (addsOwn(output) ? undefined : chosenOf(output)),
     },
     summary:
       'Shows the person six quick designs over the whole page, each as a preview, and asks for their inspiration: take a quick design whole, be guided to a look of their own, or describe what they like. Quick, guided, and palette+pairing inspiration answers save the chosen design tokens, which design drafts then start from. The answer by path: { path: "quick", design, details }, the quick design whose id is design; { path: "inspiration", ideas, palette?, pairing?, details? }, the look they described, linked, or attached in ideas, optionally with a color palette and type pairing; { path: "guided", sliders, overrides, palette, pairing, details }, four aesthetic sliders and what they mean, then a palette and a pairing; { path: "guided-feedback", sliders, overrides, details? } chooses no look yet when the person comments on the scorecard. Pass ideas and details, when given, to the design draft as lookIdeas, and pass createTheme: true when inspiration was supplied without a palette and pairing. On guided-feedback, read overrides.comments.comments and details, adjust sliders (passing the person\'s values so unsaved moves stay) and/or cardOverrides ({ title?, not? } keyed by card target like "friendly-authority/corners"; prior overrides stay), and run builder execute designer design-application with step: "scorecard".',

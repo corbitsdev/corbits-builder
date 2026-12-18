@@ -2,8 +2,13 @@ import type {
   ReviewedDesign,
   ScreenViewProps,
 } from "@corbits-builder/plugin-ui/screen";
-import { useRef, useState, type RefObject } from "react";
-import { Button } from "@corbits/react-ui";
+import { useRef, useState, type CSSProperties, type RefObject } from "react";
+import {
+  Attachment,
+  AttachmentPreview,
+  Attachments,
+  Button,
+} from "@corbits/react-ui";
 import { Download, Monitor, Smartphone } from "lucide-react";
 import { ScreenshotPins } from "@corbits-builder/plugin-ui/comment-layer";
 import {
@@ -27,7 +32,7 @@ import {
 import { PageFrame } from "@corbits-builder/plugin-ui/page-frame";
 import { ScreenSettledLine } from "@corbits-builder/plugin-ui/screen-card";
 import { StepHeading } from "../step-heading.tsx";
-import { text } from "./definition.ts";
+import { parseFeedback, text } from "./definition.ts";
 import grid from "./grid.module.css";
 import type { Input, Output } from "./schema.ts";
 import styles from "./view.module.css";
@@ -44,6 +49,11 @@ type Props = ScreenViewProps<
   typeof Input.infer,
   Host
 >;
+
+type PinStyle = CSSProperties & {
+  "--pin-x": string;
+  "--pin-y": string;
+};
 
 const DEVICES = [
   { id: "desktop", icon: <Monitor size={16} aria-hidden="true" /> },
@@ -81,7 +91,12 @@ export function feedbackMessage(
   words: string,
 ): string {
   const lines = pins.map(({ target, at, text: note }) =>
-    text.commentLine(target, at.x, at.y, note.trim()),
+    text.commentLine(
+      target,
+      at.x,
+      at.y,
+      note.trim().replace(/\r\n?/g, "\n").replace(/\n/g, "\n  "),
+    ),
   );
   const typed = words.trim();
   return typed === "" ? lines.join("\n") : `${lines.join("\n")}\n\n${typed}`;
@@ -115,6 +130,83 @@ export function reviewComposerConfig({
 }
 
 /**
+ * The folder URL for the version the person reviewed. Filed option versions sit side by side
+ * under one folder id, so a later revision of the same option still reaches the reviewed
+ * version's screenshots. When the active design is a different option, no thumbnail is shown.
+ */
+function reviewedFolderUrl(
+  design: ReviewedDesign | null,
+  version: number,
+  option?: string,
+): string | undefined {
+  if (design === null) return undefined;
+  const currentOption =
+    "option" in design.approval ? design.approval.option : undefined;
+  if (option !== currentOption) return undefined;
+  if (design.version === version) return design.files.url;
+  if (currentOption === undefined) return undefined;
+  return new URL(`../${String(version)}/`, design.files.url).href;
+}
+
+/**
+ * What the person asked to change: each pin on a thumbnail of its screen, the dot where they put
+ * it, then any trailing words they typed.
+ */
+function ReviewSettled({
+  answer,
+  design,
+}: {
+  answer: Answer;
+  design: ReviewedDesign | null;
+}) {
+  if (answer.decision === "approved")
+    return <ScreenSettledLine>{text.approved}</ScreenSettledLine>;
+  const { pins, words } = parseFeedback(answer.message ?? "");
+  if (pins.length === 0)
+    return <ScreenSettledLine>{words || text.sendChanges}</ScreenSettledLine>;
+  const base = reviewedFolderUrl(design, answer.version, answer.option);
+  return (
+    <>
+      <ul className={styles.pinned}>
+        {pins.map((pin, index) => {
+          const pinStyle: PinStyle = {
+            "--pin-x": `${String(pin.x)}%`,
+            "--pin-y": `${String(pin.y)}%`,
+          };
+          return (
+            <li key={`${String(index)}:${pin.target}`}>
+              {base === undefined ? null : (
+                <Attachments variant="tiles" className={styles.pinAttachments}>
+                  <Attachment
+                    className={styles.pinTile}
+                    // The picture is cropped toward the pin by the percentages that place the dot,
+                    // so the dot marks the spot whatever the screenshot's shape.
+                    style={pinStyle}
+                    data={{
+                      name: nameOf(pin.target),
+                      mediaType: "image/png",
+                      url: base + pin.target,
+                    }}
+                  >
+                    <AttachmentPreview />
+                    <span className={styles.pinDot} aria-hidden="true" />
+                  </Attachment>
+                </Attachments>
+              )}
+              <div className={styles.pinBody}>
+                <p className={styles.pinScreen}>{nameOf(pin.target)}</p>
+                <p className={styles.pinText}>{pin.text}</p>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {words === "" ? null : <ScreenSettledLine>{words}</ScreenSettledLine>}
+    </>
+  );
+}
+
+/**
  * The design exactly as it was filed, filling the page, for the person to try. Approving it and
  * saying what to change both happen in the prompt box.
  */
@@ -126,13 +218,7 @@ function MockupReview(props: Props) {
     prepared: { resources: host },
   } = props;
   if (answer !== undefined)
-    return (
-      <ScreenSettledLine>
-        {answer.decision === "approved"
-          ? text.approved
-          : (answer.message ?? text.sendChanges)}
-      </ScreenSettledLine>
-    );
+    return <ReviewSettled answer={answer} design={host?.design ?? null} />;
   if (host === undefined || host.design === null)
     return <p className={styles.note}>{text.noDesign}</p>;
   return (
@@ -302,6 +388,9 @@ function Review({
     const sent = await onSubmit({
       decision: "changes",
       version,
+      ...("option" in design.approval
+        ? { option: design.approval.option }
+        : {}),
       message: feedbackMessage(pins, words),
     });
     if (sent) onComment(NO_COMMENTS);

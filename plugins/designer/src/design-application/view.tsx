@@ -38,6 +38,7 @@ function LookSettled({ answer }: { answer: Answer }) {
   const answers = [{ asked: text.asked, answer: chosenOf(answer) }];
   const notes: string[] = [];
   for (const note of [
+    answer.ideas,
     answer.sliders?.notes,
     answer.overrides?.notes,
     answer.details,

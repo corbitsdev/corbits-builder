@@ -3,7 +3,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ShownDocument } from "@corbits-builder/plugin-ui/screen";
+import type { ConversationQuestion } from "@corbits-builder/schemas/conversation";
 import type { PlanView } from "@corbits-builder/schemas/plan";
+import type { ProjectArtifact } from "../../../api/types.ts";
 import type { HostSupplies } from "../screens/screen-question.tsx";
 import { useScreenSupplies } from "./screen-supplies.model.ts";
 
@@ -25,6 +27,69 @@ const DOC_V2: ShownDocument = {
   ...DOC_V1,
   version: 2,
 };
+
+const SHA_A = "a".repeat(64);
+const SHA_B = "b".repeat(64);
+
+const DESIGN_OPT_1: ProjectArtifact = {
+  artifactId: "opt-1",
+  kind: "design_option",
+  title: "Option A",
+  version: 1,
+  sha256: SHA_A,
+  filedAt: "2026-12-17T10:00:00Z",
+  files: {
+    url: "https://files.test/opt-1/",
+    download: "https://files.test/opt-1.zip",
+  },
+};
+
+const DESIGN_OPT_2: ProjectArtifact = {
+  artifactId: "opt-2",
+  kind: "design_option",
+  title: "Option B",
+  version: 1,
+  sha256: SHA_B,
+  filedAt: "2026-12-17T11:00:00Z",
+  files: {
+    url: "https://files.test/opt-2/",
+    download: "https://files.test/opt-2.zip",
+  },
+};
+
+function renderSuppliesDesign(
+  questions: readonly ConversationQuestion[],
+): HostSupplies["design"] {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  let design: HostSupplies["design"] = null;
+
+  function Probe() {
+    const { supplies } = useScreenSupplies({
+      projectId: "proj-design",
+      archived: false,
+      runTenantId: undefined,
+      artifacts: [DESIGN_OPT_1, DESIGN_OPT_2],
+      plan: EMPTY_PLAN,
+      screenQuestion: undefined,
+      questions,
+      shownDocuments: [],
+      openDocument: () => {},
+      drafted: false,
+      reload: () => {},
+    });
+    design = supplies.design;
+    return <div />;
+  }
+
+  renderToStaticMarkup(
+    <QueryClientProvider client={queryClient}>
+      <Probe />
+    </QueryClientProvider>,
+  );
+  return design;
+}
 
 describe("useScreenSupplies loader stability", () => {
   test("keeps packageZip, read, and files referentially stable across fresh shownDocuments arrays and isolates by projectId", () => {
@@ -80,5 +145,49 @@ describe("useScreenSupplies loader stability", () => {
     expect(third.packageZip).not.toBe(first.packageZip);
     expect(third.read).not.toBe(first.read);
     expect(third.files).not.toBe(first.files);
+  });
+});
+
+describe("useScreenSupplies reviewed design selection", () => {
+  test("ignores pinned changes feedback on an earlier option when a newer option arrives", () => {
+    const changesAnswer: ConversationQuestion = {
+      questionId: "q-review-1",
+      seq: 1,
+      at: "2026-12-17T10:05:00Z",
+      asked: { plugin: "designer", action: "review", input: {} },
+      status: "answered",
+      answer: {
+        output: {
+          decision: "changes",
+          version: 1,
+          option: "opt-1",
+          message: ".shots/home.png (50%, 50%): Make the header taller",
+        },
+      },
+    };
+
+    const design = renderSuppliesDesign([changesAnswer]);
+    expect(design?.approval).toEqual({ option: "opt-2" });
+  });
+
+  test("keeps a picked design option when no newer pick replaces it", () => {
+    const pickAnswer: ConversationQuestion = {
+      questionId: "q-choose-1",
+      seq: 1,
+      at: "2026-12-17T10:05:00Z",
+      asked: { plugin: "designer", action: "choose", input: {} },
+      status: "answered",
+      answer: {
+        output: {
+          concept: "Option A",
+          option: "opt-1",
+          version: 1,
+          comments: [],
+        },
+      },
+    };
+
+    const design = renderSuppliesDesign([pickAnswer]);
+    expect(design?.approval).toEqual({ option: "opt-1" });
   });
 });

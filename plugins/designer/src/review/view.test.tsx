@@ -7,7 +7,7 @@ import {
   type Comment,
   type Comments,
 } from "@corbits-builder/plugin-ui/comments";
-import reviewDefinition, { text } from "./definition.ts";
+import reviewDefinition, { parseFeedback, text } from "./definition.ts";
 import { Output } from "./schema.ts";
 import MockupReview, {
   EnlargedHeader,
@@ -41,9 +41,13 @@ const PIN_DETAIL: Comment = {
 function renderReview({
   shots,
   answer,
+  version = 1,
+  approval = { option: "opt-1" },
 }: {
   shots?: string[];
   answer?: typeof Output.infer;
+  version?: number;
+  approval?: { option: string } | { unavailable: string };
 }): string {
   return renderToStaticMarkup(
     <MockupReview
@@ -54,12 +58,12 @@ function renderReview({
         resources: {
           design: {
             files: {
-              url: "http://127.0.0.1:8101/opt/1/",
-              download: "http://127.0.0.1:8101/opt/1.zip",
+              url: `http://127.0.0.1:8101/opt/${String(version)}/`,
+              download: `http://127.0.0.1:8101/opt/${String(version)}.zip`,
               ...(shots === undefined ? {} : { shots }),
             },
-            version: 1,
-            approval: { option: "opt-1" },
+            version,
+            approval,
           },
         },
       }}
@@ -77,6 +81,81 @@ const wordsIn = (html: string) =>
   [...html.matchAll(/>([^<]+)</g)].map(([, words]) => words);
 
 describe("designer review screen", () => {
+  test("keeps multi-paragraph pin comments inside their pin with and without trailing words", () => {
+    expect(feedbackMessage([PIN_HOME], "")).toBe(
+      ".shots/home.png (42%, 19%): Darker header",
+    );
+
+    const multiParagraphPin: Comment = {
+      ...PIN_HOME,
+      text: "Line 1\n\nWelcome to the matrix!",
+    };
+    const expected = {
+      target: ".shots/home.png",
+      x: 42,
+      y: 19,
+      text: "Line 1\n\nWelcome to the matrix!",
+    };
+    expect(parseFeedback(feedbackMessage([multiParagraphPin], ""))).toEqual({
+      pins: [expected],
+      words: "",
+    });
+    expect(
+      parseFeedback(
+        feedbackMessage([multiParagraphPin, PIN_DETAIL], "Overall brighter"),
+      ),
+    ).toEqual({
+      pins: [
+        expected,
+        {
+          target: ".shots/items/detail.png",
+          x: 15,
+          y: 70,
+          text: "Larger price",
+        },
+      ],
+      words: "Overall brighter",
+    });
+    expect(parseFeedback("Darker header")).toEqual({
+      pins: [],
+      words: "Darker header",
+    });
+  });
+
+  test("pinned changes stack pin thumbnails above notes and keep v1 screenshots after v2 arrives", () => {
+    const answer: typeof Output.infer = {
+      decision: "changes",
+      version: 1,
+      option: "opt-1",
+      message: feedbackMessage([PIN_DETAIL], "And more motion"),
+    };
+    expect(Output(answer)).not.toBeInstanceOf(type.errors);
+    expect(reviewDefinition.describe.says?.chose?.(answer)).toBeUndefined();
+
+    const html = renderReview({ answer, version: 2 });
+    expect(html).toContain(
+      'src="http://127.0.0.1:8101/opt/1/.shots/items/detail.png"',
+    );
+    expect(html).toContain("--pin-x:15%");
+    expect(html).toContain("--pin-y:70%");
+    expect(html.indexOf("<img")).toBeLessThan(html.indexOf("Larger price"));
+    expect(wordsIn(html)).toEqual([
+      "Items — Detail",
+      "Larger price",
+      "And more motion",
+    ]);
+    expect(html).not.toContain(".shots/items/detail.png (");
+
+    // Switching to another option omits thumbnails from the earlier option.
+    const otherOption = renderReview({
+      answer,
+      version: 1,
+      approval: { option: "opt-2" },
+    });
+    expect(otherOption).not.toContain("<img");
+    expect(wordsIn(otherOption)).toContain("Larger price");
+  });
+
   test("an approval names its option and a change its words, and only an approval approves or settles", () => {
     expect(
       Output({ decision: "approved", version: 1, option: "opt-1" }),
