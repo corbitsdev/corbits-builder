@@ -7,9 +7,10 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import type { Subprocess } from "bun";
-import { windowsSystemEnvironment } from "./windows.ts";
+import { windowsSrtWin, windowsSystemEnvironment } from "./windows.ts";
 
 export type FilesystemPolicy = Readonly<{
   denyRead: readonly string[];
@@ -266,6 +267,8 @@ export function sandboxCommand(
   proxied: readonly number[],
 ): string {
   if (proxied.length === 0) return command;
+  // The Windows sandbox already leaves NO_PROXY out, and `unset` is not a PowerShell command.
+  if (process.platform === "win32") return command;
   return `unset NO_PROXY no_proxy; ${command}`;
 }
 
@@ -279,7 +282,16 @@ export function sandboxSettings(
   const socketDir = dirname(socket);
   const readable = options.readable ?? [];
   const writable = options.writable ?? [];
-  const denyRead = [...new Set([...SHARED_TMP, ...(options.denyRead ?? [])])];
+  // On Windows a deny also stamps the folder's parent, which for the user's home is C:\Users and
+  // needs an administrator, so the whole grant fails. The sandbox user is a separate account with no
+  // rights on the home folder anyway, so the deny is left out there.
+  const userHome = resolve(homedir()).toLowerCase();
+  const denyRead = [
+    ...new Set([...SHARED_TMP, ...(options.denyRead ?? [])]),
+  ].filter(
+    (path) =>
+      process.platform !== "win32" || resolve(path).toLowerCase() !== userHome,
+  );
   const caches = options.cacheDir ? [options.cacheDir] : [];
   const filesystem: FilesystemPolicy = {
     denyRead,
@@ -290,6 +302,8 @@ export function sandboxSettings(
       socketDir,
       bunDirectory,
       dirname(SHIM),
+      // On Windows the sandbox user starts srt-win itself, so it must be able to read and run it.
+      ...(process.platform === "win32" ? [dirname(windowsSrtWin.path)] : []),
       ...readable,
       ...writable,
       ...caches,
