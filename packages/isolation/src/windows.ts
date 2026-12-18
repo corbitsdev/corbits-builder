@@ -1,3 +1,6 @@
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import {
   checkWindowsDependenciesAsync,
   installWindowsSandboxAsync,
@@ -30,8 +33,134 @@ export function bunBinShell(): { exe: string; args: string[] } {
   return { exe: process.execPath, args: ["exec"] };
 }
 
+const COMMAND_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "{"]);
+
+/**
+ * Replaces each command Builder supplies (`builder`, `head`, ...), where it is the command of a
+ * simple command, with `invoke(name)`. A `.cmd` shim cannot do this job: Bun refuses to hand a batch
+ * file an argument holding `&`, `|`, `<`, `>`, `^`, `%` or a quote, which JSON and regular
+ * expressions always do. `bun script.ts name` is a program, so its arguments arrive untouched.
+ *
+ * Only the command position is replaced, so `echo head` and `ls head` are left alone. It reads
+ * quotes, `$( )`, pipes, `&&`, `;` and `if ...; then`, and leaves anything else as it was.
+ */
+export function withShimCommands(
+  command: string,
+  names: Pick<ReadonlySet<string>, "has" | "size">,
+  invoke: (name: string) => string,
+): string {
+  if (names.size === 0) return command;
+  let out = "";
+  let atCommand = true;
+  let redirectTarget = false;
+  let i = 0;
+  while (i < command.length) {
+    const ch = command.charAt(i);
+    if (ch === " " || ch === "\t" || ch === "\r") {
+      out += ch;
+      i += 1;
+    } else if (ch === "\n" || ch === ";" || ch === "(" || ch === "`") {
+      out += ch;
+      i += 1;
+      atCommand = true;
+      redirectTarget = false;
+    } else if (ch === ")") {
+      out += ch;
+      i += 1;
+      atCommand = false;
+    } else if (ch === "|" || ch === "&") {
+      // `&>file` redirects; `|`, `||`, `&&` and `&` start another command.
+      out += ch;
+      i += 1;
+      if (ch === "&" && command.charAt(i) === ">") {
+        out += ">";
+        i += 1;
+        if (command.charAt(i) === ">") {
+          out += ">";
+          i += 1;
+        }
+        redirectTarget = true;
+      } else {
+        if (command.charAt(i) === ch) {
+          out += ch;
+          i += 1;
+        }
+        atCommand = true;
+      }
+    } else if (ch === "<" || ch === ">") {
+      out += ch;
+      i += 1;
+      while (command.charAt(i) === ch) {
+        out += ch;
+        i += 1;
+      }
+      if (command.charAt(i) === "&") {
+        // `2>&1`: the target is a file descriptor, consumed here.
+        out += "&";
+        i += 1;
+        while (/[0-9-]/.test(command.charAt(i))) {
+          out += command.charAt(i);
+          i += 1;
+        }
+      } else {
+        redirectTarget = true;
+      }
+    } else {
+      // A word, up to an unquoted space or operator. Quotes and `$( )` stay inside it.
+      let word = "";
+      while (i < command.length) {
+        const c = command.charAt(i);
+        if (c === "'") {
+          const end = command.indexOf("'", i + 1);
+          const stop = end === -1 ? command.length : end + 1;
+          word += command.slice(i, stop);
+          i = stop;
+        } else if (c === '"') {
+          let j = i + 1;
+          while (j < command.length && command.charAt(j) !== '"') j += command.charAt(j) === "\\" ? 2 : 1;
+          word += command.slice(i, j + 1);
+          i = j + 1;
+        } else if (c === "\\") {
+          word += command.slice(i, i + 2);
+          i += 2;
+        } else if (c === "$" && command.charAt(i + 1) === "(") {
+          let depth = 1;
+          let j = i + 2;
+          while (j < command.length && depth > 0) {
+            if (command.charAt(j) === "(") depth += 1;
+            else if (command.charAt(j) === ")") depth -= 1;
+            j += 1;
+          }
+          const inner = command.slice(i + 2, depth === 0 ? j - 1 : j);
+          word += `$(${withShimCommands(inner, names, invoke)}${depth === 0 ? ")" : ""}`;
+          i = j;
+        } else if (/[\s;|&<>()`]/.test(c)) break;
+        else {
+          word += c;
+          i += 1;
+        }
+      }
+      if (redirectTarget) {
+        redirectTarget = false;
+        out += word;
+      } else if (atCommand && /^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) {
+        out += word;
+      } else if (atCommand && COMMAND_KEYWORDS.has(word)) {
+        out += word;
+      } else if (atCommand && names.has(word)) {
+        out += invoke(word);
+        atCommand = false;
+      } else {
+        out += word;
+        atCommand = false;
+      }
+    }
+  }
+  return out;
+}
+
 /** A single-quoted string for Bun's shell, which reads `\` literally inside quotes. */
-const posixQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+export const posixQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
 /** The Bun-shell counterpart of {@link withWindowsEnvironment}: exports, then a move into `cwd`. */
 export function withBunShellEnvironment(
@@ -53,6 +182,9 @@ export function withBunShellEnvironment(
   ].join("\n");
 }
 
+/** The Unix tools Builder supplies on Windows, where neither Windows nor Bun's shell has them. */
+export const UNIX_TOOLS = ["head", "tail", "wc"] as const;
+
 let ready: Promise<void> | undefined;
 
 /**
@@ -70,24 +202,93 @@ export function ensureWindowsSandbox(allowLoopback: boolean): Promise<void> {
   return ready;
 }
 
+const SETUP_LOCK = join(
+  process.env["LOCALAPPDATA"] ?? tmpdir(),
+  "corbits",
+  "sandbox-setup.lock",
+);
+
 async function prepare(allowLoopback: boolean): Promise<void> {
   const options = { srtWin: resolveSrtWin(windowsSrtWin), allowLoopback };
   const before = await checkWindowsDependenciesAsync(options);
   if (before.errors.length === 0) return;
-  const installed = await installWindowsSandboxAsync({
-    ...options,
-    force: before.reinstallRequired !== undefined,
+  // Every command is its own process, and the first few can start together on a new machine. One
+  // of them sets the sandbox up while the rest wait, so there is a single Windows prompt and no two
+  // installs race to create the same account and firewall filter.
+  await withSetupLock(SETUP_LOCK, async () => {
+    const current = await checkWindowsDependenciesAsync(options);
+    if (current.errors.length === 0) return;
+    const installed = await installWindowsSandboxAsync({
+      ...options,
+      force: current.reinstallRequired !== undefined,
+    });
+    if ("cancelled" in installed && installed.cancelled === true) {
+      throw new Error(
+        "Builder's Windows sandbox needs your approval to finish setting up. Open Builder again and accept the Windows prompt.",
+      );
+    }
+    const after = await checkWindowsDependenciesAsync(options);
+    if (after.errors.length > 0) {
+      throw new Error(
+        `Windows sandbox setup did not complete: ${after.errors.join("; ")}`,
+      );
+    }
   });
-  if ("cancelled" in installed && installed.cancelled === true) {
-    throw new Error(
-      "Builder's Windows sandbox needs your approval to finish setting up. Open Builder again and accept the Windows prompt.",
-    );
+}
+
+const processIsRunning = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (cause) {
+    // EPERM: it exists and belongs to someone else. ESRCH: it is gone.
+    return (cause as NodeJS.ErrnoException).code === "EPERM";
   }
-  const after = await checkWindowsDependenciesAsync(options);
-  if (after.errors.length > 0) {
-    throw new Error(
-      `Windows sandbox setup did not complete: ${after.errors.join("; ")}`,
-    );
+};
+
+/**
+ * Runs `work` while holding a lock shared by every process on the machine: a folder only one of them
+ * can create. A lock whose owner has gone, or that is far older than any setup, is taken over.
+ * Waiting is capped so a stuck Windows prompt fails the command instead of hanging it.
+ */
+export async function withSetupLock<T>(
+  lock: string,
+  work: () => Promise<T>,
+  options: { waitMs?: number; staleMs?: number; pollMs?: number } = {},
+): Promise<T> {
+  const { waitMs = 10 * 60_000, staleMs = 15 * 60_000, pollMs = 250 } = options;
+  const deadline = Date.now() + waitMs;
+  await mkdir(dirname(lock), { recursive: true });
+  for (;;) {
+    try {
+      await mkdir(lock);
+      await writeFile(join(lock, "owner"), `${String(process.pid)} ${String(Date.now())}`);
+      break;
+    } catch (cause) {
+      if ((cause as NodeJS.ErrnoException).code !== "EEXIST") throw cause;
+    }
+    const [pid, since] = (await readFile(join(lock, "owner"), "utf8").catch(() => ""))
+      .split(" ")
+      .map(Number);
+    const abandoned =
+      pid === undefined || since === undefined
+        ? (await stat(lock).then((s) => Date.now() - s.mtimeMs, () => 0)) > 5_000
+        : !processIsRunning(pid) || Date.now() - since > staleMs;
+    if (abandoned) {
+      await rm(lock, { recursive: true, force: true });
+      continue;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(
+        "Another Builder window is still setting up the Windows sandbox. Wait for its prompt, then try again.",
+      );
+    }
+    await Bun.sleep(pollMs);
+  }
+  try {
+    return await work();
+  } finally {
+    await rm(lock, { recursive: true, force: true });
   }
 }
 
