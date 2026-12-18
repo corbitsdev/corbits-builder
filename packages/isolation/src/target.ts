@@ -762,7 +762,11 @@ export async function createTarget(options: TargetOptions): Promise<Target> {
           variables,
         )
       : {
-          argv: ["/bin/sh", "-c", command],
+          // Windows has no /bin/sh, so Bun's own shell runs the command.
+          argv:
+            process.platform === "win32"
+              ? [process.execPath, "exec", command]
+              : ["/bin/sh", "-c", command],
           cwd: paths.workspace,
           environment: variables,
         };

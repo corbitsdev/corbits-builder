@@ -38,6 +38,13 @@ import {
   type TargetOptions,
 } from "./target.ts";
 
+/** Windows has no `sleep`, and Bun's shell has none either, so there Bun itself waits. */
+function sleepCommand(seconds: number): string {
+  return process.platform === "win32"
+    ? `"${process.execPath}" -e "setTimeout(() => {}, ${String(seconds * 1000)})"`
+    : `sleep ${String(seconds)}`;
+}
+
 const PORTS = { hostPort: 43210, allowLocalPorts: [54321] };
 const describeSandboxed =
   process.platform === "darwin" || Bun.which("bwrap") !== null
@@ -98,7 +105,9 @@ describe("command timeout", () => {
 
   test("stops a command that outlives its timeout", async () => {
     const target = await createTarget(optionsIn(root, { isolation: "none" }));
-    expect(await target.exec("sleep 10", { timeoutMs: 100 })).toMatchObject({
+    expect(
+      await target.exec(sleepCommand(10), { timeoutMs: 100 }),
+    ).toMatchObject({
       timedOut: true,
     });
   });
