@@ -159,6 +159,40 @@ try {
     "bun -e 'process.exit(4)' 2>&1",
     (r) => r.code === 4,
   );
+  // Bun's shell rejects heredocs on Windows; withHereDocuments rewrites them to a pipe.
+  await check(
+    "a heredoc writes its text exactly",
+    "cat > h.txt <<'EOF'\nit's \"quoted\" $HOME `ls` \\n done\nEOF\ncat h.txt",
+    (r) =>
+      r.code === 0 && r.output.includes('it\'s "quoted" $HOME `ls` \\n done'),
+  );
+  await check(
+    "an unquoted heredoc expands $( )",
+    "cat <<EOF\nsub=$(echo sub)\nEOF",
+    (r) => r.code === 0 && r.output.includes("sub=sub"),
+  );
+  const filler = `${"y".repeat(79)}\n`;
+  await check(
+    "a heredoc of 20,000 characters arrives whole",
+    `cat > big.txt <<'EOF'\n${filler.repeat(250)}EOF\nwc -c big.txt`,
+    (r) => r.code === 0 && r.output.includes("20000"),
+  );
+  await check(
+    "a command that is too long says so briefly",
+    `cat > huge.txt <<'EOF'\n${filler.repeat(400)}EOF`,
+    (r) =>
+      r.code !== 0 &&
+      r.output.includes("too long for Windows") &&
+      r.output.length < 600,
+  );
+  await check(
+    "a command over the Windows limit outright says so too",
+    `cat > huge.txt <<'EOF'\n${filler.repeat(500)}EOF`,
+    (r) =>
+      r.code !== 0 &&
+      r.output.includes("too long for Windows") &&
+      r.output.length < 600,
+  );
   // What models write out of habit.
   await check(
     "&& runs the right side after success",

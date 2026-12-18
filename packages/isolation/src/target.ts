@@ -11,6 +11,7 @@ import { homedir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { Subprocess } from "bun";
 import {
+  commandTooLongMessage,
   hostPathVariable,
   UNIX_TOOLS,
   windowsSrtWin,
@@ -402,7 +403,19 @@ export async function execCommand(
   const { timeoutMs = DEFAULT_TIMEOUT_MS, signal, onOutput } = execOptions;
   const extraEnv = Reflect.get<ExecOptions, "env">(execOptions, "env");
   if (signal?.aborted) return { code: 143, output: "", timedOut: false };
-  const child = start(command, extraEnv);
+  let child: ReturnType<typeof start>;
+  try {
+    child = start(command, extraEnv);
+  } catch (error) {
+    // A command line over the Windows limit cannot even be started.
+    if (Reflect.get(Object(error), "code") === "ENAMETOOLONG")
+      return {
+        code: 1,
+        output: commandTooLongMessage(command.length),
+        timedOut: false,
+      };
+    throw error;
+  }
   let output = "";
   let timedOut = false;
   const readers = [child.stdout.getReader(), child.stderr.getReader()];
