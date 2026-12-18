@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Fetch } from "@corbits-experimental/core-adapter-kit";
+import type { Fetch, OnDelta } from "@corbits-experimental/core-adapter-kit";
 import {
   bytesReader,
   createBlobsMemory,
@@ -99,6 +99,7 @@ async function ask(
   events: readonly Event[],
   turns: Turn[] = [userTurn("Hello")],
   runId = "run",
+  onDelta?: OnDelta,
 ) {
   const sent: Sent[] = [];
   const fetch: Fetch = async (_url, init) => {
@@ -108,7 +109,7 @@ async function ask(
     });
     return sse(events);
   };
-  const result = await createModelInference(model, { fetch }).complete(
+  const result = await createModelInference(model, { fetch, onDelta }).complete(
     {
       source: { sourceId: "default", model: model.model },
       turns,
@@ -513,4 +514,61 @@ test("a run keeps its prompt cache key after compaction rewrites its first turn,
   expect(before).toBeString();
   expect(await keyOf("Summary", "run-a")).toBe(before);
   expect(await keyOf("Hello", "run-b")).not.toBe(before);
+});
+
+test("strips streamed OpenAI citation markers across chunks without altering normal text", async () => {
+  const chunks: string[] = [];
+  const entity = '\ue200entity\ue202["company","OpenAI"]\ue201';
+  const events = [
+    said("Hi. "),
+    said("See\ue200cite"),
+    said("\ue202t0\ue201 "),
+    said(`F\ue200filecite\ue202f0\ue201 ${entity} \ue200keep`),
+    said("\ue200navlist\ue202n0"),
+    COMPLETED,
+  ];
+  const { result } = await ask(CHATGPT, events, undefined, undefined, (d) => {
+    if (d.type === "text") chunks.push(d.text);
+  });
+  if (!result.ok) throw new Error(result.error.message);
+  expect(chunks).toEqual(["Hi. ", "See", " ", `F ${entity} `, "\ue200keep"]);
+  expect(textOf(result.output.turn)).toBe(`Hi. See F ${entity} \ue200keep`);
+});
+
+test("adjusts url_citation offsets after stripping OpenAI citation markers", async () => {
+  const raw = "First.\ue200cite\ue202t0\ue201 Second 42.";
+  const at42 = raw.indexOf("42");
+  const { turn } = await reply(CHATGPT, [
+    { type: "response.content_part.added" },
+    said(raw),
+    {
+      type: "response.content_part.done",
+      part: {
+        type: "output_text",
+        text: raw,
+        annotations: [
+          {
+            type: "url_citation",
+            url: "https://a.test",
+            title: "A",
+            start_index: raw.indexOf("\ue200"),
+            end_index: raw.indexOf("\ue201") + 1,
+          },
+          {
+            type: "url_citation",
+            url: "https://b.test",
+            start_index: at42,
+            end_index: at42 + 2,
+          },
+        ],
+      },
+    },
+    COMPLETED,
+  ]);
+  expect(turn.content).toMatchObject([
+    { type: "text", text: "First. Second 42." },
+    { citedText: "A", source: { uri: "https://a.test", title: "A" } },
+    { citedText: "42", textOffset: { start: 14, end: 16 } },
+  ]);
+  expect(turn.content[1]).not.toHaveProperty("textOffset");
 });
