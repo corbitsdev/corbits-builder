@@ -186,7 +186,7 @@ function PickerSections({
 }
 
 /**
- * One tile per choice, as a radio group: arrow keys move the choice, Tab leaves the group.
+ * One tile per choice, as a radio group: arrow keys move through it, Tab leaves the group.
  * Grouped card pickers separate Subscriptions, API Key Providers, and Self-Hosted & Gateways.
  */
 export function ProviderPicker({
@@ -219,7 +219,8 @@ export function ProviderPicker({
     const provider = target === undefined ? undefined : visible[target];
     if (target === undefined || !provider) return;
     event.preventDefault();
-    onChoose(provider.id);
+    // Choosing a card can leave the picker for its key step, so arrows only move focus there.
+    if (layout === "apis") onChoose(provider.id);
     cards.current[target]?.focus();
   };
 

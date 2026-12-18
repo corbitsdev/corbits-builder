@@ -135,6 +135,29 @@ test("ProjectConversation validates Core-backed conversation state and pendingDo
   });
   expect(state).not.toBeInstanceOf(type.errors);
 
+  const errored = ProjectConversation({
+    messages: [],
+    questions: [],
+    pendingDocumentApproval: null,
+    status: "error",
+    activeRun: null,
+    seq: 5,
+    error: "openai 401: Unauthorized",
+    errorCode: "unauthorized",
+  });
+  expect(errored).not.toBeInstanceOf(type.errors);
+  expect(
+    ProjectConversation({
+      messages: [],
+      questions: [],
+      pendingDocumentApproval: null,
+      status: "error",
+      activeRun: null,
+      seq: 5,
+      errorCode: "",
+    }),
+  ).toBeInstanceOf(type.errors);
+
   const answerBody = AnswerQuestionBody({
     questionId: "q-new",
     answer: { output: { path: "inspiration", ideas: "Clean editorial look" } },
@@ -158,8 +181,10 @@ test("a run receives each question's details after its picks, and never a blank 
     deliveredAnswer({
       answers: { a: ["Yes"], b: ["No"], c: ["Maybe"] },
       details: { a: "  only on weekdays  ", b: "   " },
+      attachments: ["a-1234567890ab"],
     }),
   ).toEqual({
     answers: { a: ["Yes", "only on weekdays"], b: ["No"], c: ["Maybe"] },
+    attachments: ["a-1234567890ab"],
   });
 });

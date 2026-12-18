@@ -14,14 +14,11 @@ import { downloadName } from "@corbits-builder/schemas/download-name";
 import { zip } from "@corbits/zip";
 import { type } from "arktype";
 import { and, desc, eq, sql } from "drizzle-orm";
-import {
-  blobs,
-  drizzleDb,
-  folderVersions,
-  getBlobs,
-  readBlob,
-} from "../db/db.ts";
+import { BlobDescriptor, bytes } from "../core/attachment.ts";
+import { builderModule, type Core } from "../core/runtime.ts";
+import { drizzleDb, folderVersions } from "../db/db.ts";
 import { env, readEnv, readPort } from "../db/environment.ts";
+import { readProjectBytes, readRunBytes } from "./project.ts";
 import {
   attachment,
   isDigits,
@@ -31,17 +28,26 @@ import {
 } from "./shared.ts";
 
 /** One version of a filed folder. */
-export type FiledFolder = { id: string; version: number };
+export type FiledFolder = {
+  id: string;
+  version: number;
+};
 
-const ListingSchema = type.Record("string", "string");
+type StoredFile = typeof StoredFile.infer;
+type Listing = Record<string, StoredFile>;
+type FolderFile = { sha256: string; bytes: Uint8Array };
+
+// Core salts each blob, so the content's own hash is kept beside its descriptor to tell an unchanged file.
+const StoredFile = BlobDescriptor.merge({ sha256: "string" });
+const ListingSchema = type.Record("string", StoredFile);
 const FolderVersionRow = type({
   version: "number.integer",
   projectId: "string",
   files: ListingSchema,
 });
-const FilesRow = type({
-  files: ListingSchema,
-});
+const FolderFiledEvent = type({ data: { files: BlobDescriptor.array() } });
+// Keep each folderFiled input well below Core's 256 KiB event envelope ceiling even for large folders.
+const FOLDER_BATCH_SIZE = 256;
 
 // Files is served on an origin of its own: a filed page's scripts must not share the interface's
 // origin. A port alone is a different origin but not a different site, so the server's cookie would
@@ -87,10 +93,6 @@ function isRootShot(path: string) {
   return path.startsWith(".shots/");
 }
 
-function blobKey(sha256: string) {
-  return `file:${sha256}`;
-}
-
 function sha256Of(bytes: Uint8Array) {
   return new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 }
@@ -111,13 +113,13 @@ export function filesAddress(
  * output. A folder exactly like the latest version files no new one.
  */
 export async function fileFolder(
+  core: Core,
   projectId: string,
   folder: string,
   of?: string,
 ): Promise<FiledFolder> {
   const root = await realpath(folder);
-  const listing: Record<string, string> = {};
-  const fileBlobs = new Map<string, Buffer>();
+  const found = new Map<string, FolderFile>();
   for (const entry of await readdir(root, {
     recursive: true,
     withFileTypes: true,
@@ -131,58 +133,100 @@ export async function fileFolder(
     // A link to a folder inside it adds nothing: that folder's files are listed where they are.
     if (entry.isSymbolicLink() && !(await stat(real)).isFile()) continue;
     const bytes = await readFile(real);
-    const sha256 = sha256Of(bytes);
-    const key = blobKey(sha256);
-    if (!fileBlobs.has(key)) {
-      fileBlobs.set(
-        key,
-        Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength),
-      );
-    }
-    listing[relative(root, path).split(sep).join("/")] = sha256;
+    found.set(relative(root, path).split(sep).join("/"), {
+      sha256: sha256Of(bytes),
+      bytes,
+    });
   }
-  if (Object.keys(listing).length === 0)
-    throw new Error(`${folder} has no files to file`);
+  if (found.size === 0) throw new Error(`${folder} has no files to file`);
   const id = of ?? crypto.randomUUID();
-  return drizzleDb.transaction((tx) => {
-    const rawLast = tx
-      .select({
-        version: folderVersions.version,
-        projectId: folderVersions.projectId,
-        files: folderVersions.files,
-      })
-      .from(folderVersions)
-      .where(eq(folderVersions.id, id))
-      .orderBy(desc(folderVersions.version))
-      .limit(1)
-      .get();
-    const last = rawLast ? FolderVersionRow.assert(rawLast) : undefined;
-    if (last && last.projectId !== projectId)
-      throw new Error(`${id} is not an output of ${projectId}`);
-    if (last && sameListing(last.files, listing))
-      return { id, version: last.version };
-    // Insert content-addressed blobs inside the same transaction as folderVersions
-    // so concurrent project deletions cannot delete unreferenced blobs mid-filing.
-    for (const [key, bytes] of fileBlobs) {
-      tx.insert(blobs)
-        .values({ key, bytes })
-        .onConflictDoNothing({ target: blobs.key })
-        .run();
-    }
-    const version = (last?.version ?? 0) + 1;
-    tx.insert(folderVersions)
-      .values({ id, version, projectId, files: listing })
-      .run();
-    return { id, version };
-  });
+  const last = latestVersion(id);
+  if (last && last.projectId !== projectId)
+    throw new Error(`${id} is not an output of ${projectId}`);
+  if (last && sameFiles(last.files, found))
+    return { id, version: last.version };
+  const files = await storeFiles(core, projectId, found, last?.files);
+  // Read again, with no await before the insert: another save may have filed while the bytes stored.
+  const version = (latestVersion(id)?.version ?? 0) + 1;
+  drizzleDb
+    .insert(folderVersions)
+    .values({ id, version, projectId, files })
+    .run();
+  return { id, version };
 }
 
-function sameListing(a: Record<string, string>, b: Record<string, string>) {
-  const keys = Object.keys(a);
+function latestVersion(id: string) {
+  const row = drizzleDb
+    .select({
+      version: folderVersions.version,
+      projectId: folderVersions.projectId,
+      files: folderVersions.files,
+    })
+    .from(folderVersions)
+    .where(eq(folderVersions.id, id))
+    .orderBy(desc(folderVersions.version))
+    .limit(1)
+    .get();
+  return row ? FolderVersionRow.assert(row) : undefined;
+}
+
+function sameFiles(listing: Listing, found: ReadonlyMap<string, FolderFile>) {
+  const entries = Object.entries(listing);
   return (
-    keys.length === Object.keys(b).length &&
-    keys.every((key) => a[key] === b[key])
+    entries.length === found.size &&
+    entries.every(([path, file]) => found.get(path)?.sha256 === file.sha256)
   );
+}
+
+/** Puts each file's bytes in the project's run via Core's `bytes()`, reusing blobs the last version already has. */
+async function storeFiles(
+  core: Core,
+  projectId: string,
+  found: ReadonlyMap<string, FolderFile>,
+  last: Listing = {},
+): Promise<Listing> {
+  const held = new Map<string, BlobDescriptor>();
+  for (const { sha256, blob, mediaType, size } of Object.values(last))
+    held.set(sha256, { blob, mediaType, size });
+  const missing: { sha256: string; bytes: Uint8Array }[] = [];
+  const queued = new Set<string>();
+  for (const { sha256, bytes: content } of found.values()) {
+    if (held.has(sha256) || queued.has(sha256)) continue;
+    queued.add(sha256);
+    missing.push({ sha256, bytes: content });
+  }
+  if (missing.length > 0) {
+    const runId = await core.findProjectRun(projectId);
+    if (!runId) throw new Error(`${projectId} has no run to keep files in`);
+    for (let offset = 0; offset < missing.length; offset += FOLDER_BATCH_SIZE) {
+      const batch = missing.slice(offset, offset + FOLDER_BATCH_SIZE);
+      const committed = await core.commitInput(
+        runId,
+        builderModule.inputs.folderFiled(
+          {
+            files: batch.map(({ bytes: content }) =>
+              bytes(content, "application/octet-stream"),
+            ),
+          },
+          { id: `folder-filed:${crypto.randomUUID().slice(0, 12)}` },
+        ),
+      );
+      const filed = FolderFiledEvent.assert(committed.data);
+      for (const [index, entry] of batch.entries()) {
+        const descriptor = filed.data.files[index];
+        if (!descriptor)
+          throw new Error(`Core returned no descriptor for ${entry.sha256}`);
+        held.set(entry.sha256, descriptor);
+      }
+    }
+  }
+  const listing: Listing = {};
+  for (const [path, { sha256 }] of found) {
+    const descriptor = held.get(sha256);
+    if (!descriptor) throw new Error(`Missing blob descriptor for ${path}`);
+    listing[path] = { sha256, ...descriptor };
+  }
+  return listing;
 }
 
 /** Key identifying a filed folder version in batch lookups. */
@@ -190,31 +234,37 @@ export function folderKey({ id, version }: FiledFolder) {
   return `${id}\0${String(version)}`;
 }
 
-function withoutRootShots(
-  listing: Record<string, string>,
-): Record<string, string> {
-  const kept: Record<string, string> = {};
-  for (const [path, sha256] of Object.entries(listing)) {
-    if (!isRootShot(path)) kept[path] = sha256;
+function withoutRootShots(listing: Listing): Listing {
+  const kept: Listing = {};
+  for (const [path, file] of Object.entries(listing)) {
+    if (!isRootShot(path)) kept[path] = file;
   }
   return kept;
 }
 
-function shotsInListing(listing: Record<string, string>): string[] {
+function shotsInListing(listing: Listing): string[] {
   return Object.keys(listing)
     .filter((path) => SHOT.test(path))
     .sort();
 }
 
+/** One version's files, and the project whose run holds their bytes. */
 async function listingOf({
   id,
   version,
-}: FiledFolder): Promise<Record<string, string> | undefined> {
+}: FiledFolder): Promise<{ projectId: string; listing: Listing } | undefined> {
   const [row] = await drizzleDb
-    .select({ files: folderVersions.files })
+    .select({
+      projectId: folderVersions.projectId,
+      files: folderVersions.files,
+    })
     .from(folderVersions)
     .where(and(eq(folderVersions.id, id), eq(folderVersions.version, version)));
-  return row ? FilesRow.assert(row).files : undefined;
+  if (!row) return undefined;
+  return {
+    projectId: row.projectId,
+    listing: ListingSchema.assert(row.files),
+  };
 }
 
 /** Screenshots filed across design folder versions, keyed by `folderKey`, in one query. */
@@ -237,52 +287,68 @@ export async function shotsByFolder(
       from json_each(${pairs})
     )`);
   for (const row of rows) {
-    const shots = shotsInListing(FilesRow.assert(row).files);
+    const shots = shotsInListing(ListingSchema.assert(row.files));
     if (shots.length > 0) map.set(folderKey(row), shots);
   }
   return map;
 }
 
-async function bytesOf(sha256: string): Promise<Uint8Array<ArrayBuffer>> {
-  const bytes = await readBlob(blobKey(sha256));
-  if (!bytes) throw new Error(`file ${sha256} is missing`);
-  return bytes;
+async function bytesOf(
+  core: Core,
+  projectId: string,
+  file: StoredFile,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const raw = await readProjectBytes(core, projectId, file);
+  if (!raw) throw new Error(`file ${file.blob} is missing`);
+  return new Uint8Array(raw);
 }
 
 async function readListingFiles(
-  listing: Record<string, string>,
+  core: Core,
+  projectId: string,
+  listing: Listing,
 ): Promise<Record<string, Uint8Array<ArrayBuffer>>> {
   const entries = Object.entries(listing);
-  const loaded = await getBlobs(entries.map(([, sha256]) => blobKey(sha256)));
+  if (entries.length === 0) return {};
+  const runId = await core.findProjectRun(projectId);
+  if (!runId) {
+    const first = entries[0]?.[1];
+    throw new Error(`file ${first?.blob ?? "unknown"} is missing`);
+  }
   const files: Record<string, Uint8Array<ArrayBuffer>> = {};
-  for (const [path, sha256] of entries) {
-    const bytes = loaded.get(blobKey(sha256));
-    if (!bytes) throw new Error(`file ${sha256} is missing`);
-    files[path] = bytes;
+  for (const [path, file] of entries) {
+    const raw = await readRunBytes(core, runId, file);
+    if (!raw) throw new Error(`file ${file.blob} is missing`);
+    files[path] = new Uint8Array(raw);
   }
   return files;
 }
 
 /** Every file of one version, by its path in the folder. */
 export async function readFiled(
+  core: Core,
   filed: FiledFolder,
   options?: { excludeShots?: boolean },
 ): Promise<Record<string, Uint8Array<ArrayBuffer>>> {
-  const listing = await listingOf(filed);
-  if (!listing)
+  const held = await listingOf(filed);
+  if (!held)
     throw new Error(`${filed.id} has no version ${String(filed.version)}`);
   return readListingFiles(
-    options?.excludeShots ? withoutRootShots(listing) : listing,
+    core,
+    held.projectId,
+    options?.excludeShots ? withoutRootShots(held.listing) : held.listing,
   );
 }
 
 /** Writes one version's files under `target`, as an agent's workspace starts from it. */
 export async function unpackFolder(
+  core: Core,
   filed: FiledFolder,
   target: string,
   options?: { excludeShots?: boolean },
 ) {
-  for (const [path, bytes] of Object.entries(await readFiled(filed, options))) {
+  const files = await readFiled(core, filed, options);
+  for (const [path, bytes] of Object.entries(files)) {
     await safeWriteInside(target, path, bytes);
   }
 }
@@ -292,6 +358,7 @@ export async function unpackFolder(
  * an edit was refused: a path outside the folder, or the plugin's own error.
  */
 export async function editFolder(
+  core: Core,
   projectId: string,
   saved: FiledFolder,
   edit: Readonly<Record<string, (text: string | undefined) => string>>,
@@ -299,7 +366,7 @@ export async function editFolder(
   const scratch = await mkdtemp(join(tmpdir(), "builder-edit-"));
   try {
     // Drop stale .shots/ from earlier versions so edits never preserve outdated screenshots.
-    await unpackFolder(saved, scratch, { excludeShots: true });
+    await unpackFolder(core, saved, scratch, { excludeShots: true });
     for (const [path, change] of Object.entries(edit)) {
       if (
         path.includes("\0") ||
@@ -317,7 +384,7 @@ export async function editFolder(
       }
       await safeWriteInside(scratch, path, after);
     }
-    return await fileFolder(projectId, scratch, saved.id);
+    return await fileFolder(core, projectId, scratch, saved.id);
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
@@ -332,11 +399,11 @@ function filesError(cause: Error): Response {
 }
 
 /** Serves every filed version on the Files origin. */
-export async function serveFiles(port = PORT) {
+export async function serveFiles(core: Core, port = PORT) {
   return serveLoopback({
     port,
     hostname: env.HOST,
-    fetch: serve,
+    fetch: (request) => serve(core, request),
     error: filesError,
   });
 }
@@ -349,7 +416,7 @@ function decodeSegment(raw: string): string | undefined {
   }
 }
 
-async function serve(request: Request): Promise<Response> {
+async function serve(core: Core, request: Request): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD")
     return new Response("Files are read only.", {
       status: 405,
@@ -366,6 +433,7 @@ async function serve(request: Request): Promise<Response> {
     const id = decodeSegment(rawId);
     if (id === undefined) return badRequest();
     return zipOf(
+      core,
       { id, version: Number(versionText) },
       url.searchParams.get("name"),
     );
@@ -376,14 +444,15 @@ async function serve(request: Request): Promise<Response> {
   const filed = { id, version: Number(rawVersion) };
   // Without the slash, the page's relative links would resolve one folder up.
   if (segments.length === 2) return moved(`${url.pathname}/`);
-  const listing = await listingOf(filed);
-  if (!listing) return notFound();
+  const held = await listingOf(filed);
+  if (!held) return notFound();
+  const { projectId, listing } = held;
   const path = decodeSegment(segments.slice(2).join("/"));
   if (path === undefined) return badRequest();
   const wanted = path === "" || path.endsWith("/") ? `${path}index.html` : path;
-  const sha256 = listing[wanted];
-  if (sha256 !== undefined)
-    return new Response(await bytesOf(sha256), {
+  const file = listing[wanted];
+  if (file !== undefined)
+    return new Response(await bytesOf(core, projectId, file), {
       headers: { ...FILED, "content-type": contentType(wanted) },
     });
   if (listing[`${path}/index.html`] !== undefined)
@@ -412,7 +481,7 @@ function contentType(path: string) {
 }
 
 // A folder with no index.html opens on its files: pictures inline, everything else as a link.
-function listPage(listing: Record<string, string>) {
+function listPage(listing: Listing) {
   const items = Object.keys(listing)
     .sort()
     .map((path) => {
@@ -433,10 +502,14 @@ function listPage(listing: Record<string, string>) {
   );
 }
 
-async function zipOf(filed: FiledFolder, name: string | null) {
-  const listing = await listingOf(filed);
-  if (!listing) return notFound();
-  const files = await readListingFiles(withoutRootShots(listing));
+async function zipOf(core: Core, filed: FiledFolder, name: string | null) {
+  const held = await listingOf(filed);
+  if (!held) return notFound();
+  const files = await readListingFiles(
+    core,
+    held.projectId,
+    withoutRootShots(held.listing),
+  );
   const archive = await zip(
     Object.entries(files).map(([path, data]) => ({ path, data })),
   );

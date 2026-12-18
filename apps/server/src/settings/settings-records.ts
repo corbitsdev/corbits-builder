@@ -12,6 +12,7 @@ import {
   ownValue,
   PluginSettingsValue,
 } from "@corbits-builder/schemas/plugin-settings";
+import { QuestionsPreference } from "@corbits-builder/schemas/settings";
 import { type } from "arktype";
 import { json, readJsonBody, refuse } from "../auth/router.ts";
 import type { CatalogRow, Vault } from "../credentials/vault.ts";
@@ -58,6 +59,7 @@ export const BuilderPreferences = type({
   "personality?": "'warm' | 'direct' | 'playful' | 'formal'",
   "verbosity?": "'terse' | 'balanced' | 'detailed'",
   "technicalSpeak?": "'plain' | 'mixed' | 'technical'",
+  "questions?": QuestionsPreference,
   "askBeforeDesign?": "boolean",
   "askBeforeBuild?": "boolean",
 });
@@ -184,7 +186,8 @@ export function liveCatalogRows(vault: Vault, tenantId: string): CatalogRow[] {
       row.tenantId === tenantId &&
       !row.disabled &&
       (row.credentialId === null ||
-        !vault.isUserSecretCredential(tenantId, row.credentialId)),
+        (vault.isActive(tenantId, row.credentialId) &&
+          !vault.isUserSecretCredential(tenantId, row.credentialId))),
   );
 }
 

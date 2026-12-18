@@ -7,7 +7,7 @@ export const buildWebAppPlan = definePlan({
   when: "The person wants a new site or web app opened in a browser, from a brief idea or a detailed spec.",
   guidance: `# Build a web app from an idea
 
-The person ends with a working web app and a user manual. The brief, requirements, design and build plan come first so they can steer; the coder builds from those filed documents, so each is saved even when approvals are left to Builder. Save requirements.outline alongside product requirements so guided-design can run decide-layout (otherwise skip decide-layout). The manual shows a first-time user each task in plain words. Have the coder write docs/USER-MANUAL.md and screenshots in docs/manual/ with builder execute coder change, where the Manual tab reads them; then save the updated app with builder files save app and save that single Markdown file with builder files save app/docs/USER-MANUAL.md --kind user_manual, never a folder.`,
+The person ends with a working web app and a user manual. The brief, requirements, design and build plan come first so they can steer; the coder builds from those filed documents, so each is saved even when approvals are left to Builder. Save requirements.outline alongside product requirements so guided-design can run decide-layout (otherwise skip decide-layout). Once the build plan is approved, start coder build. If stakeholder approval is still open, Builder shows the sign-off screen first and holds the build. When the person picks reviewers, have the presenter file an approval package for each reviewer, then start coder build again so the sign-off screen returns. When a reviewer gives feedback, revise what their notes ask for, have the presenter file a new package, and start coder build again. When they skip or sign off, Builder resumes the held build automatically. The manual shows a first-time user each task in plain words. Have the coder write docs/USER-MANUAL.md and screenshots in docs/manual/ with builder execute coder change, where the Manual tab reads them; then save the updated app with builder files save app and save that single Markdown file with builder files save app/docs/USER-MANUAL.md --kind user_manual, never a folder.`,
   steps: [
     { title: "Write the brief", kind: "problem_brief", optional: true },
     { title: "Write the requirements", kind: "product_requirements" },
@@ -16,7 +16,11 @@ The person ends with a working web app and a user manual. The brief, requirement
       action: "design-application",
       title: "Choose the look",
       requires: ["filed:product_requirements"],
-      approval: { of: ["product_requirements"], when: "optional" },
+      approval: {
+        of: ["product_requirements"],
+        when: "optional",
+        before: "design",
+      },
     },
     {
       plugin: "designer",
@@ -25,7 +29,11 @@ The person ends with a working web app and a user manual. The brief, requirement
       optional: true,
       requires: ["filed:product_requirements"],
       after: { plugin: "designer", action: "design-application" },
-      approval: { of: ["product_requirements"], when: "optional" },
+      approval: {
+        of: ["product_requirements"],
+        when: "optional",
+        before: "design",
+      },
     },
     {
       plugin: "designer",
@@ -33,7 +41,11 @@ The person ends with a working web app and a user manual. The brief, requirement
       title: "Craft your design",
       requires: ["filed:product_requirements"],
       after: { plugin: "designer", action: "decide-layout" },
-      approval: { of: ["product_requirements"], when: "optional" },
+      approval: {
+        of: ["product_requirements"],
+        when: "optional",
+        before: "design",
+      },
     },
     {
       plugin: "designer",
@@ -45,7 +57,11 @@ The person ends with a working web app and a user manual. The brief, requirement
       title: "Write the build plan",
       kind: "build_plan",
       requires: ["filed:design_option"],
-      approval: { of: ["product_requirements", "design"], when: "optional" },
+      approval: {
+        of: ["product_requirements", "design"],
+        when: "optional",
+        before: "build",
+      },
     },
     {
       plugin: "stakeholder-approvals",
@@ -53,7 +69,7 @@ The person ends with a working web app and a user manual. The brief, requirement
       title: "Get stakeholder approval",
       optional: true,
       requires: ["filed:build_plan"],
-      approval: { of: ["build_plan"], when: "optional" },
+      approval: { of: ["build_plan"], when: "optional", before: "build" },
     },
     {
       plugin: "coder",
@@ -61,7 +77,11 @@ The person ends with a working web app and a user manual. The brief, requirement
       title: "Build the app",
       requires: [],
       after: { plugin: "stakeholder-approvals", action: "sign-off" },
-      approval: { of: ["build_plan", "design"], when: "optional" },
+      approval: {
+        of: ["build_plan", "design"],
+        when: "optional",
+        before: "build",
+      },
     },
     {
       title: "Write the user manual",

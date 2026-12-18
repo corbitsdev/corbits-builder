@@ -5,10 +5,14 @@
   "description": "Publishes the project's app on Cloudflare Workers at its own https address, in the person's Cloudflare account or a temporary one.",
   "license": "SEE LICENSE IN ../../LICENSE.md",
   "type": "module",
+  "scripts": {
+    "bundle": "bun build src/publish-cli.ts --target=bun --outfile skills/cloudflare/publish.js"
+  },
   "dependencies": {
     "@corbits-builder/plugin": "workspace:*",
     "@corbits-builder/plugin-ui": "workspace:*",
     "@corbits-builder/publish-contract": "workspace:*",
+    "@corbits-builder/schemas": "workspace:*",
     "@corbits/react-ui": "0.5.1",
     "arktype": "catalog:",
     "react": "19.3.0"

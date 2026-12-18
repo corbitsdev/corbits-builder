@@ -26,16 +26,22 @@ import {
   inShort,
   stripFrontmatter,
 } from "@corbits-builder/schemas/in-short";
-import type { PlanViewStep } from "@corbits-builder/schemas/plan";
+import type {
+  ApprovalGates,
+  PlanViewStep,
+} from "@corbits-builder/schemas/plan";
 import type { ProjectStage } from "@corbits-builder/schemas/project";
 import { type } from "arktype";
 import { json, readJsonBody, refuse, type Router } from "../auth/router.ts";
+import type { Core } from "../core/runtime.ts";
 import type { ProjectRecord } from "../db/store.ts";
+import { approvalWaits } from "../plugins/facts.ts";
 import {
+  artifactReader,
   FILE_KIND,
   findArtifact,
-  readArtifactContent,
   wakingUnhandled,
+  type ArtifactReader,
   type AttachedFile,
   type ProjectData,
   type ProjectEvent,
@@ -50,7 +56,6 @@ import {
   safeRemoveInside,
   safeWriteInside,
 } from "./shared.ts";
-import { materialContent } from "./transfer.ts";
 import { WORDING } from "./wording.ts";
 
 export type Log = readonly Stamped<ProjectEvent>[];
@@ -65,11 +70,14 @@ export type ConversationSnapshot = {
   log: Log;
   data: ProjectData;
   planSteps: readonly PlanViewStep[];
-  asksApprovals: boolean;
+  approvalGates: ApprovalGates;
   runningRuns: readonly RunRecord[];
+  handoffWorking?: boolean;
 };
 
 export type RouteContext = {
+  core: () => Core;
+  projectRoot: (projectId: string) => string;
   guarded: (handler: RouteHandler) => RouteHandler;
   withRecord: (
     handler: (
@@ -98,7 +106,7 @@ export type RouteContext = {
 
 type SendSse = (event: string, data: unknown, id?: string) => void;
 
-const POST_DOCUMENT_KINDS = new Set(["app", "design", "design_option"]);
+const DESIGN_KINDS = new Set(["design", "design_option"]);
 const GRANT_URL =
   /(https?:\/\/(?:127\.0\.0\.1|localhost):\d+\/)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 // Any file is taken: agents read it with their shell. One upload is one request, and Bun refuses a
@@ -140,6 +148,7 @@ export function redactGrantUrls(text: string): string {
 
 /** A file of the project's app as it stands in the app folder, else as the app was last saved. */
 export async function appFile(
+  read: ArtifactReader,
   root: string,
   data: ProjectData,
   path: string,
@@ -147,11 +156,11 @@ export async function appFile(
   const live = await safeReadInside(join(root, "app"), path);
   if (live !== undefined) return live;
   const app = findArtifact(data, "app");
-  const read = app && (await readArtifactContent(app));
-  if (!read) return undefined;
+  const saved = app && (await read(app));
+  if (!saved) return undefined;
   let parsed: unknown;
   try {
-    parsed = JSON.parse(read.content);
+    parsed = JSON.parse(saved.content);
   } catch {
     return undefined;
   }
@@ -163,6 +172,7 @@ export async function appFile(
 
 /** The manual's pictures under docs/manual/, keyed as the manual names them, as data URLs. */
 export async function manualPictures(
+  read: ArtifactReader,
   root: string,
   data: ProjectData,
   markdown: string,
@@ -171,12 +181,14 @@ export async function manualPictures(
   const manualRoot = join(root, "app", "docs", "manual");
   for (const [, link, img] of markdown.matchAll(PICTURE_REF)) {
     let ref: string;
+    let mimeType: string;
     try {
       ref = decodeURIComponent(link ?? img ?? "");
+      // Bun.file throws ENAMETOOLONG on refs past PATH_MAX, such as inline data URIs.
+      mimeType = Bun.file(ref).type;
     } catch {
       continue;
     }
-    const mimeType = Bun.file(ref).type;
     if (
       !ref.startsWith("manual/") ||
       ref.includes("\0") ||
@@ -189,7 +201,7 @@ export async function manualPictures(
       manualRoot,
       ref.slice("manual/".length),
     );
-    const bytes = liveBytes ?? (await appFile(root, data, `docs/${ref}`));
+    const bytes = liveBytes ?? (await appFile(read, root, data, `docs/${ref}`));
     if (bytes)
       pictures[ref] =
         `data:${mimeType};base64,${Buffer.from(bytes).toString("base64")}`;
@@ -199,10 +211,7 @@ export async function manualPictures(
 
 // Agents are Builder's own work, so the person sees one Builder at work while any of them runs.
 export function atWork(session: Session): boolean {
-  return (
-    wakingUnhandled(session.project.history()).length > 0 ||
-    session.working().length > 0
-  );
+  return session.project.working() || session.working().length > 0;
 }
 
 function isWakingInput(event: Log[number]) {
@@ -214,7 +223,7 @@ function isWakingInput(event: Log[number]) {
 
 function gatedDocumentKinds(
   steps: readonly PlanViewStep[],
-  asksApprovals: boolean,
+  approvalGates: ApprovalGates,
 ): Set<string> {
   const kinds = new Set<string>();
   for (const step of actionSteps(steps)) {
@@ -224,10 +233,7 @@ function gatedDocumentKinds(
       step.approval === undefined
     )
       continue;
-    const waits =
-      step.approval.when === "required" ||
-      (step.approval.when === "optional" && asksApprovals);
-    if (!waits) continue;
+    if (!approvalWaits(step.approval, approvalGates)) continue;
     for (const kind of step.approval.of) kinds.add(kind);
   }
   return kinds;
@@ -285,15 +291,16 @@ export function approvalDocumentSummary(content: string): string | undefined {
 }
 
 async function pendingApprovalSummary(
+  read: ArtifactReader,
   data: ProjectData,
   pending: PendingDocumentApproval,
 ): Promise<string | undefined> {
   const artifact = findArtifact(data, pending.artifactId);
   if (!artifact) return undefined;
   try {
-    const read = await readArtifactContent(artifact, pending.version);
-    if (!read) return undefined;
-    return approvalDocumentSummary(read.content);
+    const saved = await read(artifact, pending.version);
+    if (!saved) return undefined;
+    return approvalDocumentSummary(saved.content);
   } catch {
     return undefined;
   }
@@ -303,25 +310,31 @@ async function pendingApprovalSummary(
 export function pendingDocumentApproval(
   data: ProjectData,
   steps: readonly PlanViewStep[],
-  asksApprovals: boolean,
+  approvalGates: ApprovalGates,
 ): PendingDocumentApproval | null {
-  const gated = gatedDocumentKinds(steps, asksApprovals);
-  const progressedPastDocs =
-    data.artifacts.some(({ kind }) => POST_DOCUMENT_KINDS.has(kind)) ||
-    data.runs.some(
-      ({ kind }) => kind !== undefined && POST_DOCUMENT_KINDS.has(kind),
-    );
-  let latestApprovedAt = "";
+  const gated = gatedDocumentKinds(steps, approvalGates);
+  // Once an app exists every ungated document is past history, the user manual written after it
+  // included. Before that, one first written before the latest approval or design is one the project
+  // has moved past; one first written after them is new work the person still approves.
+  const buildStarted =
+    data.artifacts.some(({ kind }) => kind === "app") ||
+    data.runs.some(({ kind }) => kind === "app");
+  let movedOnAt = "";
   for (const artifact of data.artifacts) {
+    const at = DESIGN_KINDS.has(artifact.kind)
+      ? artifact.versions.at(-1)?.filedAt
+      : isDocumentKind(artifact.kind) && artifact.kind !== FILE_KIND
+        ? artifact.approvedAt
+        : undefined;
+    if (at !== undefined && at > movedOnAt) movedOnAt = at;
+  }
+  for (const run of data.runs) {
     if (
-      !isDocumentKind(artifact.kind) ||
-      artifact.kind === FILE_KIND ||
-      artifact.approvedAt === undefined
+      run.kind !== undefined &&
+      DESIGN_KINDS.has(run.kind) &&
+      run.startedAt > movedOnAt
     )
-      continue;
-    if (artifact.approvedAt > latestApprovedAt) {
-      latestApprovedAt = artifact.approvedAt;
-    }
+      movedOnAt = run.startedAt;
   }
   let latestPending:
     | { filedAt: string; item: PendingDocumentApproval }
@@ -332,12 +345,7 @@ export function pendingDocumentApproval(
     if (!latest || artifact.approvedVersion !== undefined) continue;
     const isGated = gated.has(artifact.kind);
     const firstFiledAt = artifact.versions[0]?.filedAt ?? latest.filedAt;
-    if (
-      !isGated &&
-      (progressedPastDocs ||
-        (latestApprovedAt !== "" && firstFiledAt < latestApprovedAt))
-    )
-      continue;
+    if (!isGated && (buildStarted || firstFiledAt < movedOnAt)) continue;
     const takesPrecedence =
       latestPending === undefined ||
       (isGated && !latestPending.item.gated) ||
@@ -405,15 +413,21 @@ function deriveStatus(
   log: Log,
   hasOpenQuestion: boolean,
   runningRuns: readonly RunRecord[],
-): { status: ConversationStatus; activeRun: ActiveRun | null; error?: string } {
+  handoffWorking = false,
+): {
+  status: ConversationStatus;
+  activeRun: ActiveRun | null;
+  error?: string;
+  errorCode?: string;
+} {
   const waking = wakingUnhandled(log);
-  if (active && waking.length > 0 && waking[0] !== undefined) {
+  if (active && (waking[0] !== undefined || handoffWorking)) {
     return {
       status: "working",
       activeRun: {
         runId: "coordinator",
         role: "coordinator",
-        startedAt: waking[0].at,
+        startedAt: waking[0]?.at ?? log.at(-1)?.at ?? new Date().toISOString(),
       },
     };
   }
@@ -436,10 +450,12 @@ function deriveStatus(
   );
   if (lastError) {
     const error = redactGrantUrls(lastError.text).trim();
+    const errorCode = lastError.code?.trim() ?? "";
     return {
       status: "error",
       activeRun: null,
       ...(error !== "" ? { error } : {}),
+      ...(errorCode !== "" ? { errorCode } : {}),
     };
   }
   return { status: "idle", activeRun: null };
@@ -449,7 +465,15 @@ function deriveStatus(
 export function projectConversation(
   snapshot: ConversationSnapshot,
 ): ProjectConversation {
-  const { record, log, data, planSteps, asksApprovals, runningRuns } = snapshot;
+  const {
+    record,
+    log,
+    data,
+    planSteps,
+    approvalGates,
+    runningRuns,
+    handoffWorking,
+  } = snapshot;
   const active = record.status === "active";
   const messages = log
     .flatMap<ProjectConversation["messages"][number]>((event) => {
@@ -466,19 +490,28 @@ export function projectConversation(
     .slice(-maxConversationTurns);
   const questions = projectQuestions(log, active);
   const hasOpenQuestion = questions.some((q) => q.status === "open");
-  const current = deriveStatus(active, log, hasOpenQuestion, runningRuns);
+  const current = deriveStatus(
+    active,
+    log,
+    hasOpenQuestion,
+    runningRuns,
+    handoffWorking === true,
+  );
   return {
     messages,
     questions,
     pendingDocumentApproval: pendingDocumentApproval(
       data,
       planSteps,
-      asksApprovals,
+      approvalGates,
     ),
     status: current.status,
     activeRun: current.activeRun,
     seq: log.at(-1)?.seq ?? 0,
     ...(current.error !== undefined ? { error: current.error } : {}),
+    ...(current.errorCode !== undefined
+      ? { errorCode: current.errorCode }
+      : {}),
   };
 }
 
@@ -591,6 +624,7 @@ function streamStatusPayload(session: Session) {
     log,
     session.project.openQuestions().length > 0,
     runningRuns,
+    session.project.working(),
   );
   return {
     status: current.status,
@@ -682,6 +716,7 @@ export function mountConversationRoutes(
       const conversation = projectConversation(snapshot);
       if (conversation.pendingDocumentApproval !== null) {
         const summary = await pendingApprovalSummary(
+          artifactReader(ctx.core(), snapshot.record.projectId),
           snapshot.data,
           conversation.pendingDocumentApproval,
         );
@@ -792,6 +827,11 @@ export function mountConversationRoutes(
                 seq: session.project.history().at(-1)?.seq ?? 0,
               });
               break;
+            case "plan.changed":
+              send("plan.changed", {
+                seq: session.project.history().at(-1)?.seq ?? 0,
+              });
+              break;
             case "message.delta":
               send("message.delta", heard.run.delta);
               break;
@@ -827,9 +867,6 @@ export function mountMaterialAndAnswerRoutes(
         const form = await request.formData();
         const rawMessage = form.get("message");
         const message = typeof rawMessage === "string" ? rawMessage.trim() : "";
-        const rawSettleId = form.get("settleQuestionId");
-        const settleQuestionId =
-          typeof rawSettleId === "string" ? rawSettleId.trim() : "";
         const files = form
           .getAll("file")
           .filter(
@@ -857,42 +894,29 @@ export function mountMaterialAndAnswerRoutes(
         for (const file of files) {
           const bytes = new Uint8Array(await file.arrayBuffer());
           const kept = await session.project.attach(
-            {
-              title: materialName(file.name),
-              bytes,
-              content: materialContent(bytes, file.type),
-            },
+            { title: materialName(file.name), bytes },
             (title) => safeWriteInside(inputs, title, bytes),
           );
           attached.set(kept.artifactId, kept);
         }
-        const names = [...attached.values()].map(
-          ({ title }) => `inputs/${title}`,
-        );
-        const settled =
-          settleQuestionId !== ""
-            ? await session.settlePickerForMaterials(settleQuestionId, {
-                names,
-                message,
-              })
-            : false;
-        if (settled) {
-          await session.note(
-            [WORDING.materialNote(names), message].filter(Boolean).join("\n\n"),
-          );
-        } else {
+        const materials = [...attached.values()];
+        // "false" only uploads: the answer that names the files tells the coordinator of them.
+        if (form.get("deliver") !== "false") {
           await session.tell(
-            [WORDING.materialNote(names), message]
+            [
+              WORDING.materialNote(
+                materials.map(({ title }) => `inputs/${title}`),
+              ),
+              message,
+            ]
               .filter((line) => line !== "")
               .join("\n"),
+            session.project.attachments(
+              materials.map(({ artifactId }) => artifactId),
+            ),
           );
         }
-        return json({
-          materials: [...attached.values()].map(
-            ({ title: _title, ...receipt }) => receipt,
-          ),
-          ...(settled ? { settledQuestionId: settleQuestionId } : {}),
-        });
+        return json({ materials });
       }),
     ),
   );
@@ -928,7 +952,13 @@ export function mountMaterialAndAnswerRoutes(
         const body = AnswerQuestionBody(await readJsonBody(request));
         if (body instanceof type.errors)
           return refuse(400, "invalid_answer", body.summary);
-        await session.answer(body.questionId, body.answer);
+        const answered = await session.answer(body.questionId, body.answer);
+        if (!answered)
+          return refuse(
+            409,
+            "session_stopping",
+            "Stopped before the answer was saved.",
+          );
         return json({ questionId: body.questionId });
       }),
     ),

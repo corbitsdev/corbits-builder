@@ -6,7 +6,6 @@ import {
   ScreenSettled,
 } from "@corbits-builder/plugin-ui/screen-card";
 import { Button } from "@corbits/react-ui";
-import { shared } from "../text.ts";
 import choose, { text } from "./definition.ts";
 import type { Input, Output } from "./schema.ts";
 import styles from "./view.module.css";
@@ -47,7 +46,7 @@ export function ChoosePlan(props: Props) {
     <ScreenCard
       title={text.title}
       actions={
-        <ScreenActions note={shared.orWrite}>
+        <ScreenActions>
           <Button
             type="button"
             size="sm"

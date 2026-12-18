@@ -25,14 +25,18 @@ import {
   pageComments,
   type ProjectComments,
 } from "../documents/document-page.model.ts";
-import { LIVE_TAB, MANUAL_TAB } from "../tab-follow.ts";
+import { LIVE_TAB, MANUAL_TAB, USER_MANUAL_TAB } from "../tab-follow.ts";
 import { documentLabel, type PaneDocument } from "./pane-documents.ts";
 import type { PluginTab } from "../screens/plugin-screens.tsx";
-import { splitLeadingHeading } from "../documents/reading-selection.ts";
 import {
-  WrittenDocumentView,
-  type WrittenDocumentViewProps,
-} from "../documents/written-document.view.tsx";
+  documentFile,
+  fileStem,
+  manualArchiveFile,
+  markdownFile,
+  useFileGroup,
+} from "../documents/pane-file.ts";
+import { splitLeadingHeading } from "../documents/reading-selection.ts";
+import { WrittenDocumentView } from "../documents/written-document.view.tsx";
 import {
   availableTab,
   defaultTab,
@@ -96,26 +100,41 @@ const manualIds = panelTabIds(TAB_PREFIX, MANUAL_TAB);
 const liveIds = panelTabIds(TAB_PREFIX, LIVE_TAB);
 const FILL_PANE = styles.fill;
 
-function manualPage(
-  manual: UserManual,
-  comments: ProjectComments | undefined,
-): WrittenDocumentViewProps {
+function ManualTabPane({
+  projectTitle,
+  manual,
+  comments,
+}: {
+  projectTitle: string;
+  manual: UserManual;
+  comments: ProjectComments | undefined;
+}) {
   const title = wording.documentTab.user_manual;
-  return {
-    title,
-    files: [],
-    comments:
-      comments &&
-      pageComments(
-        { ...comments, document: MANUAL_TAB },
-        { title, version: 1 },
-      ),
-    body: {
-      kind: "text",
-      source: splitLeadingHeading(manual.markdown).body,
-      images: new Map(Object.entries(manual.pictures)),
-    },
-  };
+  const stem = fileStem(projectTitle, title);
+  const files = useFileGroup(
+    manualArchiveFile(stem, manual.markdown, manual.pictures, {
+      name: title,
+    }) ?? documentFile(markdownFile(stem, manual.markdown), { name: title }),
+    true,
+  );
+  return (
+    <WrittenDocumentView
+      title={title}
+      files={files}
+      comments={
+        comments &&
+        pageComments(
+          { ...comments, document: MANUAL_TAB },
+          { title, version: 1 },
+        )
+      }
+      body={{
+        kind: "text",
+        source: splitLeadingHeading(manual.markdown).body,
+        images: new Map(Object.entries(manual.pictures)),
+      }}
+    />
+  );
 }
 
 function isDockPendingApproval(
@@ -251,9 +270,14 @@ function ArtifactPaneBody({
           {liveApp}
         </PanelPane>
       ) : null}
-      {manual !== null ? (
+      {manual !== null &&
+      !documents.some((item) => item.id === USER_MANUAL_TAB) ? (
         <PanelPane value={MANUAL_TAB} className={FILL_PANE} id={manualIds.pane}>
-          <WrittenDocumentView {...manualPage(manual, comments)} />
+          <ManualTabPane
+            projectTitle={projectTitle}
+            manual={manual}
+            comments={comments}
+          />
         </PanelPane>
       ) : null}
       {plugins.map((tab) => (

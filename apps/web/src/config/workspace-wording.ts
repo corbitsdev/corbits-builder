@@ -161,6 +161,8 @@ export const workspaceWording = {
     notSent:
       "Those files could not be attached. Check the supported file types and size limit, try again, or report this issue.",
     open: (name: string) => `Download ${name}`,
+    // What an answer says when files are sent with no words.
+    alone: "See the attached files.",
     fault: ATTACH_FAULTS,
   },
   projectImported: "Project imported",
@@ -263,16 +265,18 @@ export const workspaceWording = {
     directorNotReady: "Builder is not ready yet.",
   },
   dictation: {
+    downloading: "Downloading voice model for offline dictation…",
     refused: {
       "not-allowed":
-        "Dictation was not allowed. Allow the microphone and speech recognition, then try again.",
-      "service-not-allowed":
-        "Speech recognition is not available on this system.",
+        "Microphone access was blocked. Allow the microphone and try again.",
       "audio-capture": "No microphone was found.",
-      network: "Speech recognition could not reach its service.",
-    } as Record<string, string | undefined>,
-    failed: (error: string, message: string | undefined) =>
-      `Dictation stopped unexpectedly (${error}${message ? `: ${message}` : ""}). Try again.`,
+      unavailable:
+        "Voice dictation could not load its local model. Check your connection and try again.",
+    },
+    failed: (message: string | undefined) =>
+      message
+        ? `Dictation stopped unexpectedly: ${message}`
+        : "Dictation stopped unexpectedly. Try again.",
   },
   questions: {
     title: "A question for you",

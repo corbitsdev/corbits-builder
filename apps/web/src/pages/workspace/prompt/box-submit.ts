@@ -1,12 +1,12 @@
 export type SendTo = {
-  /** Files are attached. They go out with a message, so nothing before it takes the words. */
+  /** Files are attached. They go with what a screen sends or with a message, never with comments. */
   files: boolean;
   /** Sends the comment drafts, with any words typed; null while none can go now. */
   comments: ((words?: string) => void) | null;
   /**
    * A screen in the box, which sends the words with what is picked in it; whether it took them.
-   * It takes Send with nothing typed only when it sends something alone: a label of its own for
-   * Send, or a pick shown as a chip.
+   * It takes Send with nothing typed or attached only when it sends something alone: a label of its
+   * own for Send, or a pick shown as a chip.
    */
   screen: { take: (words: string) => boolean; alone: boolean } | undefined;
   /** Sends the words and files to the coordinator. */
@@ -48,24 +48,32 @@ export function submitScreen(
   text: string,
   to: Pick<SendTo, "files" | "screen">,
 ): boolean {
-  if (to.files || to.screen === undefined) return false;
+  if (to.screen === undefined) return false;
   const words = text.trim();
-  if (words === "" && !to.screen.alone) return false;
+  if (words === "" && !to.files && !to.screen.alone) return false;
   return to.screen.take(words);
+}
+
+/** Whether the box sends attached files straight to chat instead of replying to a question card. */
+export function filesGoToChat(
+  files: boolean,
+  text: string,
+  replyableQuestion: boolean,
+): boolean {
+  return files && !(replyableQuestion && text.trim() !== "");
 }
 
 export function submit(text: string, to: SendTo): Sent {
   const words = text.trim();
-  if (!to.files) {
-    if (to.comments !== null && words === "") {
-      to.comments();
-      return "comments";
-    }
-    if (submitScreen(text, to)) return "screen";
-    if (to.comments !== null) {
-      to.comments(words);
-      return "comments";
-    }
+  const comments = to.files ? null : to.comments;
+  if (comments !== null && words === "") {
+    comments();
+    return "comments";
+  }
+  if (submitScreen(text, to)) return "screen";
+  if (comments !== null) {
+    comments(words);
+    return "comments";
   }
   to.message();
   return "message";

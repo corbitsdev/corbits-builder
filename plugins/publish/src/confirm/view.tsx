@@ -6,7 +6,6 @@ import {
 } from "@corbits-builder/plugin-ui/screen-card";
 import { Button } from "@corbits/react-ui";
 import { Address, Said } from "../said.tsx";
-import { shared } from "../text.ts";
 import confirm, { text } from "./definition.ts";
 import type { Input, Output } from "./schema.ts";
 
@@ -30,7 +29,7 @@ export function ConfirmPublish(props: Props) {
     <ScreenCard
       title={text.title(changes)}
       actions={
-        <ScreenActions note={shared.orWrite}>
+        <ScreenActions>
           <Button
             type="button"
             size="sm"

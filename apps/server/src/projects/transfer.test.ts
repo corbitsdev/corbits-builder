@@ -1,3 +1,4 @@
+import { rejects } from "node:assert/strict";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import {
   mkdir,
@@ -17,7 +18,7 @@ import { ChatGptKeys } from "../credentials/logins.ts";
 import { PluginCredentials } from "../credentials/plugin-credentials.ts";
 import { Vault } from "../credentials/vault.ts";
 import * as dbModule from "../db/db.ts";
-import { db, migrate } from "../db/db.ts";
+import { migrate } from "../db/db.ts";
 import { Store, type ProjectRecord } from "../db/store.ts";
 import { Settings } from "../settings/settings.ts";
 import { fileFolder } from "./files.ts";
@@ -180,7 +181,7 @@ test("a material's stored content gives back its own bytes", () => {
 });
 
 describe("ZIP export section filtering and ZIP bomb bounds", () => {
-  test("transfer export with sections=planning excludes app code in JSON and ZIP", async () => {
+  test("a planning export carries documents and includes no app code", async () => {
     const dataDirectory = await mkdtemp(join(tmpdir(), "builder-export-sec-"));
     const projectId = `sec-export-${crypto.randomUUID()}`;
     const now = new Date().toISOString();
@@ -194,7 +195,6 @@ describe("ZIP export section filtering and ZIP bomb bounds", () => {
       createdAt: now,
       updatedAt: now,
     };
-    const artifactIds: string[] = [];
     const core = openCore({ dbPath: ":memory:" });
     try {
       const project = await Project.open(
@@ -207,17 +207,16 @@ describe("ZIP export section filtering and ZIP bomb bounds", () => {
           principal: SINGLE_USER.id,
         },
       );
-      const prd = await project.file({
+      await project.file({
         kind: "product_requirements",
         title: "PRD",
         content: "# Public planning spec",
       });
-      const app = await project.file({
+      await project.file({
         kind: "app",
         title: "App",
         content: JSON.stringify({ files: { "src/app.ts": "APP_CODE_ONLY" } }),
       });
-      artifactIds.push(prd.artifactId, app.artifactId);
 
       const { store, settings } = await makeTransferFixture([record]);
       const router = new Router(store);
@@ -230,11 +229,11 @@ describe("ZIP export section filtering and ZIP bomb bounds", () => {
       );
       expect(jsonRes.status).toBe(200);
       const exported = (await jsonRes.json()) as {
-        documents: { kind: string }[];
+        documents: { kind: string; content: string }[];
       };
-      expect(exported.documents.map((doc) => doc.kind)).toEqual([
-        "product_requirements",
-      ]);
+      expect(
+        exported.documents.map(({ kind, content }) => [kind, content]),
+      ).toEqual([["product_requirements", "# Public planning spec"]]);
       expect(JSON.stringify(exported)).not.toContain("APP_CODE_ONLY");
 
       const zipRes = await router.fetch(
@@ -249,10 +248,129 @@ describe("ZIP export section filtering and ZIP bomb bounds", () => {
       expect(paths).toContain("project.json");
       expect(paths).toContain("planning/product_requirements.md");
       expect(paths.some((path) => path.startsWith("build/"))).toBe(false);
+
+      await project.record({
+        type: "artifact.filed",
+        artifactId: "a-missing",
+        kind: "build_plan",
+        title: "Missing Bytes Plan",
+        version: { version: 1, sha256: "missing", filedAt: now },
+      });
+      await rejects(
+        async () =>
+          router.fetch(
+            new Request(
+              `http://localhost:8100/api/tenants/${TENANT_ID}/projects/${projectId}/export?sections=planning`,
+            ),
+          ),
+        /build_plan a-missing has no stored content/,
+      );
+      await rejects(
+        async () =>
+          router.fetch(
+            new Request(
+              `http://localhost:8100/api/tenants/${TENANT_ID}/projects/${projectId}/export/archive?sections=planning`,
+            ),
+          ),
+        /build_plan a-missing has no stored content/,
+      );
     } finally {
       await core.close();
-      for (const id of artifactIds)
-        db.run("delete from blobs where key like ?", [`artifact:${id}:%`]);
+      await rm(dataDirectory, { recursive: true, force: true });
+    }
+  });
+
+  test("planning export reads attached materials from Core blobs and fails when attachment bytes are missing", async () => {
+    const dataDirectory = await mkdtemp(join(tmpdir(), "builder-export-mat-"));
+    const projectId = `mat-export-${crypto.randomUUID()}`;
+    const now = new Date().toISOString();
+    const record: ProjectRecord = {
+      projectId,
+      tenantId: TENANT_ID,
+      title: "Material Export Test",
+      status: "active",
+      shippedAt: null,
+      profile: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const core = openCore({ dbPath: ":memory:" });
+    try {
+      const project = await Project.open(
+        projectId,
+        projectRoot(dataDirectory, projectId),
+        core,
+        {
+          tenantId: TENANT_ID,
+          workspaceId: TENANT_ID,
+          principal: SINGLE_USER.id,
+        },
+      );
+      await project.attach(
+        { title: "notes.txt", bytes: new TextEncoder().encode("Brand notes") },
+        async () => {},
+      );
+
+      const { store, settings } = await makeTransferFixture([record]);
+      const router = new Router(store);
+      mountTransfer(router, store, settings, dataDirectory, core);
+
+      const jsonRes = await router.fetch(
+        new Request(
+          `http://localhost:8100/api/tenants/${TENANT_ID}/projects/${projectId}/export?sections=planning`,
+        ),
+      );
+      expect(jsonRes.status).toBe(200);
+      const exported = (await jsonRes.json()) as {
+        materials: { title: string; content: string }[];
+      };
+      expect(exported.materials).toEqual([
+        { title: "notes.txt", content: "Brand notes" },
+      ]);
+
+      const zipRes = await router.fetch(
+        new Request(
+          `http://localhost:8100/api/tenants/${TENANT_ID}/projects/${projectId}/export/archive?sections=planning`,
+        ),
+      );
+      expect(zipRes.status).toBe(200);
+      const entries = await unzip(new Uint8Array(await zipRes.arrayBuffer()));
+      const materialEntry = entries.find(
+        (entry) => entry.path === "planning/materials/notes.txt",
+      );
+      expect(
+        materialEntry
+          ? new TextDecoder().decode(materialEntry.data)
+          : undefined,
+      ).toBe("Brand notes");
+
+      await project.record({
+        type: "artifact.filed",
+        artifactId: "m-missing",
+        kind: "material",
+        title: "lost.png",
+        version: { version: 1, sha256: "missing", filedAt: now },
+      });
+      await rejects(
+        async () =>
+          router.fetch(
+            new Request(
+              `http://localhost:8100/api/tenants/${TENANT_ID}/projects/${projectId}/export?sections=planning`,
+            ),
+          ),
+        /material m-missing has no stored content/,
+      );
+      await rejects(
+        async () =>
+          router.fetch(
+            new Request(
+              `http://localhost:8100/api/tenants/${TENANT_ID}/projects/${projectId}/export/archive?sections=planning`,
+            ),
+          ),
+        /material m-missing has no stored content/,
+      );
+    } finally {
+      await core.close();
       await rm(dataDirectory, { recursive: true, force: true });
     }
   });
@@ -271,7 +389,6 @@ describe("ZIP export section filtering and ZIP bomb bounds", () => {
       createdAt: now,
       updatedAt: now,
     };
-    const artifactIds: string[] = [];
     const core = openCore({ dbPath: ":memory:" });
     try {
       const { store, settings } = await makeTransferFixture([record]);
@@ -290,20 +407,18 @@ describe("ZIP export section filtering and ZIP bomb bounds", () => {
         title: "PRD",
         content: "# PRD\nLaunch plan.",
       });
-      artifactIds.push(prd.artifactId);
 
       // Seed legacy invalid v1 (missing manifest.json) directly via fileFolder + project.file.
       const v1Dir = join(dataDirectory, "v1-invalid");
       await mkdir(v1Dir, { recursive: true });
       await writeFile(join(v1Dir, "notes.md"), "# Legacy markdown only\n");
-      const v1Files = await fileFolder(projectId, v1Dir);
+      const v1Files = await fileFolder(core, projectId, v1Dir);
       const v1 = await project.file({
         kind: "approval_package",
         title: "Deck",
         content: "",
         files: v1Files,
       });
-      artifactIds.push(v1.artifactId);
 
       // Seed valid v2 referencing the filed PRD.
       const v2Dir = join(dataDirectory, "v2-valid");
@@ -327,7 +442,7 @@ describe("ZIP export section filtering and ZIP bomb bounds", () => {
         }),
       );
       await writeFile(join(v2Dir, "index.html"), "<h1>Slides</h1>");
-      const v2Files = await fileFolder(projectId, v2Dir, v1Files.id);
+      const v2Files = await fileFolder(core, projectId, v2Dir, v1Files.id);
       await project.file({
         artifactId: v1.artifactId,
         kind: "approval_package",
@@ -366,8 +481,6 @@ describe("ZIP export section filtering and ZIP bomb bounds", () => {
       expect(paths).toContain("documents/product_requirements.md");
     } finally {
       await core.close();
-      for (const id of artifactIds)
-        db.run("delete from blobs where key like ?", [`artifact:${id}:%`]);
       await rm(dataDirectory, { recursive: true, force: true });
     }
   });

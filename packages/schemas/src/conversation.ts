@@ -55,16 +55,21 @@ export const AskedQuestion = type({
 }).or(QuestionScreen);
 export type AskedQuestion = typeof AskedQuestion.infer;
 
+// The artifact ids of the files attached beside an answer, already uploaded as materials.
+const Attached = { "attachments?": "(string > 0)[]" } as const;
+
 /**
  * What a person sends back to a parked question: an answer per question id,
  * or a reply they typed instead. A screen is answered with its output, or a reply.
+ * Any of them may come with attached files.
  */
 export const QuestionAnswer = type({
   "+": "reject",
   answers: "Record<string, (string > 0)[]>",
+  ...Attached,
 })
-  .or({ "+": "reject", reply: "string > 0" })
-  .or({ "+": "reject", output: "Record<string, unknown>" });
+  .or({ "+": "reject", reply: "string > 0", ...Attached })
+  .or({ "+": "reject", output: "Record<string, unknown>", ...Attached });
 export type QuestionAnswer = typeof QuestionAnswer.infer;
 
 /**
@@ -76,6 +81,7 @@ export const GivenQuestionAnswer = QuestionAnswer.or({
   "+": "reject",
   answers: "Record<string, (string > 0)[]>",
   details: "Record<string, string > 0>",
+  ...Attached,
 });
 export type GivenQuestionAnswer = typeof GivenQuestionAnswer.infer;
 
@@ -85,8 +91,9 @@ export type GivenQuestionAnswer = typeof GivenQuestionAnswer.infer;
  */
 export function deliveredAnswer(given: GivenQuestionAnswer): QuestionAnswer {
   if (!("details" in given)) return given;
-  const { answers, details } = given;
+  const { answers, details, ...attached } = given;
   return {
+    ...attached,
     answers: Object.fromEntries(
       Object.entries(answers).map(([id, picked]) => {
         const added = Object.hasOwn(details, id)
@@ -252,6 +259,7 @@ export const ProjectConversation = type({
   activeRun: ActiveRun.or("null"),
   seq: "number.integer >= 0",
   "error?": "string > 0",
+  "errorCode?": "string > 0",
 });
 export type ProjectConversation = typeof ProjectConversation.infer;
 

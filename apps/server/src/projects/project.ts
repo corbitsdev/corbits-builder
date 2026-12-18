@@ -1,5 +1,7 @@
 import { join, parse } from "node:path";
-import { MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
+import { MIMEType } from "node:util";
+import type { WorkOrigin } from "@corbits-builder/plugin";
+import { APP_KIND, MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
 import {
   AskedQuestion,
   type QuestionAnswer,
@@ -8,13 +10,22 @@ import { type } from "arktype";
 import {
   builderModule,
   emptyBuilderModuleState,
-  type BuilderModuleState,
   type Core,
   type EnsureProjectRunOptions,
   type ProjectCoreWatchEvent,
 } from "../core/runtime.ts";
-import type { ChildMeta } from "../core/project-module.ts";
-import { readBlob, writeBlob } from "../db/db.ts";
+import {
+  BytesAbsent,
+  bytes,
+  readAll,
+  type Attachment,
+  type BlobDescriptor,
+} from "../core/attachment.ts";
+import {
+  mergeOrigins,
+  type BuilderModuleState,
+  type ChildMeta,
+} from "../core/project-module.ts";
 import { createSerialQueue } from "../db/serial-queue.ts";
 import {
   ArtifactVersion,
@@ -38,11 +49,12 @@ type RunLifecycleChange = Extract<
 type FiledArtifact = {
   artifactId: string;
   kind: string;
+  title: string;
   version: number;
   sha256: string;
 };
 
-export type AttachedFile = FiledArtifact & { title: string };
+export type AttachedFile = FiledArtifact;
 
 /** The kind of a file the coordinator saves without naming one. */
 export const FILE_KIND = "file";
@@ -50,6 +62,20 @@ export const FILE_KIND = "file";
 const PROJECT_GATE_PREFIX = "project__";
 // The longest file name macOS and Linux disks take.
 const MAX_NAME_BYTES = 255;
+// Read from the bytes, since the uploading client or file name can claim anything.
+const RASTER_IMAGES: readonly (readonly [string, RegExp])[] = [
+  ["image/png", /^\x89PNG\r\n/],
+  ["image/jpeg", /^\xff\xd8\xff/],
+  ["image/gif", /^GIF8[79]a/],
+  ["image/webp", /^RIFF[^]{4}WEBP/],
+];
+const PDF_MAGIC = /^%PDF-/;
+const MODEL_MEDIA_TYPES = new Set([
+  ...RASTER_IMAGES.map(([mediaType]) => mediaType),
+  "application/pdf",
+]);
+// Anthropic's limit for one inline image; larger files go by path so providers never reject the turn.
+const MAX_INLINE_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 
 /** The project's folder on the host, which holds only its agents' workspaces. */
 export const projectRoot = (dataDirectory: string, id: string) =>
@@ -57,10 +83,23 @@ export const projectRoot = (dataDirectory: string, id: string) =>
 
 const sha256 = (content: string | Uint8Array) =>
   new Bun.CryptoHasher("sha256").update(content).digest("hex");
-const contentKey = (artifactId: string, version: number) =>
-  `artifact:${artifactId}:${String(version)}`;
 const inputId = (prefix: string) =>
   `${prefix}:${crypto.randomUUID().slice(0, 12)}`;
+
+/** The raster image media type matching the leading bytes, or undefined for anything else. */
+export function rasterImageMediaType(raw: Uint8Array): string | undefined {
+  const head = Buffer.from(raw.subarray(0, 12)).toString("latin1");
+  return RASTER_IMAGES.find(([, magic]) => magic.test(head))?.[0];
+}
+
+function materialMediaType(raw: Uint8Array, title: string): string {
+  const raster = rasterImageMediaType(raw);
+  if (raster !== undefined) return raster;
+  const head = Buffer.from(raw.subarray(0, 5)).toString("latin1");
+  if (PDF_MAGIC.test(head)) return "application/pdf";
+  const claimed = new MIMEType(Bun.file(title).type).essence;
+  return MODEL_MEDIA_TYPES.has(claimed) ? "application/octet-stream" : claimed;
+}
 
 /** What the coordinator was handed and has not finished with, oldest first. */
 export function unhandled(log: readonly Stamped<ProjectEvent>[]): Input[] {
@@ -145,21 +184,62 @@ function freeTitle(materials: readonly Artifact[], title: string): string {
   return copyTitle(title, copy);
 }
 
-/** Reads one version's stored content for an artifact from the blob store. */
+/** The artifact's version of this number, or its latest. */
+export const versionOf = (artifact: Artifact, version?: number) =>
+  version === undefined
+    ? artifact.versions.at(-1)
+    : artifact.versions.find((each) => each.version === version);
+
+/** Reads one blob's bytes from `runId`, or undefined when absent or erased. */
+export async function readRunBytes(
+  core: Core,
+  runId: string,
+  descriptor: BlobDescriptor,
+): Promise<Uint8Array | undefined> {
+  try {
+    return await readAll(await core.runtime.bytes(runId).open(descriptor));
+  } catch (error) {
+    if (error instanceof BytesAbsent) return undefined;
+    throw error;
+  }
+}
+
+/** Reads one blob's bytes from `projectId`'s Core run, or undefined when absent or erased. */
+export async function readProjectBytes(
+  core: Core,
+  projectId: string,
+  descriptor: BlobDescriptor,
+): Promise<Uint8Array | undefined> {
+  const runId = await core.findProjectRun(projectId);
+  if (!runId) return undefined;
+  return readRunBytes(core, runId, descriptor);
+}
+
+export type ArtifactReader = (
+  artifact: Artifact,
+  version?: number,
+) => Promise<{ version: ArtifactVersion; content: string } | undefined>;
+
+/** Reads one version's stored content for an artifact of the project. */
 export async function readArtifactContent(
+  core: Core,
+  projectId: string,
   artifact: Artifact,
   version?: number,
 ): Promise<{ version: ArtifactVersion; content: string } | undefined> {
-  const entry =
-    version === undefined
-      ? artifact.versions.at(-1)
-      : artifact.versions.find((each) => each.version === version);
-  if (!entry) return undefined;
-  const bytes = await readBlob(contentKey(artifact.artifactId, entry.version));
-  if (!bytes) return undefined;
+  const entry = versionOf(artifact, version);
+  if (!entry?.blob) return undefined;
+  const raw = await readProjectBytes(core, projectId, entry.blob);
+  if (!raw) return undefined;
   // Keeps a leading byte-order mark, so an attached text file reads back as its own bytes.
   const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
-  return { version: entry, content: decoder.decode(bytes) };
+  return { version: entry, content: decoder.decode(raw) };
+}
+
+/** Binds `readArtifactContent` to one project. */
+export function artifactReader(core: Core, projectId: string): ArtifactReader {
+  return (artifact, version) =>
+    readArtifactContent(core, projectId, artifact, version);
 }
 
 function addWorkedStretch(entry: RunRecord, at: string): number {
@@ -170,19 +250,25 @@ function addWorkedStretch(entry: RunRecord, at: string): number {
 }
 
 function persistedChild(entry: RunRecord): ChildMeta {
-  const { lastActivity: _a, lastActivityAt: _b, ...persisted } = entry;
-  return persisted;
+  const { lastActivity: _a, lastActivityAt: _b, origins, ...rest } = entry;
+  const merged = mergeOrigins(origins);
+  return merged.length > 0 ? { ...rest, origins: merged } : rest;
 }
 
 function nextChildForChange(
   runs: readonly RunRecord[],
   change: RunLifecycleChange,
   at: string,
+  activeTurnOrigins: readonly WorkOrigin[],
 ): ChildMeta | undefined {
   if (change.type === "run.started") {
     if (runs.some((r) => r.runId === change.run.runId)) return undefined;
+    const origins = mergeOrigins(activeTurnOrigins, [
+      { plugin: change.run.plugin, action: change.run.action },
+    ]);
     return {
       ...change.run,
+      origins,
       status: "running",
       state: "working",
       startedAt: at,
@@ -288,10 +374,13 @@ export class Project {
     emptyBuilderModuleState(),
   );
   private currentOpenQuestions: readonly Question[] = [];
+  private turnOrigins: readonly WorkOrigin[] = [];
   private events: Stamped<ProjectEvent>[] = [];
   private coreHead = 0;
   private notifiedCount = 0;
   private turnActive = false;
+  private lastPlanSignal = "";
+  private readonly handoffs = new Map<symbol, readonly WorkOrigin[]>();
   private listeners = new Set<(heard: Heard) => void>();
   private readonly childActivity = new Map<
     string,
@@ -317,8 +406,23 @@ export class Project {
     const project = new Project(id, root, coreRunId, core);
     await project.sync(false);
     project.notifiedCount = project.events.length;
-    project.turnActive = wakingUnhandled(project.events).length > 0;
+    project.turnActive = project.busy();
+    project.lastPlanSignal = project.planSignal();
     return project;
+  }
+
+  private planSignal(): string {
+    const origins = this.activeWorkOrigins()
+      .map((origin) => `${origin.plugin}/${origin.action}`)
+      .join(",");
+    return `${this.working() ? "1" : "0"}|${origins}`;
+  }
+
+  private emitPlanIfChanged(): void {
+    const next = this.planSignal();
+    if (next === this.lastPlanSignal) return;
+    this.lastPlanSignal = next;
+    this.live({ type: "plan.changed" });
   }
 
   private applyChildActivity(): void {
@@ -335,15 +439,20 @@ export class Project {
   /** Refreshes cached module state and projected conversation log from one hydrated Core snapshot. */
   sync(notify = true): Promise<void> {
     return this.enqueueSync(async () => {
-      const { state, log, openQuestions, head } = await this.core.readSnapshot(
-        this.coreRunId,
-      );
+      const { state, turnOrigins, log, openQuestions, head } =
+        await this.core.readSnapshot(this.coreRunId);
       this.folded = projectDataFromModuleState(state);
       this.applyChildActivity();
+      this.turnOrigins = turnOrigins;
       this.currentOpenQuestions = openQuestions;
       this.events = log;
       this.coreHead = head;
-      if (notify) this.notifyNewEvents();
+      if (notify) {
+        this.notifyNewEvents();
+        this.emitPlanIfChanged();
+      } else {
+        this.lastPlanSignal = this.planSignal();
+      }
     });
   }
 
@@ -418,7 +527,12 @@ export class Project {
       change.type === "run.continued" ||
       change.type === "run.ended"
     ) {
-      const child = nextChildForChange(this.folded.runs, change, at);
+      const child = nextChildForChange(
+        this.folded.runs,
+        change,
+        at,
+        mergeOrigins(this.turnOrigins, this.handoffOrigins()),
+      );
       if (!child) return;
       await this.commitAndSync(
         builderModule.inputs.childSaved(
@@ -447,17 +561,56 @@ export class Project {
     return () => this.listeners.delete(listener);
   }
 
-  /** Whether the coordinator has a waking message it has not finished with. */
+  /** Whether the coordinator has a waking message it has not finished with in Core. */
   busy(): boolean {
     return wakingUnhandled(this.events).length > 0;
   }
 
-  /**
-   * When the coordinator last finished with all its waking messages; undefined before it ever did.
-   * Each settling turn marks every message it took up handled at once, so the latest mark is it.
-   */
-  settledAt(): string | undefined {
-    return this.events.findLast((event) => event.type === "handled")?.at;
+  /** Whether the coordinator is actively working in Core or inside a live handoff. */
+  working(): boolean {
+    return this.busy() || this.hasActiveHandoff();
+  }
+
+  /** Registers an in-memory handoff origin until the waking note commits, errors, or stops. */
+  beginHandoff(origins: readonly WorkOrigin[]): symbol {
+    const token = Symbol("handoff");
+    this.handoffs.set(token, mergeOrigins(origins));
+    this.emitPlanIfChanged();
+    return token;
+  }
+
+  /** Clears one in-memory handoff registered by `beginHandoff`. */
+  endHandoff(token: symbol): void {
+    if (!this.handoffs.delete(token)) return;
+    this.emitPlanIfChanged();
+  }
+
+  /** Drops every in-memory handoff immediately (used on user Stop). */
+  clearHandoffs(): void {
+    if (this.handoffs.size === 0) return;
+    this.handoffs.clear();
+    this.emitPlanIfChanged();
+  }
+
+  hasActiveHandoff(): boolean {
+    return this.handoffs.size > 0;
+  }
+
+  handoffOrigins(): WorkOrigin[] {
+    return mergeOrigins(...this.handoffs.values());
+  }
+
+  /** Active work origins across Core turn origins, handoffs, and running specialists (excludes open questions). */
+  activeWorkOrigins(): WorkOrigin[] {
+    const running = this.folded.runs.filter((run) => run.status === "running");
+    return mergeOrigins(
+      this.turnOrigins,
+      this.handoffOrigins(),
+      ...running.flatMap((run) => [
+        run.origins,
+        [{ plugin: run.plugin, action: run.action }],
+      ]),
+    );
   }
 
   /** Passes a live event to whoever watches, without keeping it. */
@@ -465,28 +618,32 @@ export class Project {
     for (const listener of this.listeners) listener({ run: event });
   }
 
-  async ask(question: Omit<Question, "id">): Promise<Question> {
+  async ask(question: Omit<Question, "id" | "origins">): Promise<Question> {
     const parsed = AskedQuestion(question.asked);
     if (parsed instanceof type.errors)
       throw new Error(`Invalid question: ${parsed.summary}`);
     const id = `q-${crypto.randomUUID().slice(0, 8)}`;
-    const asked: Question = {
-      ...question,
-      asked: parsed,
-      id,
-    };
+    const origins = this.handoffOrigins();
     await this.commitAndSync(
       builderModule.inputs.openQuestion(
         {
           questionId: id,
           asked: parsed,
           ...(question.resume ? { resume: question.resume } : {}),
+          ...(origins.length > 0 ? { origins } : {}),
           at: new Date().toISOString(),
         },
         { id: inputId(`open-question-${id}`) },
       ),
     );
-    return asked;
+    return (
+      this.currentOpenQuestions.find((open) => open.id === id) ?? {
+        ...question,
+        asked: parsed,
+        ...(origins.length > 0 ? { origins } : {}),
+        id,
+      }
+    );
   }
 
   async answer(id: string, given: QuestionAnswer): Promise<void> {
@@ -497,11 +654,18 @@ export class Project {
     await this.sync(true);
   }
 
+  /** Only a waking note carries its attachments: one that waits is delivered as its text. */
   async note(
     text: string,
     wakes = true,
     contextPrefix?: string,
+    attachments: readonly Attachment[] = [],
+    origins?: readonly WorkOrigin[],
   ): Promise<Stamped<ProjectEvent> | undefined> {
+    const tagged =
+      wakes && origins !== undefined && origins.length > 0
+        ? mergeOrigins(origins)
+        : undefined;
     await this.commitAndSync(
       builderModule.inputs.noteRecorded(
         {
@@ -511,6 +675,8 @@ export class Project {
           ...(contextPrefix !== undefined && contextPrefix !== ""
             ? { contextPrefix }
             : {}),
+          ...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
+          ...(tagged !== undefined ? { origins: tagged } : {}),
         },
         { id: inputId("note") },
       ),
@@ -523,11 +689,13 @@ export class Project {
   async message(
     text: string,
     contextPrefix?: string,
+    attachments?: readonly Attachment[],
   ): Promise<{ seq: number; at: string }> {
     const committed = await this.core.pushMessage(
       this.coreRunId,
       text,
       contextPrefix,
+      attachments,
     );
     await this.sync(true);
     const recorded = this.events.findLast(
@@ -624,19 +792,22 @@ export class Project {
           : entry.content,
       );
       const last = artifact?.versions.at(-1);
-      if (last?.sha256 === hash)
+      // Same content under a new title is a rename: record it, but keep the version.
+      const sameContent = last?.sha256 === hash;
+      if (sameContent && artifact?.title === entry.title)
         return {
           artifactId,
           kind: entry.kind,
+          title: entry.title,
           version: last.version,
           sha256: hash,
         };
-      const version = (last?.version ?? 0) + 1;
+      const version = sameContent ? last.version : (last?.version ?? 0) + 1;
       const filedAt = new Date().toISOString();
-      await writeBlob(
-        contentKey(artifactId, version),
-        new TextEncoder().encode(entry.content),
-      );
+      const raw = new TextEncoder().encode(entry.content);
+      // An app's content is its JSON bundle; every other kind's is Markdown.
+      const mediaType =
+        entry.kind === APP_KIND ? "application/json" : "text/markdown";
       await this.commitChange({
         type: "artifact.filed",
         artifactId,
@@ -656,9 +827,16 @@ export class Project {
             ? { approaches: entry.approaches }
             : {}),
           ...(entry.files ? { files: entry.files } : {}),
+          blob: bytes(raw, mediaType),
         },
       });
-      return { artifactId, kind: entry.kind, version, sha256: hash };
+      return {
+        artifactId,
+        kind: entry.kind,
+        title: entry.title,
+        version,
+        sha256: hash,
+      };
     });
   }
 
@@ -668,7 +846,7 @@ export class Project {
    * artifact is published, so a failed write leaves no artifact.
    */
   attach(
-    file: { title: string; bytes: string | Uint8Array; content: string },
+    file: { title: string; bytes: Uint8Array },
     write: (title: string) => Promise<void>,
   ): Promise<AttachedFile> {
     return this.enqueueWrite(async () => {
@@ -683,20 +861,21 @@ export class Project {
         const name = latest?.attachedAs ?? held.title;
         return latest?.sha256 === hash && name.toLowerCase() === wanted;
       });
-      const last = same?.versions.at(-1);
-      if (same && last) {
-        const { artifactId, title } = same;
-        await write(title);
-        return { artifactId, kind, title, version: last.version, sha256: hash };
+      if (same) {
+        const version = same.versions.at(-1)?.version ?? 1;
+        await write(same.title);
+        return {
+          artifactId: same.artifactId,
+          kind,
+          title: same.title,
+          version,
+          sha256: hash,
+        };
       }
-      const title = freeTitle(materials, file.title);
-      await write(title);
       const artifactId = `a-${crypto.randomUUID().slice(0, 12)}`;
+      const title = freeTitle(materials, file.title);
       const version = 1;
-      await writeBlob(
-        contentKey(artifactId, version),
-        new TextEncoder().encode(file.content),
-      );
+      await write(title);
       await this.commitChange({
         type: "artifact.filed",
         artifactId,
@@ -707,9 +886,32 @@ export class Project {
           sha256: hash,
           filedAt: new Date().toISOString(),
           attachedAs: file.title,
+          blob: bytes(file.bytes, materialMediaType(file.bytes, title)),
         },
       });
       return { artifactId, kind, title, version, sha256: hash };
+    });
+  }
+
+  /** The file the person attached under this artifact id, until they take it back. */
+  material(artifactId: string): Artifact | undefined {
+    return this.data.artifacts.find(
+      (artifact) =>
+        artifact.kind === MATERIAL_KIND && artifact.artifactId === artifactId,
+    );
+  }
+
+  /** The attached files with these artifact ids that models can read as inline media. */
+  attachments(artifactIds: readonly string[]): Attachment[] {
+    return artifactIds.flatMap((artifactId) => {
+      const material = this.material(artifactId);
+      const blob = material?.versions.at(-1)?.blob;
+      return material &&
+        blob &&
+        blob.size <= MAX_INLINE_ATTACHMENT_BYTES &&
+        MODEL_MEDIA_TYPES.has(blob.mediaType)
+        ? [{ name: material.title, ...blob }]
+        : [];
     });
   }
 
@@ -738,7 +940,7 @@ export class Project {
     artifact: Artifact,
     version?: number,
   ): Promise<{ version: ArtifactVersion; content: string } | undefined> {
-    return readArtifactContent(artifact, version);
+    return readArtifactContent(this.core, this.id, artifact, version);
   }
 
   approve(

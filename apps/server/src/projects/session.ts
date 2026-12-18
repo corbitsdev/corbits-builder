@@ -6,16 +6,21 @@ import {
   createShellTool,
   defineBuilderDirector,
   type Inference,
+  type Model,
+  type ModelInferenceOptions,
   type TokenUsage,
 } from "@corbits-builder/ai";
-import type { Working } from "@corbits-builder/plugin";
+import type { WorkOrigin, Working } from "@corbits-builder/plugin";
 import {
   BUILDER_NOTE_LEAD,
   deliveredAnswer,
   type GivenQuestionAnswer,
 } from "@corbits-builder/schemas/conversation";
 import { type } from "arktype";
+import type { Attachment } from "../core/attachment.ts";
+import { mergeOrigins } from "../core/project-module.ts";
 import { openCore, totalUsage, type Core } from "../core/runtime.ts";
+import { refreshRefused } from "../credentials/chatgpt-oauth.ts";
 import { env, ISOLATION_MODE } from "../db/environment.ts";
 import { CATALOG, type Catalog } from "../plugins/catalog.ts";
 import { execute, executePause } from "../plugins/execute.ts";
@@ -63,7 +68,6 @@ import {
   type RunRecord,
 } from "./project.ts";
 import {
-  approvalPreferencesSection,
   coordinatorPrompt,
   persona,
   preferenceValues,
@@ -75,11 +79,16 @@ import {
   need,
   newId,
   now,
-  PlainRecord,
   type Live,
   type SessionContext,
   type SessionOptions,
 } from "./shared.ts";
+import { WORDING } from "./wording.ts";
+
+type InferenceFailure = Extract<
+  Awaited<ReturnType<Inference["complete"]>>,
+  { ok: false }
+>;
 
 const FeedbackResumeCall = type({
   command: "'feedback'",
@@ -131,12 +140,13 @@ export function isAppWorkflow(
 
 async function openContainerSandbox(
   create: TargetFactory,
-  tools: readonly HostTool[],
+  tools: readonly HostTool[] | (() => readonly HostTool[]),
   options: Omit<TargetOptions, "token" | "hostPort" | "hostToken">,
   containerBridge = true,
 ): Promise<{ target: Target; close: () => Promise<void> }> {
   let target: Target | undefined;
-  const httpHost = await serveTargetHttp(() => tools, {
+  const resolveTools = typeof tools === "function" ? tools : () => tools;
+  const httpHost = await serveTargetHttp(resolveTools, {
     containerBridge,
     shown: (text) => target?.modelText(text) ?? text,
   });
@@ -246,11 +256,21 @@ async function approveShownArtifact(
   await project.approve(design.artifactId, design.version, "screen");
 }
 
+function isStopAbort(cause: unknown): boolean {
+  return (
+    cause instanceof Error &&
+    (cause.message === "session_stopping" || cause.message === "session_closed")
+  );
+}
+
 async function resumeQuestionAnswer(
   session: SessionContext,
   resume: NonNullable<Question["resume"]>,
   given: GivenQuestionAnswer,
+  epoch = session.stopEpoch,
 ): Promise<string> {
+  const halted = () =>
+    session.isClosed || session.isStopping || session.stopEpoch !== epoch;
   try {
     if (resume.call["command"] === "feedback") {
       return await handleFeedbackAnswer(session.project, resume.call, given);
@@ -262,9 +282,11 @@ async function resumeQuestionAnswer(
     if (resume.mode !== "rerun") return "";
     const pause = await executePause(
       session.catalog,
-      adapter(session),
+      adapter(session, undefined, undefined, epoch),
       resume.call,
     );
+    if (halted())
+      throw new Error(session.isClosed ? "session_closed" : "session_stopping");
     if (typeof pause === "string")
       return `With that answer, your execute call was refused: ${pause}`;
     if (pause !== undefined) {
@@ -278,9 +300,16 @@ async function resumeQuestionAnswer(
       });
       return `With that answer, opened ${pause.plugin} ${pause.action} for the person. Wait for their answer.`;
     }
-    const ran = await execute(session.catalog, adapter(session), resume.call);
+    const ran = await execute(
+      session.catalog,
+      adapter(session, undefined, undefined, epoch),
+      resume.call,
+    );
+    if (halted())
+      throw new Error(session.isClosed ? "session_closed" : "session_stopping");
     return `With that answer, your execute call ran: ${ran.content}`;
   } catch (cause) {
+    if (isStopAbort(cause)) throw cause;
     const error = cause instanceof Error ? cause.message : String(cause);
     return `Resuming the previous call failed: ${error}`;
   }
@@ -291,6 +320,69 @@ function projectDenyRead(
   projectRoot: string,
 ): readonly string[] {
   return [...new Set([homedir(), dataDirectory, dirname(projectRoot)])];
+}
+
+function modelKeyOf(model: Model): string {
+  return typeof model.key === "function" ? model.key() : model.key;
+}
+
+function isAbortError(cause: unknown): boolean {
+  return cause instanceof Error && cause.name === "AbortError";
+}
+
+function errorMessage(cause: unknown, fallback: string): string {
+  if (cause instanceof Error && cause.message.trim() !== "") {
+    return cause.message;
+  }
+  if (typeof cause === "string" && cause.trim() !== "") {
+    return cause;
+  }
+  return fallback;
+}
+
+function inferenceFailure(
+  code: InferenceFailure["error"]["code"],
+  message: string,
+): InferenceFailure {
+  return {
+    ok: false,
+    error: {
+      code,
+      message,
+      retryable: false,
+    },
+  };
+}
+
+function abortedFailure(): InferenceFailure {
+  return inferenceFailure("aborted", "Stopped by user.");
+}
+
+function applyLiveModel(
+  input: Parameters<Inference["complete"]>[0],
+  liveModel: Model,
+): Parameters<Inference["complete"]>[0] {
+  const nextOptions = { ...input.options };
+  if (liveModel.maxTokens !== undefined) {
+    nextOptions.maxTokens = liveModel.maxTokens;
+  } else {
+    delete nextOptions.maxTokens;
+  }
+  if (liveModel.effort !== undefined) {
+    nextOptions.effort = liveModel.effort;
+  } else {
+    delete nextOptions.effort;
+  }
+  const nextInput: Parameters<Inference["complete"]>[0] = {
+    ...input,
+    source: { ...input.source, model: liveModel.model },
+  };
+  if (Object.keys(nextOptions).length > 0) {
+    nextInput.options = nextOptions;
+  } else {
+    delete nextInput.options;
+  }
+  return nextInput;
 }
 
 /**
@@ -318,6 +410,9 @@ export class Session implements SessionContext {
   get stopEpoch(): number {
     return this._stopEpoch;
   }
+  async waitStopped(): Promise<void> {
+    if (this.stopping) await this.stopping;
+  }
   // Single-writer lock for app/: at most one inApp agent may mutate app/ per session.
   private appWriter: string | undefined;
   // Question IDs currently being answered, preventing concurrent double-answer or double-rerun.
@@ -326,6 +421,10 @@ export class Session implements SessionContext {
   private _actingUserId: string | undefined;
   get actingUserId(): string | undefined {
     return this._actingUserId;
+  }
+  private currentModel: Model;
+  get model(): Model {
+    return this.currentModel;
   }
   private liveIntentId: string | undefined;
   private liveText = "";
@@ -357,6 +456,7 @@ export class Session implements SessionContext {
     this._core = core;
     this.ownsCore = ownsCore;
     this._actingUserId = options.userId;
+    this.currentModel = options.model;
     this.appFolder = join(project.root, "app");
     this.cacheDir = join(project.root, ".cache");
     this.coordinatorWorkspace = join(project.root, "coordinator", "workspace");
@@ -366,6 +466,14 @@ export class Session implements SessionContext {
       values: () => project.data.values,
       denyRead: projectDenyRead(options.dataDirectory, project.root),
       cacheDir: this.cacheDir,
+      // Bind previews to HOST only when LIVE_APP_PORTS is set (Docker published loopback range),
+      // so non-Docker HOST=0.0.0.0 servers never expose unfinished apps on the network.
+      ...(env.LIVE_APP_PORTS !== undefined
+        ? {
+            ports: env.LIVE_APP_PORTS,
+            ...(env.HOST !== undefined ? { hostname: env.HOST } : {}),
+          }
+        : {}),
     });
     this.previewTool = previewCommand(this);
   }
@@ -409,13 +517,22 @@ export class Session implements SessionContext {
       const wakingLost = lost.filter(
         (input) => input.type === "message" || input.wakes !== false,
       );
+      const interrupted = project.data.runs.filter(
+        ({ status }) => status === "running",
+      );
+      const lostOrigins = mergeOrigins(
+        ...wakingLost.map((input) =>
+          input.type === "note" ? input.origins : undefined,
+        ),
+        ...interrupted.flatMap((run) => [
+          run.origins,
+          [{ plugin: run.plugin, action: run.action }],
+        ]),
+      );
       if (wakingLost.length > 0) {
         await core.stopTurn(project.coreRunId, "server_restarted");
         await project.sync(false);
       }
-      const interrupted = project.data.runs.filter(
-        ({ status }) => status === "running",
-      );
       for (const run of interrupted)
         await project.record({
           type: "run.paused",
@@ -423,7 +540,12 @@ export class Session implements SessionContext {
           reason: "The server restarted.",
         });
       const note = restartNote(wakingLost, interrupted);
-      if (note) await session.note(note);
+      if (note)
+        await session.note(
+          note,
+          true,
+          lostOrigins.length > 0 ? lostOrigins : undefined,
+        );
       return session;
     } catch (cause) {
       if (session) await session.close().catch(() => {});
@@ -440,13 +562,12 @@ export class Session implements SessionContext {
   private async startCoordinator() {
     const root = join(this.project.root, "coordinator");
     const runs = join(this.project.root, "runs");
-    const tools = coordinatorTools(this);
     await mkdir(this.appFolder, { recursive: true });
     await hydrateAppFolder(this.project, this.appFolder);
     await mkdir(runs, { recursive: true });
     const { target, close } = await this.sandbox(
       root,
-      tools,
+      () => coordinatorTools(this),
       this.coordinatorWorkspace,
       {
         readable: [runs, this.appFolder],
@@ -457,27 +578,25 @@ export class Session implements SessionContext {
     await target.link("app", this.appFolder);
     for (const run of this.project.data.runs)
       await this.linkAgent(run.runId, this.workspaceOf(run));
-    const initialPrefs = this.options.access.preferences(this.actingUserId);
-    const basePrompt = coordinatorPrompt(
-      tools,
-      persona()
-        .fromValues(preferenceValues(initialPrefs))
-        .fromValues(this.project.data.values)
-        .fromRules(this.project.data.rules)
-        .settings(),
-    );
-    const initialApprovals = approvalPreferencesSection(initialPrefs);
-    const systemPrompt = initialApprovals
-      ? `${basePrompt}\n\n${initialApprovals}`
-      : basePrompt;
+    const systemPrompt = () => {
+      const currentPrefs = this.options.access.preferences(this.actingUserId);
+      return coordinatorPrompt(
+        coordinatorTools(this),
+        persona()
+          .fromValues(preferenceValues(currentPrefs))
+          .fromValues(this.project.data.values)
+          .fromRules(this.project.data.rules)
+          .settings(),
+        currentPrefs.questions,
+        currentPrefs,
+      );
+    };
     const rules = () => {
       const currentPrefs = this.options.access.preferences(this.actingUserId);
-      const section = rulesSection(this.project.data.rules, {
+      return rulesSection(this.project.data.rules, {
         ...preferenceValues(currentPrefs),
         ...this.project.data.values,
       });
-      const approvals = approvalPreferencesSection(currentPrefs);
-      return [section, approvals].filter((part) => part !== "").join("\n\n");
     };
     const coordinatorSignal = () => this.turnAbort?.signal;
     const hooks = {
@@ -499,12 +618,14 @@ export class Session implements SessionContext {
     const coordinatorDirector = defineBuilderDirector({
       id: "coordinator",
       systemPrompt,
-      model: this.options.model,
+      model: () => this.currentModel,
       tools: [shellTool],
       rules,
     });
     const activeIntentSignals = new Map<string, AbortSignal>();
-    const baseInference = createModelInference(this.options.model, {
+    const refusedByModel = new Map<string, Set<string>>();
+    const inferenceOptions: ModelInferenceOptions = {
+      refusedByModel,
       onDelta: (delta, context) => {
         const callSignal = activeIntentSignals.get(context.intentId);
         if (
@@ -536,22 +657,60 @@ export class Session implements SessionContext {
           },
         });
       },
-    });
+    };
+    const { savedModel } = this.options;
+    const baseInference =
+      savedModel === undefined
+        ? createModelInference(this.currentModel, inferenceOptions)
+        : {
+            complete: async (
+              input: Parameters<Inference["complete"]>[0],
+              context: Parameters<Inference["complete"]>[1],
+              combined: AbortSignal,
+            ) => {
+              let liveModel: Model | undefined;
+              let resolvedKey = "";
+              try {
+                liveModel = await savedModel();
+                if (combined.aborted) return abortedFailure();
+                if (liveModel !== undefined) {
+                  resolvedKey = modelKeyOf(liveModel);
+                }
+              } catch (cause) {
+                if (combined.aborted || isAbortError(cause)) {
+                  return abortedFailure();
+                }
+                const detail = errorMessage(cause, "");
+                return detail === ""
+                  ? inferenceFailure("not-found", WORDING.noModel)
+                  : inferenceFailure(
+                      refreshRefused(cause) ? "unauthorized" : "provider-error",
+                      detail,
+                    );
+              }
+              if (liveModel === undefined || resolvedKey.trim() === "") {
+                return inferenceFailure("not-found", WORDING.noModel);
+              }
+              this.currentModel = liveModel;
+              return createModelInference(liveModel, inferenceOptions).complete(
+                applyLiveModel(input, liveModel),
+                context,
+                combined,
+              );
+            },
+          };
     const inference: Inference = {
       complete: async (input, context, signal) => {
         const turnSignal =
           context.runId === this.project.coreRunId
             ? this.turnAbort?.signal
             : undefined;
-        if (this.closeAbort.signal.aborted || turnSignal?.aborted) {
-          return {
-            ok: false,
-            error: {
-              code: "aborted",
-              message: "Stopped by user.",
-              retryable: false,
-            },
-          };
+        if (
+          signal.aborted ||
+          this.closeAbort.signal.aborted ||
+          turnSignal?.aborted
+        ) {
+          return abortedFailure();
         }
         const signals = [signal, this.closeAbort.signal];
         if (turnSignal) signals.push(turnSignal);
@@ -560,15 +719,8 @@ export class Session implements SessionContext {
         try {
           return await baseInference.complete(input, context, combined);
         } catch (cause) {
-          if (this.closeAbort.signal.aborted || turnSignal?.aborted) {
-            return {
-              ok: false,
-              error: {
-                code: "aborted",
-                message: "Stopped by user.",
-                retryable: false,
-              },
-            };
+          if (combined.aborted || isAbortError(cause)) {
+            return abortedFailure();
           }
           throw cause;
         } finally {
@@ -594,16 +746,33 @@ export class Session implements SessionContext {
     return this.coordinatorTarget.link(join(AGENTS_FOLDER, runId), workspace);
   }
 
+  async refreshModel(): Promise<Model> {
+    if (this.options.savedModel === undefined) return this.currentModel;
+    try {
+      const liveModel = await this.options.savedModel();
+      if (liveModel !== undefined && modelKeyOf(liveModel).trim() !== "") {
+        this.currentModel = liveModel;
+      }
+    } catch (cause) {
+      // Credential lookup failures surface when inference runs; keep the error visible in server logs.
+      process.stderr.write(
+        `Model refresh failed for ${this.project.id}: ${errorMessage(cause, "unknown error")}\n`,
+      );
+    }
+    return this.currentModel;
+  }
+
   /** A workspace, home and tool socket for one agent, sandboxed so it reaches only its own folder. */
   async sandbox(
     root: string,
-    tools: readonly HostTool[],
+    tools: readonly HostTool[] | (() => readonly HostTool[]),
     workspace = join(root, "workspace"),
     reach: Pick<
       TargetOptions,
       "writable" | "readable" | "allowLocalPorts" | "network"
     > = {},
   ): Promise<{ target: Target; close: () => Promise<void> }> {
+    const resolveTools = typeof tools === "function" ? tools : () => tools;
     const create = resolveTargetFactory(ISOLATION_MODE);
     const paths = {
       workspace,
@@ -618,7 +787,7 @@ export class Session implements SessionContext {
     if (usesHttpBridge(ISOLATION_MODE)) {
       return openContainerSandbox(
         create,
-        tools,
+        resolveTools,
         {
           paths,
           commands: ["builder"],
@@ -639,7 +808,7 @@ export class Session implements SessionContext {
     const host = await serveTarget(
       paths.socket,
       token,
-      () => tools,
+      resolveTools,
       (text) => target?.modelText(text) ?? text,
     );
     try {
@@ -678,6 +847,7 @@ export class Session implements SessionContext {
     mapPrefix: string;
     hash: string;
   }> {
+    await this.refreshModel();
     await writeInputs(this, this.coordinatorWorkspace, DESIGN_INPUTS, true);
     const map = buildProjectMap({
       data: this.project.data,
@@ -691,31 +861,59 @@ export class Session implements SessionContext {
     return { mapPrefix, hash: map.hash };
   }
 
+  /** Holds one in-memory handoff origin until the waking note commits, errors, or Stop invalidates it. */
+  async withHandoff<T>(
+    origins: readonly WorkOrigin[] | undefined,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    if (origins === undefined || origins.length === 0) return fn();
+    const epoch = this._stopEpoch;
+    const token = this.project.beginHandoff(origins);
+    try {
+      return await fn();
+    } finally {
+      if (epoch === this._stopEpoch) this.project.endHandoff(token);
+    }
+  }
+
   /** Builder reporting to the coordinator; a note that does not wake it waits in Core for its next turn. */
-  async note(text: string, wakes = true) {
-    if (this.closed) return;
+  async note(
+    text: string,
+    wakes = true,
+    origins?: readonly WorkOrigin[],
+    expectedEpoch?: number,
+    attachments?: readonly Attachment[],
+  ) {
+    const staleEpoch = () =>
+      expectedEpoch !== undefined && this._stopEpoch !== expectedEpoch;
+    if (this.closed || staleEpoch()) return;
     let prepared: { mapPrefix: string; hash: string } | undefined;
     if (wakes) {
       if (this.stopping) await this.stopping;
-      if (this.closed) return;
+      if (this.closed || staleEpoch()) return;
       this.ensureTurnAbort();
       prepared = await this.prepareCoordinatorTurn();
-      if (this.closed) return;
+      if (this.closed || staleEpoch()) return;
       if (this.stopping) await this.stopping;
-      if (this.closed) return;
+      if (this.closed || staleEpoch()) return;
       this.ensureTurnAbort();
     }
-    if (this.closed) return;
+    if (this.closed || staleEpoch()) return;
     // An agent's reply and an error may name host paths; the coordinator reads them as it sees them.
     await this.project.note(
       `${BUILDER_NOTE_LEAD}${this.coordinatorTarget.modelText(text)}`,
       wakes,
       prepared?.mapPrefix,
+      wakes ? attachments : undefined,
+      wakes ? origins : undefined,
     );
     if (prepared !== undefined) this.lastSentMapHash = prepared.hash;
   }
 
-  async tell(text: string): Promise<{ seq: number; at: string } | undefined> {
+  async tell(
+    text: string,
+    attachments?: readonly Attachment[],
+  ): Promise<{ seq: number; at: string } | undefined> {
     if (this.closed) return undefined;
     if (this.stopping) await this.stopping;
     if (this.closed) return undefined;
@@ -725,74 +923,13 @@ export class Session implements SessionContext {
     if (this.stopping) await this.stopping;
     if (this.closed) return undefined;
     this.ensureTurnAbort();
-    const sent = await this.project.message(text, prepared.mapPrefix);
+    const sent = await this.project.message(
+      text,
+      prepared.mapPrefix,
+      attachments,
+    );
     this.lastSentMapHash = prepared.hash;
     return sent;
-  }
-
-  /**
-   * Settles one specific open eligible question when materials are attached alongside it.
-   * Uses a strict allowlist: only freeform prompt questions (no resume, every question custom: true)
-   * and plugin screens that explicitly opt in via `settlesOnMaterials`. Keeps `tell()` pure.
-   */
-  async settlePickerForMaterials(
-    questionId: string,
-    payload: { names: readonly string[]; message: string },
-  ): Promise<boolean> {
-    if (this.closed || this.answering.has(questionId)) return false;
-    const question = this.project
-      .openQuestions()
-      .find((open) => open.id === questionId);
-    if (!question) return false;
-    const { asked } = question;
-    if ("questions" in asked) {
-      if (
-        question.resume !== undefined ||
-        asked.questions === undefined ||
-        asked.questions.length === 0 ||
-        !asked.questions.every((q) => q.custom === true)
-      )
-        return false;
-      this.answering.add(questionId);
-      try {
-        const fileNames = payload.names.map((name) =>
-          name.slice(name.lastIndexOf("/") + 1),
-        );
-        const fileNote =
-          fileNames.length > 0 ? `Attached ${fileNames.join(", ")}` : "";
-        const reply =
-          [fileNote, payload.message.trim()]
-            .filter((part) => part !== "")
-            .join("\n\n") || "Attached files";
-        await this.project.answer(questionId, { reply });
-        return true;
-      } finally {
-        this.answering.delete(questionId);
-      }
-    }
-    if ("plugin" in asked) {
-      const screen = this.catalog.surfaces.find(
-        (each) => each.plugin === asked.plugin && each.action === asked.action,
-      );
-      if (!screen?.settlesOnMaterials) return false;
-      this.answering.add(questionId);
-      try {
-        const output = PlainRecord(screen.settlesOnMaterials(payload));
-        if (output instanceof type.errors) return false;
-        const checked = screen.answer(output);
-        if (!checked.ok) return false;
-        if (Object.keys(checked.values).length > 0)
-          await this.project.record({
-            type: "values.saved",
-            values: checked.values,
-          });
-        await this.project.answer(questionId, { output });
-        return true;
-      } finally {
-        this.answering.delete(questionId);
-      }
-    }
-    return false;
   }
 
   close(): Promise<void> {
@@ -880,19 +1017,42 @@ export class Session implements SessionContext {
    * The person's answer to an open question. A screen's answer saves what it writes and records
    * what it approves before the coordinator hears it, as Builder's answers route does.
    */
-  async answer(id: string, given: GivenQuestionAnswer) {
+  async answer(id: string, given: GivenQuestionAnswer): Promise<boolean> {
     if (this.closed) throw new Error("session_closed");
     if (this.answering.has(id)) throw new Error("question_not_open");
     const question = this.project
       .openQuestions()
       .find((open) => open.id === id);
     if (!question) throw new Error("question_not_open");
+    const delivered = deliveredAnswer(given);
+    const { attachments: attachmentIds = [] } = delivered;
+    const materials = attachmentIds.map((artifactId) => {
+      const material = this.project.material(artifactId);
+      if (!material)
+        throw new Error(`refused: ${artifactId} is not an attached file`);
+      return material;
+    });
     this.answering.add(id);
     try {
+      const epoch = this._stopEpoch;
+      const halted = () =>
+        this.closed || this.isStopping || this._stopEpoch !== epoch;
+      if (this.stopping) await this.stopping;
+      if (this.closed) throw new Error("session_closed");
+      if (halted()) return false;
       const { asked } = question;
-      const delivered = deliveredAnswer(given);
       let heard = "";
       let shouldResume = true;
+      let screenAction:
+        | {
+            values: Record<string, unknown>;
+            approves: readonly { artifactId: string; version: number }[];
+            declines: boolean;
+            plugin: string;
+            action: string;
+          }
+        | undefined;
+      let answerOrigins: readonly WorkOrigin[] | undefined;
       if ("plugin" in asked && "output" in delivered) {
         const screen = this.catalog.surfaces.find(
           (each) =>
@@ -904,55 +1064,99 @@ export class Session implements SessionContext {
         if (!answered.ok) throw new Error(`refused: ${answered.text}`);
         shouldResume = answered.settles || answered.declines;
         await validateShownArtifacts(this.project, answered.approves);
-        if (Object.keys(answered.values).length > 0)
-          await this.project.record({
-            type: "values.saved",
-            values: answered.values,
-          });
-        for (const shown of answered.approves)
-          await approveShownArtifact(this.project, shown);
-        const steps = this.project.data.plan?.steps ?? [];
-        const declined = steps.find(
-          (step) =>
-            !step.skipped &&
-            "plugin" in step &&
-            step.plugin === screen.plugin &&
-            step.action === screen.action,
-        );
-        if (answered.declines && declined) {
-          const skipped = {
-            by: "person" as const,
-            why: "They declined it.",
-            at: now(),
-          };
-          await savePlan(
-            this,
-            steps.map((step) =>
-              step === declined ? { ...step, skipped } : step,
-            ),
-          );
+        if (this.closed) throw new Error("session_closed");
+        if (halted()) return false;
+        screenAction = {
+          values: answered.values,
+          approves: answered.approves,
+          declines: answered.declines,
+          plugin: screen.plugin,
+          action: screen.action,
+        };
+        if (!answered.declines) {
+          answerOrigins = mergeOrigins(question.origins, [
+            { plugin: asked.plugin, action: asked.action },
+          ]);
         }
         heard = `The person answered the ${screen.name} screen: ${json(delivered.output)}`;
-      } else if ("answers" in delivered)
+        // Builder opens a waited step's screen itself, so the coordinator may never have
+        // discovered its plugin; an answer that leaves the step open carries what to do next.
+        if (!shouldResume && question.resume?.mode === "rerun")
+          heard += `\n\n${[
+            screen.description,
+            this.catalog.pluginSettings.get(screen.plugin)?.guidance,
+          ]
+            .filter((part): part is string => Boolean(part))
+            .join("\n\n")}`;
+      } else if ("answers" in delivered) {
+        if (question.origins !== undefined && question.origins.length > 0) {
+          answerOrigins = mergeOrigins(question.origins);
+        }
         heard = `The person answered: ${json(delivered.answers)}`;
-      else if ("reply" in delivered) {
+      } else if ("reply" in delivered) {
         if ("plugin" in asked) {
           shouldResume = false;
           heard = `The person replied in chat instead of answering the ${asked.plugin} ${asked.action} screen (which closed it): ${delivered.reply}`;
         } else {
           heard = `The person replied instead of answering: ${delivered.reply}`;
         }
-      } else heard = `The person answered: ${json(delivered)}`;
-      await this.project.answer(id, delivered);
-      if (question.resume !== undefined && shouldResume) {
-        const resumed = await resumeQuestionAnswer(
-          this,
-          question.resume,
-          delivered,
-        );
-        if (resumed) heard += `\n\n${resumed}`;
+      } else {
+        heard = `The person answered: ${json(delivered)}`;
       }
-      await this.note(heard);
+      if (materials.length > 0)
+        heard += `\n\n${WORDING.materialNote(materials.map(({ title }) => `inputs/${title}`))}`;
+      const attachments = this.project.attachments(attachmentIds);
+      await this.withHandoff(answerOrigins, async () => {
+        if (screenAction !== undefined) {
+          if (Object.keys(screenAction.values).length > 0)
+            await this.project.record({
+              type: "values.saved",
+              values: screenAction.values,
+            });
+          for (const shown of screenAction.approves)
+            await approveShownArtifact(this.project, shown);
+          const steps = this.project.data.plan?.steps ?? [];
+          const declined = steps.find(
+            (step) =>
+              !step.skipped &&
+              "plugin" in step &&
+              step.plugin === screenAction.plugin &&
+              step.action === screenAction.action,
+          );
+          if (screenAction.declines && declined) {
+            const skipped = {
+              by: "person" as const,
+              why: "They declined it.",
+              at: now(),
+            };
+            await savePlan(
+              this,
+              steps.map((step) =>
+                step === declined ? { ...step, skipped } : step,
+              ),
+            );
+          }
+        }
+        await this.project.answer(id, delivered);
+        if (halted()) return;
+        if (question.resume !== undefined && shouldResume) {
+          try {
+            const resumed = await resumeQuestionAnswer(
+              this,
+              question.resume,
+              delivered,
+              epoch,
+            );
+            if (resumed) heard += `\n\n${resumed}`;
+          } catch (cause) {
+            if (isStopAbort(cause)) return;
+            throw cause;
+          }
+        }
+        if (halted()) return;
+        await this.note(heard, true, answerOrigins, epoch, attachments);
+      });
+      return true;
     } finally {
       this.answering.delete(id);
     }
@@ -964,6 +1168,7 @@ export class Session implements SessionContext {
   stop(): Promise<void> {
     if (this.stopping !== undefined) return this.stopping;
     this._stopEpoch += 1;
+    this.project.clearHandoffs();
     const inflight = (async () => {
       try {
         this.turnAbort?.abort();

@@ -54,6 +54,12 @@ export const SettingsSave = type({
   }),
 });
 export type SettingsSave = typeof SettingsSave.infer;
+// How much Builder asks before it decides for the person.
+export const QuestionsPreference = type(
+  "'every_decision' | 'essentials' | 'decide_for_me'",
+);
+export type QuestionsPreference = typeof QuestionsPreference.infer;
+export const DEFAULT_QUESTIONS: QuestionsPreference = "every_decision";
 export const ProviderAvailability = type.or(
   { "+": "reject", state: "'configured'" },
   {

@@ -16,8 +16,10 @@ import { useAppPreview } from "../app/app-preview.model.ts";
 import { usePaneDocuments } from "../pane/pane-documents.model.ts";
 import {
   isSideTab,
+  resolveActivePaneTab,
   resolveProjectOpen,
   writeProjectOpen,
+  type PaneTabState,
   type ProjectOpenState,
 } from "../pane/pane-selection.ts";
 import { useDelivery } from "../prompt/delivery.model.ts";
@@ -26,6 +28,7 @@ import { roomDock } from "../prompt/room-dock.ts";
 import type { RoomSession } from "../room-session.ts";
 import type { SpaceScreenProps } from "../screens/plugin-screens.tsx";
 import type { AnswerOutcome } from "../screens/question-outcome.tsx";
+import { MANUAL_TAB, USER_MANUAL_TAB } from "../tab-follow.ts";
 import { useProjectSidebar } from "../sidebar/project-sidebar.model.ts";
 import { useProjectRestore } from "./project-restore.model.ts";
 import { useRoomConversation } from "./room-conversation.model.ts";
@@ -146,7 +149,7 @@ function useRoomDocumentsAndDelivery(args: {
       requestedChanges && reviewVisible
         ? screenShowsTab(conv.screenAsks?.shows, docs.paneDocuments)
         : null;
-    const sent = await conv.answer(questionId, given);
+    const sent = await conv.answer(questionId, given, options);
     if (sent && accepted) setProjectOpen(false);
     else if (sent && targetTab !== null) openProject(targetTab);
     return sent;
@@ -170,9 +173,13 @@ function useRoomDocumentsAndDelivery(args: {
       answer: answerScreen,
     },
   });
+  const hasFiledManual = docs.paneDocuments.some(
+    (item) => item.id === USER_MANUAL_TAB,
+  );
   const { liveApp, userManual } = useAppPreview({
     projectId,
     conversationSeq: conversation.seq,
+    hasFiledManual,
   });
   return {
     restore,
@@ -311,6 +318,9 @@ function assembleRoomDock(args: {
       onSend: ws.send,
       ...(onStop === undefined ? {} : { onStop }),
       conversationFault: conv.conversationError,
+      ...(conv.conversationErrorCode === undefined
+        ? {}
+        : { conversationFaultCode: conv.conversationErrorCode }),
       onRetryConversation: () =>
         void ws.deliver(wording.promptBox.status.tryAgainMessage),
       onEnableAi: () => args.setEnablingAi(true),
@@ -414,11 +424,7 @@ export function useRoom(props: ReadyRoomProps): {
   questionOutcomes: ReadonlyMap<string, AnswerOutcome>;
 } {
   const archived = props.status === "archived";
-  const [paneTab, setPaneTab] = useState<{
-    projectId: string;
-    value: string;
-    filedCount: number | null;
-  } | null>(null);
+  const [paneTab, setPaneTab] = useState<PaneTabState | null>(null);
   const [shownTab, setShownTab] = useState<string | null>(null);
   const documentPaneRef = useRef<HTMLElement>(null);
   const spaceBridge = useSpaceBridge();
@@ -445,24 +451,29 @@ export function useRoom(props: ReadyRoomProps): {
     },
     approveArtifact: approval.approveArtifact,
   });
+  const hasFiledManual = docs.paneDocuments.some(
+    (item) => item.id === USER_MANUAL_TAB,
+  );
   const openProject = (tab: string) => {
-    spaceBridge.opening(tab);
+    const target = tab === MANUAL_TAB && hasFiledManual ? USER_MANUAL_TAB : tab;
+    spaceBridge.opening(target);
     const isDocument =
-      !isSideTab(tab) && docs.paneDocuments.some((item) => item.id === tab);
-    if (isDocument) docs.chooseDocument(tab);
+      !isSideTab(target) &&
+      docs.paneDocuments.some((item) => item.id === target);
+    if (isDocument) docs.chooseDocument(target);
     setPaneTab({
       projectId: props.projectId,
-      value: tab,
+      value: target,
       filedCount: isDocument ? docs.filedCount : null,
     });
     setProjectOpen(true);
   };
-  const activePaneTab =
-    paneTab !== null &&
-    paneTab.projectId === props.projectId &&
-    (paneTab.filedCount === null || paneTab.filedCount === docs.filedCount)
-      ? paneTab
-      : null;
+  const activePaneTab = resolveActivePaneTab(
+    paneTab,
+    props.projectId,
+    docs.filedCount,
+    hasFiledManual,
+  );
   const ws = useRoomWorkspace({
     props,
     conv,

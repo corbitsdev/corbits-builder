@@ -59,6 +59,10 @@
   cursor: default;
 }
 
+.row[data-opens] {
+  cursor: var(--wb-control-cursor, default);
+}
+
 /* Hover and the file on the page take the calm highlight: the file is where you are, not a choice
    waiting on you, so it is not the action's blue. */
 .row[data-opens]:hover,

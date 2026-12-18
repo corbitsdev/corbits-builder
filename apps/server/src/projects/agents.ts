@@ -64,6 +64,8 @@ type Spawn = {
   // For an agent the coordinator starts itself: the skills it chose and the name of what it makes.
   skills?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   title?: string;
+  // When set, aborts if the session stopped after the caller's epoch before launch.
+  expectedEpoch?: number;
 };
 
 // An agent's minutes when neither its action nor the coordinator gives any.
@@ -207,7 +209,7 @@ export async function spawn(
   session: SessionContext,
   spec: Spawn,
 ): Promise<{ runId: string }> {
-  const epoch = session.stopEpoch;
+  const epoch = spec.expectedEpoch ?? session.stopEpoch;
   assertSessionActive(session, epoch);
   const agent = agentOf(session, spec.workflow);
   const runId = newId("agent");
@@ -336,6 +338,10 @@ async function launch(
   message: string,
   epoch: number,
 ) {
+  await session.refreshModel();
+  if (isRunHalted(session, runId, epoch)) {
+    throw haltError(session);
+  }
   const record = session.run(runId);
   const agent = agentOf(session, record.workflow);
   const root = join(session.project.root, "runs", runId);
@@ -347,20 +353,23 @@ async function launch(
     run: (input) => usageCommand(session, input),
   };
   // The look command reads the target only when called, after it exists.
-  const tools = [
-    ...searchTools(session.options.model, {
-      fallbackEnabled: isSearchFallbackEnabled(session),
-    }),
+  const baseTools: HostTool[] = [
     lookCommand(() => sandboxed.target),
     session.previewTool,
     usageTool,
     discoverSkills,
     skillsCommand(session.workspaceOf(record)),
   ];
+  const toolsForModel = () => [
+    ...searchTools(session.model, {
+      fallbackEnabled: isSearchFallbackEnabled(session),
+    }),
+    ...baseTools,
+  ];
   const allowLocalPorts = session.options.forwarder.portsFor(record.plugin);
   const sandboxed = await session.sandbox(
     root,
-    tools,
+    toolsForModel,
     session.workspaceOf(record),
     {
       ...(allowLocalPorts.length > 0 ? { allowLocalPorts } : {}),
@@ -420,11 +429,8 @@ async function launch(
       signal: () => stopAbort.signal,
       onOutOfTime: markOutOfTime,
     });
-    const systemPrompt = subagentPrompt(
-      agent.prompt,
-      tools,
-      session.project.data.rules,
-    );
+    const systemPrompt = () =>
+      subagentPrompt(agent.prompt, toolsForModel(), session.project.data.rules);
     const savedCoreRunId = session.coreRunIdOf(runId);
     const prior =
       savedCoreRunId !== undefined
@@ -436,7 +442,7 @@ async function launch(
     const childDirector = defineBuilderDirector({
       id: "child-director",
       systemPrompt,
-      model: session.options.model,
+      model: () => session.model,
       tools: [shellTool],
       deadline: childDeadline,
       onOutOfTime: markOutOfTime,
@@ -474,7 +480,7 @@ async function launch(
         childKey,
       },
       systemPrompt,
-      model: session.options.model,
+      model: session.model,
       runtime: session.core.runtime,
       isOutOfTime: () => outOfTime,
       hooks,

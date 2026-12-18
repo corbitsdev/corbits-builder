@@ -37,7 +37,7 @@ import {
   joinSignedText,
   type ModelInferenceOptions,
 } from "./adapters/index.ts";
-import { compactAtTokens, keepRecent } from "./compaction.ts";
+import { compactAtTokens, keepRecent, promptTokens } from "./compaction.ts";
 import type { Model } from "./models.ts";
 import { detectThrash } from "./thrash.ts";
 import type { ShellTarget } from "./tools.ts";
@@ -266,7 +266,7 @@ export function createShellTool(options: ShellToolOptions): Tool {
 export type BuilderDirectorOptions = {
   id: string;
   systemPrompt: string | ((ctx: AgentContext) => string);
-  model: Model;
+  model: Model | (() => Model);
   source?: InferenceSourceRef | ((ctx: AgentContext) => InferenceSourceRef);
   inferenceOptions?:
     | Omit<InferenceOptions, "systemPrompt">
@@ -291,22 +291,28 @@ export function defineBuilderDirector(
   options: BuilderDirectorOptions,
 ): Director {
   const { model, deadline = () => undefined, onOutOfTime } = options;
-  const threshold = compactAtTokens(model);
-  const compactor = options.compactor ?? keepRecent(model, options.rules);
-  const defaultInference: Omit<InferenceOptions, "systemPrompt"> = {
-    ...(model.maxTokens !== undefined ? { maxTokens: model.maxTokens } : {}),
-    ...(model.effort !== undefined ? { effort: model.effort } : {}),
+  const resolveModel = typeof model === "function" ? model : () => model;
+  const compactor =
+    options.compactor ?? keepRecent(resolveModel, options.rules);
+  const defaultInference = (): Omit<InferenceOptions, "systemPrompt"> => {
+    const current = resolveModel();
+    return {
+      ...(current.maxTokens !== undefined
+        ? { maxTokens: current.maxTokens }
+        : {}),
+      ...(current.effort !== undefined ? { effort: current.effort } : {}),
+    };
   };
 
   return defineAgent({
     id: normalizeDirectorId(options.id),
     systemPrompt: options.systemPrompt,
     source:
-      options.source ?? (() => ({ sourceId: "default", model: model.model })),
+      options.source ??
+      (() => ({ sourceId: "default", model: resolveModel().model })),
     inference: options.inferenceOptions ?? defaultInference,
     conversation: "open",
     ...(options.tools !== undefined ? { tools: options.tools } : {}),
-    ...(threshold !== undefined ? { compactAtTokens: threshold } : {}),
     compactor,
     maxTurns: options.maxTurns ?? DEFAULT_MAX_TURNS,
     before(ctx) {
@@ -331,7 +337,23 @@ export function defineBuilderDirector(
       }
       const thrash = detectThrash(ctx.state);
       if (thrash !== undefined) return thrash;
-      return options.before?.(ctx);
+      const custom = options.before?.(ctx);
+      if (custom !== undefined) return custom;
+      // Core's own compactAtTokens check counts only uncached input, which
+      // misses a prompt served mostly from the cache, so Builder checks here.
+      const current = resolveModel();
+      const threshold = compactAtTokens(current);
+      const last = ctx.state.usage.last;
+      if (
+        threshold !== undefined &&
+        last !== undefined &&
+        promptTokens(current.provider, last.usage) + last.usage.output >=
+          threshold &&
+        ctx.state.conversation.some((entry) => entry.turn.role === "assistant")
+      ) {
+        return { compact: "context-budget" };
+      }
+      return undefined;
     },
     ...(options.after ? { after: options.after } : {}),
   });

@@ -1,5 +1,6 @@
 import { Switch } from "@corbits/react-ui";
 import { InfoTooltip } from "@corbits-builder/plugin-ui/tooltip";
+import type { QuestionsPreference } from "@corbits-builder/schemas/settings";
 import { Fragment, type ReactNode } from "react";
 import { wording } from "../../config.ts";
 import styles from "./preferences.module.css";
@@ -41,6 +42,12 @@ const TECHNICAL_SPEAKS: readonly BuilderTechnicalSpeak[] = [
   "plain",
   "mixed",
   "technical",
+];
+
+const QUESTIONS: readonly QuestionsPreference[] = [
+  "every_decision",
+  "essentials",
+  "decide_for_me",
 ];
 
 const SAVE_TONES: Record<Exclude<PreferencesSaveState, "idle">, Tone> = {
@@ -219,15 +226,24 @@ function TalkPreferencesGroup({
 
 function CheckInPreferencesGroup({
   preferences,
+  onChangeQuestions,
   onToggleAskBeforeDesign,
   onToggleAskBeforeBuild,
 }: {
   preferences: BuilderPreferencesValue;
+  onChangeQuestions: (value: QuestionsPreference) => void;
   onToggleAskBeforeDesign: (value: boolean) => void;
   onToggleAskBeforeBuild: (value: boolean) => void;
 }) {
   return (
     <SettingsGroup title={text.checkIns} lead={text.checkInsLead}>
+      <PreferenceSelectRow
+        id="settings-pref-questions"
+        choice={text.questions}
+        values={QUESTIONS}
+        value={preferences.questions}
+        onChange={onChangeQuestions}
+      />
       <SettingsRow
         label={
           <PreferenceLabel
@@ -273,6 +289,7 @@ export function BuilderPreferencesView({
   onChangePersonality,
   onChangeVerbosity,
   onChangeTechnicalSpeak,
+  onChangeQuestions,
   onToggleAskBeforeDesign,
   onToggleAskBeforeBuild,
 }: BuilderPreferencesViewProps) {
@@ -312,6 +329,7 @@ export function BuilderPreferencesView({
       />
       <CheckInPreferencesGroup
         preferences={preferences}
+        onChangeQuestions={onChangeQuestions}
         onToggleAskBeforeDesign={onToggleAskBeforeDesign}
         onToggleAskBeforeBuild={onToggleAskBeforeBuild}
       />

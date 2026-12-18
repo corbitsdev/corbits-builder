@@ -151,12 +151,16 @@ const TELEMETRY_JS = `(() => {
 })()`;
 const LOOPBACK_HOSTS: readonly string[] = ["127.0.0.1", "localhost", "::1"];
 const LOOPBACK_HOST_SET: ReadonlySet<string> = new Set(LOOPBACK_HOSTS);
-const ALLOWED_BROWSER_DOMAINS = LOOPBACK_HOSTS.join(",");
+const ALLOWED_BROWSER_DOMAINS = [
+  ...LOOPBACK_HOSTS,
+  "fonts.googleapis.com",
+  "fonts.gstatic.com",
+].join(",");
 const HTML_EXTENSIONS: ReadonlySet<string> = new Set([".html", ".htm"]);
 const LOOK_PAGE_HINT =
   "Look opens only your own pages: a loopback preview such as http://127.0.0.1:5173/ or an HTML file in your workspace such as out/index.html.";
 const WORKSPACE_CSP =
-  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none';";
+  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self'; form-action 'self'; frame-ancestors 'none';";
 const NOT_FOUND_ERRNO_CODES: readonly string[] = [
   "ENOENT",
   "ENOTDIR",

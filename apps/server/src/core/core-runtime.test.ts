@@ -34,15 +34,11 @@ process.once("exit", () => {
 const { createServerAuth } = await import("../auth/better-auth.ts");
 const { Vault } = await import("../credentials/vault.ts");
 const {
-  getBlobs,
   keepDoc,
   migrate,
   migrateDatabase,
   openSqliteDatabase,
-  readBlob,
   readDoc,
-  writeBlob,
-  writeBlobIfMissing,
   writeDoc,
 } = await import("../db/db.ts");
 const { Store } = await import("../db/store.ts");
@@ -128,7 +124,6 @@ describe("SQLite builder.db and core.db setup", () => {
       for (const expected of [
         "docs",
         "doc_versions",
-        "blobs",
         "folder_versions",
         "user",
         "session",
@@ -160,7 +155,7 @@ describe("SQLite builder.db and core.db setup", () => {
     }
   });
 
-  test("builder.db helpers round-trip docs, doc_versions, and blobs", async () => {
+  test("builder.db helpers round-trip docs and doc_versions", async () => {
     await migrate();
     const suffix = crypto.randomUUID();
 
@@ -172,14 +167,6 @@ describe("SQLite builder.db and core.db setup", () => {
     await keepDoc(`kept-${suffix}`, { v: 1 });
     await keepDoc(`kept-${suffix}`, { v: 2 });
     expect(await readDoc<{ v: number }>(`kept-${suffix}`)).toEqual({ v: 2 });
-
-    const payload = new Uint8Array([1, 2, 3, 4]);
-    await writeBlob(`blob-${suffix}`, payload);
-    await writeBlobIfMissing(`blob-${suffix}`, new Uint8Array([9, 9]));
-    expect(await readBlob(`blob-${suffix}`)).toEqual(payload);
-    const map = await getBlobs([`blob-${suffix}`, "missing-blob"]);
-    expect(map.size).toBe(1);
-    expect(map.get(`blob-${suffix}`)).toEqual(payload);
   });
 
   test("Better Auth runs sign-up and session lookup on SQLite", async () => {

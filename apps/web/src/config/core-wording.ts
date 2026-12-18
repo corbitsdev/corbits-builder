@@ -89,6 +89,30 @@ export const coreWording = {
       coordinator_capacity_full:
         "This machine has reached its active project limit. Archive an older project to free up space, then try again.",
     } as Record<string, string>,
+    /** A failure recorded by Core, by its `Failure.code`. */
+    core: {
+      unauthorized:
+        "Your model provider rejected the API key or permission. Check your provider in Settings, then try again.",
+      "rate-limited":
+        "Your model provider hit its rate limit or quota. Wait a moment or check your billing, then try again.",
+      "provider-error":
+        "The model provider had a service error. Try again in a moment.",
+      "context-overflow":
+        "This conversation is too long for the model. Shorten your message or choose another model in Settings.",
+      "invalid-request":
+        "The model provider rejected the request. Check your model settings, then try again.",
+      "not-found":
+        "The server could not find a required credential or resource. Check your Settings, then try again.",
+      denied:
+        "That action did not have permission. Check your permissions and try again.",
+      interrupted: "The reply stopped because the server restarted. Try again.",
+      "max-turns":
+        "Builder reached its step limit before finishing. Send a follow-up message to continue.",
+      "director-error":
+        "Something went wrong while preparing the reply. Try again in a moment.",
+      "too-large":
+        "The message or attached files are too large. Shorten your message or remove large files, then try again.",
+    } as Record<string, string>,
     /** A failure by its HTTP status, where no code says more. */
     status: {
       signIn: "You need to sign in again.",
@@ -183,10 +207,12 @@ export const coreWording = {
     downloadDesign: "Download the design",
     /** A filed folder, such as a design or a deck, as a zip of its files. */
     downloadFolder: "Download as a zip",
+    shareFolder: "Share as a zip",
     downloadSheet: "Download as CSV",
     shareSheet: "Share as CSV",
     downloaded: (name: string, version: number) =>
       `Downloaded ${name}, version ${String(version)}.`,
+    downloadedManual: (name: string) => `Downloaded ${name}.`,
     shareReady: (name: string) => `${name} is ready to share.`,
     shareNow: "Share now",
   },

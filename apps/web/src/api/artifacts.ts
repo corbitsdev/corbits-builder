@@ -1,4 +1,7 @@
-import { MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
+import {
+  MATERIAL_KIND,
+  MaterialReceipt,
+} from "@corbits-builder/schemas/artifact";
 import type {
   AcceptanceChecklist,
   AcceptedMaterials,
@@ -9,7 +12,6 @@ import type {
   FailedRun,
   InFlightRun,
   LiveApp,
-  MaterialReceipt,
   ProjectValues,
   UserManual,
 } from "@corbits-builder/schemas/artifact";
@@ -272,28 +274,26 @@ export async function acceptedMaterials(
   return apiRequest(`${projectPath(tenantId, projectId)}/materials/accepted`);
 }
 
-/** Files each file as a material and tells the project session, optionally settling a picker question. */
+/**
+ * Files each file as a material and tells the project session, unless `deliver` is false: then the
+ * answer that names the files does.
+ */
 export async function attachMaterials(
   projectId: string,
   files: readonly File[],
   message?: string,
-  options?: { settleQuestionId?: string; signal?: AbortSignal },
+  options?: { deliver?: boolean },
 ): Promise<MaterialReceipt> {
   const tenantId = await workspaceTenantId();
   const body = new FormData();
   for (const file of files) body.append("file", file);
   if (message !== undefined) body.append("message", message);
-  if (options?.settleQuestionId !== undefined)
-    body.append("settleQuestionId", options.settleQuestionId);
+  if (options?.deliver === false) body.append("deliver", "false");
   const response = await apiFetch(
     `${projectPath(tenantId, projectId)}/materials`,
-    {
-      method: "POST",
-      body,
-      ...(options?.signal ? { signal: options.signal } : {}),
-    },
+    { method: "POST", body },
   );
-  return (await response.json()) as MaterialReceipt;
+  return MaterialReceipt.assert(await response.json());
 }
 
 function packageSlug(value: string): string {

@@ -209,12 +209,16 @@ function typedOn(draft: Draft, words: string): Draft {
   return { notes: { ...draft.notes, [step]: typed } };
 }
 
-export function sendOn(draft: Draft, words: string): Sent | undefined {
+export function sendOn(
+  draft: Draft,
+  words: string,
+  attached = false,
+): Sent | undefined {
   const typed = words.trim();
   if (!canContinue(draft)) return undefined;
   const step = stepOf(draft);
-  // Words typed on the sliders step go to chat so questions get an answer instead of advancing.
-  if (step === "sliders" && typed !== "") return undefined;
+  // Words typed or files attached on the sliders step go to chat instead of advancing.
+  if (step === "sliders" && (typed !== "" || attached)) return undefined;
   if (step === "scorecard") {
     const comments = unsentComments(draft);
     if (typed === "" && comments.length === 0) return undefined;

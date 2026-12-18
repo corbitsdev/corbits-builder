@@ -1,5 +1,5 @@
 import { wording, type SettingsTab } from "../../config.ts";
-import { Select, type ThemeMode } from "@corbits/react-ui";
+import { Select, Switch, type ThemeMode } from "@corbits/react-ui";
 import { Tooltip } from "@corbits-builder/plugin-ui/tooltip";
 import { ArrowLeft, MessageSquare } from "lucide-react";
 import { useEffect } from "react";
@@ -178,7 +178,13 @@ function useEscapeBack(onBack: (() => void) | undefined) {
   }, [onBack]);
 }
 
-function Appearance({ theme, onThemeChange, appIcon }: AppearanceProps) {
+function Appearance({
+  theme,
+  onThemeChange,
+  appIcon,
+  pointerCursors,
+  onPointerCursorsChange,
+}: AppearanceProps) {
   const copy = wording.settings.appearance;
   return (
     <SettingsGroup title={copy.section}>
@@ -210,6 +216,18 @@ function Appearance({ theme, onThemeChange, appIcon }: AppearanceProps) {
           />
         </SettingsRow>
       )}
+      <SettingsRow
+        label={copy.pointerCursors}
+        hint={copy.pointerCursorsHint}
+        htmlFor="settings-pointer-cursors"
+      >
+        <Switch
+          id="settings-pointer-cursors"
+          label={copy.pointerCursors}
+          checked={pointerCursors}
+          onCheckedChange={onPointerCursorsChange}
+        />
+      </SettingsRow>
     </SettingsGroup>
   );
 }

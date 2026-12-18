@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import {
   composerAction,
+  filesGoToChat,
   submit,
   submitScreen,
   type ComposerAction,
@@ -65,13 +66,25 @@ describe("submit", () => {
     expect(comments).toHaveBeenCalledWith("fix these");
   });
 
-  test("with files attached, everything goes as one message", () => {
+  test("a screen takes files with nothing typed, and what it turns down is a message, never comments", () => {
     const comments = mock((_words?: string) => {});
-    const offer = screen(true);
-    const to = { ...nowhere(), files: true, comments, screen: offer };
-    expect(submit("", to)).toBe("message");
+    const to = { ...nowhere(), files: true, comments };
+    const offer = screen(false);
+    expect(submit("", { ...to, screen: offer })).toBe("screen");
+    expect(offer.take).toHaveBeenCalledWith("");
+    expect(submit("", { ...to, screen: screen(true, false) })).toBe("message");
+    expect(submit("fix these", to)).toBe("message");
     expect(comments).not.toHaveBeenCalled();
-    expect(offer.take).not.toHaveBeenCalled();
+  });
+});
+
+describe("filesGoToChat", () => {
+  test("attached files go to chat unless typed words reply to a question card", () => {
+    expect(filesGoToChat(true, "", false)).toBe(true);
+    expect(filesGoToChat(true, "our logo", false)).toBe(true);
+    expect(filesGoToChat(true, "", true)).toBe(true);
+    expect(filesGoToChat(true, "like this", true)).toBe(false);
+    expect(filesGoToChat(false, "hello", true)).toBe(false);
   });
 });
 
@@ -92,10 +105,10 @@ describe("submitScreen", () => {
     expect(offer.take).toHaveBeenCalledWith("warm editorial");
   });
 
-  test("skips taking when files are attached or empty words cannot go alone", () => {
-    const alone = screen(true, true);
-    expect(submitScreen("notes", { files: true, screen: alone })).toBe(false);
-    expect(alone.take).not.toHaveBeenCalled();
+  test("takes files with empty words, and skips when empty words have no files and cannot go alone", () => {
+    const withFiles = screen(false, true);
+    expect(submitScreen("   ", { files: true, screen: withFiles })).toBe(true);
+    expect(withFiles.take).toHaveBeenCalledWith("");
 
     const wordsOnly = screen(false, true);
     expect(submitScreen("   ", { files: false, screen: wordsOnly })).toBe(

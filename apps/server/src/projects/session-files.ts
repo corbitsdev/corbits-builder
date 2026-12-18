@@ -249,7 +249,7 @@ function outcomeSaveRefusal(
       ((step.requires?.length ?? 0) > 0 || step.approval !== undefined),
   );
   if (open.length === 0) return undefined;
-  const { facts, personFacts, asksApprovals } = session.facts();
+  const { facts, personFacts, approvalGates } = session.facts();
   const skippedFacts = skippedPlanFacts(session.catalog, steps);
   const required = [
     ...new Set(
@@ -260,7 +260,7 @@ function outcomeSaveRefusal(
   ];
   const ready = readiness(
     { builder: required.length > 0 ? { requires: [required] } : {} },
-    { facts, personFacts, asksApprovals, skippedFacts },
+    { facts, personFacts, approvalGates, skippedFacts },
     open,
     standingOf(steps),
   );
@@ -394,7 +394,12 @@ async function saveFile(
     },
     writtenFor(given.run),
   );
-  return { artifactId: filed.artifactId, kind, title, version: filed.version };
+  return {
+    artifactId: filed.artifactId,
+    kind,
+    title: filed.title,
+    version: filed.version,
+  };
 }
 
 /**
@@ -428,7 +433,7 @@ async function saveFolder(
     return {
       artifactId: filed.artifactId,
       kind: "app",
-      title,
+      title: filed.title,
       version: filed.version,
     };
   }
@@ -519,6 +524,7 @@ async function saveAsFolder(
             (given.kind !== "design_option" || each.title === given.title),
         ));
   const files = await fileFolder(
+    session.core,
     session.project.id,
     folder,
     prior?.versions.at(-1)?.files?.id,
@@ -536,7 +542,7 @@ async function saveAsFolder(
   return {
     artifactId: filed.artifactId,
     kind: given.kind,
-    title: given.title,
+    title: filed.title,
     version: filed.version,
   };
 }

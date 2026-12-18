@@ -20,15 +20,26 @@ import { join } from "node:path";
 import * as aiModule from "@corbits-builder/ai";
 import { defineBuilderDirector, type Inference } from "@corbits-builder/ai";
 import type { WorkStanding } from "@corbits-builder/schemas/plugin-settings";
+import { DEFAULT_QUESTIONS } from "@corbits-builder/schemas/settings";
 import { type } from "arktype";
 import {
   PLAN_CHANGE_APPROVE_LABEL,
   PLAN_CHANGE_KEEP_LABEL,
   setPlanCommand,
 } from "../coordinator/command-handlers.ts";
+import {
+  coordinatorPrompt,
+  preferenceValues,
+  rulesSection,
+} from "../coordinator/prompt.ts";
+import { coordinatorTools } from "../coordinator/commands.ts";
+import { CATALOG } from "../plugins/catalog.ts";
+import { resolveSettings } from "../plugins/settings.ts";
+import { readyPlanSteps } from "./plan.ts";
+import type { BuilderPreferences } from "../settings/settings-records.ts";
 import { Forwarder } from "../credentials/forward.ts";
 import { openCore } from "../core/runtime.ts";
-import * as dbModule from "../db/db.ts";
+import { migrate } from "../db/db.ts";
 import type { ProjectRecord } from "../db/store.ts";
 import { failRun } from "./agent-output.ts";
 import { agentsCommand, spawn } from "./agents.ts";
@@ -58,19 +69,16 @@ import {
   type ShadowModel,
 } from "./session-mbt-harness.ts";
 import type { Live } from "./shared.ts";
+import { WORDING } from "./wording.ts";
 
 const PLAN_CARD = type({ card: "string" });
 const FILE_KINDS = ["product_requirements", "build_plan", "design_option"];
 
-const blobs = new Map<string, Uint8Array<ArrayBuffer>>();
-let injectedDelay: (() => Promise<void>) | undefined;
-
-const dbSpies: { mockRestore(): void }[] = [];
 const tempDirs: string[] = [];
 let forwarder: Forwarder;
 
 beforeAll(async () => {
-  await dbModule.migrate();
+  await migrate();
   forwarder = new Forwarder({
     resolve: async () => undefined,
     has: () => false,
@@ -78,22 +86,9 @@ beforeAll(async () => {
     bindRunKey: async () => ({ publicKey: "", state: "issued" }),
     forgetRunKey: async () => {},
   });
-  dbSpies.push(
-    spyOn(dbModule, "writeBlob").mockImplementation(
-      async (key: string, bytes: Uint8Array) => {
-        if (injectedDelay) await injectedDelay();
-        blobs.set(key, new Uint8Array(bytes));
-      },
-    ),
-    spyOn(dbModule, "readBlob").mockImplementation(async (key: string) =>
-      blobs.get(key),
-    ),
-  );
 });
 
 afterEach(async () => {
-  injectedDelay = undefined;
-  blobs.clear();
   for (const dir of tempDirs.splice(0)) {
     clearInputsCache(dir);
     await rm(dir, { recursive: true, force: true });
@@ -102,7 +97,6 @@ afterEach(async () => {
 
 afterAll(() => {
   forwarder?.stop();
-  for (const spy of dbSpies.splice(0)) spy.mockRestore();
 });
 
 function mulberry32(seed: number): () => number {
@@ -193,8 +187,12 @@ async function runStopRaceTrial(
 describe("Project.file concurrency", () => {
   test("preserves strict version monotonicity and blob integrity under randomized concurrency", async () => {
     const rng = mulberry32(20261214);
-    injectedDelay = () => Bun.sleep(Math.floor(rng() * 6));
     const core = openCore({ dbPath: ":memory:" });
+    const commitInput = core.commitInput.bind(core);
+    spyOn(core, "commitInput").mockImplementation(async (...args) => {
+      await Bun.sleep(Math.floor(rng() * 6));
+      return commitInput(...args);
+    });
     try {
       const runOptions = {
         tenantId: "ws-file-race",
@@ -244,6 +242,85 @@ describe("Project.file concurrency", () => {
         runOptions,
       );
       expect(reopened.data).toEqual(project.data);
+    } finally {
+      await core.close();
+    }
+  });
+});
+
+describe("Project.file titles", () => {
+  const runOptions = {
+    tenantId: "ws-file-title",
+    workspaceId: "ws-file-title",
+    principal: undefined,
+  };
+
+  test("a new title on identical content renames the artifact live and after replay", async () => {
+    const core = openCore({ dbPath: ":memory:" });
+    try {
+      const project = await Project.open(
+        "proj-file-title",
+        "/tmp/proj-file-title",
+        core,
+        runOptions,
+      );
+      const first = await project.file({
+        kind: "product_requirements",
+        title: "Old title",
+        content: "# Same body",
+      });
+      const renamed = await project.file({
+        kind: "product_requirements",
+        title: "New title",
+        content: "# Same body",
+      });
+
+      expect(renamed.title).toBe("New title");
+      expect(renamed.version).toBe(first.version);
+      const live = project.artifact("product_requirements");
+      expect(live?.title).toBe("New title");
+      expect(live?.versions).toHaveLength(1);
+
+      const reopened = await Project.open(
+        "proj-file-title",
+        "/tmp/proj-file-title",
+        core,
+        runOptions,
+      );
+      expect(reopened.artifact("product_requirements")?.title).toBe(
+        "New title",
+      );
+      expect(reopened.data).toEqual(project.data);
+    } finally {
+      await core.close();
+    }
+  });
+
+  test("identical content and title files no new event or version", async () => {
+    const core = openCore({ dbPath: ":memory:" });
+    try {
+      const project = await Project.open(
+        "proj-file-title-same",
+        "/tmp/proj-file-title-same",
+        core,
+        runOptions,
+      );
+      const entry = {
+        kind: "product_requirements",
+        title: "Same title",
+        content: "# Same body",
+      };
+      await project.file(entry);
+      const headBefore = (await core.readSnapshot(project.coreRunId)).head;
+      const again = await project.file(entry);
+
+      expect(again.version).toBe(1);
+      expect((await core.readSnapshot(project.coreRunId)).head).toBe(
+        headBefore,
+      );
+      expect(project.artifact("product_requirements")?.versions).toHaveLength(
+        1,
+      );
     } finally {
       await core.close();
     }
@@ -410,7 +487,6 @@ describe("one run per concept", () => {
 describe("stopRun wake-up liveness and stop/close guards", () => {
   test("wakes coordinator, keeps close idempotent, and cancelled run never emits done", async () => {
     const rng = mulberry32(987654321);
-    injectedDelay = () => Bun.sleep(Math.floor(rng() * 4));
     const dataDirectory = await mkdtemp(
       join(tmpdir(), "builder-stop-liveness-"),
     );
@@ -1478,6 +1554,206 @@ describe("Core hard cutover and failure surfacing regressions", () => {
     }
   });
 
+  test("a waited sign-off screen tells the coordinator what picked reviewers need, then unblocks the build once approved", async () => {
+    const dataDirectory = await mkdtemp(
+      join(tmpdir(), "builder-signoff-gate-"),
+    );
+    // Saved in Settings but not picked for this round, so it must not reach the coordinator.
+    const savedReviewer = {
+      id: "saved-1",
+      name: "Casey",
+      persona: "Head of Legal",
+      email: "casey.unselected@example.com",
+    };
+    tempDirs.push(dataDirectory);
+    const { session } = await openTestSession({
+      projectId: "proj-signoff-gate",
+      dataDirectory,
+      forwarder,
+      pluginSettings: () =>
+        Object.fromEntries(
+          [...CATALOG.pluginSettings].map(([plugin, settings]) => [
+            plugin,
+            resolveSettings(
+              settings,
+              plugin === "stakeholder-approvals"
+                ? { reviewers: [savedReviewer] }
+                : null,
+            ),
+          ]),
+        ),
+    });
+    const { project } = session;
+    const executeTool = coordinatorTools(session).find(
+      (tool) => tool.name === "execute",
+    );
+    if (executeTool === undefined) throw new Error("execute is not a tool");
+    const signOff = CATALOG.action("stakeholder-approvals", "sign-off");
+    const guidance = CATALOG.pluginSettings.get(
+      "stakeholder-approvals",
+    )?.guidance;
+    if (signOff === undefined || guidance === undefined)
+      throw new Error("stakeholder-approvals sign-off setup is missing");
+    const cwd = session.coordinatorWorkspace;
+    const startBuild = async () => {
+      const ran = await executeTool.run(
+        {
+          plugin: "coder",
+          action: "build",
+          input: {
+            instruction:
+              "Build the app from the filed requirements, as the person asked.",
+          },
+        },
+        { cwd },
+      );
+      return typeof ran === "string" ? { content: ran } : ran;
+    };
+    const answerOpenSignOff = async (output: Record<string, unknown>) => {
+      const [open] = project.openQuestions();
+      if (open === undefined) throw new Error("no sign-off screen is open");
+      expect(open.asked).toMatchObject({
+        plugin: "stakeholder-approvals",
+        action: "sign-off",
+      });
+      await session.answer(open.id, { output });
+    };
+    const lastNote = () => {
+      const note = project
+        .history()
+        .flatMap((event) => (event.type === "note" ? [event.text] : []))
+        .at(-1);
+      if (note === undefined) throw new Error("no note was recorded");
+      return note;
+    };
+    const signOffState = () =>
+      session
+        .planSteps()
+        .flatMap((step) => ("steps" in step ? step.steps : [step]))
+        .find(
+          (step) => "plugin" in step && step.plugin === "stakeholder-approvals",
+        )?.state;
+    try {
+      // The ready-made web app plan, with its design steps skipped as in the
+      // live project, and the build plan filed and approved.
+      let seq = 0;
+      const readySteps = readyPlanSteps(
+        CATALOG,
+        "build-web-app",
+        () => `s-${String(++seq)}`,
+      );
+      if (readySteps === undefined) throw new Error("no build-web-app plan");
+      const skipped = {
+        by: "coordinator" as const,
+        why: "Not needed for this request.",
+        at: new Date().toISOString(),
+      };
+      await project.record({
+        type: "plan.saved",
+        plan: {
+          updatedAt: new Date().toISOString(),
+          steps: readySteps.map((step) =>
+            "plugin" in step && step.plugin === "designer"
+              ? { ...step, skipped }
+              : step,
+          ),
+        },
+      });
+      await project.record({
+        type: "following.set",
+        handles: ["build-web-app"],
+      });
+      const buildPlan = await project.file({
+        kind: "build_plan",
+        title: "Build plan",
+        content: "# Build plan\nSteps.",
+      });
+      await project.approve(buildPlan.artifactId, buildPlan.version);
+      const prd = await project.file({
+        kind: "product_requirements",
+        title: "PRD",
+        content: "# PRD\nBody.",
+      });
+
+      // Starting the build opens the waited sign-off screen instead.
+      expect((await startBuild()).content).toContain(
+        "Opened stakeholder-approvals sign-off",
+      );
+
+      // Picking reviewers leaves the step open, and the answer carries the
+      // screen's summary and the plugin's settings guidance.
+      const reviewers = [
+        { name: "Danny", persona: "VP Product Eng" },
+        { name: "Brian", persona: "CTO" },
+      ];
+      await answerOpenSignOff({ chose: "reviewers", reviewers });
+      expect(signOffState()).toBe("not_started");
+      const heard = lastNote();
+      expect(heard).toContain(
+        "The person answered the stakeholder-approvals sign-off screen",
+      );
+      expect(heard).toContain(signOff.description);
+      expect(heard).toContain(guidance);
+      expect(heard).not.toContain(savedReviewer.email);
+
+      // The presenter files one approval package for each reviewer.
+      for (const { name, persona } of reviewers) {
+        const folder = join(cwd, `package-${name}`);
+        await mkdir(folder, { recursive: true });
+        await writeFile(join(folder, "index.html"), `<h1>For ${name}</h1>`);
+        await writeFile(
+          join(folder, "manifest.json"),
+          JSON.stringify({
+            audience: `${name} (${persona})`,
+            decisionNeeded: "Approve the build plan",
+            tone: "executive",
+            length: "short",
+            sources: [
+              {
+                artifactId: prd.artifactId,
+                kind: "product_requirements",
+                title: "PRD",
+                version: prd.version,
+                sha256: prd.sha256,
+              },
+            ],
+          }),
+        );
+        const saved = await saveCommand(
+          session,
+          { operation: "save", path: folder, kind: "approval_package" },
+          cwd,
+        );
+        expect(saved.isError).toBeUndefined();
+      }
+      const filed = project.artifact("approval_package")?.versions.at(-1);
+      if (filed === undefined) throw new Error("no approval package was filed");
+      expect(filed.version).toBeGreaterThan(0);
+
+      // Starting the build again brings sign-off back; approving every
+      // reviewer settles the step and starts the held build.
+      expect((await startBuild()).content).toContain(
+        "Opened stakeholder-approvals sign-off",
+      );
+      await answerOpenSignOff({
+        roundId: "round-1",
+        packageVersion: filed.version,
+        reviewers: reviewers.map(({ name, persona }, index) => ({
+          reviewerId: `reviewer-${String(index)}`,
+          name,
+          persona,
+          choice: "approve",
+        })),
+      });
+      expect(signOffState()).toBe("done");
+      expect(lastNote()).not.toContain(guidance);
+      expect(project.openQuestions()).toHaveLength(0);
+      expect(session.working()).toHaveLength(1);
+    } finally {
+      await session.close();
+    }
+  });
+
   test("approval_package filing refuses missing, malformed, and schema-invalid manifests without creating versions", async () => {
     const dataDirectory = await mkdtemp(
       join(tmpdir(), "builder-package-validate-"),
@@ -2241,6 +2517,367 @@ describe("post-stop zombie launch prevention", () => {
       expect(session.activeAppWriter()).toBeUndefined();
       expect(session.project.data.runs).toHaveLength(1);
       expect(session.project.data.runs[0]?.status).toBe("cancelled");
+    } finally {
+      await session.close();
+      inferenceSpy.mockRestore();
+      sandboxSpy.mockRestore();
+    }
+  });
+});
+
+describe("mid-project Questions preference refresh", () => {
+  test("updates the coordinator system prompt on the next turn without duplicating Questions in rulesSection", async () => {
+    const dataDirectory = await mkdtemp(join(tmpdir(), "builder-prefs-turn-"));
+    tempDirs.push(dataDirectory);
+
+    let currentPrefs: BuilderPreferences = {};
+    const seenPrompts: string[] = [];
+    let capturedTools: Parameters<typeof coordinatorPrompt>[0] = [];
+
+    const sandboxSpy = spyOn(Session.prototype, "sandbox").mockImplementation(
+      async (_root, toolsArg) => {
+        capturedTools = typeof toolsArg === "function" ? toolsArg() : toolsArg;
+        return { target: makeStubTarget(), close: async () => {} };
+      },
+    );
+    const inferenceSpy = spyOn(
+      aiModule,
+      "createModelInference",
+    ).mockImplementation(() => ({
+      complete: async (input) => {
+        if (typeof input.options?.systemPrompt === "string") {
+          seenPrompts.push(input.options.systemPrompt);
+        }
+        return {
+          ok: true,
+          output: {
+            turn: {
+              role: "assistant",
+              at: new Date().toISOString(),
+              content: [{ type: "text", text: "ok" }],
+            },
+            stopReason: "end",
+            usage: {
+              input: 10,
+              output: 5,
+              cacheRead: 0,
+              cacheWrite: 0,
+              thinking: 0,
+            },
+          },
+        };
+      },
+    }));
+
+    const session = await Session.open("proj-prefs-refresh", {
+      dataDirectory,
+      tenantId: "ws-prefs-refresh",
+      model: {
+        provider: "openai",
+        model: "gpt-4o-mini",
+        baseURL: "https://api.openai.com/v1",
+        key: "k",
+      },
+      forwarder,
+      access: {
+        hasCredential: async () => false,
+        credential: async () => undefined,
+        preferences: () => currentPrefs,
+        pluginSettings: () => ({}),
+        workStanding: async () => ({ admitted: true }),
+      },
+    });
+
+    try {
+      await session.tell("Build a notes app");
+      await session.core.waitIdle(session.project.coreRunId);
+      expect(seenPrompts).toHaveLength(1);
+      const [turn1Prompt] = seenPrompts;
+      expect(turn1Prompt).toBe(
+        coordinatorPrompt(capturedTools, {}, DEFAULT_QUESTIONS),
+      );
+
+      currentPrefs = { questions: "decide_for_me" };
+      await session.tell("Continue");
+      await session.core.waitIdle(session.project.coreRunId);
+      expect(seenPrompts).toHaveLength(2);
+      const [, turn2Prompt] = seenPrompts;
+      expect(turn2Prompt).not.toBe(turn1Prompt);
+      expect(turn2Prompt).toBe(
+        coordinatorPrompt(capturedTools, {}, currentPrefs.questions),
+      );
+
+      expect(rulesSection([], preferenceValues(currentPrefs))).toBe("");
+    } finally {
+      await session.close();
+      inferenceSpy.mockRestore();
+      sandboxSpy.mockRestore();
+    }
+  });
+});
+
+describe("mid-project approval preference refresh", () => {
+  test("updates systemPrompt live for askBeforeDesign and askBeforeBuild without leaking into rules or compaction", async () => {
+    const dataDirectory = await mkdtemp(
+      join(tmpdir(), "builder-approval-prefs-turn-"),
+    );
+    tempDirs.push(dataDirectory);
+
+    const model: aiModule.Model = {
+      provider: "openai",
+      model: "gpt-4o-mini",
+      baseURL: "https://api.openai.com/v1",
+      key: "k",
+    };
+    let currentPrefs: BuilderPreferences = {};
+    const seenPrompts: string[] = [];
+    let capturedTools: Parameters<typeof coordinatorPrompt>[0] = [];
+    let coordinatorRules: (() => string) | undefined;
+
+    const realDefineBuilderDirector = aiModule.defineBuilderDirector;
+    const directorSpy = spyOn(
+      aiModule,
+      "defineBuilderDirector",
+    ).mockImplementation((opts) => {
+      if (opts.id === "coordinator") coordinatorRules = opts.rules;
+      return realDefineBuilderDirector(opts);
+    });
+    const sandboxSpy = spyOn(Session.prototype, "sandbox").mockImplementation(
+      async (_root, toolsArg) => {
+        capturedTools = typeof toolsArg === "function" ? toolsArg() : toolsArg;
+        return { target: makeStubTarget(), close: async () => {} };
+      },
+    );
+    const inferenceSpy = spyOn(
+      aiModule,
+      "createModelInference",
+    ).mockImplementation(() => ({
+      complete: async (input) => {
+        if (typeof input.options?.systemPrompt === "string") {
+          seenPrompts.push(input.options.systemPrompt);
+        }
+        return {
+          ok: true,
+          output: {
+            turn: {
+              role: "assistant",
+              at: new Date().toISOString(),
+              content: [{ type: "text", text: "ok" }],
+            },
+            stopReason: "end",
+            usage: {
+              input: 10,
+              output: 5,
+              cacheRead: 0,
+              cacheWrite: 0,
+              thinking: 0,
+            },
+          },
+        };
+      },
+    }));
+
+    const session = await Session.open("proj-approval-prefs-refresh", {
+      dataDirectory,
+      tenantId: "ws-approval-prefs-refresh",
+      model,
+      forwarder,
+      access: {
+        hasCredential: async () => false,
+        credential: async () => undefined,
+        preferences: () => currentPrefs,
+        pluginSettings: () => ({}),
+        workStanding: async () => ({ admitted: true }),
+      },
+    });
+
+    try {
+      expect(coordinatorRules).toBeDefined();
+
+      await session.tell("Build a notes app");
+      await session.core.waitIdle(session.project.coreRunId);
+      expect(seenPrompts).toHaveLength(1);
+      expect(seenPrompts[0]).toBe(
+        coordinatorPrompt(capturedTools, {}, DEFAULT_QUESTIONS, {}),
+      );
+      expect(coordinatorRules?.()).toBe("");
+
+      currentPrefs = { askBeforeDesign: false, askBeforeBuild: true };
+      await session.tell("Start designing");
+      await session.core.waitIdle(session.project.coreRunId);
+      expect(seenPrompts).toHaveLength(2);
+      expect(seenPrompts[1]).not.toBe(seenPrompts[0]);
+      expect(seenPrompts[1]).toBe(
+        coordinatorPrompt(capturedTools, {}, DEFAULT_QUESTIONS, currentPrefs),
+      );
+      expect(coordinatorRules?.()).toBe("");
+
+      currentPrefs = { askBeforeDesign: true, askBeforeBuild: false };
+      await session.tell("Start building");
+      await session.core.waitIdle(session.project.coreRunId);
+      expect(seenPrompts).toHaveLength(3);
+      expect(seenPrompts[2]).not.toBe(seenPrompts[1]);
+      expect(seenPrompts[2]).toBe(
+        coordinatorPrompt(capturedTools, {}, DEFAULT_QUESTIONS, currentPrefs),
+      );
+      expect(coordinatorRules?.()).toBe("");
+
+      const compactor = aiModule.keepRecent(model, coordinatorRules);
+      if (!("summarize" in compactor)) {
+        throw new Error("Expected keepRecent to return a summarize compactor");
+      }
+      const turns = [
+        {
+          role: "user" as const,
+          at: "2026-01-01T00:00:00.000Z",
+          content: [{ type: "text" as const, text: "Build a notes app" }],
+        },
+        {
+          role: "assistant" as const,
+          at: "2026-01-01T00:00:01.000Z",
+          content: [{ type: "text" as const, text: "ok" }],
+        },
+      ];
+      const summarizeTurns = (
+        input: Parameters<typeof compactor.summarize>[0],
+      ) => {
+        const result = compactor.summarize(input);
+        if (typeof result === "string") {
+          throw new Error("Expected keepRecent to return Turn[]");
+        }
+        return result;
+      };
+      const compactedOnce = summarizeTurns(turns);
+      const compactedTwice = summarizeTurns(compactedOnce);
+      const openingTexts = compactedTwice[0]?.content.flatMap((block) =>
+        block.type === "text" ? [block.text] : [],
+      );
+      expect(openingTexts).toEqual(["Build a notes app"]);
+
+      await session.project.record({
+        type: "rule.added",
+        rule: { id: "r-1", rule: "Use plain words", why: "person asked" },
+      });
+      const rulesWithCustom = coordinatorRules?.() ?? "";
+      expect(rulesWithCustom).toContain(aiModule.RULES_HEADING);
+      expect(rulesWithCustom).toContain("Use plain words");
+      expect(rulesWithCustom).not.toContain("## Approval preferences");
+
+      const compactedWithRuleOnce = summarizeTurns(turns);
+      const compactedWithRuleTwice = summarizeTurns(compactedWithRuleOnce);
+      const openingWithRuleTexts =
+        compactedWithRuleTwice[0]?.content.flatMap((block) =>
+          block.type === "text" ? [block.text] : [],
+        ) ?? [];
+      expect(
+        openingWithRuleTexts.filter((text) =>
+          text.startsWith(aiModule.RULES_HEADING),
+        ),
+      ).toHaveLength(1);
+      expect(openingWithRuleTexts.join("\n")).not.toContain(
+        "## Approval preferences",
+      );
+    } finally {
+      await session.close();
+      inferenceSpy.mockRestore();
+      sandboxSpy.mockRestore();
+      directorSpy.mockRestore();
+    }
+  });
+});
+
+describe("live savedModel refusal memory and missing-provider error", () => {
+  test("preserves refusedByModel across live model calls and emits not-found when no provider is connected", async () => {
+    const dataDirectory = await mkdtemp(join(tmpdir(), "builder-live-media-"));
+    tempDirs.push(dataDirectory);
+
+    const sandboxSpy = spyOn(Session.prototype, "sandbox").mockResolvedValue({
+      target: makeStubTarget(),
+      close: async () => {},
+    });
+    const seenRefusedMaps: (Map<string, Set<string>> | undefined)[] = [];
+    const seenModels: string[] = [];
+    const inferenceSpy = spyOn(
+      aiModule,
+      "createModelInference",
+    ).mockImplementation((model, opts) => {
+      seenModels.push(model.model);
+      seenRefusedMaps.push(opts?.refusedByModel);
+      return {
+        complete: async () => ({
+          ok: true,
+          output: {
+            turn: {
+              role: "assistant",
+              at: new Date().toISOString(),
+              content: [{ type: "text", text: "ok" }],
+            },
+            stopReason: "end",
+            usage: {
+              input: 5,
+              output: 3,
+              cacheRead: 0,
+              cacheWrite: 0,
+              thinking: 0,
+            },
+          },
+        }),
+      };
+    });
+
+    const firstModel: aiModule.Model = {
+      provider: "openai",
+      model: "gpt-first",
+      baseURL: "https://api.openai.com/v1",
+      key: "k1",
+    };
+    const secondModel: aiModule.Model = {
+      provider: "anthropic",
+      model: "claude-second",
+      baseURL: "https://api.anthropic.com",
+      key: "k2",
+    };
+    let activeModel: aiModule.Model | undefined = firstModel;
+    const session = await Session.open("proj-live-media", {
+      dataDirectory,
+      coreDbPath: ":memory:",
+      tenantId: "ws-live-media",
+      model: firstModel,
+      savedModel: async () => activeModel,
+      forwarder,
+      access: {
+        hasCredential: async () => false,
+        credential: async () => undefined,
+        preferences: () => ({}),
+        pluginSettings: () => ({}),
+        workStanding: async () => ({ admitted: true }),
+      },
+    });
+
+    try {
+      await session.tell("Turn 1");
+      await session.core.waitIdle(session.project.coreRunId);
+      activeModel = secondModel;
+      await session.tell("Turn 2");
+      await session.core.waitIdle(session.project.coreRunId);
+
+      expect(seenModels).toEqual(["gpt-first", "claude-second"]);
+      expect(seenRefusedMaps).toHaveLength(2);
+      expect(seenRefusedMaps[0]).toBeInstanceOf(Map);
+      expect(seenRefusedMaps[1]).toBe(seenRefusedMaps[0]);
+
+      activeModel = undefined;
+      await session.tell("Turn 3");
+      await session.core.waitIdle(session.project.coreRunId);
+      const events = await session.core.runtime.events(
+        session.project.coreRunId,
+      );
+      const recordedError = events.findLast(
+        (event) => event.kind === "builder:errorRecorded",
+      );
+      expect(recordedError?.data).toMatchObject({
+        data: { code: "not-found", message: WORDING.noModel },
+      });
     } finally {
       await session.close();
       inferenceSpy.mockRestore();

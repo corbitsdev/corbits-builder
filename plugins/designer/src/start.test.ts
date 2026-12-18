@@ -138,7 +138,7 @@ function projectWith(
     state: async () => ({
       facts: new Set(facts),
       personFacts: new Set(),
-      asksApprovals: true,
+      approvalGates: { design: true, build: true },
       checks: [],
       preferences: {},
       artifacts: onFile.map((title) => ({ kind: "design_option", title })),
@@ -214,6 +214,18 @@ describe("the person's chosen design", () => {
       expect(assignment?.includes(".inputs/theme/DESIGN.md")).toBe(themed);
       expect(assignment?.includes(".inputs/theme/example.html")).toBe(themed);
     }
+  });
+
+  test("chosen design omits create-a-theme.md and direction, even when a concept names a theme", () => {
+    const notes = designNotesOf(ThemeTokenFile.assert(QUIET.tokens));
+    const chosen = conceptAssignment(LOOK, task, { notes });
+    expect(chosen).not.toContain("create-a-theme.md");
+    expect(chosen).not.toContain(LOOK.direction);
+    expect(chosen).toContain("tokens.css");
+
+    const custom = conceptAssignment(OWN, task, undefined);
+    expect(custom).toContain("create-a-theme.md");
+    expect(custom).toContain(OWN.direction);
   });
 });
 

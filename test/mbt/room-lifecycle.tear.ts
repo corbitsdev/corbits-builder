@@ -12,7 +12,6 @@ import {
 } from "../../packages/schemas/src/conversation.ts";
 import { Router } from "../../apps/server/src/auth/router.ts";
 import { Forwarder } from "../../apps/server/src/credentials/forward.ts";
-import * as dbModule from "../../apps/server/src/db/db.ts";
 import type { ProjectRecord } from "../../apps/server/src/db/store.ts";
 import { CATALOG } from "../../apps/server/src/plugins/catalog.ts";
 import { mountArtifactRoutes } from "../../apps/server/src/projects/artifact-routes.ts";
@@ -114,7 +113,6 @@ type LastActionReport = {
   readonly openKindBefore: OpenQuestionKind;
   readonly openQuestionIdBefore: string | null;
   readonly wakeDelta: number;
-  readonly materialsSettledId: string | null;
   readonly approvedKey: string | null;
   readonly wasAlreadyApproved: boolean;
   readonly tabClicked: TabName | null;
@@ -172,27 +170,11 @@ type RoomApp = {
   last: LastActionReport;
 };
 
-function setupMemoryDb() {
-  const blobs = new Map<string, Uint8Array>();
-  const spies = [
-    spyOn(dbModule, "writeBlob").mockImplementation(
-      async (key: string, data: Uint8Array) => {
-        blobs.set(key, new Uint8Array(data));
-      },
-    ),
-    spyOn(dbModule, "readBlob").mockImplementation(async (key: string) => {
-      const value = blobs.get(key);
-      return value ? new Uint8Array(value) : undefined;
-    }),
-  ];
-  return () => {
-    for (const spy of spies) spy.mockRestore();
-  };
-}
-
 function makeRouter(session: Session, record: ProjectRecord): Router {
   const router = new Router();
   const ctx: RouteContext = {
+    core: () => session.core,
+    projectRoot: () => session.project.root,
     guarded: (handler) => handler,
     withRecord: (handler) => (request, params, url) =>
       handler(record, request, url, params),
@@ -206,7 +188,7 @@ function makeRouter(session: Session, record: ProjectRecord): Router {
       log: session.project.history(),
       data: session.project.data,
       planSteps: session.planSteps(),
-      asksApprovals: session.facts().asksApprovals,
+      approvalGates: session.facts().approvalGates,
       runningRuns: session.project.data.runs.filter(
         (run) => run.status === "running",
       ),
@@ -256,7 +238,7 @@ function buildConversation(app: RoomApp): ProjectConversation {
       log: app.session.project.history(),
       data: app.session.project.data,
       planSteps: app.session.planSteps(),
-      asksApprovals: app.session.facts().asksApprovals,
+      approvalGates: app.session.facts().approvalGates,
       runningRuns: app.session.project.data.runs.filter(
         (run) => run.status === "running",
       ),
@@ -372,14 +354,11 @@ async function runAnswerOpenQuestion(app: RoomApp): Promise<void> {
   await waitForCoordinatorIdle(app.session);
 }
 
-async function runUploadMaterials(app: RoomApp): Promise<string | null> {
+async function runUploadMaterials(app: RoomApp): Promise<void> {
   app.nextMaterialSeq += 1;
   const seq = String(app.nextMaterialSeq);
   const form = new FormData();
   form.set("message", `Reference note ${seq}`);
-  if (app.openQuestionId !== null) {
-    form.set("settleQuestionId", app.openQuestionId);
-  }
   form.append(
     "file",
     new File([`material-${seq}`], `ref-${seq}.txt`, { type: "text/plain" }),
@@ -390,16 +369,7 @@ async function runUploadMaterials(app: RoomApp): Promise<string | null> {
   if (response?.status !== 200) {
     throw new Error(`POST /materials failed with ${String(response?.status)}`);
   }
-  const body = (await response.json()) as { settledQuestionId?: string };
-  const settledId = body.settledQuestionId ?? null;
-  if (settledId !== null && settledId === app.openQuestionId) {
-    app.openKind = "none";
-    app.openQuestionId = null;
-    app.activeSpace = null;
-    app.choice = NO_CHOICE;
-  }
   await waitForCoordinatorIdle(app.session);
-  return settledId;
 }
 
 async function runApproveDoc(
@@ -496,7 +466,6 @@ function runOverlayAction(
 
 const roomHost = host<RoomApp, RoomAction, { ok: true }, RoomSnapshot>({
   async open() {
-    const restoreDb = setupMemoryDb();
     let wakeCount = 0;
     const sandboxSpy = spyOn(Session.prototype, "sandbox").mockResolvedValue({
       target: makeStubTarget(),
@@ -600,7 +569,6 @@ const roomHost = host<RoomApp, RoomAction, { ok: true }, RoomSnapshot>({
         openKindBefore: "none",
         openQuestionIdBefore: null,
         wakeDelta: 0,
-        materialsSettledId: null,
         approvedKey: null,
         wasAlreadyApproved: false,
         tabClicked: null,
@@ -612,7 +580,6 @@ const roomHost = host<RoomApp, RoomAction, { ok: true }, RoomSnapshot>({
         forwarder.stop();
         inferenceSpy.mockRestore();
         sandboxSpy.mockRestore();
-        restoreDb();
         await rm(tempDir, { recursive: true, force: true });
       },
     };
@@ -625,7 +592,6 @@ const roomHost = host<RoomApp, RoomAction, { ok: true }, RoomSnapshot>({
     const openQuestionIdBefore = app.openQuestionId;
     const wakesBefore = app.wakeCount;
     const writingBefore = app.writingInProject;
-    let materialsSettledId: string | null = null;
     let approvedKey: string | null = null;
     let wasAlreadyApproved = false;
     let tabClicked: TabName | null = null;
@@ -648,7 +614,7 @@ const roomHost = host<RoomApp, RoomAction, { ok: true }, RoomSnapshot>({
         await runAnswerOpenQuestion(app);
         break;
       case "uploadMaterials":
-        materialsSettledId = await runUploadMaterials(app);
+        await runUploadMaterials(app);
         break;
       case "fileDocGated":
         app.nextDocSeq += 1;
@@ -701,7 +667,6 @@ const roomHost = host<RoomApp, RoomAction, { ok: true }, RoomSnapshot>({
       openKindBefore,
       openQuestionIdBefore,
       wakeDelta: app.wakeCount - wakesBefore,
-      materialsSettledId,
       approvedKey,
       wasAlreadyApproved,
       tabClicked,
@@ -716,7 +681,7 @@ const roomHost = host<RoomApp, RoomAction, { ok: true }, RoomSnapshot>({
     const pendingDirect = pendingDocumentApproval(
       app.session.project.data,
       app.session.planSteps(),
-      app.session.facts().asksApprovals,
+      app.session.facts().approvalGates,
     );
     const docs: DocRecord[] = app.session.project.data.artifacts.flatMap(
       (artifact) => {
@@ -811,33 +776,12 @@ function checkQuestionAndMaterialsInvariants(snap: RoomSnapshot): void {
   );
 
   if (snap.last.kind !== "uploadMaterials") return;
-  const prevKind = snap.last.openKindBefore;
   const prevId = snap.last.openQuestionIdBefore;
-  if (prevKind === "prompt-modal" || prevKind === "screen-modal") {
-    assert(
-      snap.last.materialsSettledId === null,
-      "materials-never-settles-modal",
-      `POST /materials must never settle ${prevKind}, but settled ${String(snap.last.materialsSettledId)}`,
-    );
-    assert(
-      prevId !== null && snap.openQuestionIds.includes(prevId),
-      "modal-stays-open-after-materials",
-      `${prevKind} (${String(prevId)}) must remain open after POST /materials`,
-    );
-    return;
-  }
-  if (prevKind === "prompt-custom" || prevKind === "screen-settling") {
-    assert(
-      snap.last.materialsSettledId === prevId,
-      "materials-settles-eligible-picker",
-      `POST /materials must settle ${prevKind} (${String(prevId)}), got ${String(snap.last.materialsSettledId)}`,
-    );
-    assert(
-      snap.openQuestionIds.length === 0,
-      "eligible-picker-closed-after-materials",
-      `Expected 0 open questions after settling ${prevKind}, got ${String(snap.openQuestionIds.length)}`,
-    );
-  }
+  assert(
+    prevId === null || snap.openQuestionIds.includes(prevId),
+    "question-stays-open-after-materials",
+    `${snap.last.openKindBefore} (${String(prevId)}) must remain open after POST /materials`,
+  );
 }
 
 function checkApprovalAndNoteInvariants(snap: RoomSnapshot): void {

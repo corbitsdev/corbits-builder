@@ -18,6 +18,7 @@ export type DockRoom = {
     onSend: () => void;
     onStop?: () => void;
     conversationFault?: string | null;
+    conversationFaultCode?: string | undefined;
     onRetryConversation?: () => void;
     onEnableAi: () => void;
     suggestedReplies: readonly string[];
@@ -58,6 +59,9 @@ export function roomDock(room: DockRoom): RoomDock {
       ? {}
       : {
           conversationFault: room.composer.conversationFault,
+          ...(room.composer.conversationFaultCode === undefined
+            ? {}
+            : { conversationFaultCode: room.composer.conversationFaultCode }),
           ...(providerMissing ||
           phase.busy ||
           room.composer.onRetryConversation === undefined

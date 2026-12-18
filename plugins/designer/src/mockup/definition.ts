@@ -33,7 +33,7 @@ export default defineDirector({
       },
       lookIdeas: {
         about:
-          "What the person said about the look, in their words: what they added on designer design-application, a look they described, their words on a design, or that they left the look to Builder. When they have said nothing about it, say so.",
+          "What the person said about the look, in their words: notes they typed on designer design-application, a look they described, or that they left the look to Builder. When they said nothing else about it, say so.",
       },
       concepts: { about: conceptsAbout(plugin.design.looks) },
       createTheme: {

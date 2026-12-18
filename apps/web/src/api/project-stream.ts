@@ -100,11 +100,15 @@ export function useProjectStream({
       });
     };
 
-    const invalidateRoom = () => {
-      invalidateConversation();
+    const invalidatePlan = () => {
       void queryClient.invalidateQueries({
         queryKey: keys.plan.of(projectId),
       });
+    };
+
+    const invalidateRoom = () => {
+      invalidateConversation();
+      invalidatePlan();
       void queryClient.invalidateQueries({
         queryKey: keys.artifacts.of(projectId),
       });
@@ -167,6 +171,13 @@ export function useProjectStream({
         invalidateConversation();
       });
 
+      es.addEventListener("plan.changed", (event: MessageEvent<string>) => {
+        if (closed) return;
+        const parsed = readJson(event.data, SeqPayload);
+        if (parsed !== null) advanceSeq(parsed.seq);
+        invalidatePlan();
+      });
+
       es.addEventListener("message.created", (event: MessageEvent<string>) => {
         if (closed) return;
         const parsed = readJson(event.data, MessageCreatedPayload);
@@ -197,9 +208,7 @@ export function useProjectStream({
           const parsed = readJson(event.data, SeqPayload);
           if (parsed !== null) advanceSeq(parsed.seq);
           invalidateConversation();
-          void queryClient.invalidateQueries({
-            queryKey: keys.plan.of(projectId),
-          });
+          invalidatePlan();
         });
       }
 

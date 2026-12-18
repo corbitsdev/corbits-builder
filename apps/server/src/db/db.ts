@@ -1,10 +1,9 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import {
-  blob,
   index,
   integer,
   primaryKey,
@@ -35,11 +34,6 @@ export const docVersions = sqliteTable(
   (t) => [index("doc_versions_key_seq_idx").on(t.key, t.seq)],
 );
 
-export const blobs = sqliteTable("blobs", {
-  key: text("key").primaryKey(),
-  bytes: blob("bytes", { mode: "buffer" }).notNull(),
-});
-
 export const folderVersions = sqliteTable(
   "folder_versions",
   {
@@ -57,7 +51,6 @@ export const folderVersions = sqliteTable(
 export const schema = {
   docs,
   docVersions,
-  blobs,
   folderVersions,
   ...authSchema,
 };
@@ -86,10 +79,6 @@ CREATE TABLE IF NOT EXISTS docs (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL,
   updated_at INTEGER NOT NULL DEFAULT (CAST(unixepoch('subsec') * 1000 AS INTEGER))
-);
-CREATE TABLE IF NOT EXISTS blobs (
-  key TEXT PRIMARY KEY,
-  bytes BLOB NOT NULL
 );
 CREATE TABLE IF NOT EXISTS doc_versions (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -167,10 +156,6 @@ export async function closeDb(): Promise<void> {
   db.close();
 }
 
-function toBuffer(bytes: Uint8Array): Buffer {
-  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-}
-
 export async function readDoc<T>(key: string): Promise<T | undefined> {
   const [row] = await drizzleDb
     .select({ value: docs.value })
@@ -205,98 +190,8 @@ export async function keepDoc(key: string, value: unknown) {
   });
 }
 
-export async function readBlob(
-  key: string,
-): Promise<Uint8Array<ArrayBuffer> | undefined> {
-  const [row] = await drizzleDb
-    .select({ bytes: blobs.bytes })
-    .from(blobs)
-    .where(eq(blobs.key, key));
-  return row ? new Uint8Array(row.bytes) : undefined;
-}
-
-export async function getBlobs(
-  keys: readonly string[],
-): Promise<Map<string, Uint8Array<ArrayBuffer>>> {
-  const unique = [...new Set(keys)];
-  if (unique.length === 0) return new Map();
-  const rows = await drizzleDb
-    .select({ key: blobs.key, bytes: blobs.bytes })
-    .from(blobs)
-    .where(inArray(blobs.key, unique));
-  const result = new Map<string, Uint8Array<ArrayBuffer>>();
-  for (const row of rows) result.set(row.key, new Uint8Array(row.bytes));
-  return result;
-}
-
-export async function writeBlob(key: string, bytes: Uint8Array) {
-  const buf = toBuffer(bytes);
+export async function deleteProjectData(projectId: string): Promise<void> {
   await drizzleDb
-    .insert(blobs)
-    .values({ key, bytes: buf })
-    .onConflictDoUpdate({
-      target: blobs.key,
-      set: { bytes: buf },
-    });
-}
-
-export async function writeBlobIfMissing(key: string, bytes: Uint8Array) {
-  await drizzleDb
-    .insert(blobs)
-    .values({ key, bytes: toBuffer(bytes) })
-    .onConflictDoNothing({ target: blobs.key });
-}
-
-function fileBlobKeysFromListing(files: unknown): string[] {
-  if (typeof files !== "object" || files === null) return [];
-  const keys: string[] = [];
-  for (const sha of Object.values(files as Record<string, unknown>)) {
-    if (typeof sha === "string" && sha !== "") keys.push(`file:${sha}`);
-  }
-  return keys;
-}
-
-export async function deleteProjectData(
-  projectId: string,
-  artifactKeys: readonly string[] = [],
-): Promise<void> {
-  drizzleDb.transaction((tx) => {
-    const projectFolders = tx
-      .select({ files: folderVersions.files })
-      .from(folderVersions)
-      .where(eq(folderVersions.projectId, projectId))
-      .all();
-
-    const candidateFileKeys = new Set<string>();
-    for (const row of projectFolders) {
-      for (const key of fileBlobKeysFromListing(row.files)) {
-        candidateFileKeys.add(key);
-      }
-    }
-
-    tx.delete(folderVersions)
-      .where(eq(folderVersions.projectId, projectId))
-      .run();
-
-    // Preserve content-addressed file blobs still referenced by other projects.
-    if (candidateFileKeys.size > 0) {
-      const otherFolders = tx
-        .select({ files: folderVersions.files })
-        .from(folderVersions)
-        .all();
-      for (const row of otherFolders) {
-        for (const key of fileBlobKeysFromListing(row.files)) {
-          candidateFileKeys.delete(key);
-        }
-      }
-    }
-
-    const keysToDelete = [...new Set([...artifactKeys, ...candidateFileKeys])];
-    const chunkSize = 500;
-    for (let i = 0; i < keysToDelete.length; i += chunkSize) {
-      tx.delete(blobs)
-        .where(inArray(blobs.key, keysToDelete.slice(i, i + chunkSize)))
-        .run();
-    }
-  });
+    .delete(folderVersions)
+    .where(eq(folderVersions.projectId, projectId));
 }

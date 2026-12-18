@@ -85,6 +85,8 @@ async function makeFixture() {
   );
   const router = new Router(store);
   const ctx: RouteContext = {
+    core: () => core,
+    projectRoot: (id) => projectRoot(dir, id),
     guarded: (h) => h,
     changes: (h) => h,
     withRecord: (h) => (req, params, url) => h(record, req, url, params),
@@ -98,7 +100,7 @@ async function makeFixture() {
       log: project.history(),
       data: await readExistingProjectData(projectId, core),
       planSteps: [],
-      asksApprovals: false,
+      approvalGates: { design: false, build: false },
       runningRuns: [],
     }),
   };
@@ -106,6 +108,7 @@ async function makeFixture() {
   mountTransfer(router, store, settings, dir, core);
   return {
     dir,
+    core,
     project,
     request: (path: string) =>
       router.fetch(
@@ -114,13 +117,8 @@ async function makeFixture() {
         ),
       ),
     close: async () => {
-      const keys = project.data.artifacts.flatMap(({ artifactId, versions }) =>
-        versions.map(
-          ({ version }) => `artifact:${artifactId}:${String(version)}`,
-        ),
-      );
       await core.close();
-      await dbModule.deleteProjectData(projectId, keys);
+      await dbModule.deleteProjectData(projectId);
     },
   };
 }
@@ -141,14 +139,14 @@ afterAll(async () => {
 
 describe("design screenshots", () => {
   test("lists the latest design shots and reads shots from the requested version", async () => {
-    const { dir, project, request, close } = await makeFixture();
+    const { dir, core, project, request, close } = await makeFixture();
     try {
       const optionDir = join(dir, "option");
       await writeTree(optionDir, {
         "index.html": "<h1>Option</h1>",
         ".shots/home.png": "home",
       });
-      const first = await fileFolder(project.id, optionDir);
+      const first = await fileFolder(core, project.id, optionDir);
       const option = {
         kind: "design_option",
         title: "Option",
@@ -161,7 +159,7 @@ describe("design screenshots", () => {
         ".shots/items/detail.png": "detail",
         ".shots/settings.png": "settings",
       });
-      const latest = await fileFolder(project.id, optionDir, first.id);
+      const latest = await fileFolder(core, project.id, optionDir, first.id);
       await project.file({ ...option, files: latest });
 
       const legacyDir = join(dir, "legacy");
@@ -170,7 +168,7 @@ describe("design screenshots", () => {
         kind: "design",
         title: "Legacy",
         content: "# Legacy",
-        files: await fileFolder(project.id, legacyDir),
+        files: await fileFolder(core, project.id, legacyDir),
       });
       const other = await project.file({
         kind: "file",
@@ -205,7 +203,7 @@ describe("design screenshots", () => {
   });
 
   test("excludes shots from project exports, package ZIPs, and folder edits", async () => {
-    const { dir, project, request, close } = await makeFixture();
+    const { dir, core, project, request, close } = await makeFixture();
     try {
       const designDir = join(dir, "design");
       await writeTree(designDir, {
@@ -213,7 +211,7 @@ describe("design screenshots", () => {
         "tokens.css": ":root{}",
         ".shots/home.png": "design shot",
       });
-      const filed = await fileFolder(project.id, designDir);
+      const filed = await fileFolder(core, project.id, designDir);
       const design = await project.file({
         kind: "design",
         title: "Design",
@@ -236,7 +234,7 @@ describe("design screenshots", () => {
         kind: "approval_package",
         title: "Package",
         content: "",
-        files: await fileFolder(project.id, pkgDir),
+        files: await fileFolder(core, project.id, pkgDir),
       });
 
       const exported = await request("/export/archive?sections=design");
@@ -251,14 +249,113 @@ describe("design screenshots", () => {
       expect(paths).toContain("index.html");
       expect(paths.some((path) => path.includes(".shots/"))).toBe(false);
 
-      const edited = await editFolder(project.id, filed, {
+      const edited = await editFolder(core, project.id, filed, {
         "tokens.css": () => ":root{--ok:1}",
       });
       if (typeof edited === "string") throw new Error(edited);
-      expect(Object.keys(await readFiled(edited)).sort()).toEqual([
+      expect(Object.keys(await readFiled(core, edited)).sort()).toEqual([
         "index.html",
         "tokens.css",
       ]);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("user manual pictures", () => {
+  test("resolves filed user_manual pictures from the app folder and falls back to saved Core app bundles", async () => {
+    const { project, request, close } = await makeFixture();
+    try {
+      const pngBytes = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aRX0AAAAASUVORK5CYII=",
+        "base64",
+      );
+      const livePngPath = join(
+        project.root,
+        "app",
+        "docs",
+        "manual",
+        "01-home.png",
+      );
+      await mkdir(join(livePngPath, ".."), { recursive: true });
+      await writeFile(livePngPath, pngBytes);
+
+      const savedOnlyBytes = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        "base64",
+      );
+      await project.file({
+        kind: "app",
+        title: "App",
+        content: JSON.stringify({
+          files: { "docs/USER-MANUAL.md": "# Guide" },
+          binary: {
+            "docs/manual/02-saved.png": savedOnlyBytes.toString("base64"),
+          },
+        }),
+      });
+
+      const manual = await project.file({
+        kind: "user_manual",
+        title: "User manual",
+        content:
+          "# User manual\n\n![Home](manual/01-home.png)\n\n![Saved](manual/02-saved.png)\n",
+      });
+
+      const response = await request(`/artifacts/${manual.artifactId}`);
+      expect(response.status).toBe(200);
+      const parsed = ArtifactContent.assert(await response.json());
+      expect(parsed.pictures?.["manual/01-home.png"]).toBe(
+        `data:image/png;base64,${pngBytes.toString("base64")}`,
+      );
+      expect(parsed.pictures?.["manual/02-saved.png"]).toBe(
+        `data:image/png;base64,${savedOnlyBytes.toString("base64")}`,
+      );
+
+      const plain = await project.file({
+        kind: "user_manual",
+        title: "User manual",
+        content: "# User manual\n\nPlain text without pictures.\n",
+      });
+      const plainResponse = await request(
+        `/artifacts/${plain.artifactId}?version=${String(plain.version)}`,
+      );
+      expect(plainResponse.status).toBe(200);
+      const plainParsed = ArtifactContent.assert(await plainResponse.json());
+      expect(plainParsed.pictures).toBeUndefined();
+    } finally {
+      await close();
+    }
+  });
+
+  test("skips inline data URIs, oversized refs, traversal, and non-images beside real pictures", async () => {
+    const { project, request, close } = await makeFixture();
+    try {
+      const docs = join(project.root, "app", "docs");
+      await writeTree(docs, {
+        "manual/01-home.png": "home",
+        "manual/notes.txt": "notes",
+        "secret.png": "secret",
+      });
+      const huge = "A".repeat(100 * 1024);
+      const manual = await project.file({
+        kind: "user_manual",
+        title: "User manual",
+        content: [
+          "![Home](manual/01-home.png)",
+          `![Inline](data:image/png;base64,${huge})`,
+          `![Oversized](manual/${huge}.png)`,
+          "![Escape](manual/../secret.png)",
+          "![Notes](manual/notes.txt)",
+        ].join("\n\n"),
+      });
+
+      const response = await request(`/artifacts/${manual.artifactId}`);
+      expect(response.status).toBe(200);
+      expect(ArtifactContent.assert(await response.json()).pictures).toEqual({
+        "manual/01-home.png": `data:image/png;base64,${Buffer.from("home").toString("base64")}`,
+      });
     } finally {
       await close();
     }

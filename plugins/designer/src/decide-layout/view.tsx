@@ -103,17 +103,19 @@ export function layoutComposerConfig<Id extends string>({
   options,
   picked,
   submitting,
+  attached,
   onRemove,
-}: {
-  options: readonly LayoutOption<Id>[];
-  picked: Id | null;
-  submitting: boolean;
-  onRemove: () => void;
-}): ComposerBridgeConfig {
+  onSend,
+}: Pick<
+  AskProps<Id>,
+  "options" | "picked" | "submitting" | "onRemove" | "onSend"
+> & { attached: boolean }): ComposerBridgeConfig {
   const shown = options.find((option) => option.id === picked);
   if (shown === undefined) return {};
   return {
     tokens: [{ label: shown.title, disabled: submitting, onRemove }],
+    // Files go with the pick. Words alone may be a question, so they go to chat.
+    send: attached ? (words) => onSend(shown.id, words) : undefined,
   };
 }
 
@@ -205,11 +207,19 @@ function Ask<Id extends string>({
   onSend,
   enlargeable,
 }: AskProps<Id>) {
-  const bridge = useComposerBridge(
-    layoutComposerConfig({ options, picked, submitting, onRemove }),
-  );
   const composer = useContext(ComposerWords);
   const words = composer?.typed ?? "";
+  const attached = composer?.attached ?? false;
+  const bridge = useComposerBridge(
+    layoutComposerConfig({
+      options,
+      picked,
+      submitting,
+      attached,
+      onRemove,
+      onSend,
+    }),
+  );
   const send = async (pick: Id) => {
     if (await onSend(pick, words)) composer?.clear(words);
   };
@@ -229,10 +239,10 @@ function Ask<Id extends string>({
     </Button>
   );
   let footer = null;
-  if (renderAction !== null && words.trim() === "")
+  if (renderAction !== null && words.trim() === "" && !attached)
     footer = renderAction(picked === null ? null : action);
   else if (picked !== null)
-    // The box hides its action row while it holds words, so the action stays in the page.
+    // The box hides its action row while it holds words or files, so the action stays in the page.
     footer = (
       <ComposerBridgeProvider value={null}>
         <ScreenActions>{action}</ScreenActions>

@@ -98,10 +98,6 @@ export type SurfaceAction = ActionBase & {
         declines: boolean;
       }
     | Refused;
-  settlesOnMaterials?: (payload: {
-    names: readonly string[];
-    message: string;
-  }) => unknown;
   /** True when the surface declares its own on-screen decline/skip outcome. */
   canDecline: boolean;
 };
@@ -260,7 +256,6 @@ function validateSurfaceDefinition(
     "fromProject",
     "settles",
     "declines",
-    "settlesOnMaterials",
   ] as const) {
     if (screen[part] !== undefined && typeof screen[part] !== "function")
       throw new Error(`${name}'s definition ${part} must be a function`);
@@ -329,8 +324,6 @@ function installSurface(
   if (screen.state) installed.state = screen.state;
   if (screen.status) installed.status = screen.status;
   if (screen.changesAt) installed.changesAt = screen.changesAt;
-  if (screen.settlesOnMaterials)
-    installed.settlesOnMaterials = screen.settlesOnMaterials;
   const { fromProject } = screen;
   if (fromProject)
     installed.fromProject = (input, project) =>

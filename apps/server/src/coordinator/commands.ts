@@ -210,8 +210,19 @@ export function adapter(
   session: SessionContext,
   context?: ActionContext,
   minutes?: number,
+  expectedEpoch?: number,
 ): CoordinatedProject {
   const data = session.project.data;
+  const assertActive = () => {
+    if (
+      expectedEpoch !== undefined &&
+      (session.isClosed ||
+        session.isStopping ||
+        session.stopEpoch !== expectedEpoch)
+    ) {
+      throw new Error(session.isClosed ? "session_closed" : "session_stopping");
+    }
+  };
   return {
     appStarters: session.catalog.appStarters,
     heldBack: startAfter,
@@ -222,22 +233,29 @@ export function adapter(
     values: async (names) => session.values(names),
     working: async () => session.working(),
     following: async () => data.following,
-    start: (action, input, values, step) =>
-      action.starter.run(
+    start: (action, input, values, step) => {
+      assertActive();
+      return action.starter.run(
         action.builder.start,
         input,
-        adapter(session, {
-          plugin: action.plugin,
-          action: action.action,
-          values,
-          step,
-          minutes: minutes ?? action.builder.minutes,
-          kind: resolveFacts(action.builder.returns, input)
-            .find((fact) => fact.startsWith("filed:"))
-            ?.slice("filed:".length),
-        }),
+        adapter(
+          session,
+          {
+            plugin: action.plugin,
+            action: action.action,
+            values,
+            step,
+            minutes: minutes ?? action.builder.minutes,
+            kind: resolveFacts(action.builder.returns, input)
+              .find((fact) => fact.startsWith("filed:"))
+              ?.slice("filed:".length),
+          },
+          undefined,
+          expectedEpoch,
+        ),
         "",
-      ),
+      );
+    },
     plan: async () => ({
       steps: session.planSteps({ ...session.cards(), open: [] }),
     }),
@@ -249,6 +267,7 @@ export function adapter(
         context: need(context),
         assignment: (filed) => run.assignment(filed),
         keep: run.keep,
+        ...(expectedEpoch !== undefined ? { expectedEpoch } : {}),
       }),
     startConcepts: async (run) =>
       Promise.all(
@@ -259,9 +278,17 @@ export function adapter(
               context: need(context),
               concept,
               assignment: (filed) => run.assignment(filed, concept),
+              ...(expectedEpoch !== undefined ? { expectedEpoch } : {}),
             });
             return { concept: concept.label, runId };
           } catch (cause) {
+            if (
+              cause instanceof Error &&
+              (cause.message === "session_stopping" ||
+                cause.message === "session_closed")
+            ) {
+              throw cause;
+            }
             return {
               concept: concept.label,
               error: cause instanceof Error ? cause.message : String(cause),
@@ -535,7 +562,7 @@ export function coordinatorTools(session: SessionContext): HostTool[] {
     ...discoveryTools(session),
     ...projectTools(session),
     ...conversationTools(session),
-    ...searchTools(session.options.model, {
+    ...searchTools(session.model, {
       fallbackEnabled: isSearchFallbackEnabled(session),
     }),
     lookCommand(() => session.coordinatorTarget),
@@ -568,7 +595,15 @@ async function executeCommand(
     action: asked["action"],
     ...(typeof input["step"] === "string" ? { step: input["step"] } : {}),
   };
-  const pause = await executePause(session.catalog, adapter(session), input);
+  const epoch = session.stopEpoch;
+  const pause = await executePause(
+    session.catalog,
+    adapter(session, undefined, undefined, epoch),
+    input,
+  );
+  if (session.isClosed || session.isStopping || session.stopEpoch !== epoch) {
+    return refused(session.isClosed ? "session_closed" : "session_stopping");
+  }
   if (typeof pause === "string") return refused(pause);
   if (pause !== undefined) {
     const question = await session.project.ask({
@@ -582,7 +617,7 @@ async function executeCommand(
   }
   // What the action's start began, for the answer as data.
   let started: Started | undefined;
-  const project = adapter(session, undefined, minutes);
+  const project = adapter(session, undefined, minutes, epoch);
   const ran = await execute(
     session.catalog,
     {

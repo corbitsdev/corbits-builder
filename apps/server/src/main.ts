@@ -22,6 +22,7 @@ import {
 } from "./db/server-runtime.ts";
 import { Store } from "./db/store.ts";
 import { mountDiagnostics } from "./diagnostics/diagnostics.ts";
+import { mountDictation, type DictationHandle } from "./dictation.ts";
 import { serveFiles } from "./projects/files.ts";
 import { Projects } from "./projects/projects.ts";
 import { mountTransfer } from "./projects/transfer.ts";
@@ -47,7 +48,6 @@ if (!claim.owned) {
 
 await migrate();
 const initialStore = await Store.open();
-const filesServer = await serveFiles();
 const vault = await Vault.open(join(dataDirectory, "vault.key"));
 // Where a person's browser reaches the server, which a plugin's provider sends them back to after a sign-in.
 const publicURL = new URL(
@@ -55,30 +55,32 @@ const publicURL = new URL(
 );
 const pluginCredentials = await PluginCredentials.open(vault, publicURL);
 const forwarder = new Forwarder(pluginCredentials);
-let projects: Projects | undefined;
+const settings = new Settings(
+  initialStore,
+  vault,
+  new ChatGptKeys(vault),
+  pluginCredentials,
+);
+const projects = new Projects(initialStore, settings, dataDirectory, forwarder);
+const filesServer = await serveFiles(projects.core());
+let dictation: DictationHandle | undefined;
 
 const { server } = await startServer(
   {
     port,
     dataDirectory,
     store: initialStore,
-    core: () => projects?.core(),
+    core: () => projects.core(),
   },
   (router, store) => {
     mountVault(router, vault);
     mountLogins(router, vault);
     mountMembers(router, store);
     pluginCredentials.mount(router, store);
-    const settings = new Settings(
-      store,
-      vault,
-      new ChatGptKeys(vault),
-      pluginCredentials,
-    );
     settings.mount(router);
-    projects = new Projects(store, settings, dataDirectory, forwarder);
     projects.mount(router);
     mountTransfer(router, store, settings, dataDirectory, projects.core());
+    dictation = mountDictation(router, store, dataDirectory);
     mountDiagnostics(router, {
       store,
       settings,
@@ -103,11 +105,12 @@ async function shutdown(): Promise<void> {
   try {
     // Until runs finish this process still owns the data folder and server.json still sends a second
     // start here, so it keeps answering.
-    await projects?.stop();
+    await projects.stop();
     await server.stop(true);
     await filesServer.stop(true);
   } finally {
     await removeServerRuntime(dataDirectory);
+    dictation?.close();
     forwarder.stop();
     await closeDb();
     process.exit(0);

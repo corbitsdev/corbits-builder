@@ -47,7 +47,6 @@ export function projectRead(
       ? step.steps.map((child) => ({ ...child, plan: step.plan }))
       : [{ ...step, plan: undefined }],
   );
-  const settledAt = project.settledAt();
   return {
     value: (name) =>
       !includePrivate && session.isPrivateValue(name)
@@ -73,8 +72,8 @@ export function projectRead(
     })),
     now: Date.now(),
     coordinator: {
-      working: project.busy(),
-      ...(settledAt === undefined ? {} : { settledAt }),
+      working: project.working(),
+      on: project.activeWorkOrigins(),
     },
     runs: project.data.runs.map(
       ({ plugin, action, status, startedAt, endedAt }) => ({

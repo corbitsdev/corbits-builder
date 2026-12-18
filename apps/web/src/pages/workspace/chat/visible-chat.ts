@@ -16,29 +16,14 @@ export type AttachedFile = {
 };
 
 /**
- * Finds an attached file by name among the project's filed materials. Returns undefined when no
- * material has that name. Given when it was named, a picture filed later under the same name is not
- * the one meant, so the file keeps no picture.
+ * Finds an attached file by artifact id among the project's filed materials. Returns undefined when
+ * none matches. Given when it was named, a picture filed later under the same name is not the one
+ * meant, so the file keeps no picture.
  */
-export type FileLookup = (
-  name: string,
-  at?: number,
-) => AttachedFile | undefined;
-
-/** Files extracted from a settled answer, and the remaining reply text when an Attached line was stripped. */
-export type AnswerFiles = {
-  readonly names: readonly string[];
-  readonly reply?: string;
-};
+export type FileLookup = (id: string, at?: number) => AttachedFile | undefined;
 
 const JsonContainer = type("object");
 const IMAGE_NAME = /\.(?:png|jpe?g|webp|gif)$/i;
-const ATTACHED_REPLY = /^Attached:? ([^\n]+)(?:\n\n([\s\S]*))?$/;
-// Matches the space-free sanitized filenames written by server materialName().
-const ATTACHED_FILE_NAME =
-  /^(?!.*\.\.)[\p{L}\p{N}\p{M}_-][\p{L}\p{N}\p{M}._-]*\.[\p{L}\p{N}]+$/u;
-const ATTACHED_TOKEN =
-  /^(?!.*\.\.)(?=.*[\p{L}\p{N}])[\p{L}\p{N}\p{M}._-]*[\p{L}\p{N}\p{M}_-]$/u;
 const URL_PATTERN = /https?:\/\/(?:[^\s<>()[\]`"']|\([^\s<>()[\]`"']*\))+/gi;
 const TRAILING_URL_PUNCTUATION = /[.,;:!?]+$/;
 
@@ -412,40 +397,56 @@ export function visibleTurnParts(turn: {
   return visible;
 }
 
+function attachedTile(item: ProjectArtifact, at?: number): AttachedFile {
+  const { materialUrl } = item;
+  // The media type is left to the name, as the chat's own file parts leave it.
+  return materialUrl !== undefined &&
+    IMAGE_NAME.test(item.title) &&
+    (at === undefined || at >= Date.parse(item.filedAt))
+    ? { name: item.title, mediaType: "", url: materialUrl }
+    : { name: item.title, mediaType: "" };
+}
+
 export function materialFiles(
   artifacts: readonly ProjectArtifact[],
 ): FileLookup {
-  const materials = new Map(
-    artifacts
-      .filter((item) => item.materialUrl !== undefined)
-      .map((item) => [item.title, item]),
-  );
-  return (name, at) => {
-    const item = materials.get(name);
-    if (item?.materialUrl === undefined) return undefined;
-    // The media type is left to the name, as the chat's own file parts leave it.
-    return IMAGE_NAME.test(item.title) &&
-      (at === undefined || at >= Date.parse(item.filedAt))
-      ? { name, mediaType: "", url: item.materialUrl }
-      : { name, mediaType: "" };
+  const byId = new Map<string, ProjectArtifact>();
+  for (const item of artifacts) {
+    if (item.materialUrl !== undefined) byId.set(item.artifactId, item);
+  }
+  return (id, at) => {
+    const item = byId.get(id);
+    return item === undefined ? undefined : attachedTile(item, at);
   };
 }
 
-/** Splits a settled reply into its attached file names and any remaining reply text. */
-export function filesOf(
+function isAttachmentOnlyAnswers(
+  answers: Readonly<Record<string, readonly string[]>>,
+): boolean {
+  const values = Object.values(answers);
+  return (
+    values.length > 0 &&
+    values.every(
+      (picked) => picked.length === 1 && picked[0] === wording.attach.alone,
+    )
+  );
+}
+
+/** Resolves attached file tiles and suppressed attachment-only placeholder text for a settled answer card. */
+export function settledAnswerFiles(
   answer: QuestionAnswer,
   fileOf?: FileLookup,
-): AnswerFiles {
-  if (!("reply" in answer)) return { names: [] };
-  const match = ATTACHED_REPLY.exec(answer.reply);
-  const line = match?.[1];
-  if (match === null || line === undefined) return { names: [] };
-  const names = line.split(", ");
-  const isFile = (name: string) =>
-    ATTACHED_FILE_NAME.test(name) ||
-    (ATTACHED_TOKEN.test(name) && fileOf?.(name) !== undefined);
-  if (!names.every(isFile)) return { names: [] };
-  return { names, reply: (match[2] ?? "").trim() };
+  at?: number,
+): { readonly files: readonly AttachedFile[]; readonly reply?: string } {
+  if (!("attachments" in answer) || answer.attachments === undefined)
+    return { files: [] };
+  const files = answer.attachments.flatMap((id) => {
+    const matched = fileOf?.(id, at);
+    return matched === undefined ? [] : [matched];
+  });
+  if (files.length === 0) return { files: [] };
+  const alone = "answers" in answer && isAttachmentOnlyAnswers(answer.answers);
+  return alone ? { files, reply: "" } : { files };
 }
 
 /**
@@ -456,14 +457,19 @@ export function withMaterialImages(
   turns: readonly TranscriptTurn[],
   artifacts: readonly ProjectArtifact[],
 ): TranscriptTurn[] {
-  const fileOf = materialFiles(artifacts);
+  const byTitle = new Map<string, ProjectArtifact>();
+  for (const item of artifacts) {
+    if (item.materialUrl !== undefined) byTitle.set(item.title, item);
+  }
   return turns.map((turn) => {
     if (turn.role !== "person" || turn.parts !== undefined) return turn;
     const { names } = attachedFiles(turn.text);
     if (names.length === 0) return turn;
     const parts = visibleTurnParts(turn).map((part) => {
       if (part.kind !== "file") return part;
-      const matched = fileOf(part.name, turn.at);
+      const item = byTitle.get(part.name);
+      const matched =
+        item === undefined ? undefined : attachedTile(item, turn.at);
       return matched?.url !== undefined &&
         names.indexOf(part.name) === names.lastIndexOf(part.name)
         ? { ...part, url: matched.url }

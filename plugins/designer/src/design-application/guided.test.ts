@@ -122,7 +122,7 @@ test("long notes stay valid and path switches clear stale state", () => {
   ).toBe("");
 });
 
-test("sliders step leaves typed questions to chat and advances only without typed text", () => {
+test("sliders step leaves typed questions and attached files to chat and advances only without them", () => {
   const onSliders: Draft = {
     ...GUIDED_START,
     sliders: { values: MOVED },
@@ -130,6 +130,7 @@ test("sliders step leaves typed questions to chat and advances only without type
   expect(
     sendOn(onSliders, "which of these fits a weather app best?"),
   ).toBeUndefined();
+  expect(sendOn(onSliders, "", true)).toBeUndefined();
   expect(advance(onSliders, "")).toEqual({
     ...onSliders,
     step: "scorecard",

@@ -243,18 +243,9 @@ async function diagnose(
 }
 
 /** The project's export with every section, as the Export menu makes it, or why it failed. */
-async function projectExport(
-  { record, data }: ProjectLogs,
-  dataDirectory: string,
-) {
+async function projectExport(core: Core, { record, data }: ProjectLogs) {
   try {
-    return await projectArchive(
-      record,
-      data,
-      dataDirectory,
-      EXPORT_SECTIONS,
-      undefined,
-    );
+    return await projectArchive(core, record, data, EXPORT_SECTIONS, undefined);
   } catch (cause) {
     if (cause instanceof Error) return cause;
     throw cause;
@@ -315,7 +306,7 @@ export function mountDiagnostics(router: Router, deps: DiagnosticsDeps) {
         scrub: await secretScrub(deps, snapshot.tenantId),
         project: project && {
           ...project,
-          files: await projectExport(project, deps.dataDirectory),
+          files: await projectExport(deps.core, project),
         },
       });
     });

@@ -9,10 +9,9 @@ import {
 import { AppBundle, MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
 import { readFiled, unpackFolder } from "./files.ts";
-import { FILE_KIND, type Project } from "./project.ts";
+import { FILE_KIND, readRunBytes, type Project } from "./project.ts";
 import {
   isLexicallyInside,
-  materialBytes,
   need,
   safeMkdirInside,
   safeWriteInside,
@@ -149,7 +148,7 @@ export function filed(session: SessionContext): Filed {
         await session.project.content(artifact, version.version),
       );
       const styles = read.version.files
-        ? (await readFiled(read.version.files))["tokens.css"]
+        ? (await readFiled(session.core, read.version.files))["tokens.css"]
         : undefined;
       return {
         title: artifact.title,
@@ -227,11 +226,22 @@ export async function writeInputs(
   const written = new Set<string>();
   await Promise.all(
     changed.map(async (item) => {
+      if (item.kind === MATERIAL_KIND) {
+        const blob = item.artifact.versions.at(-1)?.blob;
+        const bytes =
+          blob &&
+          (await readRunBytes(session.core, session.project.coreRunId, blob));
+        if (!bytes) return;
+        await safeWriteInside(workspace, item.path, bytes);
+        cache.set(item.artifactId, { sha256: item.sha256, path: item.path });
+        return;
+      }
       const read = await session.project.content(item.artifact);
       if (!read) return;
       if (item.kind === "design") {
         if (read.version.files)
           await unpackFolder(
+            session.core,
             read.version.files,
             await safeMkdirInside(workspace, designAt),
             designAt === APP_DESIGN ? { excludeShots: true } : undefined,
@@ -244,6 +254,7 @@ export async function writeInputs(
           );
       } else if (read.version.files) {
         await unpackFolder(
+          session.core,
           read.version.files,
           await safeMkdirInside(workspace, item.path),
         );
@@ -254,12 +265,6 @@ export async function writeInputs(
         );
         await Promise.all(
           files.map(([file, data]) => safeWriteInside(appDir, file, data)),
-        );
-      } else if (item.kind === MATERIAL_KIND) {
-        await safeWriteInside(
-          workspace,
-          item.path,
-          materialBytes(read.content),
         );
       } else {
         await safeWriteInside(
@@ -339,7 +344,12 @@ export async function seed(
         )
       : undefined;
   const saved = option?.versions.at(-1)?.files;
-  if (saved) await unpackFolder(saved, await safeMkdirInside(workspace, "out"));
+  if (saved)
+    await unpackFolder(
+      session.core,
+      saved,
+      await safeMkdirInside(workspace, "out"),
+    );
 }
 
 const SETUP_MS = 300_000;

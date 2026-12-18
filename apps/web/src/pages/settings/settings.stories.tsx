@@ -21,6 +21,9 @@ function Host(args: SettingsViewProps) {
   const [theme, setTheme] = useState(args.appearance.theme);
   const { appIcon } = args.appearance;
   const [icon, setIcon] = useState(appIcon?.icon ?? "blueprint");
+  const [pointerCursors, setPointerCursors] = useState(
+    args.appearance.pointerCursors,
+  );
   return (
     <SettingsView
       {...args}
@@ -35,6 +38,11 @@ function Host(args: SettingsViewProps) {
             setIcon(next);
             appIcon.onIconChange(next);
           },
+        },
+        pointerCursors,
+        onPointerCursorsChange: (enabled) => {
+          setPointerCursors(enabled);
+          args.appearance.onPointerCursorsChange(enabled);
         },
       }}
     />
@@ -68,7 +76,13 @@ const meta = {
     collaborators: <CollaboratorsView {...collaborators.args} />,
     secrets: <SecretsSectionView {...secrets.args} />,
     plugins: <PluginSettingsView {...pluginSettings.args} />,
-    appearance: { theme: "system", onThemeChange: fn(), appIcon: null },
+    appearance: {
+      theme: "system",
+      onThemeChange: fn(),
+      appIcon: null,
+      pointerCursors: false,
+      onPointerCursorsChange: fn(),
+    },
     account,
     showCollaborators: true,
     back: { to: "Bakery orders", onBack: fn() },
@@ -98,13 +112,21 @@ export const Back: Story = {
 /** In a browser there is no app icon to pick. */
 export const Preferences: Story = {
   args: { tab: "preferences" },
-  play: async ({ canvasElement }) => {
+  play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
       canvas.queryByRole("radiogroup", {
         name: wording.settings.appearance.appIcon,
       }),
     ).toBeNull();
+    const toggle = canvas.getByRole("switch", {
+      name: wording.settings.appearance.pointerCursors,
+    });
+    await expect(toggle).not.toBeChecked();
+    await userEvent.click(toggle);
+    await expect(args.appearance.onPointerCursorsChange).toHaveBeenCalledWith(
+      true,
+    );
   },
 };
 
@@ -116,6 +138,8 @@ export const DesktopPreferences: Story = {
       theme: "system",
       onThemeChange: fn(),
       appIcon: { icon: "blueprint", onIconChange: fn() },
+      pointerCursors: false,
+      onPointerCursorsChange: fn(),
     },
   },
   globals: { shell: "desktop" },

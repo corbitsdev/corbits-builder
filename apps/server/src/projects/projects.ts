@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
+import type { Model } from "@corbits-builder/ai";
 import type { AppSnapshotState } from "@corbits-builder/schemas/artifact";
 import { deliveredText } from "@corbits-builder/schemas/conversation";
 import type { PlanView } from "@corbits-builder/schemas/plan";
@@ -46,10 +47,10 @@ import {
 import { CATALOG } from "../plugins/catalog.ts";
 import { cardsFromLog, factsOf, planFor } from "./plan.ts";
 import {
+  artifactReader,
   findArtifact,
   projectDataFromModuleState,
   projectRoot,
-  readArtifactContent,
   wakingUnhandled,
   type ProjectData,
   type ProjectEvent,
@@ -148,10 +149,16 @@ export class Projects {
       this.store.state.workspaces.find(
         (workspace) => workspace.id === record.tenantId,
       )?.ownerId;
-    const profile =
-      record.profile ?? this.settings.profileFor(record.tenantId, ownerId);
-    if (!profile)
-      throw new Refused(409, "model_provider_missing", WORDING.noModel);
+    const savedModel = (): Promise<Model | undefined> => {
+      const profile = this.settings.profileFor(
+        record.tenantId,
+        ownerId,
+        record.profile ?? undefined,
+      );
+      return profile
+        ? this.settings.modelFor(record.tenantId, profile, ownerId)
+        : Promise.resolve(undefined);
+    };
     const holder: { current?: Promise<Session> } = {};
     const opening = (async () => {
       try {
@@ -167,11 +174,17 @@ export class Projects {
           throw new Refused(404, "project_not_found", WORDING.projectMissing);
         if (isArchived())
           throw new Refused(409, "project_archived", WORDING.archived);
-        const model = await this.settings.modelFor(
-          record.tenantId,
-          profile,
-          ownerId,
-        );
+        let model: Model | undefined;
+        try {
+          model = await savedModel();
+        } catch (cause) {
+          if (cause instanceof Refused) throw cause;
+          const message =
+            cause instanceof Error && cause.message.trim() !== ""
+              ? cause.message
+              : WORDING.noModel;
+          throw new Refused(409, "model_provider_missing", message);
+        }
         if (!model)
           throw new Refused(409, "model_provider_missing", WORDING.noModel);
         if (this.stopped)
@@ -187,6 +200,7 @@ export class Projects {
         const session = await Session.open(record.projectId, {
           dataDirectory: this.dataDirectory,
           model,
+          savedModel,
           access: this.settings.pluginAccess(record.tenantId),
           tenantId: record.tenantId,
           ...(ownerId !== undefined ? { userId: ownerId } : {}),
@@ -314,10 +328,11 @@ export class Projects {
         log: session.project.history(),
         data: session.project.data,
         planSteps: session.planSteps(),
-        asksApprovals: session.facts().asksApprovals,
+        approvalGates: session.facts().approvalGates,
         runningRuns: session.project.data.runs.filter(
           (run) => run.status === "running",
         ),
+        handoffWorking: session.project.hasActiveHandoff(),
       };
     }
     const { state, log } = await this.core().readSnapshotByProject(
@@ -338,7 +353,7 @@ export class Projects {
       log,
       data,
       planSteps,
-      asksApprovals: factsOf(data, prefs).asksApprovals,
+      approvalGates: factsOf(data, prefs).approvalGates,
       runningRuns: [],
     };
   }
@@ -486,6 +501,8 @@ export class Projects {
         return handler(request, params, url);
       };
     return {
+      core: () => this.core(),
+      projectRoot: (projectId) => projectRoot(this.dataDirectory, projectId),
       guarded,
       withRecord,
       withSession,
@@ -685,19 +702,8 @@ export class Projects {
             const { state } = await this.core().readSnapshotByProject(
               record.projectId,
             );
-            const artifactKeys = [
-              ...new Set([
-                ...state.allArtifactKeys,
-                ...state.artifacts.flatMap((artifact) =>
-                  artifact.versions.map(
-                    (version) =>
-                      `artifact:${artifact.artifactId}:${String(version.version)}`,
-                  ),
-                ),
-              ]),
-            ];
             await this.deleteCoreRuns(record.projectId, state);
-            await deleteProjectData(record.projectId, artifactKeys);
+            await deleteProjectData(record.projectId);
             await rm(projectRoot(this.dataDirectory, record.projectId), {
               recursive: true,
               force: true,
@@ -825,7 +831,8 @@ export class Projects {
       `${P}/acceptance`,
       ctx.withRecord(async (record, request) => {
         const { root, data } = await this.readableProject(record, request);
-        const markdown = await appFile(root, data, ACCEPTANCE);
+        const read = artifactReader(this.core(), record.projectId);
+        const markdown = await appFile(read, root, data, ACCEPTANCE);
         if (!markdown) return json(null);
         return json({ markdown: new TextDecoder().decode(markdown) });
       }),
@@ -834,18 +841,19 @@ export class Projects {
       `${P}/manual`,
       ctx.withRecord(async (record, request) => {
         const { root, data } = await this.readableProject(record, request);
-        const bytes = await appFile(root, data, MANUAL);
+        const read = artifactReader(this.core(), record.projectId);
+        const bytes = await appFile(read, root, data, MANUAL);
         let markdown =
           bytes !== undefined ? new TextDecoder().decode(bytes) : undefined;
         if (markdown === undefined) {
           const filed = findArtifact(data, "user_manual");
-          const read = filed && (await readArtifactContent(filed));
-          if (read && read.content.trim() !== "") markdown = read.content;
+          const saved = filed && (await read(filed));
+          if (saved && saved.content.trim() !== "") markdown = saved.content;
         }
         if (markdown === undefined) return json(null);
         return json({
           markdown,
-          pictures: await manualPictures(root, data, markdown),
+          pictures: await manualPictures(read, root, data, markdown),
         });
       }),
     );
@@ -928,12 +936,25 @@ export class Projects {
             );
             if (!intent)
               return refuse(404, "action_not_found", "No such action.");
+            const epoch = session.stopEpoch;
+            const halted = () =>
+              session.isClosed ||
+              session.isStopping ||
+              session.stopEpoch !== epoch;
             const raw = await readJsonBody(request);
             const body = PluginActionBody(raw);
             if (body instanceof type.errors)
               return refuse(400, "invalid_input", body.summary);
             const checked = intent.validate(body.input ?? {});
             if (!checked.ok) return refuse(400, "invalid_input", checked.text);
+            if (session.isStopping) await session.waitStopped();
+            if (session.isClosed)
+              return refuse(
+                409,
+                "session_closed",
+                "The project session is closed.",
+              );
+            if (halted()) return json({ ok: true });
             const pluginSettings = this.settings.pluginSettings(
               session.options.tenantId,
             );
@@ -941,10 +962,16 @@ export class Projects {
               projectRead(session, session.planSteps(), pluginSettings, plugin),
               checked.input,
             );
+            const wakes = intent.definition.wakes ?? true;
+            const origins =
+              done.note !== undefined && wakes
+                ? [{ plugin, action }]
+                : undefined;
             if (done.folder !== undefined) {
               const artifact = session.project.artifact(done.folder.of);
               const read =
                 artifact && (await session.project.content(artifact));
+              if (halted()) return json({ ok: true });
               const saved = read?.version.files;
               if (!artifact || !read || !saved)
                 return refuse(
@@ -953,10 +980,12 @@ export class Projects {
                   `${done.folder.of} is not a saved folder.`,
                 );
               const files = await editFolder(
+                session.core,
                 session.project.id,
                 saved,
                 done.folder.edit,
               );
+              if (halted()) return json({ ok: true });
               if (typeof files === "string")
                 return refuse(409, "edit_refused", files);
               await session.project.file({
@@ -966,16 +995,23 @@ export class Projects {
                 files,
                 artifactId: artifact.artifactId,
               });
+              if (halted()) return json({ ok: true });
             }
-            if (done.saves.length > 0)
+            if (done.saves.length > 0) {
               await session.project.record({
                 type: "values.saved",
                 values: Object.fromEntries(
                   done.saves.map(({ name, value }) => [name, value]),
                 ),
               });
-            if (done.note !== undefined)
-              await session.note(done.note, intent.definition.wakes ?? true);
+              if (halted()) return json({ ok: true });
+            }
+            if (done.note !== undefined) {
+              const note = done.note;
+              await session.withHandoff(origins, () =>
+                session.note(note, wakes, origins, epoch),
+              );
+            }
             return json({ ok: true });
           },
         ),

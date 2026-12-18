@@ -1,4 +1,5 @@
 import { joinSignedText } from "@corbits-builder/ai";
+import type { WorkOrigin } from "@corbits-builder/plugin";
 import {
   deliveredAnswer,
   GivenQuestionAnswer,
@@ -17,7 +18,11 @@ import {
   type Turn,
 } from "@corbits-experimental/core-protocol";
 import { type } from "arktype";
-import { builderModule } from "./project-module.ts";
+import {
+  activeTurnOriginsOf,
+  builderModule,
+  mergeOrigins,
+} from "./project-module.ts";
 
 export interface CreateProjectDirectorOptions {
   readonly ref?: string;
@@ -315,7 +320,11 @@ function delegateWakingTurn(
   source: "person" | "note",
   at: string,
   base: Cause & { type: "input" },
-  options?: { original?: InboundMessage; contextPrefix?: string },
+  options?: {
+    original?: InboundMessage;
+    contextPrefix?: string;
+    origins?: readonly WorkOrigin[];
+  },
 ): Command[] {
   const { pendingNotes } = builderModule.read(ctx.state);
   const parsed = ContextPrefixPayload(options?.original?.payload);
@@ -323,8 +332,17 @@ function delegateWakingTurn(
     options?.contextPrefix ??
     (parsed instanceof type.errors ? "" : parsed.contextPrefix);
   const lastPending = pendingNotes.at(-1);
+  const origins =
+    options?.origins !== undefined && options.origins.length > 0
+      ? mergeOrigins(options.origins)
+      : undefined;
   const prefix: Command[] = [
-    builderModule.events.userTurnRecorded.append({ text: rawText, at, source }),
+    builderModule.events.userTurnRecorded.append({
+      text: rawText,
+      at,
+      source,
+      ...(origins !== undefined ? { origins } : {}),
+    }),
     ...(lastPending
       ? [
           builderModule.events.notesDelivered.append({
@@ -455,6 +473,20 @@ function decideInput(
 ): Command[] {
   const opened = builderModule.inputs.openQuestion.read(cause);
   if (opened) {
+    const ownOrigin =
+      "plugin" in opened.data.asked
+        ? [
+            {
+              plugin: opened.data.asked.plugin,
+              action: opened.data.asked.action,
+            },
+          ]
+        : [];
+    const origins = mergeOrigins(
+      activeTurnOriginsOf(builderModule.read(ctx.state), ctx.state),
+      opened.data.origins,
+      ownOrigin,
+    );
     return [
       ...ctx.state.gates
         .filter((g) => g.gateId.startsWith(PROJECT_GATE_PREFIX))
@@ -472,6 +504,7 @@ function decideInput(
             request: {
               asked: opened.data.asked,
               ...(opened.data.resume ? { resume: opened.data.resume } : {}),
+              ...(origins.length > 0 ? { origins } : {}),
             },
           },
         },
@@ -490,18 +523,13 @@ function decideInput(
 
   const note = builderModule.inputs.noteRecorded.read(cause);
   if (note) {
-    return note.data.wakes
-      ? delegateWakingTurn(
-          ctx,
-          note.data.text,
-          "note",
-          at,
-          cause,
-          note.data.contextPrefix !== undefined
-            ? { contextPrefix: note.data.contextPrefix }
-            : undefined,
-        )
-      : [];
+    const { text, wakes, contextPrefix, attachments, origins } = note.data;
+    if (!wakes) return [];
+    return delegateWakingTurn(ctx, text, "note", at, cause, {
+      ...(contextPrefix !== undefined ? { contextPrefix } : {}),
+      ...(attachments !== undefined ? { original: { attachments } } : {}),
+      ...(origins !== undefined ? { origins } : {}),
+    });
   }
   if (cause.event.kind.startsWith("input.builder:")) return [];
 

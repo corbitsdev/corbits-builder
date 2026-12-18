@@ -10,7 +10,7 @@ import {
   readStoredPreference,
   writeStoredPreference,
 } from "../../../lib/stored-preference.ts";
-import { LIVE_TAB, MANUAL_TAB } from "../tab-follow.ts";
+import { LIVE_TAB, MANUAL_TAB, USER_MANUAL_TAB } from "../tab-follow.ts";
 import type { PaneDocument } from "./pane-documents.ts";
 import type { PluginTab } from "../screens/plugin-screens.tsx";
 
@@ -41,10 +41,18 @@ export type ProjectOpenState = {
   open: boolean;
 };
 
+export type PaneTabState = {
+  projectId: string;
+  value: string;
+  filedCount: number | null;
+};
+
 type PaneSyncInput = {
   memoryKey: string | null;
   openTab: { value: string } | null;
+  openTabValue: string | null;
   openTabKind: "plugin" | "tab" | null;
+  explicitDocument: string | null;
   restorable: string | null;
   selectedId: string | null;
   documentToOpen: string | null;
@@ -79,12 +87,43 @@ export function resolveProjectOpen(
   return archived ? false : readProjectOpen(projectId);
 }
 
+/**
+ * The room's active open-tab command, expired once a newer document is filed or once a live manual
+ * preview cuts over to the filed user manual document.
+ */
+export function resolveActivePaneTab(
+  paneTab: PaneTabState | null,
+  projectId: string,
+  filedCount: number,
+  hasFiledManual: boolean,
+): PaneTabState | null {
+  if (paneTab === null || paneTab.projectId !== projectId) return null;
+  if (paneTab.value === MANUAL_TAB && hasFiledManual) return null;
+  if (paneTab.filedCount !== null && paneTab.filedCount !== filedCount) {
+    return null;
+  }
+  return paneTab;
+}
+
 /** What the pane shows when nothing is chosen: the live app, else the latest document, else null. */
 export function defaultTab(
   liveApp: boolean,
   documents: readonly PaneDocument[],
 ): string | null {
   return liveApp ? LIVE_TAB : (documents.at(-1)?.id ?? null);
+}
+
+function normalizeTab(
+  id: string | null,
+  documents: readonly PaneDocument[],
+): string | null {
+  if (
+    id === MANUAL_TAB &&
+    documents.some((item) => item.id === USER_MANUAL_TAB)
+  ) {
+    return USER_MANUAL_TAB;
+  }
+  return id;
 }
 
 /** The remembered tab when the pane can show it now, else null. */
@@ -96,10 +135,13 @@ export function availableTab(
     documents: readonly PaneDocument[];
   },
 ): string | null {
-  if (id === null) return null;
-  if (id === LIVE_TAB) return have.liveApp ? id : null;
-  if (id === MANUAL_TAB) return have.manual ? id : null;
-  return have.documents.some((item) => item.id === id) ? id : null;
+  const normalized = normalizeTab(id, have.documents);
+  if (normalized === null) return null;
+  if (normalized === LIVE_TAB) return have.liveApp ? normalized : null;
+  if (normalized === MANUAL_TAB) return have.manual ? normalized : null;
+  return have.documents.some((item) => item.id === normalized)
+    ? normalized
+    : null;
 }
 
 /** The pane's selection once the person's choice is read, else the remembered or default tab. */
@@ -110,12 +152,13 @@ export function resolveSelection(
   remembered: string | null = null,
 ): { selectedId: string | null; documentToOpen: string | null } {
   if (chosenId !== null) return { selectedId: chosenId, documentToOpen: null };
+  const rememberedTarget = normalizeTab(remembered, documents);
   if (
-    remembered !== null &&
-    !isSideTab(remembered) &&
-    documents.some((item) => item.id === remembered)
+    rememberedTarget !== null &&
+    !isSideTab(rememberedTarget) &&
+    documents.some((item) => item.id === rememberedTarget)
   ) {
-    return { selectedId: null, documentToOpen: remembered };
+    return { selectedId: null, documentToOpen: rememberedTarget };
   }
   const fallback = defaultTab(liveApp, documents);
   return fallback === LIVE_TAB
@@ -136,18 +179,32 @@ function openTabKindOf(
 }
 
 function applyPaneSync(refs: PaneSyncRefs, input: PaneSyncInput): void {
-  const { memoryKey, openTab, openTabKind, restorable, selectedId } = input;
+  const {
+    memoryKey,
+    openTab,
+    openTabValue,
+    openTabKind,
+    explicitDocument,
+    restorable,
+    selectedId,
+  } = input;
   if (openTab !== null && openTab !== refs.lastOpenTab) {
     if (openTabKind === "plugin") {
       refs.lastOpenTab = openTab;
-    } else if (openTabKind === "tab") {
+    } else if (openTabKind === "tab" && openTabValue !== null) {
       refs.lastOpenTab = openTab;
-      if (memoryKey !== null) writeStoredPreference(memoryKey, openTab.value);
+      if (memoryKey !== null) writeStoredPreference(memoryKey, openTabValue);
       refs.restoredFor = memoryKey;
-      if (!isSideTab(openTab.value) && openTab.value !== selectedId)
-        input.onSelect(openTab.value);
+      if (!isSideTab(openTabValue) && openTabValue !== selectedId)
+        input.onSelect(openTabValue);
       return;
     }
+  }
+  if (explicitDocument !== null && explicitDocument !== selectedId) {
+    if (memoryKey !== null) writeStoredPreference(memoryKey, explicitDocument);
+    refs.restoredFor = memoryKey;
+    input.onSelect(explicitDocument);
+    return;
   }
   if (
     memoryKey !== null &&
@@ -155,8 +212,19 @@ function applyPaneSync(refs: PaneSyncRefs, input: PaneSyncInput): void {
     restorable !== null
   ) {
     refs.restoredFor = memoryKey;
+    if (restorable !== readStoredPreference(memoryKey))
+      writeStoredPreference(memoryKey, restorable);
     if (!isSideTab(restorable) && restorable !== selectedId)
       input.onSelect(restorable);
+    return;
+  }
+  if (
+    memoryKey !== null &&
+    restorable === USER_MANUAL_TAB &&
+    readStoredPreference(memoryKey) === MANUAL_TAB
+  ) {
+    writeStoredPreference(memoryKey, USER_MANUAL_TAB);
+    if (USER_MANUAL_TAB !== selectedId) input.onSelect(USER_MANUAL_TAB);
     return;
   }
   if (input.documentToOpen !== null && input.documentToOpen !== selectedId)
@@ -171,6 +239,13 @@ export function syncPaneSelection(
 ): void {
   const memoryKey =
     args.projectId === undefined ? null : paneTabKey(args.projectId);
+  const openTabValue = args.openTab?.value ?? null;
+  const explicitDocument =
+    openTabValue !== null &&
+    !isSideTab(openTabValue) &&
+    args.documents.some((item) => item.id === openTabValue)
+      ? openTabValue
+      : null;
   const restorable =
     memoryKey === null
       ? null
@@ -182,11 +257,9 @@ export function syncPaneSelection(
   applyPaneSync(refs, {
     memoryKey,
     openTab: args.openTab,
-    openTabKind: openTabKindOf(
-      args.openTab?.value ?? null,
-      args.plugins,
-      args.documents,
-    ),
+    openTabValue,
+    openTabKind: openTabKindOf(openTabValue, args.plugins, args.documents),
+    explicitDocument,
     restorable,
     selectedId: args.selectedId,
     documentToOpen,
@@ -205,11 +278,18 @@ export function usePaneSelection(args: PaneSelectionArgs) {
   const [picked, setPicked] = useState<PickedTab | null>(null);
   const refs = useRef<PaneSyncRefs>({ lastOpenTab: null, restoredFor: null });
 
-  const pickedId =
+  const rawPickedId =
     picked !== null &&
     picked.memoryKey === memoryKey &&
     picked.afterOpenTab === args.openTab
       ? picked.id
+      : null;
+  const pickedId =
+    rawPickedId !== null &&
+    ((isSideTab(rawPickedId) &&
+      availableTab(rawPickedId, have) === rawPickedId) ||
+      args.plugins.some((tab) => tab.value === rawPickedId))
+      ? rawPickedId
       : null;
   const remembered =
     memoryKey === null ? null : readStoredPreference(memoryKey);
@@ -247,18 +327,17 @@ export function usePaneSelection(args: PaneSelectionArgs) {
     args.documents,
     explicitId === null ? remembered : null,
   );
-  const openTabKind = openTabKindOf(
-    args.openTab?.value ?? null,
-    args.plugins,
-    args.documents,
-  );
+  const openTabValue = args.openTab?.value ?? null;
+  const openTabKind = openTabKindOf(openTabValue, args.plugins, args.documents);
   const onSelectEvent = useEffectEvent(args.onSelect);
 
   useEffect(() => {
     applyPaneSync(refs.current, {
       memoryKey,
       openTab: args.openTab,
+      openTabValue,
       openTabKind,
+      explicitDocument,
       restorable,
       selectedId: args.selectedId,
       documentToOpen,
@@ -267,7 +346,9 @@ export function usePaneSelection(args: PaneSelectionArgs) {
   }, [
     memoryKey,
     args.openTab,
+    openTabValue,
     openTabKind,
+    explicitDocument,
     restorable,
     args.selectedId,
     documentToOpen,

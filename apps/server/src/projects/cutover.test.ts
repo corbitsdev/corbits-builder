@@ -1,20 +1,28 @@
+import { rejects } from "node:assert/strict";
 import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as aiModule from "@corbits-builder/ai";
 import type { Model } from "@corbits-builder/ai";
+import type { HostTool } from "@corbits-builder/isolation/tools";
 import { MaterialReceipt } from "@corbits-builder/schemas/artifact";
-import { ProjectConversation } from "@corbits-builder/schemas/conversation";
+import {
+  ProjectConversation,
+  type GivenQuestionAnswer,
+} from "@corbits-builder/schemas/conversation";
 import { type } from "arktype";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import * as authModule from "../auth/auth.ts";
 import { Router } from "../auth/router.ts";
 import { questionCommand } from "../coordinator/command-handlers.ts";
-import { adapter } from "../coordinator/commands.ts";
 import { Forwarder } from "../credentials/forward.ts";
+import { ChatGptKeys } from "../credentials/logins.ts";
+import { PluginCredentials } from "../credentials/plugin-credentials.ts";
+import { stamp, Vault } from "../credentials/vault.ts";
 import * as dbModule from "../db/db.ts";
 import { Store, type ProjectRecord } from "../db/store.ts";
 import { CATALOG } from "../plugins/catalog.ts";
-import { executePause } from "../plugins/execute.ts";
+import { Settings } from "../settings/settings.ts";
 import { mountArtifactRoutes } from "./artifact-routes.ts";
 import { readyPlanSteps } from "./plan.ts";
 import {
@@ -48,27 +56,11 @@ const TEST_ACCESS = {
 
 const PROJECT_PREFIX = "/api/tenants/:tenantId/projects/:projectId";
 
-function setupMemoryDb() {
-  const blobs = new Map<string, Uint8Array>();
-  const spies = [
-    spyOn(dbModule, "writeBlob").mockImplementation(
-      async (key: string, data: Uint8Array) => {
-        blobs.set(key, new Uint8Array(data));
-      },
-    ),
-    spyOn(dbModule, "readBlob").mockImplementation(async (key: string) => {
-      const value = blobs.get(key);
-      return value ? new Uint8Array(value) : undefined;
-    }),
-  ];
-  return () => {
-    for (const spy of spies) spy.mockRestore();
-  };
-}
-
 function makeRouter(session: Session, record: ProjectRecord): Router {
   const router = new Router();
   const ctx: RouteContext = {
+    core: () => session.core,
+    projectRoot: () => session.project.root,
     guarded: (handler) => handler,
     withRecord: (handler) => (request, params, url) =>
       handler(record, request, url, params),
@@ -82,7 +74,7 @@ function makeRouter(session: Session, record: ProjectRecord): Router {
       log: session.project.history(),
       data: session.project.data,
       planSteps: session.planSteps(),
-      asksApprovals: session.facts().asksApprovals,
+      approvalGates: session.facts().approvalGates,
       runningRuns: session.project.data.runs.filter(
         (run) => run.status === "running",
       ),
@@ -106,7 +98,6 @@ function waitForRunEnd(session: Session): Promise<void> {
 }
 
 describe("Core-backed project routes and conversation cutover", () => {
-  let restoreDb: () => void;
   let sandboxSpy: ReturnType<typeof spyOn>;
   let inferenceSpy: ReturnType<typeof spyOn>;
   let forwarder: Forwarder;
@@ -117,7 +108,6 @@ describe("Core-backed project routes and conversation cutover", () => {
   let inferenceCalls: string[];
 
   beforeEach(async () => {
-    restoreDb = setupMemoryDb();
     inferenceCalls = [];
     sandboxSpy = spyOn(Session.prototype, "sandbox").mockResolvedValue({
       target: makeStubTarget(),
@@ -179,7 +169,6 @@ describe("Core-backed project routes and conversation cutover", () => {
     forwarder?.stop();
     inferenceSpy.mockRestore();
     sandboxSpy.mockRestore();
-    restoreDb();
     await rm(tempDir, { recursive: true, force: true });
   });
 
@@ -271,7 +260,10 @@ describe("Core-backed project routes and conversation cutover", () => {
       content: "# Brief\nDetails",
     });
     expect(
-      pendingDocumentApproval(session.project.data, session.planSteps(), true),
+      pendingDocumentApproval(session.project.data, session.planSteps(), {
+        design: true,
+        build: true,
+      }),
     ).toEqual({
       artifactId: spontaneous.artifactId,
       kind: "problem_brief",
@@ -351,7 +343,197 @@ describe("Core-backed project routes and conversation cutover", () => {
     expect(inferenceCalls).toHaveLength(1);
   });
 
-  test("POST /materials settles design-application picker cleanly so decide-layout advances, but never settles modal approvals", async () => {
+  const PNG = new File(
+    [
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+        "base64",
+      ),
+    ],
+    "a.png",
+  );
+
+  const post = (path: string, init: RequestInit) =>
+    router.handle(
+      new Request(
+        `http://localhost/api/tenants/ws-cutover/projects/proj-cutover/${path}`,
+        { method: "POST", ...init },
+      ),
+    );
+
+  const uploadFile = async (file: File, fields: Record<string, string>) => {
+    const form = new FormData();
+    form.append("file", file);
+    for (const [name, value] of Object.entries(fields)) form.set(name, value);
+    const res = await post("materials", { body: form });
+    const { materials } = MaterialReceipt.assert(await res?.json());
+    return materials.map(({ artifactId }) => artifactId);
+  };
+
+  const uploadPng = (fields: Record<string, string>) => uploadFile(PNG, fields);
+
+  const postAnswer = (questionId: string, answer: GivenQuestionAnswer) =>
+    post("answers", {
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ questionId, answer }),
+    });
+
+  const choice = (id: string, custom: boolean) => ({
+    id,
+    header: id,
+    question: `Which ${id}?`,
+    options: [
+      { label: "One", description: "The first" },
+      { label: "Two", description: "The second" },
+    ],
+    multiple: false,
+    custom,
+  });
+
+  const expectImageBlock = (turn: string | undefined) => {
+    expect(turn).toContain('"type":"image"');
+    expect(turn).toContain('"kind":"blob"');
+    expect(turn).toContain("inputs/a.png");
+  };
+
+  test("an upload with a message reaches the model as an image and leaves an open question open", async () => {
+    const question = await session.project.ask({
+      asked: { questions: [choice("color", true)] },
+    });
+    await session.note("Designer tweak applied.", false);
+    const done = waitForRunEnd(session);
+    await uploadPng({ message: "Use this logo" });
+    await done;
+    expect(inferenceCalls).toHaveLength(1);
+    expectImageBlock(inferenceCalls[0]);
+    expect(inferenceCalls[0]).toContain("Designer tweak applied.");
+    expect(inferenceCalls[0]).toContain("Use this logo");
+    expect(session.project.openQuestions().map(({ id }) => id)).toEqual([
+      question.id,
+    ]);
+  });
+
+  test("an SVG upload does not forward an image block to the model", async () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+    const done = waitForRunEnd(session);
+    await uploadFile(new File([svg], "logo.svg"), {
+      message: "Use this vector logo",
+    });
+    await done;
+    expect(inferenceCalls).toHaveLength(1);
+    expect(inferenceCalls[0]).toContain("inputs/logo.svg");
+    expect(inferenceCalls[0]).not.toContain('"type":"image"');
+  });
+
+  test("spoofed and oversized images go by path only, while misnamed rasters use their real type", async () => {
+    const fakeDone = waitForRunEnd(session);
+    await uploadFile(new File(["not actually a png"], "fake.png"), {
+      message: "Inspect fake png",
+    });
+    await fakeDone;
+    expect(inferenceCalls[0]).toContain("inputs/fake.png");
+    expect(inferenceCalls[0]).not.toContain('"type":"image"');
+
+    const oversized = new Uint8Array(5 * 1024 * 1024 + 1);
+    oversized.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const bigDone = waitForRunEnd(session);
+    await uploadFile(new File([oversized], "huge.png"), {
+      message: "Inspect huge png",
+    });
+    await bigDone;
+    expect(inferenceCalls[1]).toContain("inputs/huge.png");
+    expect(inferenceCalls[1]).not.toContain('"type":"image"');
+
+    const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    const misnamedDone = waitForRunEnd(session);
+    await uploadFile(new File([jpegBytes], "photo.png"), {
+      message: "Inspect misnamed jpeg",
+    });
+    await misnamedDone;
+    expect(inferenceCalls[2]).toContain('"type":"image"');
+    expect(inferenceCalls[2]).toContain('"mediaType":"image/jpeg"');
+  });
+
+  test("files uploaded for an answer wake the coordinator once, with every pick kept", async () => {
+    const question = await session.project.ask({
+      asked: { questions: [choice("layout", false), choice("color", true)] },
+    });
+    const attachments = await uploadPng({ deliver: "false" });
+    expect(session.project.openQuestions()).toHaveLength(1);
+    expect(wakingUnhandled(session.project.history())).toHaveLength(0);
+
+    const answers = { layout: ["Two"], color: ["One"] };
+    const done = waitForRunEnd(session);
+    const res = await postAnswer(question.id, {
+      answers,
+      details: { color: "like the logo" },
+      attachments,
+    });
+    expect(res?.status).toBe(200);
+    await done;
+    const recorded = session.project
+      .history()
+      .find((event) => event.type === "answer" && event.id === question.id);
+    expect(recorded).toMatchObject({
+      answer: {
+        answers: { ...answers, color: ["One", "like the logo"] },
+        attachments,
+      },
+    });
+    expect(inferenceCalls).toHaveLength(1);
+    expectImageBlock(inferenceCalls[0]);
+  });
+
+  test("replacing a detached file with the same name refuses the stale attachment id and sends the new one", async () => {
+    const question = await session.project.ask({
+      asked: { questions: [choice("approve", false)] },
+    });
+    const [firstId] = await uploadPng({ deliver: "false" });
+    if (!firstId) throw new Error("expected first attachment id");
+    await session.project.detach(firstId, async () => {});
+
+    const replacement = new File(
+      [new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10])],
+      "a.png",
+    );
+    const [secondId] = await uploadFile(replacement, { deliver: "false" });
+    if (!secondId) throw new Error("expected replacement attachment id");
+    expect(secondId).not.toBe(firstId);
+
+    await rejects(
+      session.answer(question.id, {
+        answers: { approve: ["One"] },
+        attachments: [firstId],
+      }),
+    );
+    expect(session.project.openQuestions()).toHaveLength(1);
+
+    const done = waitForRunEnd(session);
+    const res = await postAnswer(question.id, {
+      answers: { approve: ["One"] },
+      attachments: [secondId],
+    });
+    expect(res?.status).toBe(200);
+    await done;
+    expect(inferenceCalls).toHaveLength(1);
+    expect(inferenceCalls[0]).toContain('"type":"image"');
+    expect(inferenceCalls[0]).toContain('"mediaType":"image/jpeg"');
+    expect(inferenceCalls[0]).toContain("inputs/a.png");
+  });
+
+  test("an answer naming a file that was never attached is refused and changes nothing", async () => {
+    const question = await session.project.ask({
+      asked: { questions: [choice("approve", false)] },
+    });
+    const answer = {
+      answers: { approve: ["One"] },
+      attachments: ["missing.png"],
+    };
+    await rejects(session.answer(question.id, answer));
+    expect(session.project.openQuestions()).toHaveLength(1);
+  });
+
+  test("a screen answered with files saves its output and resumes the call that waited on it", async () => {
     let stepNum = 0;
     const steps = readyPlanSteps(
       CATALOG,
@@ -381,110 +563,24 @@ describe("Core-backed project routes and conversation cutover", () => {
 
     const picker = await session.project.ask({
       asked: { plugin: "designer", action: "design-application", input: {} },
-    });
-
-    const form = new FormData();
-    form.set("message", "Clean minimalist inspiration");
-    form.set("settleQuestionId", picker.id);
-    form.append(
-      "file",
-      new File([new Uint8Array([137, 80, 78, 71])], "moodboard.png", {
-        type: "image/png",
-      }),
-    );
-    const matRes = await router.handle(
-      new Request(
-        "http://localhost/api/tenants/ws-cutover/projects/proj-cutover/materials",
-        { method: "POST", body: form },
-      ),
-    );
-    expect(matRes?.status).toBe(200);
-    const matJson = (await matRes?.json()) as {
-      settledQuestionId?: string;
-    };
-    expect(matJson.settledQuestionId).toBe(picker.id);
-    expect(session.project.openQuestions()).toHaveLength(0);
-
-    // Downstream decide-layout (after: design-application) now opens decide-layout instead of looping back to design-application.
-    const nextPause = await executePause(CATALOG, adapter(session), {
-      plugin: "designer",
-      action: "decide-layout",
-    });
-    expect(nextPause).toMatchObject({
-      plugin: "designer",
-      action: "decide-layout",
-    });
-
-    // A screen that does NOT opt into settlesOnMaterials (such as designer/decide-layout) must NEVER be settled by POST /materials.
-    const layoutScreen = await session.project.ask({
-      asked: { plugin: "designer", action: "decide-layout", input: {} },
-    });
-    const layoutForm = new FormData();
-    layoutForm.set("message", "Extra reference");
-    layoutForm.set("settleQuestionId", layoutScreen.id);
-    layoutForm.append(
-      "file",
-      new File(["ref"], "ref.txt", { type: "text/plain" }),
-    );
-    const layoutRes = await router.handle(
-      new Request(
-        "http://localhost/api/tenants/ws-cutover/projects/proj-cutover/materials",
-        { method: "POST", body: layoutForm },
-      ),
-    );
-    expect(layoutRes?.status).toBe(200);
-    const layoutJson = (await layoutRes?.json()) as {
-      settledQuestionId?: string;
-    };
-    expect(layoutJson.settledQuestionId).toBeUndefined();
-    expect(session.project.openQuestions().map((q) => q.id)).toEqual([
-      layoutScreen.id,
-    ]);
-
-    // Modal confirmation (feedback / custom: false) must NEVER be settled by POST /materials.
-    const modal = await session.project.ask({
-      asked: {
-        questions: [
-          {
-            id: "approve",
-            header: "Secret access",
-            question: "Allow secret access?",
-            options: [
-              { label: "Approve", description: "Allow" },
-              { label: "Deny", description: "Deny" },
-            ],
-            multiple: false,
-            custom: false,
-          },
-        ],
-      },
       resume: {
-        mode: "result",
-        call: { command: "secrets.request", name: "API_KEY" },
+        mode: "rerun",
+        call: { plugin: "designer", action: "decide-layout", input: {} },
       },
     });
 
-    const modalForm = new FormData();
-    modalForm.set("message", "Another file");
-    modalForm.set("settleQuestionId", modal.id);
-    modalForm.append(
-      "file",
-      new File(["notes"], "notes.txt", { type: "text/plain" }),
-    );
-    const modalRes = await router.handle(
-      new Request(
-        "http://localhost/api/tenants/ws-cutover/projects/proj-cutover/materials",
-        { method: "POST", body: modalForm },
-      ),
-    );
-    expect(modalRes?.status).toBe(200);
-    const modalJson = (await modalRes?.json()) as {
-      settledQuestionId?: string;
-    };
-    expect(modalJson.settledQuestionId).toBeUndefined();
-    expect(session.project.openQuestions().map((q) => q.id)).toEqual([
-      modal.id,
+    const attachments = await uploadPng({ deliver: "false" });
+    const done = waitForRunEnd(session);
+    const res = await postAnswer(picker.id, {
+      output: { path: "inspiration", ideas: "Clean and minimal" },
+      attachments,
+    });
+    expect(res?.status).toBe(200);
+    await done;
+    expect(session.project.openQuestions().map(({ asked }) => asked)).toEqual([
+      expect.objectContaining({ plugin: "designer", action: "decide-layout" }),
     ]);
+    expectImageBlock(inferenceCalls[0]);
   });
 
   test("POST /materials keeps every distinct file once when names repeat", async () => {
@@ -581,7 +677,7 @@ describe("Core-backed project routes and conversation cutover", () => {
       `data:image/png;base64,${Buffer.from(bytes, "latin1").toString("base64")}`;
     const attach = (title: string, bytes: string) =>
       session.project.attach(
-        { title, bytes: Buffer.from(bytes, "latin1"), content: asPng(bytes) },
+        { title, bytes: Buffer.from(bytes, "latin1") },
         async () => {},
       );
     const png = "\x89PNG\r\n\x1a\n";
@@ -601,10 +697,9 @@ describe("Core-backed project routes and conversation cutover", () => {
     expect(latest?.headers.get("cache-control")).toBe("private, no-store");
     expect((await at(`${image.artifactId}?v=2`))?.status).toBe(404);
 
-    // Both claim to be image/png.
     for (const [title, body] of [
       ["x.svg", "<svg onload='alert(1)'/>"],
-      ["x.html", "<script>alert(1)</script>"],
+      ["x.png", "<script>alert(1)</script>"],
     ] as const) {
       const { artifactId } = await attach(title, body);
       const res = await at(`${artifactId}?v=1`);
@@ -627,7 +722,7 @@ describe("Core-backed project routes and conversation cutover", () => {
     });
     try {
       const foreign = await other.project.attach(
-        { title: "secret.png", bytes: "secret", content: "secret" },
+        { title: "secret.png", bytes: Buffer.from("secret") },
         async () => {},
       );
       expect((await at(foreign.artifactId))?.status).toBe(404);
@@ -919,6 +1014,167 @@ describe("Core-backed project routes and conversation cutover", () => {
       }
     } finally {
       await projects.stop();
+    }
+  });
+
+  test("live key/provider updates, contextWindow, searchTools, and OAuth unauthorized handling", async () => {
+    const readSpy = spyOn(dbModule, "readDoc").mockResolvedValue(undefined);
+    const spies: { mockRestore(): void }[] = [readSpy];
+    let projects: Projects | undefined;
+    try {
+      const store = await Store.open();
+      const vault = await Vault.open(join(tempDir, "vault.key"));
+      store.save = vault.save = async () => {};
+      const tid = record.tenantId;
+      const p = "/projects/proj-live";
+      store.state.projects.push({
+        ...record,
+        projectId: "proj-live",
+        profile: "chatgpt_default",
+      });
+      const cred = await vault.addCredential({
+        tenantId: tid,
+        providerId: "chatgpt",
+        name: "c",
+        type: "oauth_token",
+        secret: '{"access":"a"}',
+      });
+      vault.data.catalog.push({
+        ...stamp(tid),
+        name: "c",
+        plugin: "chatgpt",
+        baseURL: "https://x",
+        credentialId: cred.id,
+        disabled: false,
+      });
+      const keys = new ChatGptKeys(vault);
+      const creds = await PluginCredentials.open(
+        vault,
+        new URL("http://127.0.0.1:1"),
+      );
+      const settings = new Settings(store, vault, keys, creds);
+      projects = new Projects(store, settings, tempDir, forwarder);
+      const appRouter = new Router(store);
+      settings.mount(appRouter);
+      projects.mount(appRouter);
+      let tools: () => readonly HostTool[] = () => [];
+      const usedModels: Model[] = [];
+      const baseImpl = inferenceSpy.getMockImplementation();
+      const u = { id: "u1", name: "U", email: "u@e" };
+      const keyForSpy = spyOn(keys, "keyFor");
+      spies.push(
+        keyForSpy,
+        spyOn(authModule, "personOf").mockReturnValue(u),
+        spyOn(authModule, "mayChange").mockReturnValue(true),
+        spyOn(authModule, "requireWorkspaceChange").mockImplementation(
+          () => {},
+        ),
+      );
+      sandboxSpy.mockImplementation(
+        async (_r: string, next: () => HostTool[]) => {
+          tools = next;
+          return { target: makeStubTarget(), close: async () => {} };
+        },
+      );
+      inferenceSpy.mockImplementation(
+        (model: Model, opts?: aiModule.ModelInferenceOptions) => {
+          usedModels.push(model);
+          if (!baseImpl) throw new Error("missing base");
+          return baseImpl(model, opts);
+        },
+      );
+      const req = (s: string, body?: object) =>
+        appRouter.fetch(
+          new Request(
+            `http://localhost/api/tenants/${tid}${s}`,
+            body ? { method: "POST", body: JSON.stringify(body) } : undefined,
+          ),
+        );
+      const core = projects.core();
+      const turn = async (content: string) => {
+        expect((await req(`${p}/messages`, { content })).status).toBe(202);
+        const id = await core.findProjectRun("proj-live");
+        if (id) await core.waitIdle(id);
+      };
+      keyForSpy.mockRejectedValueOnce(new Error("Expired."));
+      expect((await req(`${p}/messages`, { content: "a" })).status).toBe(409);
+      expect((await req(`${p}/plan`)).status).toBe(200);
+      await turn("Open");
+      expect(usedModels.at(-1)?.provider).toBe("chatgpt");
+      expect(tools().some((t) => t.name === "search")).toBe(false);
+      keyForSpy.mockRejectedValue(new Error("Gone."));
+      await turn("Fail");
+      expect(usedModels.length).toBe(1);
+      const conv = await (await req(`${p}/conversation`)).json();
+      expect(conv).toMatchObject({ status: "error", error: "Gone." });
+      vault.data.catalog.forEach((row) => (row.disabled = true));
+      await req("/settings/custom-providers", {
+        name: "Q",
+        connection: {
+          api: "openai-compatible",
+          baseURL: "http://127.0.0.1:2",
+          secret: "sk-1",
+        },
+        models: [{ id: "qwen/q3", contextWindow: 65_536 }],
+      });
+      await turn("Qwen");
+      expect(usedModels.at(-1)?.key).toBe("sk-1");
+      expect(usedModels.at(-1)?.provider).toBe("openai-compatible");
+      expect(tools().some((t) => t.name === "search")).toBe(true);
+      const uTool = tools().find((t) => t.name === "usage");
+      const uRes = await uTool?.run({}, { cwd: tempDir });
+      expect(uRes).toMatchObject({
+        data: { model: { contextWindow: 65_536 } },
+      });
+      const customCred = vault.data.credentials.at(-1);
+      if (customCred) await vault.replaceSecret(tid, customCred.id, "sk-2");
+      await turn("Rotated");
+      expect(usedModels.at(-1)?.key).toBe("sk-2");
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+      await projects?.stop();
+    }
+  });
+
+  test("GET /conversation surfaces Core Failure.code alongside error", async () => {
+    inferenceSpy.mockImplementationOnce(() => ({
+      complete: async () => ({
+        ok: false as const,
+        error: {
+          code: "rate-limited",
+          message: "openai 429: Too many requests",
+          retryable: false,
+        },
+      }),
+    }));
+    const failingSession = await Session.open("proj-error", {
+      dataDirectory: tempDir,
+      model: TEST_MODEL,
+      access: TEST_ACCESS,
+      tenantId: record.tenantId,
+      forwarder,
+      coreDbPath: ":memory:",
+    });
+    try {
+      const failingRouter = makeRouter(failingSession, {
+        ...record,
+        projectId: "proj-error",
+      });
+      const done = waitForRunEnd(failingSession);
+      await failingSession.tell("Say hello");
+      await done;
+      const convRes = await failingRouter.handle(
+        new Request(
+          "http://localhost/api/tenants/ws-cutover/projects/proj-error/conversation",
+        ),
+      );
+      expect(convRes?.status).toBe(200);
+      const conv = ProjectConversation.assert(await convRes?.json());
+      expect(conv.status).toBe("error");
+      expect(conv.errorCode).toBe("rate-limited");
+      expect(conv.error).toBe("openai 429: Too many requests");
+    } finally {
+      await failingSession.close();
     }
   });
 });

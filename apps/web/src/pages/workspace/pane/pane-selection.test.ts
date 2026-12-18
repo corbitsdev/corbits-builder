@@ -1,18 +1,22 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { LIVE_TAB, MANUAL_TAB } from "../tab-follow.ts";
+import { LIVE_TAB, MANUAL_TAB, USER_MANUAL_TAB } from "../tab-follow.ts";
 import type { PaneDocument } from "./pane-documents.ts";
 import type { PluginTab } from "../screens/plugin-screens.tsx";
 import {
+  availableTab,
   paneTabKey,
   projectOpenKey,
   readProjectOpen,
+  resolveActivePaneTab,
   resolveProjectOpen,
+  resolveSelection,
   syncPaneSelection,
   usePaneSelection,
   writeProjectOpen,
   type PaneSyncRefs,
+  type PaneTabState,
 } from "./pane-selection.ts";
 
 const doc = (id: string, title = id): PaneDocument => ({
@@ -308,5 +312,109 @@ describe("pane-selection", () => {
       brief.id,
     );
     expect(selected).toEqual([brief.id]);
+  });
+
+  test("migrates saved MANUAL_TAB in storage to user_manual on reload", () => {
+    const manualDoc = doc(USER_MANUAL_TAB, "User manual");
+    const key = paneTabKey("proj-manual-cutover");
+
+    expect(
+      availableTab(MANUAL_TAB, {
+        liveApp: true,
+        manual: false,
+        documents: [brief, manualDoc],
+      }),
+    ).toBe(USER_MANUAL_TAB);
+    expect(
+      resolveSelection(null, true, [brief, manualDoc], MANUAL_TAB),
+    ).toEqual({
+      selectedId: null,
+      documentToOpen: USER_MANUAL_TAB,
+    });
+
+    // Reloading with stale MANUAL_TAB in storage selects user_manual and updates storage.
+    storage.set(key, MANUAL_TAB);
+    const reloadRefs: PaneSyncRefs = { lastOpenTab: null, restoredFor: null };
+    const reloadSelected: string[] = [];
+    syncPaneSelection(
+      reloadRefs,
+      {
+        projectId: "proj-manual-cutover",
+        manual: null,
+        openTab: null,
+        liveApp: liveElement,
+        documents: [brief, manualDoc],
+        selectedId: brief.id,
+        onSelect: (id) => reloadSelected.push(id),
+        plugins: [],
+      },
+      null,
+    );
+    expect(reloadSelected).toEqual([USER_MANUAL_TAB]);
+    expect(storage.get(key)).toBe(USER_MANUAL_TAB);
+  });
+
+  test("expires live MANUAL_TAB on user_manual filing so later newly-filed documents auto-follow cleanly", () => {
+    const manualDoc = doc(USER_MANUAL_TAB, "User manual");
+    const approvalDoc = doc("approval_package", "Approval package");
+    const projectId = "proj-manual-follow";
+    const key = paneTabKey(projectId);
+    const refs: PaneSyncRefs = { lastOpenTab: null, restoredFor: null };
+    const selected: string[] = [];
+    const paneTab: PaneTabState = {
+      projectId,
+      value: MANUAL_TAB,
+      filedCount: null,
+    };
+
+    // Person opens the live manual preview before user_manual is filed.
+    const activeBefore = resolveActivePaneTab(paneTab, projectId, 0, false);
+    expect(activeBefore).toBe(paneTab);
+    const beforeArgs = {
+      projectId,
+      manual: { markdown: "# Manual", pictures: {} },
+      openTab: activeBefore,
+      liveApp: liveElement,
+      documents: [brief] as readonly PaneDocument[],
+      selectedId: brief.id,
+      onSelect: (id: string) => selected.push(id),
+      plugins: [] as readonly PluginTab[],
+    };
+    expect(renderSelection(beforeArgs).openId).toBe(MANUAL_TAB);
+    syncPaneSelection(refs, beforeArgs, null);
+    expect(storage.get(key)).toBe(MANUAL_TAB);
+    expect(selected).toEqual([]);
+
+    // user_manual is filed and usePaneDocuments already followed it: MANUAL_TAB expires and saves user_manual.
+    const activeAtCutover = resolveActivePaneTab(paneTab, projectId, 1, true);
+    expect(activeAtCutover).toBeNull();
+    const cutoverArgs = {
+      ...beforeArgs,
+      manual: null,
+      openTab: activeAtCutover,
+      documents: [brief, manualDoc] as readonly PaneDocument[],
+      selectedId: USER_MANUAL_TAB,
+    };
+    const cutoverView = renderSelection(cutoverArgs);
+    expect(cutoverView.tabId).toBe(USER_MANUAL_TAB);
+    expect(cutoverView.openId).toBe(USER_MANUAL_TAB);
+    syncPaneSelection(refs, cutoverArgs, null);
+    expect(storage.get(key)).toBe(USER_MANUAL_TAB);
+    expect(selected).toEqual([]);
+
+    // A later document is filed: the pane follows it cleanly instead of snapping back to user_manual.
+    const activeAfterNext = resolveActivePaneTab(paneTab, projectId, 2, true);
+    expect(activeAfterNext).toBeNull();
+    const nextDocArgs = {
+      ...cutoverArgs,
+      openTab: activeAfterNext,
+      documents: [brief, manualDoc, approvalDoc] as readonly PaneDocument[],
+      selectedId: approvalDoc.id,
+    };
+    const nextDocView = renderSelection(nextDocArgs);
+    expect(nextDocView.tabId).toBe(approvalDoc.id);
+    expect(nextDocView.openId).toBe(approvalDoc.id);
+    syncPaneSelection(refs, nextDocArgs, null);
+    expect(selected).toEqual([]);
   });
 });

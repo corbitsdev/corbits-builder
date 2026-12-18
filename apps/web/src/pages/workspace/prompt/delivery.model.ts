@@ -1,7 +1,9 @@
-import type {
-  ConversationQuestion,
-  GivenQuestionAnswer,
+import {
+  showsScreen,
+  type ConversationQuestion,
+  type GivenQuestionAnswer,
 } from "@corbits-builder/schemas/conversation";
+import { filesGoToChat } from "./box-submit.ts";
 import type { useComposer } from "./composer.model.ts";
 
 export function useDelivery({
@@ -35,8 +37,16 @@ export function useDelivery({
     return composer.mail(body, clearComposer);
   };
   const send = () => {
-    if (composer.box.attachments.files.length > 0) {
-      if (!sending) void composer.sendFiles();
+    // Only words typed for a question card are its reply. A screen that turned the files down, such
+    // as a secret or publish confirmation, stays open while they go to chat.
+    if (
+      filesGoToChat(
+        composer.box.attachments.files.length > 0,
+        composer.text,
+        openQuestion !== undefined && !showsScreen(openQuestion),
+      )
+    ) {
+      void composer.sendFiles();
       return;
     }
     void deliver(composer.text, true);

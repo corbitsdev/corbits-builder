@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createRoutedShellTool, type Tool } from "@corbits-builder/ai";
+import type { WorkOrigin } from "@corbits-builder/plugin";
 import { defineDirector } from "@corbits-experimental/core";
 import { createBlobsSqlite } from "@corbits-experimental/core-adapter-blobs-sqlite";
 import { createCryptoWebcrypto } from "@corbits-experimental/core-adapter-crypto-webcrypto";
@@ -47,6 +48,7 @@ import type {
   Question,
   Stamped,
 } from "../projects/project-types.ts";
+import type { Attachment } from "./attachment.ts";
 import { createProjectDirector } from "./project-director.ts";
 import {
   classifyCoreEvent,
@@ -55,6 +57,7 @@ import {
   type ProjectCoreWatchEvent,
 } from "./project-log.ts";
 import {
+  activeTurnOriginsOf,
   builderModule,
   emptyBuilderModuleState,
   type BuilderModuleState,
@@ -104,6 +107,7 @@ export interface EnsureProjectRunOptions {
 
 export interface ProjectSnapshot {
   readonly state: BuilderModuleState;
+  readonly turnOrigins: readonly WorkOrigin[];
   readonly log: Stamped<ProjectEvent>[];
   readonly openQuestions: readonly Question[];
   readonly head: number;
@@ -147,6 +151,7 @@ export interface Core {
     runId: string,
     content: string,
     contextPrefix?: string,
+    attachments?: readonly Attachment[],
   ): Promise<{ seq: number; at: string }>;
   stopTurn(runId: string, reason?: string): Promise<void>;
   watch(
@@ -205,8 +210,10 @@ function isAbortedOutcome(cause: Cause): boolean {
 
 function snapshotFromEvents(events: readonly Event[]): ProjectSnapshot {
   const runState = projectFold.fold(events);
+  const state = builderModule.read(runState);
   return {
-    state: builderModule.read(runState),
+    state,
+    turnOrigins: activeTurnOriginsOf(state, runState),
     log: projectCoreEvents(events),
     openQuestions: openQuestionsFromGates(runState.gates),
     head: events.at(-1)?.seq ?? 0,
@@ -216,6 +223,7 @@ function snapshotFromEvents(events: readonly Event[]): ProjectSnapshot {
 function emptySnapshot(): ProjectSnapshot {
   return {
     state: emptyBuilderModuleState(),
+    turnOrigins: [],
     log: [],
     openQuestions: [],
     head: 0,
@@ -686,15 +694,20 @@ export function openCore(options: OpenCoreOptions = {}): Core {
         `Run ${gate.runId} ended before answer ${inputId} cleared gate ${gate.gateId}.`,
       );
     },
-    async pushMessage(runId, content, contextPrefix) {
+    async pushMessage(runId, content, contextPrefix, attachments = []) {
       const committed = await commitInput(runId, {
         kind: "input.message",
         data: {
           inputId: `message-${globalThis.crypto.randomUUID()}`,
-          message:
-            contextPrefix !== undefined && contextPrefix !== ""
-              ? { content, payload: { contextPrefix } }
-              : { content },
+          message: {
+            content,
+            ...(contextPrefix !== undefined && contextPrefix !== ""
+              ? { payload: { contextPrefix } }
+              : {}),
+            ...(attachments.length > 0
+              ? { attachments: [...attachments] }
+              : {}),
+          },
         },
       });
       return { seq: committed.seq, at: committed.at };
