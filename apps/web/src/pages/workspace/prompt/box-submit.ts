@@ -33,6 +33,56 @@ export type ComposerBox = {
  */
 export type ComposerAction = { showCardActions: boolean; stops: boolean };
 
+/** What the box reads from the composer to tell what stands at the end of its typing row. */
+export type ComposerDraft = {
+  needsProvider: boolean;
+  text: string;
+  attachments: { files: { length: number } };
+  sendLabel: string | null;
+  comments?: number | undefined;
+  onSendComments?: ((words?: string) => void) | undefined;
+  commentsBlocked?: string | null | undefined;
+  commentsSending?: boolean | undefined;
+  working?: boolean | undefined;
+  onStop?: (() => void) | undefined;
+};
+
+/** A screen's offer for Send, and whether it also shows a pick as a chip. */
+export type ScreenOffer = { label: string | null; picked: boolean };
+
+export function composerBoxOf(
+  draft: ComposerDraft,
+  offer: ScreenOffer | undefined,
+): ComposerBox {
+  const comments = draft.comments ?? 0;
+  return {
+    needsProvider: draft.needsProvider,
+    typed: draft.text.trim() !== "" || draft.attachments.files.length > 0,
+    commentsReady:
+      comments > 0 &&
+      draft.onSendComments !== undefined &&
+      (draft.commentsBlocked ?? null) === null &&
+      draft.commentsSending !== true,
+    label: offer?.label ?? draft.sendLabel,
+    working: draft.working === true,
+    stoppable: draft.onStop !== undefined,
+    screenAlone: offer !== undefined && (offer.label !== null || offer.picked),
+  };
+}
+
+/**
+ * Whether the approval card's own button is clickable in the box, so the reader may leave its
+ * Approve to it. Typed words, files, comment drafts and a missing provider each leave the card's
+ * button hidden or beside Send, so the reader keeps its Approve then.
+ */
+export function cardOwnsApproval(
+  draft: ComposerDraft,
+  offer: ScreenOffer | undefined,
+): boolean {
+  if ((draft.comments ?? 0) > 0) return false;
+  return composerAction(composerBoxOf(draft, offer)).showCardActions;
+}
+
 export function composerAction(box: ComposerBox): ComposerAction {
   const sendIsNamed =
     (box.commentsReady || box.screenAlone) && box.label !== null;

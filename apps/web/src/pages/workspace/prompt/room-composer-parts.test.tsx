@@ -53,6 +53,7 @@ function composerRow(overrides: Partial<RoomComposerViewProps>) {
 
 const screenPorts = (label: string | null): BoxPorts => ({
   setActionsAt: () => {},
+  hasRow: true,
   toRow: () => null,
   placeholder: undefined,
   setPlaceholder: () => {},
@@ -109,6 +110,7 @@ const ignore = () => undefined;
 function portsWith(comments: PromptComments | undefined): BoxPorts {
   return {
     setActionsAt: ignore,
+    hasRow: true,
     toRow: () => null,
     placeholder: undefined,
     setPlaceholder: ignore,

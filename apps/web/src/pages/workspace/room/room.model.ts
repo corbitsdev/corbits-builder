@@ -67,6 +67,27 @@ function useSpaceBridge() {
   };
 }
 
+/**
+ * Reloads after a failed approval as well: the server refuses a version that is no longer the
+ * latest, and only a fresh read moves the card and the reader to the version that can be approved.
+ */
+export async function settleApproval(args: {
+  approve: () => Promise<unknown>;
+  reload: () => Promise<void>;
+  onApproved: () => void;
+  onFailed: (cause: unknown) => Promise<void>;
+}): Promise<void> {
+  try {
+    await args.approve();
+  } catch (cause) {
+    await args.reload();
+    await args.onFailed(cause);
+    return;
+  }
+  await args.reload();
+  args.onApproved();
+}
+
 function useDocumentApproval(args: {
   projectId: string;
   reload: () => Promise<void>;
@@ -81,14 +102,19 @@ function useDocumentApproval(args: {
     inFlightRef.current = true;
     setApproving(true);
     try {
-      await approveDocument(projectId, artifactId, version);
-      await reload();
-      closeProject();
-      onChanged();
-    } catch (cause) {
-      toast.error(
-        await humanFaultWithCode(cause, wording.documentApproval.failed),
-      );
+      await settleApproval({
+        approve: () => approveDocument(projectId, artifactId, version),
+        reload,
+        onApproved: () => {
+          closeProject();
+          onChanged();
+        },
+        onFailed: async (cause) => {
+          toast.error(
+            await humanFaultWithCode(cause, wording.documentApproval.failed),
+          );
+        },
+      });
     } finally {
       inFlightRef.current = false;
       setApproving(false);

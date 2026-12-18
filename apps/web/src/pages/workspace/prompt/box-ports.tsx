@@ -10,6 +10,7 @@ import {
   type PromptToken,
 } from "@corbits-builder/plugin-ui/composer-bridge";
 import { ScreenSendAt, type ScreenSend } from "../screens/question-outcome.tsx";
+import type { ScreenOffer } from "./box-submit.ts";
 
 /**
  * What a screen can reach in the prompt box from wherever it is drawn: the slot where Send stands,
@@ -22,6 +23,8 @@ import { ScreenSendAt, type ScreenSend } from "../screens/question-outcome.tsx";
 export type BoxPorts = {
   /** The typing row's slot, once the box has drawn it. */
   setActionsAt: (element: HTMLDivElement | null) => void;
+  /** Whether the box has drawn the slot; none stands while a missing provider replaces the row. */
+  hasRow: boolean;
   toRow: (buttons: ReactNode) => ReactNode;
   /** What the screen asks the words to be, while it says. */
   placeholder: string | undefined;
@@ -56,9 +59,11 @@ export function useBoxPorts(): BoxPorts {
       actionsAt === null ? null : createPortal(buttons, actionsAt),
     [actionsAt],
   );
+  const hasRow = actionsAt !== null;
   return useMemo(
     () => ({
       setActionsAt,
+      hasRow,
       toRow,
       placeholder,
       setPlaceholder,
@@ -73,8 +78,15 @@ export function useBoxPorts(): BoxPorts {
       screenSend,
       setScreenSend,
     }),
-    [toRow, placeholder, offer, ask, tokens, comments, screenSend],
+    [hasRow, toRow, placeholder, offer, ask, tokens, comments, screenSend],
   );
+}
+
+export function screenOffer(
+  ports: Pick<BoxPorts, "offer" | "tokens">,
+): ScreenOffer | undefined {
+  if (ports.offer === undefined) return undefined;
+  return { label: ports.offer.label, picked: ports.tokens !== undefined };
 }
 
 /** Connects what it holds to the box: as the card waiting in it, as the screen beside it, or not. */
@@ -90,9 +102,10 @@ export function InBox({
   const on = as !== null;
   const isSpace = as === "space";
   // A card in the box asks and picks in itself; only a screen beside the box does so through it.
+  // A card draws its buttons inline when the row is absent, so it never stands without them.
   const bridge = useMemo<ComposerBridge>(
     () => ({
-      renderActions: on ? ports.toRow : null,
+      renderActions: on && (isSpace || ports.hasRow) ? ports.toRow : null,
       renderPrimaryAction: isSpace ? ports.toRow : null,
       setPlaceholder: on ? ports.setPlaceholder : null,
       setOffer: on ? ports.setOffer : null,

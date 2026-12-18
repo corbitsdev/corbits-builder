@@ -9,9 +9,10 @@ import {
 } from "../../../components/composer/composer-attachments.tsx";
 import { pastedFiles } from "../../../components/composer/pasted-files.ts";
 import { Dictated } from "../../../components/dictation/dictation.jsx";
-import { useBoxPorts, type BoxPorts } from "./box-ports.tsx";
+import { screenOffer, useBoxPorts, type BoxPorts } from "./box-ports.tsx";
 import {
   composerAction,
+  composerBoxOf,
   submit,
   submitScreen,
   type SendTo,
@@ -84,17 +85,13 @@ function useComposerSubmission(props: RoomComposerViewProps, ports: BoxPorts) {
   const accept = props.needsProvider ? null : props.attachments.accept;
   const attaching = accept !== null && !busy;
   const attached = props.attachments.files.length > 0;
-  const typed = props.text.trim() !== "" || attached;
   const comments = props.comments ?? 0;
   const commentsBlocked = props.commentsBlocked ?? null;
   const commentsSending = props.commentsSending ?? false;
-  const commentsReady =
-    comments > 0 &&
-    props.onSendComments !== undefined &&
-    commentsBlocked === null &&
-    !commentsSending;
-  const label = ports.offer?.label ?? props.sendLabel;
-  const picked = ports.offer !== undefined && ports.tokens !== undefined;
+  const offer = screenOffer(ports);
+  const box = composerBoxOf(props, offer);
+  const { typed, commentsReady, label } = box;
+  const picked = offer?.picked === true;
   const toScreen = (words: string) => {
     const took = ports.offer?.take(words, attached) ?? false;
     if (took === true) props.onTextChange("");
@@ -121,15 +118,7 @@ function useComposerSubmission(props: RoomComposerViewProps, ports: BoxPorts) {
       screen,
     });
   };
-  const action = composerAction({
-    needsProvider: props.needsProvider,
-    typed,
-    commentsReady,
-    label,
-    working: props.working === true,
-    stoppable: props.onStop !== undefined,
-    screenAlone: screen?.alone === true,
-  });
+  const action = composerAction(box);
   return {
     busy,
     screenState,
