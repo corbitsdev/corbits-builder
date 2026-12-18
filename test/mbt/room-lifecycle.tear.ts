@@ -15,13 +15,15 @@ import { Forwarder } from "../../apps/server/src/credentials/forward.ts";
 import type { ProjectRecord } from "../../apps/server/src/db/store.ts";
 import { CATALOG } from "../../apps/server/src/plugins/catalog.ts";
 import { mountArtifactRoutes } from "../../apps/server/src/projects/artifact-routes.ts";
-import { readyPlanSteps } from "../../apps/server/src/projects/plan.ts";
+import {
+  pendingDocumentApproval,
+  readyPlanSteps,
+} from "../../apps/server/src/projects/plan.ts";
 import {
   atWork,
   conversationStatusOf,
   mountConversationRoutes,
   mountMaterialAndAnswerRoutes,
-  pendingDocumentApproval,
   projectConversation,
   stepRunStatus,
   type RouteContext,
@@ -102,7 +104,6 @@ type DocRecord = {
   readonly kind: "build_plan" | "user_manual";
   readonly latestVersion: number;
   readonly approvedVersion: number | null;
-  readonly gated: boolean;
 };
 
 type LastActionReport = {
@@ -129,8 +130,6 @@ type RoomSnapshot = {
   readonly atWorkNow: boolean;
   readonly wakeCount: number;
   readonly docs: readonly DocRecord[];
-  readonly hasUnapprovedGatedDoc: boolean;
-  readonly hasUnapprovedUngatedDoc: boolean;
   readonly pendingApprovalDirect: PendingDocumentApproval | null;
   readonly pendingApprovalConversation: PendingDocumentApproval | null;
   readonly approvalWakeEntries: readonly (readonly [string, number])[];
@@ -702,16 +701,9 @@ const roomHost = host<RoomApp, RoomAction, { ok: true }, RoomSnapshot>({
             kind: artifact.kind,
             latestVersion: latest.version,
             approvedVersion: artifact.approvedVersion ?? null,
-            gated: artifact.kind === "build_plan",
           },
         ];
       },
-    );
-    const hasUnapprovedGatedDoc = docs.some(
-      (doc) => doc.gated && doc.approvedVersion === null,
-    );
-    const hasUnapprovedUngatedDoc = docs.some(
-      (doc) => !doc.gated && doc.approvedVersion === null,
     );
     const cover = coverOf({
       projectOpen: app.projectOpen,
@@ -736,8 +728,6 @@ const roomHost = host<RoomApp, RoomAction, { ok: true }, RoomSnapshot>({
       atWorkNow: atWork(app.session),
       wakeCount: app.wakeCount,
       docs,
-      hasUnapprovedGatedDoc,
-      hasUnapprovedUngatedDoc,
       pendingApprovalDirect: pendingDirect,
       pendingApprovalConversation: conversation.pendingDocumentApproval,
       approvalWakeEntries: [...app.approvalWakesByKey.entries()],
@@ -792,15 +782,6 @@ function checkApprovalAndNoteInvariants(snap: RoomSnapshot): void {
     "Direct pendingDocumentApproval and projectConversation.pendingDocumentApproval diverged",
   );
 
-  if (snap.hasUnapprovedGatedDoc && snap.hasUnapprovedUngatedDoc) {
-    assert(
-      snap.pendingApprovalDirect !== null &&
-        snap.pendingApprovalDirect.gated === true,
-      "gated-doc-precedence-over-ungated",
-      `When both gated and ungated unapproved docs exist, pendingDocumentApproval must be gated:true, got ${JSON.stringify(snap.pendingApprovalDirect)}`,
-    );
-  }
-
   for (const doc of snap.docs) {
     if (doc.approvedVersion !== null) {
       assert(
@@ -809,7 +790,7 @@ function checkApprovalAndNoteInvariants(snap: RoomSnapshot): void {
         `Previously approved doc ${doc.artifactId} (v${String(doc.approvedVersion)}, latest v${String(doc.latestVersion)}) re-triggered pendingDocumentApproval`,
       );
     }
-    if (!doc.gated) {
+    if (doc.kind === "user_manual") {
       assert(
         snap.pendingApprovalDirect?.artifactId !== doc.artifactId,
         "ungated-doc-never-resurfaces",

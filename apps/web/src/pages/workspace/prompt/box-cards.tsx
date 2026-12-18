@@ -61,10 +61,7 @@ export function ApprovalCard({
   const bridge = useComposerBridge();
   const docName = approvalDocumentName(approval);
   const words = wording.documentApproval;
-  const label = approval.gated ? words.cardApprove : words.cardLooksGood;
-  const accessibleLabel = approval.gated
-    ? words.cardApproveLabel(docName)
-    : words.cardLooksGoodLabel(docName);
+  const accessibleLabel = words.cardApproveLabel(docName);
   const summary = approval.summary?.trim();
   const showSummary =
     onOpen !== undefined && summary !== undefined && summary !== "";
@@ -77,7 +74,7 @@ export function ApprovalCard({
       disabled={approving}
       onClick={onApprove}
     >
-      {label}
+      {words.cardApprove}
     </Button>
   );
   const slot = bridge?.renderActions ?? null;

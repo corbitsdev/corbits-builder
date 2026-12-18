@@ -272,6 +272,7 @@ export function RoomComposerView(props: RoomComposerViewProps) {
             screenState={sub.screenState}
             ports={ports}
             waiting={props.waiting}
+            needsProvider={props.needsProvider}
             actionOnly={props.actionOnly}
             cardAsk={props.cardAsk}
             comments={sub.comments}

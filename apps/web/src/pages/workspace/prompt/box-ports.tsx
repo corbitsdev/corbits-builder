@@ -93,19 +93,21 @@ export function screenOffer(
 export function InBox({
   ports,
   as,
+  needsProvider = false,
   children,
 }: {
   ports: BoxPorts;
   as: "card" | "space" | null;
+  needsProvider?: boolean;
   children: ReactNode;
 }) {
   const on = as !== null;
   const isSpace = as === "space";
   // A card in the box asks and picks in itself; only a screen beside the box does so through it.
-  // A card draws its buttons inline when the row is absent, so it never stands without them.
+  const renderActions = on && (isSpace || ports.hasRow) ? ports.toRow : null;
   const bridge = useMemo<ComposerBridge>(
     () => ({
-      renderActions: on && (isSpace || ports.hasRow) ? ports.toRow : null,
+      renderActions: needsProvider ? () => null : renderActions,
       renderPrimaryAction: isSpace ? ports.toRow : null,
       setPlaceholder: on ? ports.setPlaceholder : null,
       setOffer: on ? ports.setOffer : null,
@@ -113,7 +115,7 @@ export function InBox({
       setTokens: on ? ports.setTokens : null,
       setComments: isSpace ? ports.setComments : null,
     }),
-    [on, isSpace, ports],
+    [on, isSpace, ports, needsProvider, renderActions],
   );
   return (
     <ComposerBridgeProvider value={bridge}>

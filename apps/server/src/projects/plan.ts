@@ -4,6 +4,8 @@ import {
   type Fact,
   type ReadyPlanStepBuilder,
 } from "@corbits-builder/plugin";
+import { isApproved, isDocumentKind } from "@corbits-builder/schemas/artifact";
+import type { PendingDocumentApproval } from "@corbits-builder/schemas/conversation";
 import {
   PlanStepApproval,
   type ApprovalGates,
@@ -11,13 +13,12 @@ import {
   type PlanViewChild,
   type PlanViewStep,
 } from "@corbits-builder/schemas/plan";
-import { isApproved, isDocumentKind } from "@corbits-builder/schemas/artifact";
-import type { PendingDocumentApproval } from "@corbits-builder/schemas/conversation";
 import { type } from "arktype";
 import { isReadyPlan, type Catalog } from "../plugins/catalog.ts";
 import { documentApprovalSteering } from "../plugins/execute.ts";
 import {
   approvalFacts,
+  gateOf,
   holds,
   personFacts,
   projectFacts,
@@ -25,7 +26,6 @@ import {
   resolveFacts,
   skippedPlanFacts,
   standingOf,
-  gateOf,
   type ReadinessState,
 } from "../plugins/facts.ts";
 import type { BuilderPreferences } from "../settings/settings-records.ts";
@@ -38,6 +38,7 @@ import {
   type RunRecord,
   type Stamped,
 } from "./project-types.ts";
+import { FILE_KIND } from "./project.ts";
 
 /** The screens a step's card was opened or answered on, by plugin and action. */
 export type Cards = { open: readonly Screen[]; answered: readonly Screen[] };
@@ -146,19 +147,18 @@ export function pendingDocumentApproval(
     if (
       !waiting.has(`approved:${kind}`) ||
       !isDocumentKind(kind) ||
-      kind === "file"
+      kind === FILE_KIND
     )
       continue;
     const version = artifact.versions.at(-1)?.version;
     if (version === undefined || isApproved({ ...artifact, version })) continue;
     if (
       latestSeq !== undefined &&
-      filedSeq !== undefined &&
-      filedSeq < latestSeq
+      (filedSeq === undefined || filedSeq < latestSeq)
     )
       continue;
     latestSeq = filedSeq;
-    pending = { artifactId, kind, title, version, gated: true };
+    pending = { artifactId, kind, title, version };
   }
   return pending;
 }

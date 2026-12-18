@@ -14,13 +14,13 @@ import type { BuilderPreferences } from "../settings/settings-records.ts";
 import {
   agentStartApprovalRefusal,
   factsOf,
+  pendingDocumentApproval,
   planFor,
   planText,
   readyPlanSteps,
   type Cards,
 } from "./plan.ts";
 import type { Change, ProjectData, Question } from "./project-types.ts";
-import { pendingDocumentApproval } from "./project-routes-helpers.ts";
 import { DEFAULT_PERSONA, persona } from "../coordinator/prompt.ts";
 
 type PlanSession = Parameters<typeof setPlanCommand>[0];
@@ -258,7 +258,6 @@ describe("coder build execution gates", () => {
       kind: "build_plan",
       title: "Build Plan",
       version: 2,
-      gated: true,
     });
 
     const gated = makeHostProject(data, { askBeforeBuild: true });
@@ -1051,6 +1050,7 @@ describe("plan document approvals", () => {
     data.artifacts.push(brief);
     expect(pending(data)?.kind).toBe("problem_brief");
     build.filedSeq = 9;
+    expect(pending(data)?.kind).toBe("build_plan");
     brief.filedSeq = 8;
     expect(pending(data)?.kind).toBe("build_plan");
   });
@@ -1110,7 +1110,6 @@ describe("custom plan approvals", () => {
       kind: "build_plan",
       title: "build_plan",
       version: 1,
-      gated: true,
     });
     expect(pending(custom, true)).toEqual(pending(ready, true));
   });
@@ -1632,7 +1631,6 @@ describe("independent design and build approval preferences", () => {
         factsOf(buildData, prefs).approvalGates,
       );
       expect(pendingBuild?.kind).toBe("build_plan");
-      expect(pendingBuild?.gated).toBe(true);
     },
   );
 

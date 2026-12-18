@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { PromptComments } from "@corbits-builder/plugin-ui/composer-bridge";
 import { wording } from "../../../config.ts";
 import { replyFault } from "../../../lib/human-fault.ts";
+import { ApprovalCard } from "./box-cards.tsx";
 import type { BoxPorts } from "./box-ports.tsx";
 import { composerTokens } from "./room-composer-parts.tsx";
 import {
@@ -98,9 +99,26 @@ describe("the end of the composer's row", () => {
 
   test("a missing provider leaves only the offer to enable AI", () => {
     const html = renderToStaticMarkup(
-      <RoomComposerView {...baseComposer} needsProvider />,
+      <RoomComposerView
+        {...baseComposer}
+        needsProvider
+        waiting={
+          <ApprovalCard
+            approval={{
+              artifactId: "plan",
+              kind: "build_plan",
+              title: "Build plan",
+              version: 1,
+            }}
+            approving={false}
+            onApprove={() => {}}
+          />
+        }
+      />,
     );
     expect(html).toContain(wording.action.enableAi);
+    expect(html).toContain('data-kind="approval"');
+    expect(html).not.toContain(">Approve</button>");
     expect(html).not.toContain('data-slot="prompt-input-submit"');
   });
 });

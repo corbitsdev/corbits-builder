@@ -8,7 +8,6 @@ const approval = {
   kind: "build_plan",
   title: "Build plan",
   version: 1,
-  gated: true,
 };
 
 function portsWith(row: Pick<BoxPorts, "hasRow" | "toRow">): BoxPorts {

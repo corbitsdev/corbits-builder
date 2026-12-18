@@ -25,14 +25,13 @@ import { CATALOG } from "../plugins/catalog.ts";
 import { Settings } from "../settings/settings.ts";
 import { mountArtifactRoutes } from "./artifact-routes.ts";
 import { saveCommand } from "./session-files.ts";
-import { readyPlanSteps } from "./plan.ts";
+import { pendingDocumentApproval, readyPlanSteps } from "./plan.ts";
 import {
   approvalDocumentSummary,
   atWork,
   conversationStatusOf,
   mountConversationRoutes,
   mountMaterialAndAnswerRoutes,
-  pendingDocumentApproval,
   type RouteContext,
 } from "./project-routes-helpers.ts";
 import { StaleDocumentVersionError, wakingUnhandled } from "./project.ts";
@@ -281,6 +280,37 @@ describe("Core-backed project routes and conversation cutover", () => {
     expect(requirements?.filedSeq).toBeGreaterThan(added?.["s-2"] ?? 0);
   });
 
+  test("a replacement target with the same step ID requires a new file", async () => {
+    const { project } = session;
+    const step = {
+      id: "s-1",
+      title: "Draft",
+      kind: "problem_brief",
+      added: "2026-01-01T00:00:00Z",
+    };
+    await project.record({
+      type: "plan.saved",
+      plan: { steps: [step], updatedAt: step.added },
+    });
+    await project.file({
+      kind: "build_plan",
+      title: "Build plan",
+      content: "# Earlier plan",
+    });
+    const added = "2026-01-01T00:01:00Z";
+    await project.record({
+      type: "plan.saved",
+      plan: {
+        steps: [{ ...step, kind: "build_plan", added }],
+        updatedAt: added,
+      },
+    });
+    const filed = project.artifact("build_plan")?.filedSeq;
+    if (filed === undefined) throw new Error("Missing build plan sequence");
+    expect(project.data.stepAddedSeq?.[step.id]).toBeGreaterThan(filed);
+    expect(session.planSteps()[0]?.state).toBe("not_started");
+  });
+
   test("only gated documents show a summary and duplicate approval wakes once", async () => {
     await session.project.file({
       kind: "problem_brief",
@@ -332,7 +362,6 @@ describe("Core-backed project routes and conversation cutover", () => {
       kind: "build_plan",
       title: "Build Plan",
       version: 1,
-      gated: true,
       summary:
         "- **Stack**: Bun server with SQLite.\n- **First slice**: Live order board with pickup status.",
     });

@@ -31,7 +31,6 @@ import { json, readJsonBody, refuse, type Router } from "../auth/router.ts";
 import type { Core } from "../core/runtime.ts";
 import type { ProjectRecord } from "../db/store.ts";
 import { pendingDocumentApproval } from "./plan.ts";
-export { pendingDocumentApproval };
 import {
   artifactReader,
   findArtifact,

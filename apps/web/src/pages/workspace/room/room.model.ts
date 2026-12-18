@@ -80,11 +80,20 @@ export async function settleApproval(args: {
   try {
     await args.approve();
   } catch (cause) {
+    await args.onFailed(cause);
+    try {
+      await args.reload();
+    } catch {
+      // The approval error toast is already shown; a failed refresh must not escape the click handler.
+    }
+    return;
+  }
+  try {
     await args.reload();
+  } catch (cause) {
     await args.onFailed(cause);
     return;
   }
-  await args.reload();
   args.onApproved();
 }
 

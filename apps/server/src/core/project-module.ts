@@ -11,6 +11,7 @@ import {
   Plan,
   Rule,
   type Artifact,
+  type PlanStep,
 } from "../projects/project-types.ts";
 import { Attachment, BlobDescriptor } from "./attachment.ts";
 
@@ -293,6 +294,11 @@ function reduceArtifactFiled(
   return { ...state, artifacts };
 }
 
+function stepAddedAt(step: PlanStep): string | null {
+  if ("added" in step) return step.added;
+  return null;
+}
+
 export function reduceBuilderModuleState(
   state: BuilderModuleState,
   event: BuilderModuleEvent,
@@ -347,12 +353,17 @@ export function reduceBuilderModuleState(
       };
     case "planSaved": {
       const { plan } = event.data;
-      const previous = new Map(Object.entries(state.stepAddedSeq));
+      const previous = new Map(
+        state.plan?.steps.map((step) => [step.id, step]),
+      );
       const stepAddedSeq = Object.fromEntries(
-        (plan?.steps ?? []).map(({ id }) => [
-          id,
-          previous.get(id) ?? kernel.head,
-        ]),
+        (plan?.steps ?? []).map((step) => {
+          const { id } = step;
+          const prior = previous.get(id);
+          if (!prior || stepAddedAt(step) !== stepAddedAt(prior))
+            return [id, kernel.head];
+          return [id, state.stepAddedSeq[id] ?? kernel.head];
+        }),
       );
       return { ...state, plan, stepAddedSeq };
     }
