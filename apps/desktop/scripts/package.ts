@@ -2,6 +2,7 @@
 // electron-builder. A script and not a shell line in package.json so it runs the same on macOS and
 // Windows. The output is .desktop-build/release (electron-builder.yml).
 import { fileURLToPath } from "node:url";
+import { inheritedEnvironment } from "../src/environment.ts";
 
 const desktop = fileURLToPath(new URL("../", import.meta.url));
 const root = fileURLToPath(new URL("../../../", import.meta.url));
@@ -21,10 +22,10 @@ function run(command: string[]): void {
 // itself. With neither, the installer is built unsigned. See apps/desktop/SIGNING.md.
 function azureSigningArguments(): string[] {
   const settings = {
-    publisherName: Bun.env["WINDOWS_SIGN_PUBLISHER"],
-    endpoint: Bun.env["WINDOWS_SIGN_ENDPOINT"],
-    codeSigningAccountName: Bun.env["WINDOWS_SIGN_ACCOUNT"],
-    certificateProfileName: Bun.env["WINDOWS_SIGN_PROFILE"],
+    publisherName: inheritedEnvironment["WINDOWS_SIGN_PUBLISHER"],
+    endpoint: inheritedEnvironment["WINDOWS_SIGN_ENDPOINT"],
+    codeSigningAccountName: inheritedEnvironment["WINDOWS_SIGN_ACCOUNT"],
+    certificateProfileName: inheritedEnvironment["WINDOWS_SIGN_PROFILE"],
   };
   const named = Object.entries(settings).filter(
     (entry): entry is [string, string] => !!entry[1],

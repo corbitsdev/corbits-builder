@@ -15,10 +15,10 @@ Pick one identity. They cannot be combined.
 
 Repository secrets, read by electron-builder itself:
 
-| Secret | Value |
-| --- | --- |
-| `WINDOWS_CSC_LINK` | the `.pfx`, base64 encoded |
-| `WINDOWS_CSC_KEY_PASSWORD` | its password |
+| Secret                     | Value                      |
+| -------------------------- | -------------------------- |
+| `WINDOWS_CSC_LINK`         | the `.pfx`, base64 encoded |
+| `WINDOWS_CSC_KEY_PASSWORD` | its password               |
 
 ## Azure Artifact Signing
 
