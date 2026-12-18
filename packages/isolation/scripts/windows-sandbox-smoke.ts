@@ -88,7 +88,7 @@ try {
   await check("runs as the sandbox user", "whoami", (r) => r.output.includes("srt-sandbox"));
   await check(
     "writes in its workspace",
-    "Set-Content note.txt marker123; Get-Content note.txt",
+    "echo marker123 > note.txt; cat note.txt",
     (r) => r.code === 0 && r.output.trim() === "marker123",
   );
   report(
@@ -97,13 +97,13 @@ try {
   );
   await check(
     "cannot read outside its folders",
-    `Get-Content '${join(outside, "secret.txt")}'`,
-    (r) => !r.output.includes("canary") && /denied/i.test(r.output),
+    `cat '${join(outside, "secret.txt")}'`,
+    (r) => !r.output.includes("canary") && /denied|permission|not permitted/i.test(r.output),
   );
   await check(
     "cannot write outside its folders",
-    `Set-Content '${join(outside, "planted.txt")}' x; Test-Path '${join(outside, "planted.txt")}'`,
-    (r) => /denied/i.test(r.output) && !/^True$/m.test(r.output),
+    `echo x > '${join(outside, "planted.txt")}'`,
+    (r) => r.code !== 0 && /denied|permission|not permitted/i.test(r.output),
   );
   await check("can run bun", "bun --version", (r) => r.code === 0);
   await check("passes an exit code back", "exit 3", (r) => r.code === 3);
@@ -135,12 +135,17 @@ try {
     "cmd /c exit 1 || echo recovered",
     (r) => r.code === 0 && r.output.includes("recovered"),
   );
+  await check(
+    "head, tail and wc work in a pipeline",
+    "echo one > n.txt; echo two >> n.txt; echo three >> n.txt; cat n.txt | head -n 2 | wc -l && tail -n 1 n.txt && which head",
+    (r) => r.code === 0 && /^2$/m.test(r.output) && r.output.includes("three") && r.output.includes("head.cmd"),
+  );
   await check("common shell commands work", "ls; git --version", (r) =>
     r.output.includes("git version"),
   );
   await check(
     "installs a package",
-    "bun init -y | Out-Null; bun add is-odd",
+    "bun init -y > /dev/null; bun add is-odd",
     (r) => r.code === 0 && /packages? installed/.test(r.output),
     180_000,
   );
@@ -165,7 +170,7 @@ try {
   });
   await check(
     "an agent reads and writes the folders it was given",
-    `Get-Content '${join(given, "read", "note.txt")}'; Set-Content '${join(given, "write", "out.txt")}' from-agent`,
+    `cat '${join(given, "read", "note.txt")}'; echo from-agent > '${join(given, "write", "out.txt")}'`,
     (r) => r.code === 0 && r.output.includes("from-host"),
     60_000,
     reach.target,
@@ -176,8 +181,8 @@ try {
   );
   await check(
     "it cannot change the folder it may only read",
-    `Set-Content '${join(given, "read", "planted.txt")}' x`,
-    (r) => /denied/i.test(r.output),
+    `echo x > '${join(given, "read", "planted.txt")}'`,
+    (r) => /denied|permission|not permitted/i.test(r.output),
     60_000,
     reach.target,
   );
@@ -207,7 +212,7 @@ try {
   const started = Date.now();
   await check(
     "stops a command that runs too long",
-    "Start-Sleep 60",
+    `bun -e "await Bun.sleep(60000)"`,
     (r) => r.timedOut && Date.now() - started < 20_000,
     4_000,
   );

@@ -5,8 +5,11 @@ import {
 import { isBlockedHost, unwrapHostname } from "./private-ip.ts";
 import {
   ensureWindowsSandbox,
+  bunBinShell,
   WINDOWS_SHELL,
+  windowsShell,
   windowsSrtWin,
+  withBunShellEnvironment,
   withWindowsEnvironment,
 } from "./windows.ts";
 
@@ -170,13 +173,21 @@ if (import.meta.main) {
     ({ host }) => Promise.resolve(isAllowedSandboxHost(host)),
   );
   const spawned = windows
-    ? await SandboxManager.wrapWithSandboxArgv(
-        withWindowsEnvironment(command, process.env, process.cwd()),
-        WINDOWS_SHELL,
-        undefined,
-        undefined,
-        process.cwd(),
-      )
+    ? windowsShell() === "bun"
+      ? await SandboxManager.wrapWithSandboxArgv(
+          withBunShellEnvironment(command, process.env, process.cwd()),
+          bunBinShell(),
+          undefined,
+          undefined,
+          process.cwd(),
+        )
+      : await SandboxManager.wrapWithSandboxArgv(
+          withWindowsEnvironment(command, process.env, process.cwd()),
+          WINDOWS_SHELL,
+          undefined,
+          undefined,
+          process.cwd(),
+        )
     : undefined;
   const baseWrapped = windows
     ? ""
