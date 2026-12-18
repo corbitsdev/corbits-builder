@@ -221,6 +221,10 @@ async function prepare(allowLoopback: boolean): Promise<void> {
     const installed = await installWindowsSandboxAsync({
       ...options,
       force: current.reinstallRequired !== undefined,
+      // The install would otherwise make the user's tool folders and package-manager settings
+      // readable to every command, among them .npmrc and .gitconfig, which can hold tokens, and
+      // let it list the home folder. Commands here only need the folders Builder grants them.
+      skipProfileGrant: true,
     });
     if ("cancelled" in installed && installed.cancelled === true) {
       throw new Error(
