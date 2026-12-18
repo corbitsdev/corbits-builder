@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { createElement, useRef, useState } from "react";
+import { Check } from "lucide-react";
 import { wording } from "../../../config.ts";
 import type { PaneBarGroup } from "../pane-bar.tsx";
 
@@ -30,6 +31,7 @@ export function useApproveGroup(
         id: "approved",
         label: words.approvedLabel(approvedVersion, approvedAt),
         text: words.approved(approvedVersion),
+        icon: createElement(Check, { size: 16, "aria-hidden": "true" }),
         note: true,
       },
     ];
