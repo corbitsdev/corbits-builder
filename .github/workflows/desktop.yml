@@ -5,7 +5,7 @@ on:
     branches:
       - main
       # TEMP: drop before the PR. A workflow_dispatch only runs from the default branch.
-      - feat/electron-binaries-ci
+      - feat/cl-63-windows-macos-installers
   # Builds the installers on a branch without releasing anything.
   workflow_dispatch:
 
