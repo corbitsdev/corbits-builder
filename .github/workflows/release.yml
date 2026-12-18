@@ -70,7 +70,9 @@ jobs:
           if [[ "$VERSION" == *-* ]]; then
             prerelease=(--prerelease)
           fi
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+          # A draft, so nothing is public until the desktop installers are on it: the installers job
+          # publishes it (desktop.yml, attach).
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
             --generate-notes --notes-file "$notes" "${prerelease[@]}"
 
   # After the Release exists, so the installers have a page to go on.

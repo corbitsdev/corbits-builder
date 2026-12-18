@@ -84,3 +84,6 @@ jobs:
             exit 1
           fi
           gh release upload "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          # The release workflow made it a draft; this is what makes it public, a prerelease still
+          # one for a release candidate.
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
