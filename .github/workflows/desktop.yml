@@ -29,10 +29,12 @@ jobs:
           - label: macOS arm64
             runner: macos-15
             artifact: corbits-builder-macos-arm64
+            cache: true
             installer: .desktop-build/release/*.dmg
           - label: Windows x64
             runner: windows-2025
             artifact: corbits-builder-windows-x64
+            cache: false
             installer: .desktop-build/release/*.exe
     defaults:
       run:
@@ -42,6 +44,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          cache: ${{ matrix.cache }}
       - name: Package the app
         run: bun run --cwd apps/desktop package
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
