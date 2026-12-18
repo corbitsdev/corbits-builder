@@ -30,9 +30,10 @@ if (!existsSync(join(root, "apps/web/dist/index.html"))) {
   run(["bun", "run", "--cwd", "apps/web", "build"], root);
 }
 
-// Installed dependencies are rebuilt below, so they are left out of the copy.
+// Installed dependencies are rebuilt below, so they are left out of the copy. A Windows path
+// separates its folders with a backslash.
 const withoutInstalled = (source: string) =>
-  !source.split("/").includes("node_modules");
+  !source.split(/[\\/]/).includes("node_modules");
 for (const folder of ["apps/server", "packages", "plugins", "patches"]) {
   await cp(join(root, folder), join(stage, folder), {
     recursive: true,
