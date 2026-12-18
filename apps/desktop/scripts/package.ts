@@ -16,6 +16,27 @@ function run(command: string[]): void {
     throw new Error(`${command.join(" ")} exited ${String(result.exitCode)}`);
 }
 
+// Windows signing through Azure Artifact Signing, switched on by these four settings together. A
+// certificate file needs none of this: electron-builder reads WIN_CSC_LINK and WIN_CSC_KEY_PASSWORD
+// itself. With neither, the installer is built unsigned. See apps/desktop/SIGNING.md.
+function azureSigningArguments(): string[] {
+  const settings = {
+    publisherName: Bun.env["WINDOWS_SIGN_PUBLISHER"],
+    endpoint: Bun.env["WINDOWS_SIGN_ENDPOINT"],
+    codeSigningAccountName: Bun.env["WINDOWS_SIGN_ACCOUNT"],
+    certificateProfileName: Bun.env["WINDOWS_SIGN_PROFILE"],
+  };
+  const named = Object.entries(settings).filter(
+    (entry): entry is [string, string] => !!entry[1],
+  );
+  if (named.length === 0) return [];
+  if (named.length < 4)
+    throw new Error(
+      "Azure signing needs WINDOWS_SIGN_PUBLISHER, _ENDPOINT, _ACCOUNT and _PROFILE together",
+    );
+  return named.map(([key, value]) => `-c.win.azureSignOptions.${key}=${value}`);
+}
+
 // electron-builder refuses to run without a version. The repository's own is the root manifest's,
 // and a checkout whose root has none still packages.
 const { version } = (await Bun.file(`${root}package.json`).json()) as {
@@ -30,4 +51,5 @@ run([
   "run",
   "installer",
   `-c.extraMetadata.version=${version ?? "0.0.0"}`,
+  ...azureSigningArguments(),
 ]);
