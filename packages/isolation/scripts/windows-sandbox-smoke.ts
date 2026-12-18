@@ -1,6 +1,7 @@
 // Runs a few commands through the real Windows sandbox, without the app, an installer or a model, so
 // a problem in the sandbox shows in seconds. It needs the sandbox to be set up on this machine (the
-// first command does that and shows one UAC prompt).
+// first command does that; a desktop shows one UAC prompt, a CI runner's administrator session
+// shows none).
 //
 //   bun packages/isolation/scripts/windows-sandbox-smoke.ts
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
