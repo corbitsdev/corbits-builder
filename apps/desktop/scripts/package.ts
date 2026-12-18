@@ -50,7 +50,12 @@ const unpackedOnly = process.argv.includes("--dir");
 
 run(["bun", "run", "build"]);
 // Other arguments go to the staging script (`--flat`).
-run(["bun", "run", "stage", ...process.argv.slice(2).filter((a) => a !== "--dir")]);
+run([
+  "bun",
+  "run",
+  "stage",
+  ...process.argv.slice(2).filter((a) => a !== "--dir"),
+]);
 run([
   "bun",
   "run",

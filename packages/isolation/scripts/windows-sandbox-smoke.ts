@@ -7,7 +7,11 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { serveTargetHttp } from "../src/host.ts";
-import { createTarget, type Target, type TargetOptions } from "../src/target.ts";
+import {
+  createTarget,
+  type Target,
+  type TargetOptions,
+} from "../src/target.ts";
 
 if (process.platform !== "win32") {
   console.log("This smoke test is for Windows.");
@@ -84,8 +88,15 @@ async function check(
 
 try {
   // The first command pays for the sandbox's one-time folder grants.
-  await check("runs a command", "echo hello", (r) => r.output.includes("hello"), 600_000);
-  await check("runs as the sandbox user", "whoami", (r) => r.output.includes("srt-sandbox"));
+  await check(
+    "runs a command",
+    "echo hello",
+    (r) => r.output.includes("hello"),
+    600_000,
+  );
+  await check("runs as the sandbox user", "whoami", (r) =>
+    r.output.includes("srt-sandbox"),
+  );
   await check(
     "writes in its workspace",
     "echo marker123 > note.txt; cat note.txt",
@@ -98,7 +109,9 @@ try {
   await check(
     "cannot read outside its folders",
     `cat '${join(outside, "secret.txt")}'`,
-    (r) => !r.output.includes("canary") && /denied|permission|not permitted/i.test(r.output),
+    (r) =>
+      !r.output.includes("canary") &&
+      /denied|permission|not permitted/i.test(r.output),
   );
   await check(
     "cannot write outside its folders",
@@ -110,7 +123,8 @@ try {
   await check(
     "cannot list or read the host user's home",
     `ls '${homedir()}'; cat '${join(homedir(), ".gitconfig")}'`,
-    (r) => /not permitted|denied/i.test(r.output) && !r.output.includes("AppData"),
+    (r) =>
+      /not permitted|denied/i.test(r.output) && !r.output.includes("AppData"),
   );
   await check("can run bun", "bun --version", (r) => r.code === 0);
   await check("passes an exit code back", "exit 3", (r) => r.code === 3);
@@ -121,10 +135,8 @@ try {
     `bun -e "fetch('https://example.com').then(r => console.log('status', r.status))"`,
     (r) => r.output.includes("status 200"),
   );
-  await check(
-    "the builder command reaches the host",
-    "builder ping",
-    (r) => r.output.includes("pong from host"),
+  await check("the builder command reaches the host", "builder ping", (r) =>
+    r.output.includes("pong from host"),
   );
   // What models write out of habit.
   await check(
@@ -145,17 +157,24 @@ try {
   await check(
     "head, tail and wc work in a pipeline",
     "echo one > n.txt; echo two >> n.txt; echo three >> n.txt; cat n.txt | head -n 2 | wc -l && tail -n 1 n.txt && which head",
-    (r) => r.code === 0 && /^2$/m.test(r.output) && r.output.includes("three") && r.output.includes("head.cmd"),
+    (r) =>
+      r.code === 0 &&
+      /^2$/m.test(r.output) &&
+      r.output.includes("three") &&
+      r.output.includes("head.cmd"),
   );
   await check(
     "arguments with & | % ^ < > and quotes reach the supplied commands",
     `echo hi > 'a&b %x ^y.txt'; head -n 1 'a&b %x ^y.txt'; builder ping 'a&b|c %x% ^ <>'`,
-    (r) => r.output.includes("hi") && !r.output.includes("refusing to pass argument"),
+    (r) =>
+      r.output.includes("hi") &&
+      !r.output.includes("refusing to pass argument"),
   );
   await check(
     "head ends a command that never stops",
     "yes | head -n 2",
-    (r) => r.code === 0 && !r.timedOut && r.output.trim().split(/\s+/).length === 2,
+    (r) =>
+      r.code === 0 && !r.timedOut && r.output.trim().split(/\s+/).length === 2,
     30_000,
   );
   await check("common shell commands work", "ls; git --version", (r) =>
@@ -194,7 +213,11 @@ try {
     reach.target,
   );
   report(
-    (await Bun.file(join(given, "write", "out.txt")).text().catch(() => "")).includes("from-agent"),
+    (
+      await Bun.file(join(given, "write", "out.txt"))
+        .text()
+        .catch(() => "")
+    ).includes("from-agent"),
     "what the agent wrote there is on the host",
   );
   await check(
@@ -211,14 +234,17 @@ try {
   let served = "";
   for (let i = 0; i < 20 && served === ""; i += 1) {
     await Bun.sleep(1000);
-    served = await fetch("http://127.0.0.1:5199/").then((r) => r.text(), () => "");
+    served = await fetch("http://127.0.0.1:5199/").then(
+      (r) => r.text(),
+      () => "",
+    );
   }
   await preview.target.stop(server);
-  report(served === "hello from sandbox", "the host reaches a dev server running in the sandbox");
-  const [first, second] = await Promise.all([
-    open(),
-    open(),
-  ]);
+  report(
+    served === "hello from sandbox",
+    "the host reaches a dev server running in the sandbox",
+  );
+  const [first, second] = await Promise.all([open(), open()]);
   const both = await Promise.all([
     first.target.exec("echo first", { timeoutMs: 120_000 }),
     second.target.exec("echo second", { timeoutMs: 120_000 }),

@@ -10,7 +10,12 @@ import {
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { Subprocess } from "bun";
-import { UNIX_TOOLS, windowsSrtWin, windowsSystemEnvironment } from "./windows.ts";
+import {
+  hostPathVariable,
+  UNIX_TOOLS,
+  windowsSrtWin,
+  windowsSystemEnvironment,
+} from "./windows.ts";
 
 export type FilesystemPolicy = Readonly<{
   denyRead: readonly string[];
@@ -198,17 +203,26 @@ async function fitOutput(output: string, home: string): Promise<string> {
  * Makes `at` point at the folder `host`. Windows refuses symlinks to ordinary users, so there it
  * falls back to a junction, which needs no privilege and behaves the same for a folder.
  */
-export async function linkFolder(to: string, at: string, host: string): Promise<void> {
+export async function linkFolder(
+  to: string,
+  at: string,
+  host: string,
+): Promise<void> {
   try {
     await symlink(to, at);
   } catch (cause) {
-    if (process.platform !== "win32" || !isErrnoCode(cause, "EPERM")) throw cause;
+    if (process.platform !== "win32" || !isErrnoCode(cause, "EPERM"))
+      throw cause;
     await symlink(resolve(host), at, "junction");
   }
 }
 
 /** Whether the existing link at `at` already leads where a new one would (a junction reads back absolute). */
-export async function linksTo(at: string, to: string, host: string): Promise<boolean> {
+export async function linksTo(
+  at: string,
+  to: string,
+  host: string,
+): Promise<boolean> {
   const current = await linkTarget(at);
   if (current === undefined) return false;
   if (current === to) return true;
@@ -473,7 +487,7 @@ export async function createTarget(options: TargetOptions): Promise<Target> {
     ...(process.platform === "win32" ? windowsSystemEnvironment() : {}),
     PATH:
       process.platform === "win32"
-        ? [paths.bin, bunDirectory, process.env["PATH"] ?? ""].join(";")
+        ? [paths.bin, bunDirectory, hostPathVariable()].join(";")
         : `${paths.bin}:${join(paths.home, ".local", "bin")}:${join(paths.home, ".bun", "bin")}:${join(paths.home, ".cargo", "bin")}:${bunDirectory}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`,
     HOME: paths.home,
     TMPDIR: paths.home,
