@@ -77,4 +77,10 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --dir installers
-          gh release upload "$TAG" installers/*/* --repo "$GITHUB_REPOSITORY" --clobber
+          shopt -s nullglob
+          files=(installers/*/*)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::No installer was built, so there is nothing to attach to $TAG"
+            exit 1
+          fi
+          gh release upload "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
