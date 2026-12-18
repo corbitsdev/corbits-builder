@@ -20,8 +20,11 @@ mac:
       arch: arm64
   icon: assets/icons/blueprint.png
   category: public.app-category.developer-tools
-  # Unsigned for now; the first launch shows Gatekeeper's warning.
-  identity: null
+  # Signed ad-hoc, with no developer certificate yet: the bundle's contents are sealed, so Gatekeeper
+  # judges the app as unidentified (a right-click Open gets past it) and not as damaged. Hardened
+  # runtime would reject Electron's own frameworks under an ad-hoc signature.
+  identity: "-"
+  hardenedRuntime: false
 win:
   target:
     - target: nsis
