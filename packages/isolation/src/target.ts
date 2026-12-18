@@ -343,7 +343,10 @@ export function sandboxSettings(
       // Never enable allowAllUnixSockets on Linux (would expose docker.sock, D-Bus, and sibling sockets);
       // Linux Seatbelt/bwrap sessions use the authenticated 127.0.0.1 HTTP tool bridge instead.
       allowAllUnixSockets: false,
-      allowLocalBinding: options.allowLocalBinding === true,
+      // Windows ties this to the one-time machine install, so every session must use the same
+      // value. Its firewall filter limits what the sandbox user connects to, not what it listens on.
+      allowLocalBinding:
+        process.platform !== "win32" && options.allowLocalBinding === true,
       // File watchers (dev servers, bun --watch) hear changes through FSEvents on macOS; without it
       // they never reload.
       allowMachLookup: ["com.apple.FSEvents"],

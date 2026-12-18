@@ -94,6 +94,51 @@ export function windowsSystemEnvironment(): Record<string, string> {
   return found;
 }
 
+/**
+ * Windows PowerShell 5.1 has no `&&` or `||`, and models write them all the time. This rewrites the
+ * ones outside quotes and brackets as statements it does have, keeping the shell's meaning: the
+ * right side runs only when the left one succeeded (`&&`) or failed (`||`), judged left to right,
+ * and the command's exit code is the last native program's.
+ */
+export function withChainOperators(command: string): string {
+  const segments: string[] = [];
+  const operators: ("&&" | "||")[] = [];
+  let start = 0;
+  let depth = 0;
+  let quote: "'" | '"' | undefined;
+  for (let i = 0; i < command.length; i += 1) {
+    const ch = command.charAt(i);
+    if (quote !== undefined) {
+      if (ch === "`" && quote === '"') i += 1;
+      else if (ch === quote) quote = undefined;
+      continue;
+    }
+    if (ch === "`") i += 1;
+    else if (ch === "'" || ch === '"') quote = ch;
+    else if (ch === "(" || ch === "{" || ch === "[") depth += 1;
+    else if (ch === ")" || ch === "}" || ch === "]") depth -= 1;
+    else if (depth === 0 && (command.startsWith("&&", i) || command.startsWith("||", i))) {
+      segments.push(command.slice(start, i));
+      operators.push(command.startsWith("&&", i) ? "&&" : "||");
+      i += 1;
+      start = i + 1;
+    }
+  }
+  if (operators.length === 0) return command;
+  segments.push(command.slice(start));
+  const steps = [`${segments[0]?.trim() ?? ""}; $__ok=$?`];
+  operators.forEach((operator, index) => {
+    const condition = operator === "&&" ? "$__ok" : "-not $__ok";
+    steps.push(
+      `if (${condition}) { ${segments[index + 1]?.trim() ?? ""}; $__ok=$? }`,
+    );
+  });
+  steps.push(
+    "if (-not $__ok) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }",
+  );
+  return steps.join("; ");
+}
+
 /** A PowerShell single-quoted string, so a value can never end the quotes or expand. */
 const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
@@ -124,6 +169,6 @@ export function withWindowsEnvironment(
     // at the workspace has no parents to list.
     `New-PSDrive -Name ws -PSProvider FileSystem -Root ${quote(cwd)} -Scope Global | Out-Null`,
     "Set-Location -LiteralPath ws:\\",
-    command,
+    withChainOperators(command),
   ].join("; ");
 }
