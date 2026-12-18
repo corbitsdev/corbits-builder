@@ -54,11 +54,11 @@ export function fullTheme(label: string) {
 }
 
 // It names the look, not what out/ starts from, since a later pass changes the design an earlier
-// one left. A concept with no theme behind it is told so, since it starts on the starter's kit
-// tokens, which hold the person's chosen design when they chose one.
+// one left. A chosen design already lives in tokens.css, so its tokens stay verbatim and
+// concept.direction cannot override them.
 function look(concept: { label: string; direction: string }, chosen: boolean) {
   if (chosen)
-    return `It takes a theme of its own, built on the person's chosen design in tokens.css. Make the theme first with .inputs/create-a-theme.md, from this direction and the person's ideas below: ${concept.direction}`;
+    return "It uses the person's chosen design, already seeded into tokens.css. Keep those seeded tokens in tokens.css verbatim; do not regenerate or replace the theme.";
   const theme = fullTheme(concept.label);
   if (theme)
     return `It builds on the ${theme.label} theme: .inputs/theme/DESIGN.md holds its foundations and .inputs/theme/example.html a sample app in it.`;
@@ -66,8 +66,9 @@ function look(concept: { label: string; direction: string }, chosen: boolean) {
 }
 
 // A quick design's tokens alone would make six recolors of one page, so its layout goes with it.
-const layoutOf = ({ home, layout }: DesignNotes) =>
-  `The chosen design comes with a layout, which this mockup follows: navigation: ${layout.navigation}; where color lives: ${layout.color}; surfaces: ${layout.surfaces}; density: ${layout.density}. It is seen first in its ${home} scheme.`;
+function layoutOf({ home, layout }: DesignNotes) {
+  return `The chosen design comes with a layout, which this mockup follows: navigation: ${layout.navigation}; where color lives: ${layout.color}; surfaces: ${layout.surfaces}; density: ${layout.density}. It is seen first in its ${home} scheme.`;
+}
 
 // The inputs module already puts the chosen design in tokens.css. The designer only builds on it.
 function chosenDesign(chosen: ChosenDesign | undefined) {
