@@ -16,6 +16,7 @@ import {
   join,
   relative,
   resolve,
+  sep,
 } from "node:path";
 import type { AppFolderIsolation } from "@corbits-builder/schemas/project";
 import type { Subprocess } from "bun";
@@ -172,9 +173,9 @@ export function modelText(
   ]) {
     // A path ends where its name does; a full stop after it ends the sentence.
     shown = shown.replace(
-      new RegExp(`${RegExp.escape(host)}(?:/|(?![\\w-]|\\.[\\w-]))`, "g"),
+      new RegExp(`${RegExp.escape(host)}(?:[/\\\\]|(?![\\w-]|\\.[\\w-]))`, "g"),
       (match) =>
-        match.endsWith("/") ? (name === "" ? "" : `${name}/`) : name || ".",
+        /[/\\]$/.test(match) ? (name === "" ? "" : `${name}/`) : name || ".",
     );
   }
   return shown;
@@ -753,7 +754,7 @@ export async function createTarget(options: TargetOptions): Promise<Target> {
       const at = resolve(from, path);
       // A folder behind a link is read through the link, as the model named it.
       for (const [host, name] of longestFirst(inWorkspace))
-        if (at === host || at.startsWith(`${host}/`))
+        if (at === host || at.startsWith(`${host}${sep}`))
           return join(paths.workspace, name, relative(host, at));
       return at;
     },

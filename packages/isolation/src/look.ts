@@ -12,7 +12,7 @@ import {
   stat,
 } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, extname, join, relative, resolve } from "node:path";
+import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { type } from "arktype";
 import { unwrapHostname } from "./private-ip.ts";
 import { atInside, isErrnoCode } from "./safe-files.ts";
@@ -249,7 +249,7 @@ export function installBrowser(
 }
 
 function isInsideRoot(path: string, root: string): boolean {
-  return path === root || path.startsWith(`${root}/`);
+  return path === root || path.startsWith(`${root}${sep}`);
 }
 
 function portOr(raw: string | undefined, fallback: number): number {
