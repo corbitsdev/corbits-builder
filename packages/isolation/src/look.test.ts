@@ -381,17 +381,31 @@ describe("lookCommand page validation and serveWorkspace", () => {
   });
 
   testWithBrowser(
-    "captures hash routes and fails on bad out",
+    "captures hash routes with only loopback and font hosts allowed, and fails on bad out",
     async () => {
-      const out = "out/.shots/home/default.png";
-      const result = await shot(out);
-      const [a, b] = [join(workspace, "a.png"), join(workspace, out)];
-      expect(result).toMatchObject({
-        content: expect.stringContaining(`pass ${JSON.stringify([a, b])}`),
-        data: { console: "[log] #/start\n[log] #/a\n[log] #/b" },
-      });
-      expect(await Bun.file(a).bytes()).not.toEqual(await Bun.file(b).bytes());
-      expect(await shot("empty-dir")).toMatchObject({ isError: true });
+      const spawn = spyOn(Bun, "spawn");
+      try {
+        const out = "out/.shots/home/default.png";
+        const result = await shot(out);
+        const [a, b] = [join(workspace, "a.png"), join(workspace, out)];
+        expect(result).toMatchObject({
+          content: expect.stringContaining(`pass ${JSON.stringify([a, b])}`),
+          data: { console: "[log] #/start\n[log] #/a\n[log] #/b" },
+        });
+        expect(spawn).toHaveBeenCalledWith(
+          expect.arrayContaining([
+            "--allowed-domains",
+            "127.0.0.1,localhost,::1,fonts.googleapis.com,fonts.gstatic.com",
+          ]),
+          expect.anything(),
+        );
+        expect(await Bun.file(a).bytes()).not.toEqual(
+          await Bun.file(b).bytes(),
+        );
+        expect(await shot("empty-dir")).toMatchObject({ isError: true });
+      } finally {
+        spawn.mockRestore();
+      }
     },
     30_000,
   );
@@ -616,21 +630,33 @@ describe("lookCommand page validation and serveWorkspace", () => {
     30_000,
   );
 
-  test("serves workspace files and folder indexes with tightened CSP while blocking traversal, symlinks, and non-GET/HEAD methods", async () => {
+  test.each(["GET", "HEAD"])(
+    "%s allows Google Fonts without widening other workspace CSP directives",
+    async (method) => {
+      const response = await fetch(`${baseUrl}/out/index.html`, { method });
+      expect(response.status).toBe(200);
+      const directives = response.headers
+        .get("content-security-policy")
+        ?.split(";")
+        .map((directive) => directive.trim())
+        .filter(Boolean);
+      expect(directives).toEqual([
+        "default-src 'self'",
+        "script-src 'self' 'unsafe-inline'",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "img-src 'self' data: blob:",
+        "font-src 'self' data: https://fonts.gstatic.com",
+        "connect-src 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+      ]);
+    },
+  );
+
+  test("serves workspace files and folder indexes while blocking traversal, symlinks, and non-GET/HEAD methods", async () => {
     const htmlRes = await fetch(`${baseUrl}/out/index.html`);
     expect(htmlRes.status).toBe(200);
     expect(await htmlRes.text()).toBe("<h1>design</h1>");
-    const csp = htmlRes.headers.get("content-security-policy") ?? "";
-    expect(csp).toContain("default-src 'self'");
-    expect(csp).toContain("script-src 'self' 'unsafe-inline'");
-    expect(csp).toContain("style-src 'self' 'unsafe-inline'");
-    expect(csp).toContain("img-src 'self' data: blob:");
-    expect(csp).toContain("font-src 'self' data:");
-    expect(csp).toContain("connect-src 'self'");
-    expect(csp).toContain("form-action 'self'");
-    expect(csp).toContain("frame-ancestors 'none'");
-    expect(csp).not.toContain("https:");
-    expect(csp).not.toContain("'unsafe-eval'");
     expect(htmlRes.headers.get("x-content-type-options")).toBe("nosniff");
 
     const folderRes = await fetch(`${baseUrl}/out/`);
@@ -640,9 +666,6 @@ describe("lookCommand page validation and serveWorkspace", () => {
     const headRes = await fetch(`${baseUrl}/tokens.css`, { method: "HEAD" });
     expect(headRes.status).toBe(200);
     expect(await headRes.text()).toBe("");
-    const headCsp = headRes.headers.get("content-security-policy") ?? "";
-    expect(headCsp).toContain("connect-src 'self'");
-    expect(headCsp).not.toContain("https:");
 
     const traversalRes = await fetch(`${baseUrl}/..%2Foutside.html`);
     expect(traversalRes.status).toBe(404);
