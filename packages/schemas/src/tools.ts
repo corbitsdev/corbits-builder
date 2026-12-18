@@ -9,9 +9,15 @@ export type HostTool = {
   name: string;
   description: string;
   inputSchema?: Record<string, unknown>;
-  /** cwd is the folder the command ran in, as the model sees it; the target maps it to the host. */
   run(
     input: Record<string, unknown>,
-    call: { cwd: string },
+    call: ToolCall,
   ): Promise<string | ToolResult>;
+};
+
+export type ToolCall = {
+  /** The folder the command ran in, as the model sees it; the target maps it to the host. */
+  cwd: string;
+  /** Aborts when the command that made the call is gone, such as after the shell's timeout. */
+  signal?: AbortSignal;
 };

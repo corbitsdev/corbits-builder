@@ -20,6 +20,7 @@
     "@corbits-builder/schemas": "workspace:*",
     "@corbits-experimental/core-adapter-kit": "catalog:",
     "@corbits-experimental/core-protocol": "catalog:",
+    "agent-browser": "^0.45.1",
     "arktype": "catalog:"
   },
   "devDependencies": {

@@ -458,6 +458,35 @@ describe("createBuilderAgent with createInferenceScripted", () => {
     await agent.close();
   });
 
+  test("stops a shell command after 30 seconds unless the call asks for longer", async () => {
+    const timeouts: (number | undefined)[] = [];
+    const agent = createBuilderAgent({
+      id: "builder/shell-timeout-test",
+      systemPrompt: "Test shell timeout",
+      model: makeTestModel(100_000),
+      target: {
+        paths: { workspace: "/tmp" },
+        hostPath: (path) => path,
+        modelText: (text) => text,
+        exec: async (_command, options) => {
+          timeouts.push(options?.timeoutMs);
+          return { code: 0, output: "", timedOut: false };
+        },
+      },
+      inference: createInferenceScripted({
+        script: [
+          callTool("shell", { command: "true" }),
+          callTool("shell", { command: "true", timeout_seconds: 300 }),
+          say("done"),
+        ],
+      }),
+    });
+
+    await agent.send("Run both");
+    expect(timeouts).toEqual([30_000, 300_000]);
+    await agent.close();
+  });
+
   test("does not echo stale Turn 1 reply or re-emit hooks.said on Turn 2 failure", async () => {
     const said: string[] = [];
     const errors: string[] = [];

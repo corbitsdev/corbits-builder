@@ -164,7 +164,7 @@ const SHELL_TOOL_DEFINITION = {
       },
       timeout_seconds: {
         type: "number",
-        description: "Seconds before the command is stopped. Default 120.",
+        description: "Seconds before the command is stopped. Default 30.",
       },
       show: {
         type: "array",
@@ -213,7 +213,7 @@ export function createShellTool(options: ShellToolOptions): Tool {
       const seconds =
         Number.isFinite(raw) && raw > 0
           ? Math.min(Math.max(Math.round(raw), 1), 3600)
-          : 120;
+          : 30;
       const heard = await hooks.heard?.();
       if (heard) {
         return `[Not run: this arrived first.]\n\n${heard}\n\n[Run the command again if it still fits.]`;
