@@ -5,10 +5,14 @@
   "description": "Publishes the project's app on a server Builder makes in the person's own DigitalOcean account, at the server's address.",
   "license": "SEE LICENSE IN ../../LICENSE.md",
   "type": "module",
+  "scripts": {
+    "build": "bun build src/server-cli.ts --target=bun --outfile skills/digitalocean/server.js"
+  },
   "dependencies": {
     "@corbits-builder/plugin": "workspace:*",
     "@corbits-builder/plugin-ui": "workspace:*",
     "@corbits-builder/publish-contract": "workspace:*",
+    "@corbits-builder/schemas": "workspace:*",
     "@corbits/react-ui": "0.5.1",
     "arktype": "catalog:",
     "react": "19.3.0"

@@ -4,13 +4,24 @@ import plugin from "../plugin.ts";
 // The handle that a release on DigitalOcean, and what is held there, are recorded under.
 export const TARGET = "digitalocean";
 
+// The target's name as the person reads it.
+export const PLACE = "DigitalOcean";
+
 // The person's sign-in at DigitalOcean, as the manifest declares it.
 export const CREDENTIAL =
   "digitalocean" satisfies keyof typeof plugin.credentials;
 
-// The project values the account screen reads and writes.
+// The key to the server, which the hub makes for this plugin's create and remove actions.
+export const SERVER_CREDENTIAL =
+  "digitalocean-server" satisfies keyof typeof plugin.credentials;
+
+// The project values this plugin adds.
 export const CHOICE = "digitalocean.choice";
 export const QUOTE = "digitalocean.quote";
+export const SERVER = "digitalocean.server";
+
+// The image every server is made with. The SSH release needs Ubuntu 20.04 or later.
+export const IMAGE = "ubuntu-24-04-x64";
 
 // The sizes offered, smallest first, each with the monthly price DigitalOcean listed when this was
 // written. A live price that differs is recorded as digitalocean.quote and shown instead. The 512
@@ -49,7 +60,7 @@ export const Team = type({
 export type Team = typeof Team.infer;
 
 // What the person agreed to on the account screen: size, region, the monthly price they were shown,
-// the team that pays, and when they agreed.
+// the team that pays, and when they agreed. The tools count their tries per `at`.
 export const Choice = type({
   "+": "reject",
   size: SizeSlug,
@@ -60,10 +71,40 @@ export const Choice = type({
 });
 export type Choice = typeof Choice.infer;
 
-// The live monthly price the agent found for a size when it differed from the one shown.
+// The live monthly price a tool found for a size when it differed from the one shown.
 export const Quote = type({
   "+": "reject",
   size: "string > 0",
   monthly: "number > 0",
 });
 export type Quote = typeof Quote.infer;
+
+// The tools' note of the server, saved as they go. Stage "creating" marks a create under way, with
+// the id DigitalOcean gave the server once it is known. Stage "bound" adds the address once the hub
+// has bound Builder's key on it. Both keep the hub's label for the server, so the server can still
+// be found after the hub stops giving this plugin that label. Both keep the team it is made under,
+// because DigitalOcean reports another team's server as missing. With no stage, nothing is made,
+// and the note keeps only how many servers were made for the choice agreed at `for`. Code that
+// destroys a server never trusts the note alone: it also checks the team, the server's name and its
+// address.
+const Bound = type({
+  "+": "reject",
+  stage: "'bound'",
+  id: "string > 0",
+  address: "string > 0",
+  label: "string > 0",
+  team: Team,
+});
+const Unbound = type({
+  "+": "reject",
+  "stage?": "'creating'",
+  "id?": "string > 0",
+  "label?": "string > 0",
+  "team?": Team,
+  attempts: "number.integer >= 0",
+  "for?": "string.date.iso",
+});
+export const ServerNote = Bound.or(Unbound);
+export type ServerNote = typeof ServerNote.infer;
+export type BoundNote = typeof Bound.infer;
+export type UnboundNote = typeof Unbound.infer;

@@ -26,7 +26,9 @@
   },
   "type": "module",
   "scripts": {
-    "start": "bun run --cwd apps/server start",
+    "postinstall": "bun run build:plugins",
+    "build:plugins": "bun run --filter './plugins/*' --if-present build",
+    "start": "bun run build:plugins && bun run --cwd apps/server start",
     "web": "bun run --cwd apps/web serve",
     "format": "bun fmt --no-script",
     "format:check": "bun fmt --no-script --check",
