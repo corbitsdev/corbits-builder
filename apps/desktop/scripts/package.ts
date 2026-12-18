@@ -23,7 +23,8 @@ const { version } = (await Bun.file(`${root}package.json`).json()) as {
 };
 
 run(["bun", "run", "build"]);
-run(["bun", "run", "stage"]);
+// Arguments go to the staging script (`--flat`).
+run(["bun", "run", "stage", ...process.argv.slice(2)]);
 run([
   "bun",
   "run",

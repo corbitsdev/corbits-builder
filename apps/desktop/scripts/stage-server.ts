@@ -69,7 +69,14 @@ await writeFile(
     2,
   )}\n`,
 );
-run(["bun", "install", "--production"], stage);
+// An installer cannot rely on symlinks: Windows needs privileges to make them, and its archiver and
+// installer do not carry them. So Windows gets bun's hoisted layout, real folders with no store of
+// links between packages. `--flat` asks for it on any machine, to try it locally.
+const flat = process.platform === "win32" || process.argv.includes("--flat");
+run(
+  ["bun", "install", "--production", ...(flat ? ["--linker", "hoisted"] : [])],
+  stage,
+);
 
 // The bun running this script is the one the app ships, so the binary matches this machine.
 const bunName = process.platform === "win32" ? "bun.exe" : "bun";
