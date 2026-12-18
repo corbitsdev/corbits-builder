@@ -137,19 +137,21 @@ function ManualTabPane({
   );
 }
 
-export function isDockPendingApproval(
-  itemId: string,
-  readVersion: number | null,
+function isDockPendingApproval(
+  item: PaneDocument,
+  state: DeliverableState | undefined,
   dockApproval: ArtifactPaneContent["dockApproval"],
 ): boolean {
   if (dockApproval === null || dockApproval === undefined) return false;
   if (
-    itemId !== dockApproval.kind &&
-    itemId !== `${dockApproval.kind}:${dockApproval.artifactId}`
+    item.id !== dockApproval.kind &&
+    item.id !== `${dockApproval.kind}:${dockApproval.artifactId}`
   ) {
     return false;
   }
-  return readVersion === dockApproval.version;
+  return (
+    state?.status === "ready" && state.document.version === dockApproval.version
+  );
 }
 
 function DocumentTabPane({
@@ -178,11 +180,7 @@ function DocumentTabPane({
   writtenDocument: DeliverableSlots["writtenDocument"];
 }) {
   const ids = panelTabIds(TAB_PREFIX, item.id);
-  const handledInDock = isDockPendingApproval(
-    item.id,
-    state?.status === "ready" ? state.document.version : null,
-    dockApproval,
-  );
+  const handledInDock = isDockPendingApproval(item, state, dockApproval);
   return (
     <PanelPane
       value={item.id}

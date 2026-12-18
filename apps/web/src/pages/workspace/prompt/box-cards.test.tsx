@@ -11,6 +11,7 @@ describe("ApprovalCard", () => {
           kind: "build_plan",
           title: "Build plan",
           version: 1,
+          gated: true,
           summary:
             "- **Stack**: Bun server with SQLite.\n- **First slice**: Live order board with pickup status.",
         }}
@@ -35,6 +36,7 @@ describe("ApprovalCard", () => {
           kind: "build_plan",
           title: "Build plan",
           version: 1,
+          gated: true,
           summary: "- **Stack**: Bun server with SQLite.",
         }}
         approving={false}

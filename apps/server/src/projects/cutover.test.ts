@@ -362,6 +362,7 @@ describe("Core-backed project routes and conversation cutover", () => {
       kind: "build_plan",
       title: "Build Plan",
       version: 1,
+      gated: true,
       summary:
         "- **Stack**: Bun server with SQLite.\n- **First slice**: Live order board with pickup status.",
     });

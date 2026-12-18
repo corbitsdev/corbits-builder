@@ -127,6 +127,7 @@ test("ProjectConversation validates Core-backed conversation state and pendingDo
       kind: "build_plan",
       title: "Build Plan",
       version: 2,
+      gated: true,
     },
     status: "question",
     activeRun: null,

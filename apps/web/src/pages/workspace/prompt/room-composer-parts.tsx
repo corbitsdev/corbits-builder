@@ -339,7 +339,6 @@ export function ComposerPanelContent({
   screenState,
   ports,
   waiting,
-  needsProvider,
   actionOnly,
   cardAsk,
   comments,
@@ -350,7 +349,6 @@ export function ComposerPanelContent({
   ports: BoxPorts;
   onSend: () => void;
   waiting: ReactNode;
-  needsProvider: boolean;
   actionOnly: boolean;
   cardAsk: string | null;
   comments: number;
@@ -360,11 +358,7 @@ export function ComposerPanelContent({
     <>
       {screenState}
       {ports.ask !== undefined && <ScreenAsk ask={ports.ask} onSend={onSend} />}
-      <InBox
-        ports={ports}
-        as={waiting === undefined ? null : "card"}
-        needsProvider={needsProvider}
-      >
+      <InBox ports={ports} as={waiting === undefined ? null : "card"}>
         {waiting}
       </InBox>
       {actionOnly && cardAsk !== null ? (

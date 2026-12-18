@@ -158,7 +158,7 @@ export function pendingDocumentApproval(
     )
       continue;
     latestSeq = filedSeq;
-    pending = { artifactId, kind, title, version };
+    pending = { artifactId, kind, title, version, gated: true };
   }
   return pending;
 }

@@ -14,8 +14,7 @@ import {
   type ArtifactPaneContent,
   type ArtifactPaneSlots,
 } from "../pane/artifact-pane.tsx";
-import { InBox, screenOffer, useBoxPorts } from "../prompt/box-ports.tsx";
-import { cardOwnsApproval } from "../prompt/box-submit.ts";
+import { InBox, useBoxPorts } from "../prompt/box-ports.tsx";
 import { PluginSpace } from "../screens/plugin-space.tsx";
 import { ActionOnly } from "../screens/screen-question.tsx";
 import { ProjectSidebarView } from "../sidebar/project-sidebar.view.tsx";
@@ -170,16 +169,6 @@ function RoomConversationPane({
   );
 }
 
-/** The approval the box's own button settles, so the reader leaves its Approve to it. */
-function cardApproval(
-  waiting: BoxWaiting | null,
-  dock: RoomContent["dock"],
-  ports: ReturnType<typeof useBoxPorts>,
-): ArtifactPaneContent["dockApproval"] {
-  if (waiting?.kind !== "approval" || dock.kind !== "composer") return null;
-  return cardOwnsApproval(dock, screenOffer(ports)) ? waiting.approval : null;
-}
-
 function dockForCover(
   dock: RoomContent["dock"],
   covered: boolean,
@@ -260,7 +249,6 @@ export function RoomView(props: RoomViewProps) {
     openSpace,
     ports,
   });
-  const dockApproval = cardApproval(waiting, dock, ports);
   const composerWords =
     dock.kind === "composer"
       ? {
@@ -349,7 +337,9 @@ export function RoomView(props: RoomViewProps) {
             projectOpen={layout.projectOpen}
             documentGround={layout.documentGround}
             documentPane={props.documentPane}
-            dockApproval={dockApproval}
+            dockApproval={
+              waiting?.kind === "approval" ? waiting.approval : null
+            }
             paneParts={props.paneParts}
             paneRef={props.paneRef}
             onProjectFocusCapture={spaceState.onProjectFocusCapture}

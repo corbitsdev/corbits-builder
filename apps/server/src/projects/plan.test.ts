@@ -258,6 +258,7 @@ describe("coder build execution gates", () => {
       kind: "build_plan",
       title: "Build Plan",
       version: 2,
+      gated: true,
     });
 
     const gated = makeHostProject(data, { askBeforeBuild: true });
@@ -1110,6 +1111,7 @@ describe("custom plan approvals", () => {
       kind: "build_plan",
       title: "build_plan",
       version: 1,
+      gated: true,
     });
     expect(pending(custom, true)).toEqual(pending(ready, true));
   });

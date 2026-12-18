@@ -232,6 +232,7 @@ export const PendingDocumentApproval = type({
   kind: "string > 0",
   title: "string > 0",
   version: "number.integer > 0",
+  gated: "boolean",
   "summary?": "string > 0",
 });
 export type PendingDocumentApproval = typeof PendingDocumentApproval.infer;

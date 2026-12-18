@@ -1,13 +1,11 @@
 import { describe, expect, mock, test } from "bun:test";
 import {
-  cardOwnsApproval,
   composerAction,
   filesGoToChat,
   submit,
   submitScreen,
   type ComposerAction,
   type ComposerBox,
-  type ComposerDraft,
   type SendTo,
 } from "./box-submit.ts";
 
@@ -169,36 +167,5 @@ describe("composerAction", () => {
     ],
   ])("%s", (_, box, action) => {
     expect(composerAction({ ...working, ...box })).toEqual(action);
-  });
-});
-
-describe("cardOwnsApproval", () => {
-  const empty: ComposerDraft = {
-    needsProvider: false,
-    text: "",
-    attachments: { files: [] },
-    sendLabel: null,
-  };
-
-  test.each<[string, Partial<ComposerDraft>, boolean]>([
-    ["an empty box leaves Approve to the card", {}, true],
-    ["typed words keep the reader's Approve", { text: "tighten it" }, false],
-    [
-      "an attachment-only draft keeps the reader's Approve",
-      { attachments: { files: [{}] } },
-      false,
-    ],
-    [
-      "a comment draft keeps the reader's Approve",
-      { comments: 2, onSendComments: () => {} },
-      false,
-    ],
-    [
-      "a missing provider keeps the reader's Approve",
-      { needsProvider: true },
-      false,
-    ],
-  ])("%s", (_, override, owns) => {
-    expect(cardOwnsApproval({ ...empty, ...override }, undefined)).toBe(owns);
   });
 });

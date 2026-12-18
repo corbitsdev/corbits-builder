@@ -53,6 +53,7 @@ const waits: Record<WaitingKind, () => ReactNode> = {
         kind: "problem_brief",
         title: "Problem brief",
         version: 2,
+        gated: true,
         summary:
           "- **Shared order board**: replaces paper phone-order slips for counter staff and bakers.\n- **First version**: covers order intake, pickup times, and bake status.",
       }}

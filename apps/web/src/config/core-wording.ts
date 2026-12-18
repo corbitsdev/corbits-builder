@@ -248,7 +248,9 @@ export const coreWording = {
           `Version ${String(version)} was approved on ${new Date(approvedAt).toLocaleString()}`,
       ),
     cardApprove: "Approve",
+    cardLooksGood: "Looks good",
     cardApproveLabel: (document: string) => `Approve ${document}`,
+    cardLooksGoodLabel: (document: string) => `Looks good: ${document}`,
     /** The version, as a tag beside the document's name. */
     cardVersion: (version: number) => `v${String(version)}`,
     /** Beside the heading when the card shows the document's shorthand. */
