@@ -35,7 +35,7 @@ import {
 import type { BuilderPreferences } from "../settings/settings-records.ts";
 import { Forwarder } from "../credentials/forward.ts";
 import { openCore } from "../core/runtime.ts";
-import * as dbModule from "../db/db.ts";
+import { migrate } from "../db/db.ts";
 import type { ProjectRecord } from "../db/store.ts";
 import { failRun } from "./agent-output.ts";
 import { agentsCommand, spawn } from "./agents.ts";
@@ -70,15 +70,11 @@ import { WORDING } from "./wording.ts";
 const PLAN_CARD = type({ card: "string" });
 const FILE_KINDS = ["product_requirements", "build_plan", "design_option"];
 
-const blobs = new Map<string, Uint8Array<ArrayBuffer>>();
-let injectedDelay: (() => Promise<void>) | undefined;
-
-const dbSpies: { mockRestore(): void }[] = [];
 const tempDirs: string[] = [];
 let forwarder: Forwarder;
 
 beforeAll(async () => {
-  await dbModule.migrate();
+  await migrate();
   forwarder = new Forwarder({
     resolve: async () => undefined,
     has: () => false,
@@ -86,22 +82,9 @@ beforeAll(async () => {
     bindRunKey: async () => ({ publicKey: "", state: "issued" }),
     forgetRunKey: async () => {},
   });
-  dbSpies.push(
-    spyOn(dbModule, "writeBlob").mockImplementation(
-      async (key: string, bytes: Uint8Array) => {
-        if (injectedDelay) await injectedDelay();
-        blobs.set(key, new Uint8Array(bytes));
-      },
-    ),
-    spyOn(dbModule, "readBlob").mockImplementation(async (key: string) =>
-      blobs.get(key),
-    ),
-  );
 });
 
 afterEach(async () => {
-  injectedDelay = undefined;
-  blobs.clear();
   for (const dir of tempDirs.splice(0)) {
     clearInputsCache(dir);
     await rm(dir, { recursive: true, force: true });
@@ -110,7 +93,6 @@ afterEach(async () => {
 
 afterAll(() => {
   forwarder?.stop();
-  for (const spy of dbSpies.splice(0)) spy.mockRestore();
 });
 
 function mulberry32(seed: number): () => number {
@@ -201,8 +183,12 @@ async function runStopRaceTrial(
 describe("Project.file concurrency", () => {
   test("preserves strict version monotonicity and blob integrity under randomized concurrency", async () => {
     const rng = mulberry32(20261214);
-    injectedDelay = () => Bun.sleep(Math.floor(rng() * 6));
     const core = openCore({ dbPath: ":memory:" });
+    const commitInput = core.commitInput.bind(core);
+    spyOn(core, "commitInput").mockImplementation(async (...args) => {
+      await Bun.sleep(Math.floor(rng() * 6));
+      return commitInput(...args);
+    });
     try {
       const runOptions = {
         tenantId: "ws-file-race",
@@ -418,7 +404,6 @@ describe("one run per concept", () => {
 describe("stopRun wake-up liveness and stop/close guards", () => {
   test("wakes coordinator, keeps close idempotent, and cancelled run never emits done", async () => {
     const rng = mulberry32(987654321);
-    injectedDelay = () => Bun.sleep(Math.floor(rng() * 4));
     const dataDirectory = await mkdtemp(
       join(tmpdir(), "builder-stop-liveness-"),
     );

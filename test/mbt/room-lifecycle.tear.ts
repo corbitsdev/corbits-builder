@@ -12,7 +12,6 @@ import {
 } from "../../packages/schemas/src/conversation.ts";
 import { Router } from "../../apps/server/src/auth/router.ts";
 import { Forwarder } from "../../apps/server/src/credentials/forward.ts";
-import * as dbModule from "../../apps/server/src/db/db.ts";
 import type { ProjectRecord } from "../../apps/server/src/db/store.ts";
 import { CATALOG } from "../../apps/server/src/plugins/catalog.ts";
 import { mountArtifactRoutes } from "../../apps/server/src/projects/artifact-routes.ts";
@@ -170,24 +169,6 @@ type RoomApp = {
   activeSpace: SpaceScreen | null;
   last: LastActionReport;
 };
-
-function setupMemoryDb() {
-  const blobs = new Map<string, Uint8Array>();
-  const spies = [
-    spyOn(dbModule, "writeBlob").mockImplementation(
-      async (key: string, data: Uint8Array) => {
-        blobs.set(key, new Uint8Array(data));
-      },
-    ),
-    spyOn(dbModule, "readBlob").mockImplementation(async (key: string) => {
-      const value = blobs.get(key);
-      return value ? new Uint8Array(value) : undefined;
-    }),
-  ];
-  return () => {
-    for (const spy of spies) spy.mockRestore();
-  };
-}
 
 function makeRouter(session: Session, record: ProjectRecord): Router {
   const router = new Router();
@@ -485,7 +466,6 @@ function runOverlayAction(
 
 const roomHost = host<RoomApp, RoomAction, { ok: true }, RoomSnapshot>({
   async open() {
-    const restoreDb = setupMemoryDb();
     let wakeCount = 0;
     const sandboxSpy = spyOn(Session.prototype, "sandbox").mockResolvedValue({
       target: makeStubTarget(),
@@ -600,7 +580,6 @@ const roomHost = host<RoomApp, RoomAction, { ok: true }, RoomSnapshot>({
         forwarder.stop();
         inferenceSpy.mockRestore();
         sandboxSpy.mockRestore();
-        restoreDb();
         await rm(tempDir, { recursive: true, force: true });
       },
     };

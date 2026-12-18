@@ -1,4 +1,4 @@
-import { readdir, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   APP_VERSION_HEADER,
@@ -34,6 +34,7 @@ import {
   Project,
   projectRoot,
   readExistingProjectData,
+  readRunBytes,
   type Artifact,
   type ArtifactReader,
   type ArtifactVersion,
@@ -41,7 +42,6 @@ import {
 } from "./project.ts";
 import {
   attachment,
-  isErrorCode,
   materialBytes,
   materialName,
   safeWriteInside,
@@ -49,6 +49,11 @@ import {
 import { WORDING } from "./wording.ts";
 
 type Reviewer = { name: string; persona: string };
+type AttachedMaterial = {
+  name: string;
+  bytes: Uint8Array<ArrayBuffer>;
+  mediaType: string;
+};
 
 const APPROVAL_PACKAGE_KIND = "approval_package";
 // Exported projects can embed base64 materials alongside documents, exceeding the default 1 MiB JSON cap.
@@ -115,21 +120,33 @@ async function current(
   return saved;
 }
 
-/** The person's attached files by name, or none when nothing was attached. */
+/** The person's attached files from Core's blobs, failing when any stored bytes are missing. */
 async function attached(
-  dataDirectory: string,
+  core: Core,
   projectId: string,
-): Promise<{ name: string; path: string }[]> {
-  const folder = inputsOf(dataDirectory, projectId);
-  try {
-    const entries = await readdir(folder, { withFileTypes: true });
-    return entries
-      .filter((entry) => entry.isFile())
-      .map((entry) => ({ name: entry.name, path: join(folder, entry.name) }));
-  } catch (cause) {
-    if (isErrorCode(cause, "ENOENT")) return [];
-    throw cause;
+  data: ProjectData,
+): Promise<AttachedMaterial[]> {
+  const materials = data.artifacts.filter(
+    (artifact) => artifact.kind === MATERIAL_KIND,
+  );
+  if (materials.length === 0) return [];
+  const runId = await core.findProjectRun(projectId);
+  const files: AttachedMaterial[] = [];
+  for (const artifact of materials) {
+    const blob = artifact.versions.at(-1)?.blob;
+    const raw =
+      blob && runId ? await readRunBytes(core, runId, blob) : undefined;
+    if (!blob || !raw)
+      throw new Error(
+        `${artifact.kind} ${artifact.artifactId} has no stored content`,
+      );
+    files.push({
+      name: artifact.title,
+      bytes: new Uint8Array(raw),
+      mediaType: blob.mediaType,
+    });
   }
+  return files;
 }
 
 /**
@@ -154,7 +171,7 @@ async function projectFile(
   read: ArtifactReader,
   record: ProjectRecord,
   data: ProjectData,
-  dataDirectory: string,
+  attachedMaterials: readonly AttachedMaterial[],
   sections: readonly ExportSection[] = EXPORT_SECTIONS,
   appVersion?: number,
 ): Promise<ProjectExport> {
@@ -178,19 +195,10 @@ async function projectFile(
       approved: artifact.approvedVersion === saved.version.version,
     });
   }
-  const materials = sections.includes("planning")
-    ? await Promise.all(
-        (await attached(dataDirectory, record.projectId)).map(
-          async ({ name, path }) => ({
-            title: name,
-            content: materialContent(
-              await Bun.file(path).bytes(),
-              Bun.file(path).type,
-            ),
-          }),
-        ),
-      )
-    : [];
+  const materials = attachedMaterials.map(({ name, bytes, mediaType }) => ({
+    title: name,
+    content: materialContent(bytes, mediaType),
+  }));
   return ProjectExport.assert({
     format: "corbits-builder.project",
     version: 1,
@@ -205,23 +213,18 @@ export async function projectArchive(
   core: Core,
   record: ProjectRecord,
   data: ProjectData,
-  dataDirectory: string,
   sections: readonly ExportSection[],
   appVersion: number | undefined,
 ): Promise<Map<string, string | Uint8Array<ArrayBuffer>>> {
   const read = artifactReader(core, record.projectId);
+  const materials = sections.includes("planning")
+    ? await attached(core, record.projectId, data)
+    : [];
   const files = new Map<string, string | Uint8Array<ArrayBuffer>>([
     [
       "project.json",
       JSON.stringify(
-        await projectFile(
-          read,
-          record,
-          data,
-          dataDirectory,
-          sections,
-          appVersion,
-        ),
+        await projectFile(read, record, data, materials, sections, appVersion),
         null,
         2,
       ),
@@ -259,12 +262,8 @@ export async function projectArchive(
       else add(`design/options/${uniqueName(artifact.title, options)}`, bundle);
     }
   }
-  if (sections.includes("planning"))
-    for (const { name, path } of await attached(
-      dataDirectory,
-      record.projectId,
-    ))
-      files.set(`planning/materials/${name}`, await Bun.file(path).bytes());
+  for (const { name, bytes } of materials)
+    files.set(`planning/materials/${name}`, bytes);
   return files;
 }
 
@@ -390,7 +389,6 @@ async function fileImport(
 async function exportArchiveResponse(
   record: ProjectRecord,
   url: URL,
-  dataDirectory: string,
   core: Core,
 ): Promise<Response> {
   const asked = url.searchParams.get("sections");
@@ -423,14 +421,7 @@ async function exportArchiveResponse(
       "No app version of that number is filed.",
     );
   const name = `${downloadName(record.title)}.zip`;
-  const files = await projectArchive(
-    core,
-    record,
-    data,
-    dataDirectory,
-    sections,
-    appVersion,
-  );
+  const files = await projectArchive(core, record, data, sections, appVersion);
   return new Response(
     await zip([...files].map(([path, data]) => ({ path, data }))),
     {
@@ -446,7 +437,6 @@ async function exportArchiveResponse(
 async function appArchiveResponse(
   record: ProjectRecord,
   url: URL,
-  dataDirectory: string,
   core: Core,
 ): Promise<Response> {
   const asked = url.searchParams.get("version");
@@ -493,7 +483,6 @@ async function packageZipResponse(
   record: ProjectRecord,
   versionParam: string | undefined,
   url: URL,
-  dataDirectory: string,
   core: Core,
 ): Promise<Response> {
   const version = Number(versionParam);
@@ -591,30 +580,13 @@ async function importProjectResponse(
   const projectId = `i-${crypto.randomUUID().replaceAll("-", "")}`;
   const root = projectRoot(dataDirectory, projectId);
   const rollbackImport = async () => {
-    const snapshot = await core
-      .readSnapshotByProject(projectId)
-      .catch(() => undefined);
-    const state = snapshot?.state;
-    const artifactKeys = state
-      ? [
-          ...new Set([
-            ...state.allArtifactKeys,
-            ...state.artifacts.flatMap((artifact) =>
-              artifact.versions.map(
-                (version) =>
-                  `artifact:${artifact.artifactId}:${String(version.version)}`,
-              ),
-            ),
-          ]),
-        ]
-      : [];
     const runIds = await core
       .listRunsByProject(projectId)
       .catch(() => [] as readonly string[]);
     for (const runId of runIds) {
       await core.deleteRun(runId).catch(() => {});
     }
-    await deleteProjectData(projectId, artifactKeys).catch(() => {});
+    await deleteProjectData(projectId).catch(() => {});
     await rm(root, { recursive: true, force: true }).catch(() => {});
   };
 
@@ -701,12 +673,16 @@ export function mountTransfer(
     );
     if (sections instanceof type.errors)
       return refuse(400, "invalid_export_sections", sections.summary);
+    const data = await readExistingProjectData(record.projectId, core);
+    const materials = sections.includes("planning")
+      ? await attached(core, record.projectId, data)
+      : [];
     return json(
       await projectFile(
         artifactReader(core, record.projectId),
         record,
-        await readExistingProjectData(record.projectId, core),
-        dataDirectory,
+        data,
+        materials,
         sections,
       ),
     );
@@ -716,7 +692,7 @@ export function mountTransfer(
     const record = recordOf(params);
     if (!record)
       return refuse(404, "project_not_found", WORDING.projectMissing);
-    return exportArchiveResponse(record, url, dataDirectory, core);
+    return exportArchiveResponse(record, url, core);
   });
 
   // App archive download: one filed app version, the latest without ?version, under one folder named
@@ -725,7 +701,7 @@ export function mountTransfer(
     const record = recordOf(params);
     if (!record)
       return refuse(404, "project_not_found", WORDING.projectMissing);
-    return appArchiveResponse(record, url, dataDirectory, core);
+    return appArchiveResponse(record, url, core);
   });
 
   // Approval package zip: the presenter's saved folder at that version, the documents its
@@ -734,13 +710,7 @@ export function mountTransfer(
     const record = recordOf(params);
     if (!record)
       return refuse(404, "project_not_found", WORDING.projectMissing);
-    return packageZipResponse(
-      record,
-      params["version"],
-      url,
-      dataDirectory,
-      core,
-    );
+    return packageZipResponse(record, params["version"], url, core);
   });
 
   router.post(

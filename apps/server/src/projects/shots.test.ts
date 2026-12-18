@@ -117,13 +117,8 @@ async function makeFixture() {
         ),
       ),
     close: async () => {
-      const keys = project.data.artifacts.flatMap(({ artifactId, versions }) =>
-        versions.map(
-          ({ version }) => `artifact:${artifactId}:${String(version)}`,
-        ),
-      );
       await core.close();
-      await dbModule.deleteProjectData(projectId, keys);
+      await dbModule.deleteProjectData(projectId);
     },
   };
 }

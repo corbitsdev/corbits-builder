@@ -56,24 +56,6 @@ const TEST_ACCESS = {
 
 const PROJECT_PREFIX = "/api/tenants/:tenantId/projects/:projectId";
 
-function setupMemoryDb() {
-  const blobs = new Map<string, Uint8Array>();
-  const spies = [
-    spyOn(dbModule, "writeBlob").mockImplementation(
-      async (key: string, data: Uint8Array) => {
-        blobs.set(key, new Uint8Array(data));
-      },
-    ),
-    spyOn(dbModule, "readBlob").mockImplementation(async (key: string) => {
-      const value = blobs.get(key);
-      return value ? new Uint8Array(value) : undefined;
-    }),
-  ];
-  return () => {
-    for (const spy of spies) spy.mockRestore();
-  };
-}
-
 function makeRouter(session: Session, record: ProjectRecord): Router {
   const router = new Router();
   const ctx: RouteContext = {
@@ -116,7 +98,6 @@ function waitForRunEnd(session: Session): Promise<void> {
 }
 
 describe("Core-backed project routes and conversation cutover", () => {
-  let restoreDb: () => void;
   let sandboxSpy: ReturnType<typeof spyOn>;
   let inferenceSpy: ReturnType<typeof spyOn>;
   let forwarder: Forwarder;
@@ -127,7 +108,6 @@ describe("Core-backed project routes and conversation cutover", () => {
   let inferenceCalls: string[];
 
   beforeEach(async () => {
-    restoreDb = setupMemoryDb();
     inferenceCalls = [];
     sandboxSpy = spyOn(Session.prototype, "sandbox").mockResolvedValue({
       target: makeStubTarget(),
@@ -189,7 +169,6 @@ describe("Core-backed project routes and conversation cutover", () => {
     forwarder?.stop();
     inferenceSpy.mockRestore();
     sandboxSpy.mockRestore();
-    restoreDb();
     await rm(tempDir, { recursive: true, force: true });
   });
 

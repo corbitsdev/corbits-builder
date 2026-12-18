@@ -701,19 +701,8 @@ export class Projects {
             const { state } = await this.core().readSnapshotByProject(
               record.projectId,
             );
-            const artifactKeys = [
-              ...new Set([
-                ...state.allArtifactKeys,
-                ...state.artifacts.flatMap((artifact) =>
-                  artifact.versions.map(
-                    (version) =>
-                      `artifact:${artifact.artifactId}:${String(version.version)}`,
-                  ),
-                ),
-              ]),
-            ];
             await this.deleteCoreRuns(record.projectId, state);
-            await deleteProjectData(record.projectId, artifactKeys);
+            await deleteProjectData(record.projectId);
             await rm(projectRoot(this.dataDirectory, record.projectId), {
               recursive: true,
               force: true,

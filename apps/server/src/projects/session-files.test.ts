@@ -11,19 +11,17 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Forwarder } from "../credentials/forward.ts";
-import * as dbModule from "../db/db.ts";
+import { migrate } from "../db/db.ts";
 import { clearInputsCache } from "./inputs.ts";
 import { FILE_KIND } from "./project.ts";
 import { saveCommand } from "./session-files.ts";
 import { openTestSession } from "./session-mbt-harness.ts";
 
-const blobs = new Map<string, Uint8Array>();
-const dbSpies: { mockRestore(): void }[] = [];
 const tempDirs: string[] = [];
 let forwarder: Forwarder;
 
 beforeAll(async () => {
-  await dbModule.migrate();
+  await migrate();
   forwarder = new Forwarder({
     resolve: async () => undefined,
     has: () => false,
@@ -31,21 +29,9 @@ beforeAll(async () => {
     bindRunKey: async () => ({ publicKey: "", state: "issued" }),
     forgetRunKey: async () => {},
   });
-  dbSpies.push(
-    spyOn(dbModule, "writeBlob").mockImplementation(
-      async (key: string, bytes: Uint8Array) => {
-        blobs.set(key, new Uint8Array(bytes));
-      },
-    ),
-    spyOn(dbModule, "readBlob").mockImplementation(
-      async (key: string) =>
-        blobs.get(key) as Uint8Array<ArrayBuffer> | undefined,
-    ),
-  );
 });
 
 afterEach(async () => {
-  blobs.clear();
   for (const dir of tempDirs.splice(0)) {
     clearInputsCache(dir);
     await rm(dir, { recursive: true, force: true });
@@ -54,7 +40,6 @@ afterEach(async () => {
 
 afterAll(() => {
   forwarder.stop();
-  for (const spy of dbSpies.splice(0)) spy.mockRestore();
 });
 
 describe("saveCommand folder handling for document kinds", () => {
