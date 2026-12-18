@@ -124,6 +124,38 @@ describe("saveCommand folder handling for document kinds", () => {
     }
   });
 
+  test("prints the stored title when the same content is saved under a new title", async () => {
+    const dataDirectory = await mkdtemp(join(tmpdir(), "builder-save-title-"));
+    tempDirs.push(dataDirectory);
+    const { session } = await openTestSession({
+      projectId: "proj-save-title",
+      dataDirectory,
+      forwarder,
+    });
+    try {
+      const cwd = session.coordinatorWorkspace;
+      await mkdir(cwd, { recursive: true });
+      const file = join(cwd, "brief.md");
+      await writeFile(file, "# Brief\n\nSame body.\n");
+
+      await saveCommand(
+        session,
+        { operation: "save", path: file, kind: "user_manual", title: "Old" },
+        cwd,
+      );
+      const renamed = await saveCommand(
+        session,
+        { operation: "save", path: file, kind: "user_manual", title: "New" },
+        cwd,
+      );
+
+      expect(renamed.content).toContain('"New"');
+      expect(session.project.artifact("user_manual")?.title).toBe("New");
+    } finally {
+      await session.close();
+    }
+  });
+
   test("bumps preview revision when saving the app folder and not for empty app or non-app folders", async () => {
     const dataDirectory = await mkdtemp(join(tmpdir(), "builder-save-app-"));
     tempDirs.push(dataDirectory);

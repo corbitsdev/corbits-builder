@@ -270,11 +270,18 @@ function reduceArtifactFiled(
   const existing = state.artifacts.find(
     (a) => a.artifactId === data.artifactId,
   );
-  if (existing?.versions.at(-1)?.sha256 === data.version.sha256) return state;
+  const sameContent = existing?.versions.at(-1)?.sha256 === data.version.sha256;
+  if (sameContent && existing?.title === data.title) return state;
   const artifacts = existing
     ? state.artifacts.map((a) =>
         a.artifactId === data.artifactId
-          ? { ...a, title: data.title, versions: [...a.versions, data.version] }
+          ? {
+              ...a,
+              title: data.title,
+              versions: sameContent
+                ? a.versions
+                : [...a.versions, data.version],
+            }
           : a,
       )
     : [

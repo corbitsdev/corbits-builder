@@ -394,7 +394,12 @@ async function saveFile(
     },
     writtenFor(given.run),
   );
-  return { artifactId: filed.artifactId, kind, title, version: filed.version };
+  return {
+    artifactId: filed.artifactId,
+    kind,
+    title: filed.title,
+    version: filed.version,
+  };
 }
 
 /**
@@ -428,7 +433,7 @@ async function saveFolder(
     return {
       artifactId: filed.artifactId,
       kind: "app",
-      title,
+      title: filed.title,
       version: filed.version,
     };
   }
@@ -537,7 +542,7 @@ async function saveAsFolder(
   return {
     artifactId: filed.artifactId,
     kind: given.kind,
-    title: given.title,
+    title: filed.title,
     version: filed.version,
   };
 }
