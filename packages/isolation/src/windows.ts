@@ -54,6 +54,46 @@ async function prepare(allowLoopback: boolean): Promise<void> {
   }
 }
 
+// Windows programs, srt-win among them, fail without these. They are copied by name instead of
+// inheriting the whole server environment, which can hold secrets.
+const SYSTEM_VARIABLES = [
+  "SystemRoot",
+  "SystemDrive",
+  "windir",
+  "COMSPEC",
+  "PATHEXT",
+  "OS",
+  "COMPUTERNAME",
+  "PROCESSOR_ARCHITECTURE",
+  "NUMBER_OF_PROCESSORS",
+  "LOCALAPPDATA",
+  "APPDATA",
+  "USERPROFILE",
+  "USERNAME",
+  "USERDOMAIN",
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "ALLUSERSPROFILE",
+  "ProgramData",
+  "ProgramFiles",
+  "ProgramFiles(x86)",
+  "ProgramW6432",
+  "CommonProgramFiles",
+  "PUBLIC",
+  "TEMP",
+  "TMP",
+] as const;
+
+/** The variables of the real Windows user session that a launched Windows program needs. */
+export function windowsSystemEnvironment(): Record<string, string> {
+  const found: Record<string, string> = {};
+  for (const name of SYSTEM_VARIABLES) {
+    const value = process.env[name];
+    if (value !== undefined && value !== "") found[name] = value;
+  }
+  return found;
+}
+
 /** A PowerShell single-quoted string, so a value can never end the quotes or expand. */
 const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
