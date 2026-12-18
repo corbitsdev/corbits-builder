@@ -31,6 +31,13 @@ jobs:
             artifact: corbits-builder-macos-arm64
             cache: true
             installer: .desktop-build/release/*.dmg
+          # An Intel runner, so the bundled bun and the native modules are Intel's. It skips the
+          # install cache, which is keyed by OS and would hand it arm64 modules.
+          - label: macOS x64
+            runner: macos-15-intel
+            artifact: corbits-builder-macos-x64
+            cache: false
+            installer: .desktop-build/release/*.dmg
           - label: Windows x64
             runner: windows-2025
             artifact: corbits-builder-windows-x64

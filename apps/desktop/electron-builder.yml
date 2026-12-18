@@ -15,9 +15,12 @@ extraResources:
 # node_modules cannot travel as a resource, so this hook copies it in (scripts/after-pack.cjs).
 afterPack: scripts/after-pack.cjs
 mac:
+  # The architecture of the machine that packages: the bundled bun is that machine's own, so an Intel
+  # app is built on an Intel runner and an Apple silicon app on an arm64 one.
   target:
     - target: dmg
-      arch: arm64
+  # electron-builder leaves the architecture out of an x64 name unless it is asked for.
+  artifactName: ${productName}-${version}-${arch}.${ext}
   icon: assets/icons/blueprint.png
   category: public.app-category.developer-tools
   # Not signed by electron-builder: scripts/after-pack.cjs signs the finished app ad-hoc.
