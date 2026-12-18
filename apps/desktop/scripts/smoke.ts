@@ -1,7 +1,7 @@
 // Checks the packaged app's server the way an installed app would run it: from the packaged folder
 // alone, with its own bun, after the staged copy it was built from is gone. Run it after `package`,
-// on the machine that packaged. A missing dependency fails it.
-import { rmSync } from "node:fs";
+// on the machine that packaged. A link in the package or a missing dependency fails it.
+import { existsSync, lstatSync, readdirSync, rmSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -16,17 +16,32 @@ const READY_TIMEOUT_MS = 90_000;
 const STOP_TIMEOUT_MS = 20_000;
 
 function packagedServer(): string {
-  if (process.platform !== "darwin")
-    throw new Error(`No packaged app is built on ${process.platform}.`);
-  const unpacked = process.arch === "arm64" ? "mac-arm64" : "mac";
-  return join(
-    release,
-    unpacked,
-    "Corbits Builder.app",
-    "Contents",
-    "Resources",
-    "server",
-  );
+  if (process.platform === "win32")
+    return join(release, "win-unpacked", "resources", "server");
+  if (process.platform === "darwin") {
+    const unpacked = process.arch === "arm64" ? "mac-arm64" : "mac";
+    return join(
+      release,
+      unpacked,
+      "Corbits Builder.app",
+      "Contents",
+      "Resources",
+      "server",
+    );
+  }
+  throw new Error(`No packaged app is built on ${process.platform}.`);
+}
+
+/** Every link under a folder, junctions included: lstat reports them as links. */
+function linksUnder(folder: string): string[] {
+  const found: string[] = [];
+  for (const name of readdirSync(folder)) {
+    const path = join(folder, name);
+    const info = lstatSync(path);
+    if (info.isSymbolicLink()) found.push(path);
+    else if (info.isDirectory()) found.push(...linksUnder(path));
+  }
+  return found;
 }
 
 async function freePort(): Promise<number> {
@@ -45,7 +60,22 @@ function fail(message: string): never {
 }
 
 const server = packagedServer();
-const bun = join(server, "bin", "bun");
+const bunName = process.platform === "win32" ? "bun.exe" : "bun";
+const bun = join(server, "bin", bunName);
+
+// Windows installs bun's hoisted layout, and so does `package --flat` anywhere: neither may hold a
+// link. A macOS package keeps bun's store of relative links, which is fine there.
+const stored = existsSync(join(server, "node_modules", ".bun"));
+if (process.platform === "win32" || !stored) {
+  const links = linksUnder(server);
+  if (links.length > 0)
+    fail(
+      `the package holds ${String(links.length)} link(s), the first at ${links[0] ?? ""}`,
+    );
+  console.log("smoke: the package holds no links");
+} else {
+  console.log("smoke: the package keeps bun's linked store (macOS)");
+}
 
 // Nothing may resolve through the staged copy the package was made from.
 rmSync(join(build, "stage"), { recursive: true, force: true });
