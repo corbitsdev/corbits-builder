@@ -1,3 +1,42 @@
+diff --git a/dist/blocks/login/auth-layout.d.ts b/dist/blocks/login/auth-layout.d.ts
+index d5d8e7d103fde8643d15d7ee3e16288bb84b6e01..e14d2078c4d85c8c394f9829d13c2acfbe77d741 100644
+--- a/dist/blocks/login/auth-layout.d.ts
++++ b/dist/blocks/login/auth-layout.d.ts
+@@ -34,5 +34,13 @@ export type AuthLayoutProps = {
+  * `min-h-svh`, not `min-h-screen`. On mobile browsers `100vh` is the viewport
+  * *without* the retracting toolbar, so a `100vh` sign-in page is reliably a
+  * little too tall and the button sits just under the fold.
++ *
++ * The panel's content is laid out of flow, filling the panel. A canvas in
++ * flow lends the grid row its intrinsic aspect ratio, so decoration would set
++ * the page's height and scroll it.
++ *
++ * The form's bottom padding matches the brand row above it, so the form sits
++ * at the true centre; without a brand there is nothing to balance, and no
++ * padding.
+  */
+ export declare function AuthLayout({ brand, children, panel, aside, className, }: AuthLayoutProps): import("react").JSX.Element;
+diff --git a/dist/blocks/login/auth-layout.js b/dist/blocks/login/auth-layout.js
+index f19dc6111f24697287adf5862d0c16e17b31a848..aa1ad051cffe8fcc5923ff0afc2392c24f4918af 100644
+--- a/dist/blocks/login/auth-layout.js
++++ b/dist/blocks/login/auth-layout.js
+@@ -16,7 +16,15 @@ import { cn } from "../../lib/utils.js";
+  * `min-h-svh`, not `min-h-screen`. On mobile browsers `100vh` is the viewport
+  * *without* the retracting toolbar, so a `100vh` sign-in page is reliably a
+  * little too tall and the button sits just under the fold.
++ *
++ * The panel's content is laid out of flow, filling the panel. A canvas in
++ * flow lends the grid row its intrinsic aspect ratio, so decoration would set
++ * the page's height and scroll it.
++ *
++ * The form's bottom padding matches the brand row above it, so the form sits
++ * at the true centre; without a brand there is nothing to balance, and no
++ * padding.
+  */
+ export function AuthLayout({ brand, children, panel, aside, className, }) {
+-    return (_jsxs("div", { className: cn("grid min-h-svh bg-background lg:grid-cols-2", className), children: [_jsxs("main", { className: "relative flex flex-col", children: [brand === undefined ? null : (_jsx("div", { className: "flex items-center gap-2.5 p-6 text-base font-semibold tracking-tight md:p-8", children: brand })), _jsx("div", { className: "flex flex-1 items-center justify-center px-6 pb-16 md:px-10", children: _jsx("div", { className: "w-full max-w-sm", children: children }) })] }), _jsxs("div", { "aria-hidden": true, className: "relative hidden overflow-hidden bg-card lg:block", children: [panel, aside === undefined ? null : (_jsx("div", { className: "absolute inset-0 flex items-center justify-center p-12", children: aside }))] })] }));
++    return (_jsxs("div", { className: cn("grid min-h-svh bg-background lg:grid-cols-2", className), children: [_jsxs("main", { className: "relative flex flex-col", children: [brand === undefined ? null : (_jsx("div", { className: "flex items-center gap-2.5 p-6 text-base font-semibold tracking-tight md:p-8", children: brand })), _jsx("div", { className: cn("flex flex-1 items-center justify-center px-6 md:px-10", brand !== undefined && "pb-16"), children: _jsx("div", { className: "w-full max-w-sm", children: children }) })] }), _jsxs("div", { "aria-hidden": true, className: "relative hidden overflow-hidden bg-card lg:block", children: [panel === undefined ? null : (_jsx("div", { className: "absolute inset-0", children: panel })), aside === undefined ? null : (_jsx("div", { className: "absolute inset-0 flex items-center justify-center p-12", children: aside }))] })] }));
+ }
 diff --git a/dist/ui/conversation-map.d.ts b/dist/ui/conversation-map.d.ts
 index 8d6ffee37ca72b7ce5a729c20a6109f3a22bb79c..136ada19f79abd06a1c537a32d0823a6761f7758 100644
 --- a/dist/ui/conversation-map.d.ts
@@ -28,3 +67,86 @@ index d00143285adcbdb7e90325342bd9d89b6af1b8a5..a75db37abc960abd26054519b119229c
                          // A mouse gets the dense rail, the whole conversation at a
                          // glance, with ticks under the 24px of WCAG 2.5.8. That rests on
                          // its "equivalent" exception: scrolling the conversation reaches
+diff --git a/dist/ui/dither-canvas.js b/dist/ui/dither-canvas.js
+index a526142df8731ed27f979cb0c2459ea17a52e9f1..eb8e72dd4b7ff3cb77e168edba7387e822577a9c 100644
+--- a/dist/ui/dither-canvas.js
++++ b/dist/ui/dither-canvas.js
+@@ -60,6 +60,7 @@ export function DitherCanvas({ cell = 4, color, warpRadius = 160, className, })
+         const ink = color ?? (themeInk === "" ? computed.color : themeInk);
+         const pointer = { x: -1e6, y: -1e6 };
+         let frame = 0;
++        let last = 0;
+         let width = 0;
+         let height = 0;
+         const resize = () => {
+@@ -106,6 +107,7 @@ export function DitherCanvas({ cell = 4, color, warpRadius = 160, className, })
+             }
+         };
+         const loop = (time) => {
++            last = time;
+             draw(time);
+             frame = requestAnimationFrame(loop);
+         };
+@@ -119,10 +121,12 @@ export function DitherCanvas({ cell = 4, color, warpRadius = 160, className, })
+             pointer.y = -1e6;
+         };
+         resize();
++        // Resizing clears the bitmap, and the observer fires after this frame's
++        // animation callback but before paint, so without a redraw here every
++        // frame of a window resize paints an empty canvas.
+         const observer = new ResizeObserver(() => {
+             resize();
+-            if (reduce)
+-                draw(0);
++            draw(reduce ? 0 : last);
+         });
+         observer.observe(canvas);
+         if (reduce) {
+diff --git a/dist/ui/kind-card-grid.d.ts b/dist/ui/kind-card-grid.d.ts
+index ff9a5a5bfce45b597c0e56ddab21a471491c0718..15d634486cb533d380fdeffc10d18d117b34cf62 100644
+--- a/dist/ui/kind-card-grid.d.ts
++++ b/dist/ui/kind-card-grid.d.ts
+@@ -4,6 +4,8 @@ export type KindCardOption = {
+     readonly title: string;
+     readonly description?: string;
+     readonly icon?: ReactNode;
++    /** A short tag in the card's top-right corner, such as a `Badge`. */
++    readonly badge?: ReactNode;
+     readonly disabled?: boolean;
+ };
+ export type KindCardGridProps = {
+@@ -19,5 +21,10 @@ export type KindCardGridProps = {
+  * Selectable card grid for channel-kind, grant-effect, provider, and
+  * workbench-type pickers. Each card is a real button with `aria-pressed`;
+  * the group is labelled for assistive tech.
++ *
++ * The badge follows the title in the DOM, so a screen reader names the card
++ * before its tag, but is placed in the icon's cell of the top row, pushed to
++ * its end, so it shows in the corner whether or not there is an icon. Every
++ * part carries a `data-slot`, so a caller can lay the card out afresh.
+  */
+ export declare function KindCardGrid({ options, value, onChange, label, columns, className, }: KindCardGridProps): import("react").JSX.Element;
+diff --git a/dist/ui/kind-card-grid.js b/dist/ui/kind-card-grid.js
+index c5878f2975654ca2e479745ce9c6846d93df526a..536bc3341119beabbe77a38a6c473567279dd19b 100644
+--- a/dist/ui/kind-card-grid.js
++++ b/dist/ui/kind-card-grid.js
+@@ -10,12 +10,17 @@ const COLUMNS = {
+  * Selectable card grid for channel-kind, grant-effect, provider, and
+  * workbench-type pickers. Each card is a real button with `aria-pressed`;
+  * the group is labelled for assistive tech.
++ *
++ * The badge follows the title in the DOM, so a screen reader names the card
++ * before its tag, but is placed in the icon's cell of the top row, pushed to
++ * its end, so it shows in the corner whether or not there is an icon. Every
++ * part carries a `data-slot`, so a caller can lay the card out afresh.
+  */
+ export function KindCardGrid({ options, value, onChange, label, columns = 2, className, }) {
+     return (_jsx("div", { role: "group", "aria-label": label, className: cn("grid gap-2", COLUMNS[columns], className), children: options.map((option) => {
+             const selected = value === option.id;
+-            return (_jsxs("button", { type: "button", "aria-pressed": selected, disabled: option.disabled === true, onClick: () => onChange?.(option.id), className: cn("flex flex-col gap-1 border px-3.5 py-3 text-left transition-colors ease-out", "hover:bg-muted active:brightness-95 disabled:pointer-events-none disabled:opacity-50", selected
++            return (_jsxs("button", { type: "button", "aria-pressed": selected, disabled: option.disabled === true, onClick: () => onChange?.(option.id), className: cn("grid items-start gap-1 border px-3.5 py-3 text-left transition-colors ease-out", "hover:bg-muted active:brightness-95 disabled:pointer-events-none disabled:opacity-50", selected
+                     ? "border-primary-emphasis bg-primary/10"
+-                    : "border-border bg-card"), children: [option.icon === undefined ? null : (_jsx("span", { className: "mb-0.5 text-muted-foreground", "aria-hidden": true, children: option.icon })), _jsx("span", { className: "text-sm font-semibold", children: option.title }), option.description === undefined ? null : (_jsx("span", { className: "text-xs leading-snug text-muted-foreground", children: option.description }))] }, option.id));
++                    : "border-border bg-card"), children: [option.icon === undefined ? null : (_jsx("span", { "data-slot": "kind-card-icon", className: "col-start-1 row-start-1 mb-0.5 text-muted-foreground", "aria-hidden": true, children: option.icon })), _jsx("span", { "data-slot": "kind-card-title", className: "text-sm font-semibold", children: option.title }), option.badge === undefined ? null : (_jsx("span", { "data-slot": "kind-card-badge", className: "col-start-1 row-start-1 ms-auto", children: option.badge })), option.description === undefined ? null : (_jsx("span", { "data-slot": "kind-card-description", className: "text-xs leading-snug text-muted-foreground", children: option.description }))] }, option.id));
+         }) }));
+ }

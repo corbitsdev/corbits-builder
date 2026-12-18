@@ -8,13 +8,18 @@ const providers: ProviderTilesProps = {
   fault: null,
   tiles: {
     logins: [
-      { id: "chatgpt", label: "ChatGPT", hint: "Your Plus or Pro plan" },
-      { id: "xai", label: "Grok", hint: "Your SuperGrok plan" },
+      { id: "chatgpt", label: "ChatGPT", kind: "login" },
+      { id: "xai", label: "Grok", kind: "login" },
     ],
     apiKeys: [
-      { id: "anthropic", label: "Anthropic", hint: "Claude models" },
-      { id: "openai", label: "OpenAI", hint: "GPT models" },
-      { id: "google", label: "Google", hint: "Gemini models" },
+      { id: "anthropic", label: "Anthropic", kind: "api_key" },
+      { id: "openai", label: "OpenAI", kind: "api_key" },
+      { id: "google", label: "Google", kind: "api_key" },
+      {
+        id: "custom-endpoint",
+        label: wording.providers.custom.tile,
+        kind: "custom",
+      },
     ],
   },
   signingIn: null,

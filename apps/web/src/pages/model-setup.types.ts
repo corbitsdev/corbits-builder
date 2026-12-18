@@ -1,4 +1,6 @@
-export type ProviderTile = { id: string; label: string; hint: string };
+import type { ModelProvider } from "@corbits-builder/schemas/models";
+
+export type ProviderTile = Pick<ModelProvider, "id" | "label" | "kind">;
 
 export type ProviderTilesProps = {
   /** Why the providers could not be read; it stands above whatever tiles the last read left. */

@@ -1,5 +1,11 @@
 import { wording } from "../config.ts";
-import { AuthLayout, DitherCanvas, KindCardGrid } from "@corbits/react-ui";
+import {
+  AuthLayout,
+  Badge,
+  DitherCanvas,
+  KindCardGrid,
+  type KindCardOption,
+} from "@corbits/react-ui";
 import {
   Dialog,
   DialogBody,
@@ -18,10 +24,31 @@ import styles from "./model-setup.module.css";
 import type {
   EnableAiDialogViewProps,
   ModelSetupViewProps,
+  ProviderTile,
   ProviderTilesProps,
 } from "./model-setup.types.ts";
 
 const copy = wording.providers;
+
+function tileOption(
+  provider: ProviderTile,
+  signingIn: string | null,
+): KindCardOption {
+  return {
+    id: provider.id,
+    title: provider.label,
+    icon: <ProviderLogo providerId={provider.id} />,
+    // A sign-in finishes in another window, so its row says it is waiting, in the tag's place:
+    // a row keeps one height, with no line below the name to hold it.
+    badge:
+      signingIn === provider.id ? (
+        <span className={styles.waiting}>{copy.waiting}</span>
+      ) : (
+        <Badge tone="neutral">{copy.kindTags[provider.kind]}</Badge>
+      ),
+    disabled: signingIn !== null,
+  };
+}
 
 function ProviderTiles({
   fault,
@@ -38,25 +65,17 @@ function ProviderTiles({
       <KindCardGrid
         label={copy.loginGroup}
         className={styles.tiles ?? ""}
-        options={tiles.logins.map((provider) => ({
-          id: provider.id,
-          title: provider.label,
-          description: signingIn === provider.id ? copy.waiting : provider.hint,
-          icon: <ProviderLogo providerId={provider.id} />,
-          disabled: signingIn !== null,
-        }))}
+        options={tiles.logins.map((provider) =>
+          tileOption(provider, signingIn),
+        )}
         onChange={onSignIn}
       />
       <KindCardGrid
         label={copy.apiKeyGroup}
         className={styles.tiles ?? ""}
-        options={tiles.apiKeys.map((provider) => ({
-          id: provider.id,
-          title: provider.label,
-          description: provider.hint,
-          icon: <ProviderLogo providerId={provider.id} />,
-          disabled: signingIn !== null,
-        }))}
+        options={tiles.apiKeys.map((provider) =>
+          tileOption(provider, signingIn),
+        )}
         onChange={onAddKey}
       />
     </>
@@ -65,7 +84,7 @@ function ProviderTiles({
 
 export function ModelSetupView({ providers, onLater }: ModelSetupViewProps) {
   return (
-    <AuthLayout panel={<DitherCanvas />}>
+    <AuthLayout className={styles.layout ?? ""} panel={<DitherCanvas />}>
       <div className={styles.setup}>
         <EntryHeading title={copy.connect} lead={copy.noneHint} />
         <ProviderTiles {...providers} />

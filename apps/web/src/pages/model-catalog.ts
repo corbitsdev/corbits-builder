@@ -83,16 +83,16 @@ export function providersByKind(
 
 export function apiKeyAndCustomTiles(
   catalog: Pick<ModelCatalog, "providers" | "customApis"> | undefined,
-): { id: string; label: string; hint: string }[] {
+): Pick<ModelProvider, "id" | "label" | "kind">[] {
   if (catalog === undefined) return [];
-  const tiles: { id: string; label: string; hint: string }[] = [
+  const tiles: Pick<ModelProvider, "id" | "label" | "kind">[] = [
     ...providersByKind(catalog.providers, "api_key"),
   ];
   if (catalog.customApis.length > 0) {
     tiles.push({
       id: CUSTOM_ENDPOINT_TILE_ID,
       label: copy.custom.tile,
-      hint: copy.custom.tileHint,
+      kind: "custom",
     });
   }
   return tiles;
