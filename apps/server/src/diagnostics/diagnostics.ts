@@ -244,11 +244,13 @@ async function diagnose(
 
 /** The project's export with every section, as the Export menu makes it, or why it failed. */
 async function projectExport(
+  core: Core,
   { record, data }: ProjectLogs,
   dataDirectory: string,
 ) {
   try {
     return await projectArchive(
+      core,
       record,
       data,
       dataDirectory,
@@ -315,7 +317,7 @@ export function mountDiagnostics(router: Router, deps: DiagnosticsDeps) {
         scrub: await secretScrub(deps, snapshot.tenantId),
         project: project && {
           ...project,
-          files: await projectExport(project, deps.dataDirectory),
+          files: await projectExport(deps.core, project, deps.dataDirectory),
         },
       });
     });

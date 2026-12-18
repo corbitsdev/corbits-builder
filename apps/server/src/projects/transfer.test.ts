@@ -17,7 +17,7 @@ import { ChatGptKeys } from "../credentials/logins.ts";
 import { PluginCredentials } from "../credentials/plugin-credentials.ts";
 import { Vault } from "../credentials/vault.ts";
 import * as dbModule from "../db/db.ts";
-import { db, migrate } from "../db/db.ts";
+import { migrate } from "../db/db.ts";
 import { Store, type ProjectRecord } from "../db/store.ts";
 import { Settings } from "../settings/settings.ts";
 import { fileFolder } from "./files.ts";
@@ -180,7 +180,7 @@ test("a material's stored content gives back its own bytes", () => {
 });
 
 describe("ZIP export section filtering and ZIP bomb bounds", () => {
-  test("transfer export with sections=planning excludes app code in JSON and ZIP", async () => {
+  test("a planning export carries documents from Core and from builder.db rows, and no app code", async () => {
     const dataDirectory = await mkdtemp(join(tmpdir(), "builder-export-sec-"));
     const projectId = `sec-export-${crypto.randomUUID()}`;
     const now = new Date().toISOString();
@@ -194,7 +194,6 @@ describe("ZIP export section filtering and ZIP bomb bounds", () => {
       createdAt: now,
       updatedAt: now,
     };
-    const artifactIds: string[] = [];
     const core = openCore({ dbPath: ":memory:" });
     try {
       const project = await Project.open(
@@ -212,12 +211,14 @@ describe("ZIP export section filtering and ZIP bomb bounds", () => {
         title: "PRD",
         content: "# Public planning spec",
       });
-      const app = await project.file({
+      await project.file({
         kind: "app",
         title: "App",
         content: JSON.stringify({ files: { "src/app.ts": "APP_CODE_ONLY" } }),
       });
-      artifactIds.push(prd.artifactId, app.artifactId);
+      expect(
+        await dbModule.readBlob(`artifact:${prd.artifactId}:1`),
+      ).toBeUndefined();
 
       const { store, settings } = await makeTransferFixture([record]);
       const router = new Router(store);
@@ -230,11 +231,11 @@ describe("ZIP export section filtering and ZIP bomb bounds", () => {
       );
       expect(jsonRes.status).toBe(200);
       const exported = (await jsonRes.json()) as {
-        documents: { kind: string }[];
+        documents: { kind: string; content: string }[];
       };
-      expect(exported.documents.map((doc) => doc.kind)).toEqual([
-        "product_requirements",
-      ]);
+      expect(
+        exported.documents.map(({ kind, content }) => [kind, content]),
+      ).toEqual([["product_requirements", "# Public planning spec"]]);
       expect(JSON.stringify(exported)).not.toContain("APP_CODE_ONLY");
 
       const zipRes = await router.fetch(
@@ -251,8 +252,6 @@ describe("ZIP export section filtering and ZIP bomb bounds", () => {
       expect(paths.some((path) => path.startsWith("build/"))).toBe(false);
     } finally {
       await core.close();
-      for (const id of artifactIds)
-        db.run("delete from blobs where key like ?", [`artifact:${id}:%`]);
       await rm(dataDirectory, { recursive: true, force: true });
     }
   });
@@ -271,7 +270,6 @@ describe("ZIP export section filtering and ZIP bomb bounds", () => {
       createdAt: now,
       updatedAt: now,
     };
-    const artifactIds: string[] = [];
     const core = openCore({ dbPath: ":memory:" });
     try {
       const { store, settings } = await makeTransferFixture([record]);
@@ -290,7 +288,6 @@ describe("ZIP export section filtering and ZIP bomb bounds", () => {
         title: "PRD",
         content: "# PRD\nLaunch plan.",
       });
-      artifactIds.push(prd.artifactId);
 
       // Seed legacy invalid v1 (missing manifest.json) directly via fileFolder + project.file.
       const v1Dir = join(dataDirectory, "v1-invalid");
@@ -303,7 +300,6 @@ describe("ZIP export section filtering and ZIP bomb bounds", () => {
         content: "",
         files: v1Files,
       });
-      artifactIds.push(v1.artifactId);
 
       // Seed valid v2 referencing the filed PRD.
       const v2Dir = join(dataDirectory, "v2-valid");
@@ -366,8 +362,6 @@ describe("ZIP export section filtering and ZIP bomb bounds", () => {
       expect(paths).toContain("documents/product_requirements.md");
     } finally {
       await core.close();
-      for (const id of artifactIds)
-        db.run("delete from blobs where key like ?", [`artifact:${id}:%`]);
       await rm(dataDirectory, { recursive: true, force: true });
     }
   });

@@ -33,10 +33,11 @@ import { json, readJsonBody, refuse, type Router } from "../auth/router.ts";
 import type { Core } from "../core/runtime.ts";
 import type { ProjectRecord } from "../db/store.ts";
 import {
+  artifactReader,
   FILE_KIND,
   findArtifact,
-  readArtifactContent,
   wakingUnhandled,
+  type ArtifactReader,
   type AttachedFile,
   type ProjectData,
   type ProjectEvent,
@@ -142,6 +143,7 @@ export function redactGrantUrls(text: string): string {
 
 /** A file of the project's app as it stands in the app folder, else as the app was last saved. */
 export async function appFile(
+  read: ArtifactReader,
   root: string,
   data: ProjectData,
   path: string,
@@ -149,11 +151,11 @@ export async function appFile(
   const live = await safeReadInside(join(root, "app"), path);
   if (live !== undefined) return live;
   const app = findArtifact(data, "app");
-  const read = app && (await readArtifactContent(app));
-  if (!read) return undefined;
+  const saved = app && (await read(app));
+  if (!saved) return undefined;
   let parsed: unknown;
   try {
-    parsed = JSON.parse(read.content);
+    parsed = JSON.parse(saved.content);
   } catch {
     return undefined;
   }
@@ -165,6 +167,7 @@ export async function appFile(
 
 /** The manual's pictures under docs/manual/, keyed as the manual names them, as data URLs. */
 export async function manualPictures(
+  read: ArtifactReader,
   root: string,
   data: ProjectData,
   markdown: string,
@@ -191,7 +194,7 @@ export async function manualPictures(
       manualRoot,
       ref.slice("manual/".length),
     );
-    const bytes = liveBytes ?? (await appFile(root, data, `docs/${ref}`));
+    const bytes = liveBytes ?? (await appFile(read, root, data, `docs/${ref}`));
     if (bytes)
       pictures[ref] =
         `data:${mimeType};base64,${Buffer.from(bytes).toString("base64")}`;
@@ -287,15 +290,16 @@ export function approvalDocumentSummary(content: string): string | undefined {
 }
 
 async function pendingApprovalSummary(
+  read: ArtifactReader,
   data: ProjectData,
   pending: PendingDocumentApproval,
 ): Promise<string | undefined> {
   const artifact = findArtifact(data, pending.artifactId);
   if (!artifact) return undefined;
   try {
-    const read = await readArtifactContent(artifact, pending.version);
-    if (!read) return undefined;
-    return approvalDocumentSummary(read.content);
+    const saved = await read(artifact, pending.version);
+    if (!saved) return undefined;
+    return approvalDocumentSummary(saved.content);
   } catch {
     return undefined;
   }
@@ -694,6 +698,7 @@ export function mountConversationRoutes(
       const conversation = projectConversation(snapshot);
       if (conversation.pendingDocumentApproval !== null) {
         const summary = await pendingApprovalSummary(
+          artifactReader(ctx.core(), snapshot.record.projectId),
           snapshot.data,
           conversation.pendingDocumentApproval,
         );

@@ -47,10 +47,10 @@ import {
 import { CATALOG } from "../plugins/catalog.ts";
 import { cardsFromLog, factsOf, planFor } from "./plan.ts";
 import {
+  artifactReader,
   findArtifact,
   projectDataFromModuleState,
   projectRoot,
-  readArtifactContent,
   wakingUnhandled,
   type ProjectData,
   type ProjectEvent,
@@ -841,7 +841,8 @@ export class Projects {
       `${P}/acceptance`,
       ctx.withRecord(async (record, request) => {
         const { root, data } = await this.readableProject(record, request);
-        const markdown = await appFile(root, data, ACCEPTANCE);
+        const read = artifactReader(this.core(), record.projectId);
+        const markdown = await appFile(read, root, data, ACCEPTANCE);
         if (!markdown) return json(null);
         return json({ markdown: new TextDecoder().decode(markdown) });
       }),
@@ -850,18 +851,19 @@ export class Projects {
       `${P}/manual`,
       ctx.withRecord(async (record, request) => {
         const { root, data } = await this.readableProject(record, request);
-        const bytes = await appFile(root, data, MANUAL);
+        const read = artifactReader(this.core(), record.projectId);
+        const bytes = await appFile(read, root, data, MANUAL);
         let markdown =
           bytes !== undefined ? new TextDecoder().decode(bytes) : undefined;
         if (markdown === undefined) {
           const filed = findArtifact(data, "user_manual");
-          const read = filed && (await readArtifactContent(filed));
-          if (read && read.content.trim() !== "") markdown = read.content;
+          const saved = filed && (await read(filed));
+          if (saved && saved.content.trim() !== "") markdown = saved.content;
         }
         if (markdown === undefined) return json(null);
         return json({
           markdown,
-          pictures: await manualPictures(root, data, markdown),
+          pictures: await manualPictures(read, root, data, markdown),
         });
       }),
     );

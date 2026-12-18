@@ -1,6 +1,6 @@
 import { join, parse } from "node:path";
 import { MIMEType } from "node:util";
-import { MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
+import { APP_KIND, MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
 import {
   AskedQuestion,
   type QuestionAnswer,
@@ -22,7 +22,7 @@ import {
   type BlobDescriptor,
 } from "../core/attachment.ts";
 import type { ChildMeta } from "../core/project-module.ts";
-import { readBlob, writeBlob } from "../db/db.ts";
+import { readBlob } from "../db/db.ts";
 import { createSerialQueue } from "../db/serial-queue.ts";
 import {
   ArtifactVersion,
@@ -213,18 +213,33 @@ export async function readProjectBytes(
   return readRunBytes(core, runId, descriptor);
 }
 
-/** Reads one version's stored content for a filed artifact. */
+export type ArtifactReader = (
+  artifact: Artifact,
+  version?: number,
+) => Promise<{ version: ArtifactVersion; content: string } | undefined>;
+
+/** Reads one version's stored content for an artifact of the project. */
 export async function readArtifactContent(
+  core: Core,
+  projectId: string,
   artifact: Artifact,
   version?: number,
 ): Promise<{ version: ArtifactVersion; content: string } | undefined> {
   const entry = versionOf(artifact, version);
   if (!entry) return undefined;
-  const bytes = await readBlob(contentKey(artifact.artifactId, entry.version));
-  if (!bytes) return undefined;
+  const raw = entry.blob
+    ? await readProjectBytes(core, projectId, entry.blob)
+    : await readBlob(contentKey(artifact.artifactId, entry.version));
+  if (!raw) return undefined;
   // Keeps a leading byte-order mark, so an attached text file reads back as its own bytes.
   const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
-  return { version: entry, content: decoder.decode(bytes) };
+  return { version: entry, content: decoder.decode(raw) };
+}
+
+/** Binds `readArtifactContent` to one project. */
+export function artifactReader(core: Core, projectId: string): ArtifactReader {
+  return (artifact, version) =>
+    readArtifactContent(core, projectId, artifact, version);
 }
 
 function addWorkedStretch(entry: RunRecord, at: string): number {
@@ -703,10 +718,10 @@ export class Project {
         };
       const version = (last?.version ?? 0) + 1;
       const filedAt = new Date().toISOString();
-      await writeBlob(
-        contentKey(artifactId, version),
-        new TextEncoder().encode(entry.content),
-      );
+      const raw = new TextEncoder().encode(entry.content);
+      // An app's content is its JSON bundle; every other kind's is Markdown.
+      const mediaType =
+        entry.kind === APP_KIND ? "application/json" : "text/markdown";
       await this.commitChange({
         type: "artifact.filed",
         artifactId,
@@ -726,6 +741,7 @@ export class Project {
             ? { approaches: entry.approaches }
             : {}),
           ...(entry.files ? { files: entry.files } : {}),
+          blob: bytes(raw, mediaType),
         },
       });
       return { artifactId, kind: entry.kind, version, sha256: hash };
@@ -832,7 +848,7 @@ export class Project {
     artifact: Artifact,
     version?: number,
   ): Promise<{ version: ArtifactVersion; content: string } | undefined> {
-    return readArtifactContent(artifact, version);
+    return readArtifactContent(this.core, this.id, artifact, version);
   }
 
   approve(
