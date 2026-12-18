@@ -10,6 +10,7 @@ import {
   builderEvents,
   builderInputs,
   QuestionResumeShape,
+  WorkOriginShape,
 } from "./project-module.ts";
 
 export type ProjectCoreWatchEvent =
@@ -40,7 +41,6 @@ const RECORD_INPUT_KINDS: ReadonlySet<string> = new Set([
 const EVENT_WATCH_KINDS: ReadonlySet<string> = new Set([
   "builder:assistantTurnRecorded",
   "builder:questionAnswered",
-  "input.builder:noteRecorded",
   "input.builder:shellRecorded",
   "input.builder:errorReported",
   "gate.opened",
@@ -50,6 +50,7 @@ const ModuleEnvelope = type({ data: "unknown" });
 const GateRequestShape = type({
   asked: AskedQuestion,
   "resume?": QuestionResumeShape,
+  "origins?": WorkOriginShape.array(),
 });
 
 function parseModule<S extends Type>(
@@ -73,6 +74,7 @@ function parseQuestionGate(
     id: gateId.slice(PROJECT_GATE_PREFIX.length),
     asked: req.asked,
     ...(req.resume ? { resume: req.resume } : {}),
+    ...(req.origins && req.origins.length > 0 ? { origins: req.origins } : {}),
   };
 }
 
@@ -105,6 +107,10 @@ export function classifyCoreEvent(
 ): ProjectCoreWatchEvent | undefined {
   const { kind, seq, at } = event;
   if (kind === "builder:userTurnRecorded") return { kind: "waking", seq, at };
+  if (kind === "input.builder:noteRecorded") {
+    const d = parseModule(event, builderInputs.noteRecorded);
+    return { kind: d?.wakes ? "waking" : "event", seq, at };
+  }
   if (isTurnSettlingCoreEvent(event)) return { kind: "settling", seq, at };
   if (RECORD_INPUT_KINDS.has(kind)) return { kind: "records", seq, at };
   if (EVENT_WATCH_KINDS.has(kind)) return { kind: "event", seq, at };
@@ -118,12 +124,14 @@ export function projectCoreEvents(
   const output: Stamped<ProjectEvent>[] = [];
   const activeWaking: number[] = [];
   let pendingNotes: number[] = [];
+  const pendingWakingNotes: string[] = [];
   const push = (body: ProjectEvent, seq: number, at: string) =>
     output.push({ ...body, seq, at });
   const flush = (seq: number, at: string) => {
     for (const ofSeq of activeWaking)
       push({ type: "handled", of: ofSeq }, seq, at);
     activeWaking.length = 0;
+    pendingWakingNotes.length = 0;
   };
 
   for (const event of events) {
@@ -153,9 +161,20 @@ export function projectCoreEvents(
     if (event.kind === "builder:userTurnRecorded") {
       const d = parseModule(event, builderEvents.userTurnRecorded);
       if (!d) continue;
+      if (d.source === "note") {
+        const pendingIdx = pendingWakingNotes.indexOf(d.text);
+        if (pendingIdx !== -1) {
+          pendingWakingNotes.splice(pendingIdx, 1);
+          continue;
+        }
+      }
+      const origins =
+        d.origins !== undefined && d.origins.length > 0
+          ? { origins: d.origins }
+          : {};
       push(
         d.source === "note"
-          ? { type: "note", text: d.text, wakes: true }
+          ? { type: "note", text: d.text, wakes: true, ...origins }
           : { type: "message", from: "person", text: d.text },
         seq,
         d.at,
@@ -165,7 +184,20 @@ export function projectCoreEvents(
     }
     if (event.kind === "input.builder:noteRecorded") {
       const d = parseModule(event, builderInputs.noteRecorded);
-      if (d && !d.wakes) {
+      if (!d) continue;
+      if (d.wakes) {
+        const origins =
+          d.origins !== undefined && d.origins.length > 0
+            ? { origins: d.origins }
+            : {};
+        push(
+          { type: "note", text: d.text, wakes: true, ...origins },
+          seq,
+          d.at,
+        );
+        activeWaking.push(seq);
+        pendingWakingNotes.push(d.text);
+      } else {
         push({ type: "note", text: d.text, wakes: false }, seq, d.at);
         pendingNotes.push(seq);
       }

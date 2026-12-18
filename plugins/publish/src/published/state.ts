@@ -2,7 +2,9 @@
 import {
   parsed,
   type ProjectRead,
+  type ReadyPlanOffer,
   type RunRead,
+  type WorkOrigin,
 } from "@corbits-builder/plugin";
 import {
   APP_KIND,
@@ -17,7 +19,13 @@ import {
   recordedFor,
   takeDownStands,
 } from "@corbits-builder/publish-contract";
-import { PUBLISH_ASKED, PUBLISH_GROUP, PublishAsked } from "../go-ahead.ts";
+import { type } from "arktype";
+import {
+  PUBLISH_ASKED,
+  PUBLISH_GROUP,
+  PUBLISH_PLAN,
+  PublishAsked,
+} from "../go-ahead.ts";
 
 // The fact Builder works out once the project has a saved app.
 const APP_FILED = "app_exists";
@@ -26,9 +34,9 @@ const APP_FILED = "app_exists";
 export type PublishState =
   | { state: "unpublished" }
   /**
-   * A publish is under way. Either a run is at work on it, or the project is busy while the publish
-   * waits, for example for a change the app needs before it can go out or for the coordinator to
-   * take up a run's report.
+   * A publish is under way. Either a run is at work on it, or active work carries a publish
+   * origin (for example pressing Publish, answering a publish screen, a mid-publish app change,
+   * or the coordinator handling a deploy report).
    */
   | { state: "publishing" }
   /** A publish was started and has work ahead, but nothing is at work and nothing is asked. */
@@ -40,7 +48,7 @@ export type PublishState =
   /** The saved app changed since the recorded release went out. */
   | { state: "changes"; url: string; at: string }
   | { state: "failed" }
-  /** A run of a publish plan's take-down action is at work, or the person asked for one not yet done. */
+  /** A run of a publish plan's take-down action is at work, or active work carries a take-down origin. */
   | { state: "takingDown" }
   /**
    * The latest take-down failed, and what it was meant to remove is still recorded. released: what
@@ -80,6 +88,10 @@ const OFFERS_TAKE_DOWN = new Set<PublishState["state"]>([
   "unpublished",
 ]);
 
+const NonEmptyString = type("string > 0");
+const PUBLISH_PLUGIN = "publish";
+const NON_PUBLISH_ACTIONS = new Set(["take-down", "kept", "gone"]);
+
 const atWork = (run: RunRead) => run.status === "running";
 
 const endOf = (run: RunRead) => Date.parse(run.endedAt ?? run.startedAt);
@@ -87,7 +99,8 @@ const endOf = (run: RunRead) => Date.parse(run.endedAt ?? run.startedAt);
 // What publishing turns on, from the project as a surface reads it.
 type Records = {
   project: ProjectRead;
-  // The handles of the offered publish plans and their take-down actions.
+  // The offered publish plans, their handles, and their take-down actions.
+  offered: readonly ReadyPlanOffer[];
   plans: readonly string[];
   takeDowns: readonly { plugin: string; action: string }[];
   // The plugins the publish plans name, which is every target, and their runs.
@@ -96,37 +109,10 @@ type Records = {
   release: PublishRelease | undefined;
   holding: PublishHolding | undefined;
   keep: PublishKeep | undefined;
+  asked: PublishAsked | undefined;
+  chosenPlan: string | undefined;
   takeDownAsked: PublishTakeDown | undefined;
-  // The person's latest press, while the coordinator has not settled since; else null.
-  pressed: PublishAsked["for"] | null;
-  // Something is at work on the project, or on its way to the coordinator.
-  busy: boolean;
 };
-
-// Whether the coordinator settled after an ISO time: absent, it never settled.
-const settledAfter = ({ coordinator }: ProjectRead, at: string) =>
-  coordinator.settledAt !== undefined &&
-  Date.parse(coordinator.settledAt) > Date.parse(at);
-
-/**
- * Whether anything is at work on the project, or on its way to the coordinator. A publish or a
- * take-down is a chain of hand-offs: a run that completes or fails reports to the coordinator, which
- * takes up the next step. Between the run ending and the coordinator taking up its report nothing is
- * at work, but the coordinator has not settled since. A cancelled run was stopped, and hands nothing
- * on.
- */
-function busyOn(project: ProjectRead) {
-  return (
-    project.coordinator.working ||
-    project.runs.some(
-      (run) =>
-        atWork(run) ||
-        (run.status !== "cancelled" &&
-          run.endedAt !== undefined &&
-          !settledAfter(project, run.endedAt)),
-    )
-  );
-}
 
 /**
  * What publishing turns on; undefined while the tab has nothing to show. The tab shows once there
@@ -153,9 +139,9 @@ function recordsOf(project: ProjectRead): Records | undefined {
     ...offered.flatMap(({ plugins }) => plugins),
     ...takeDowns.map(({ plugin }) => plugin),
   ]);
-  const asked = parsed(PublishAsked(project.value(PUBLISH_ASKED)));
   return {
     project,
+    offered,
     plans: offered.map(({ handle }) => handle),
     takeDowns,
     targets,
@@ -163,12 +149,9 @@ function recordsOf(project: ProjectRead): Records | undefined {
     release,
     holding,
     keep,
+    asked: parsed(PublishAsked(project.value(PUBLISH_ASKED))),
+    chosenPlan: parsed(NonEmptyString(project.value(PUBLISH_PLAN))),
     takeDownAsked: parsed(PublishTakeDown(project.value(PUBLISH_TAKE_DOWN))),
-    // The press wakes the coordinator, which starts the work or tells the person why not before it
-    // settles; until then nothing else records that the person asked.
-    pressed:
-      asked === undefined || settledAfter(project, asked.at) ? null : asked.for,
-    busy: busyOn(project),
   };
 }
 
@@ -199,10 +182,14 @@ export function publishState(project: ProjectRead): Publishing | undefined {
   };
 }
 
-// Whether a run is of an action a publish plan takes down with.
-const removes = (records: Records, run: RunRead) =>
+// Whether an action pair is one a publish plan takes down with.
+const removes = (
+  records: Records,
+  origin: { plugin: string; action: string },
+) =>
   records.takeDowns.some(
-    ({ plugin, action }) => plugin === run.plugin && action === run.action,
+    ({ plugin, action }) =>
+      plugin === origin.plugin && action === origin.action,
   );
 
 // Whether target still has a release or a holding recorded that a take-down of it would remove.
@@ -219,6 +206,44 @@ const latestOf = (runs: readonly RunRead[]): RunRead | undefined =>
 const askedToTakeDown = ({ takeDownAsked, release, holding }: Records) =>
   takeDownAsked !== undefined &&
   takeDownStands(takeDownAsked, takeDownAsked.target, release, holding);
+
+const isExplicitPublishOrigin = (records: Records, origin: WorkOrigin) =>
+  origin.plugin === PUBLISH_PLUGIN &&
+  (origin.action === "ask"
+    ? records.asked?.for === "publish"
+    : !NON_PUBLISH_ACTIONS.has(origin.action));
+
+const isTargetOrigin = (records: Records, origin: WorkOrigin) =>
+  origin.plugin !== PUBLISH_PLUGIN &&
+  records.targets.has(origin.plugin) &&
+  !removes(records, origin);
+
+const takingDownNow = (records: Records) =>
+  askedToTakeDown(records) ||
+  (records.asked?.for === "takeDown" &&
+    (records.release !== undefined || records.holding !== undefined));
+
+// Whether an active work origin belongs to an in-progress take-down.
+const isTakeDownOrigin = (
+  records: Records,
+  origin: WorkOrigin,
+  explicitPublish: boolean,
+) => {
+  if (origin.plugin === PUBLISH_PLUGIN && origin.action === "ask") {
+    return (
+      records.asked?.for === "takeDown" &&
+      (records.release !== undefined || records.holding !== undefined)
+    );
+  }
+  if (origin.plugin === PUBLISH_PLUGIN && origin.action === "take-down")
+    return askedToTakeDown(records);
+  if (removes(records, origin)) return stillRecorded(records, origin.plugin);
+  return (
+    !explicitPublish &&
+    isTargetOrigin(records, origin) &&
+    takingDownNow(records)
+  );
+};
 
 // A completed take-down leaves the publish plan unfinished while the coordinator is still telling
 // the person. None of that is a publish.
@@ -244,18 +269,89 @@ const released = (records: Records, release: PublishRelease): PublishState => ({
   at: release.at,
 });
 
+const wrappingUpDeploy = (
+  records: Records,
+  latest: RunRead | undefined,
+  active: readonly WorkOrigin[],
+  wentOut: boolean,
+) => {
+  const { release } = records;
+  if (!wentOut || release === undefined || latest === undefined) return false;
+  const sameTarget =
+    records.chosenPlan === undefined ||
+    records.offered.some(
+      (offer) =>
+        offer.handle === records.chosenPlan &&
+        offer.plugins.includes(release.target),
+    );
+  const freshPublishAsk =
+    records.asked?.for === "publish" &&
+    Date.parse(records.asked.at) > Date.parse(release.at);
+  return (
+    sameTarget &&
+    !freshPublishAsk &&
+    active.some(
+      (origin) =>
+        origin.plugin === latest.plugin && origin.action === latest.action,
+    )
+  );
+};
+
+const wrappingUpTakeDown = (
+  records: Records,
+  latest: RunRead | undefined,
+  latestRemoves: boolean,
+  active: readonly WorkOrigin[],
+) => {
+  if (
+    records.asked?.for === "takeDown" ||
+    askedToTakeDown(records) ||
+    active.some((origin) => removes(records, origin))
+  )
+    return true;
+  if (latest === undefined || !latestRemoves) return false;
+  const freshPublishAsk =
+    records.asked?.for === "publish" &&
+    Date.parse(records.asked.at) > endOf(latest);
+  return !freshPublishAsk && !stillRecorded(records, latest.plugin);
+};
+
 function standing(records: Records): PublishState {
   const { project, release } = records;
+  const active = project.coordinator.on;
   if (project.asking.some(({ plugin }) => records.targets.has(plugin)))
     return { state: "needsYou" };
+  const explicitPublish = active.some((origin) =>
+    isExplicitPublishOrigin(records, origin),
+  );
   const running = records.runs.filter(atWork);
-  if (running.some((run) => removes(records, run)))
+  if (
+    running.some((run) => removes(records, run)) ||
+    active.some((origin) => isTakeDownOrigin(records, origin, explicitPublish))
+  )
     return { state: "takingDown" };
   if (running.length > 0) return { state: "publishing" };
-  if (records.pressed === "takeDown") return { state: "takingDown" };
-  if (records.pressed === "publish") return { state: "publishing" };
   const latest = latestOf(records.runs);
   const latestRemoves = latest !== undefined && removes(records, latest);
+  const done = latest !== undefined && tookDown(records, latest);
+  // The latest publish recorded the release, even if it stopped after: it may have stopped at an
+  // address slow to start answering, before its check ran.
+  const wentOut =
+    release !== undefined &&
+    latest !== undefined &&
+    !latestRemoves &&
+    Date.parse(release.at) >= Date.parse(latest.startedAt);
+  if (
+    release !== undefined &&
+    wrappingUpDeploy(records, latest, active, wentOut)
+  )
+    return released(records, release);
+  if (
+    explicitPublish ||
+    (!wrappingUpTakeDown(records, latest, latestRemoves, active) &&
+      active.some((origin) => isTargetOrigin(records, origin)))
+  )
+    return { state: "publishing" };
   if (
     latest !== undefined &&
     latestRemoves &&
@@ -266,25 +362,14 @@ function standing(records: Records): PublishState {
       state: "takeDownFailed",
       released: release?.target === latest.plugin,
     };
-  if (records.busy && askedToTakeDown(records)) return { state: "takingDown" };
-  const done = latest !== undefined && tookDown(records, latest);
-  // The latest publish recorded the release, even if it stopped after: it may have stopped at an
-  // address slow to start answering, before its check ran.
-  const wentOut =
-    release !== undefined &&
-    latest !== undefined &&
-    !latestRemoves &&
-    Date.parse(release.at) >= Date.parse(latest.startedAt);
-  const open = project.planned.filter(
-    ({ plan, finished }) => records.plans.includes(plan) && !finished,
-  );
-  if (records.busy && !done && !wentOut && open.length > 0)
-    return { state: "publishing" };
   if (wentOut) return released(records, release);
   if (latest !== undefined && !latestRemoves && latest.status === "failed")
     return { state: "failed" };
   // A failed step keeps its plan open with nothing ahead: what it needs, such as a change to the
   // app, is often worked on next.
+  const open = project.planned.filter(
+    ({ plan, finished }) => records.plans.includes(plan) && !finished,
+  );
   const planAhead = !done && open.some(({ state }) => state !== "failed");
   if (release !== undefined && (!planAhead || isBehind(records, release)))
     return released(records, release);

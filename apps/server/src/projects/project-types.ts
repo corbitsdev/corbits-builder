@@ -1,3 +1,4 @@
+import type { WorkOrigin } from "@corbits-builder/plugin";
 import type {
   AskedQuestion,
   QuestionAnswer,
@@ -12,6 +13,8 @@ export type Question = {
   asked: AskedQuestion;
   /** result: the answer is the call's result; rerun: the call runs again once answered. */
   resume?: { mode: "result" | "rerun"; call: Record<string, unknown> };
+  /** Work origins inherited when the question was opened (kept distinct from active work). */
+  origins?: readonly WorkOrigin[];
 };
 
 /**
@@ -19,7 +22,12 @@ export type Question = {
  */
 export type ProjectEvent =
   | { type: "message"; from: "person" | "builder"; text: string }
-  | { type: "note"; text: string; wakes?: boolean }
+  | {
+      type: "note";
+      text: string;
+      wakes?: boolean;
+      origins?: readonly WorkOrigin[];
+    }
   // `of` is the input's seq; every stored event carries its own seq.
   | { type: "handled"; of: number }
   | { type: "shell"; id: string; command: string }
@@ -32,11 +40,17 @@ export type ProjectEvent =
 export type Stamped<E> = E & { seq: number; at: string };
 export type Input = Stamped<
   | { type: "message"; from: "person"; text: string }
-  | { type: "note"; text: string; wakes?: boolean }
+  | {
+      type: "note";
+      text: string;
+      wakes?: boolean;
+      origins?: readonly WorkOrigin[];
+    }
 >;
 /** What watchers hear as it happens and the log never keeps. */
 export type LiveEvent =
   | { type: "records.changed" }
+  | { type: "plan.changed" }
   | { type: "message.run.started" }
   | { type: "message.run.ended" }
   // Everything the current inference has streamed so far, not just the latest chunk.
@@ -126,6 +140,8 @@ export const Rule = type({ id: "string", rule: "string", why: "string" });
 export type Rule = typeof Rule.infer;
 
 export type RunRecord = RunStart & {
+  // Work origins inherited from the coordinator turn that started this agent, plus its own action.
+  origins?: readonly WorkOrigin[];
   // A paused run stopped when its time was up, or when the server restarted, and goes on only when the
   // coordinator continues it.
   status: "running" | "paused" | RunEnd;

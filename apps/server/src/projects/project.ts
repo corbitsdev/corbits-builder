@@ -1,5 +1,6 @@
 import { join, parse } from "node:path";
 import { MIMEType } from "node:util";
+import type { WorkOrigin } from "@corbits-builder/plugin";
 import { APP_KIND, MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
 import {
   AskedQuestion,
@@ -9,7 +10,6 @@ import { type } from "arktype";
 import {
   builderModule,
   emptyBuilderModuleState,
-  type BuilderModuleState,
   type Core,
   type EnsureProjectRunOptions,
   type ProjectCoreWatchEvent,
@@ -21,7 +21,11 @@ import {
   type Attachment,
   type BlobDescriptor,
 } from "../core/attachment.ts";
-import type { ChildMeta } from "../core/project-module.ts";
+import {
+  mergeOrigins,
+  type BuilderModuleState,
+  type ChildMeta,
+} from "../core/project-module.ts";
 import { createSerialQueue } from "../db/serial-queue.ts";
 import {
   ArtifactVersion,
@@ -245,19 +249,25 @@ function addWorkedStretch(entry: RunRecord, at: string): number {
 }
 
 function persistedChild(entry: RunRecord): ChildMeta {
-  const { lastActivity: _a, lastActivityAt: _b, ...persisted } = entry;
-  return persisted;
+  const { lastActivity: _a, lastActivityAt: _b, origins, ...rest } = entry;
+  const merged = mergeOrigins(origins);
+  return merged.length > 0 ? { ...rest, origins: merged } : rest;
 }
 
 function nextChildForChange(
   runs: readonly RunRecord[],
   change: RunLifecycleChange,
   at: string,
+  activeTurnOrigins: readonly WorkOrigin[],
 ): ChildMeta | undefined {
   if (change.type === "run.started") {
     if (runs.some((r) => r.runId === change.run.runId)) return undefined;
+    const origins = mergeOrigins(activeTurnOrigins, [
+      { plugin: change.run.plugin, action: change.run.action },
+    ]);
     return {
       ...change.run,
+      origins,
       status: "running",
       state: "working",
       startedAt: at,
@@ -363,10 +373,13 @@ export class Project {
     emptyBuilderModuleState(),
   );
   private currentOpenQuestions: readonly Question[] = [];
+  private turnOrigins: readonly WorkOrigin[] = [];
   private events: Stamped<ProjectEvent>[] = [];
   private coreHead = 0;
   private notifiedCount = 0;
   private turnActive = false;
+  private lastPlanSignal = "";
+  private readonly handoffs = new Map<symbol, readonly WorkOrigin[]>();
   private listeners = new Set<(heard: Heard) => void>();
   private readonly childActivity = new Map<
     string,
@@ -392,8 +405,23 @@ export class Project {
     const project = new Project(id, root, coreRunId, core);
     await project.sync(false);
     project.notifiedCount = project.events.length;
-    project.turnActive = wakingUnhandled(project.events).length > 0;
+    project.turnActive = project.busy();
+    project.lastPlanSignal = project.planSignal();
     return project;
+  }
+
+  private planSignal(): string {
+    const origins = this.activeWorkOrigins()
+      .map((origin) => `${origin.plugin}/${origin.action}`)
+      .join(",");
+    return `${this.working() ? "1" : "0"}|${origins}`;
+  }
+
+  private emitPlanIfChanged(): void {
+    const next = this.planSignal();
+    if (next === this.lastPlanSignal) return;
+    this.lastPlanSignal = next;
+    this.live({ type: "plan.changed" });
   }
 
   private applyChildActivity(): void {
@@ -410,15 +438,20 @@ export class Project {
   /** Refreshes cached module state and projected conversation log from one hydrated Core snapshot. */
   sync(notify = true): Promise<void> {
     return this.enqueueSync(async () => {
-      const { state, log, openQuestions, head } = await this.core.readSnapshot(
-        this.coreRunId,
-      );
+      const { state, turnOrigins, log, openQuestions, head } =
+        await this.core.readSnapshot(this.coreRunId);
       this.folded = projectDataFromModuleState(state);
       this.applyChildActivity();
+      this.turnOrigins = turnOrigins;
       this.currentOpenQuestions = openQuestions;
       this.events = log;
       this.coreHead = head;
-      if (notify) this.notifyNewEvents();
+      if (notify) {
+        this.notifyNewEvents();
+        this.emitPlanIfChanged();
+      } else {
+        this.lastPlanSignal = this.planSignal();
+      }
     });
   }
 
@@ -493,7 +526,12 @@ export class Project {
       change.type === "run.continued" ||
       change.type === "run.ended"
     ) {
-      const child = nextChildForChange(this.folded.runs, change, at);
+      const child = nextChildForChange(
+        this.folded.runs,
+        change,
+        at,
+        mergeOrigins(this.turnOrigins, this.handoffOrigins()),
+      );
       if (!child) return;
       await this.commitAndSync(
         builderModule.inputs.childSaved(
@@ -522,17 +560,56 @@ export class Project {
     return () => this.listeners.delete(listener);
   }
 
-  /** Whether the coordinator has a waking message it has not finished with. */
+  /** Whether the coordinator has a waking message it has not finished with in Core. */
   busy(): boolean {
     return wakingUnhandled(this.events).length > 0;
   }
 
-  /**
-   * When the coordinator last finished with all its waking messages; undefined before it ever did.
-   * Each settling turn marks every message it took up handled at once, so the latest mark is it.
-   */
-  settledAt(): string | undefined {
-    return this.events.findLast((event) => event.type === "handled")?.at;
+  /** Whether the coordinator is actively working in Core or inside a live handoff. */
+  working(): boolean {
+    return this.busy() || this.hasActiveHandoff();
+  }
+
+  /** Registers an in-memory handoff origin until the waking note commits, errors, or stops. */
+  beginHandoff(origins: readonly WorkOrigin[]): symbol {
+    const token = Symbol("handoff");
+    this.handoffs.set(token, mergeOrigins(origins));
+    this.emitPlanIfChanged();
+    return token;
+  }
+
+  /** Clears one in-memory handoff registered by `beginHandoff`. */
+  endHandoff(token: symbol): void {
+    if (!this.handoffs.delete(token)) return;
+    this.emitPlanIfChanged();
+  }
+
+  /** Drops every in-memory handoff immediately (used on user Stop). */
+  clearHandoffs(): void {
+    if (this.handoffs.size === 0) return;
+    this.handoffs.clear();
+    this.emitPlanIfChanged();
+  }
+
+  hasActiveHandoff(): boolean {
+    return this.handoffs.size > 0;
+  }
+
+  handoffOrigins(): WorkOrigin[] {
+    return mergeOrigins(...this.handoffs.values());
+  }
+
+  /** Active work origins across Core turn origins, handoffs, and running specialists (excludes open questions). */
+  activeWorkOrigins(): WorkOrigin[] {
+    const running = this.folded.runs.filter((run) => run.status === "running");
+    return mergeOrigins(
+      this.turnOrigins,
+      this.handoffOrigins(),
+      ...running.flatMap((run) => [
+        run.origins,
+        [{ plugin: run.plugin, action: run.action }],
+      ]),
+    );
   }
 
   /** Passes a live event to whoever watches, without keeping it. */
@@ -540,28 +617,32 @@ export class Project {
     for (const listener of this.listeners) listener({ run: event });
   }
 
-  async ask(question: Omit<Question, "id">): Promise<Question> {
+  async ask(question: Omit<Question, "id" | "origins">): Promise<Question> {
     const parsed = AskedQuestion(question.asked);
     if (parsed instanceof type.errors)
       throw new Error(`Invalid question: ${parsed.summary}`);
     const id = `q-${crypto.randomUUID().slice(0, 8)}`;
-    const asked: Question = {
-      ...question,
-      asked: parsed,
-      id,
-    };
+    const origins = this.handoffOrigins();
     await this.commitAndSync(
       builderModule.inputs.openQuestion(
         {
           questionId: id,
           asked: parsed,
           ...(question.resume ? { resume: question.resume } : {}),
+          ...(origins.length > 0 ? { origins } : {}),
           at: new Date().toISOString(),
         },
         { id: inputId(`open-question-${id}`) },
       ),
     );
-    return asked;
+    return (
+      this.currentOpenQuestions.find((open) => open.id === id) ?? {
+        ...question,
+        asked: parsed,
+        ...(origins.length > 0 ? { origins } : {}),
+        id,
+      }
+    );
   }
 
   async answer(id: string, given: QuestionAnswer): Promise<void> {
@@ -578,7 +659,12 @@ export class Project {
     wakes = true,
     contextPrefix?: string,
     attachments: readonly Attachment[] = [],
+    origins?: readonly WorkOrigin[],
   ): Promise<Stamped<ProjectEvent> | undefined> {
+    const tagged =
+      wakes && origins !== undefined && origins.length > 0
+        ? mergeOrigins(origins)
+        : undefined;
     await this.commitAndSync(
       builderModule.inputs.noteRecorded(
         {
@@ -589,6 +675,7 @@ export class Project {
             ? { contextPrefix }
             : {}),
           ...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
+          ...(tagged !== undefined ? { origins: tagged } : {}),
         },
         { id: inputId("note") },
       ),

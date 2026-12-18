@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { ProjectRead, RunRead } from "@corbits-builder/plugin";
+import type { ProjectRead, RunRead, WorkOrigin } from "@corbits-builder/plugin";
 import { fakeProjectRead } from "@corbits-builder/plugin/testing";
 import {
   APP_KIND,
@@ -8,7 +8,7 @@ import {
   PUBLISH_RELEASE,
   PUBLISH_TAKE_DOWN,
 } from "@corbits-builder/publish-contract";
-import { PUBLISH_ASKED, PUBLISH_GROUP } from "../go-ahead.ts";
+import { PUBLISH_ASKED, PUBLISH_GROUP, PUBLISH_PLAN } from "../go-ahead.ts";
 import { changesAt, publishState } from "./state.ts";
 
 const NOW = Date.parse("2026-11-26T12:00:00.000Z");
@@ -30,12 +30,6 @@ const run = (
   endedAt?: string,
 ): RunRead => ({ plugin: "host", action, status, startedAt, endedAt });
 
-const settled = (
-  working: boolean,
-  settledAt: string | null,
-): ProjectRead["coordinator"] =>
-  settledAt === null ? { working } : { working, settledAt };
-
 function project(
   input: {
     facts?: readonly string[];
@@ -44,10 +38,9 @@ function project(
     asking?: ProjectRead["asking"];
     planned?: ProjectRead["planned"];
     working?: boolean;
-    // When the coordinator last settled, null if never; by default after the runs here ended and
-    // before the presses.
-    settledAt?: string | null;
+    on?: readonly WorkOrigin[];
     offered?: boolean;
+    target?: string;
     now?: number;
     // The saved app's version; by default the one the release records.
     app?: number;
@@ -58,10 +51,10 @@ function project(
     facts: new Set(input.facts ?? ["app_exists"]),
     planned: input.planned ?? [],
     now: input.now ?? NOW,
-    coordinator: settled(
-      input.working ?? false,
-      input.settledAt === undefined ? ago(30_000) : input.settledAt,
-    ),
+    coordinator: {
+      working: input.working ?? false,
+      on: input.on ?? [],
+    },
     runs: input.runs ?? [],
     artifacts: [
       {
@@ -78,18 +71,20 @@ function project(
       },
     ],
     asking: input.asking ?? [],
-    plans: (group) =>
-      group === PUBLISH_GROUP && input.offered !== false
+    plans: (group) => {
+      const target = input.target ?? "host";
+      return group === PUBLISH_GROUP && input.offered !== false
         ? [
             {
               handle: PLAN,
               about: "Publishes the app.",
               groups: [PUBLISH_GROUP],
-              plugins: ["host", "publish"],
-              takeDown: { plugin: "host", action: "remove" },
+              plugins: [target, "publish"],
+              takeDown: { plugin: target, action: "remove" },
             },
           ]
-        : [],
+        : [];
+    },
   });
 }
 
@@ -128,47 +123,117 @@ describe("when the Publish tab shows", () => {
 });
 
 describe("publishing", () => {
-  test("a press shows the publish under way until the coordinator settles after it", () => {
-    const asked = (settledAt: string | null) =>
-      project({
-        values: { [PUBLISH_ASKED]: { for: "publish", at: ago(10_000) } },
-        settledAt,
-      });
-    expect(stateOf(asked(null))).toBe("publishing");
-    expect(stateOf(asked(ago(20_000)))).toBe("publishing");
-    expect(stateOf(asked(ago(5_000)))).toBe("unpublished");
-    expect(changesAt(asked(null))).toBeUndefined();
+  test("an active publish ask origin shows publishing until cleared", () => {
+    const active = project({
+      working: true,
+      on: [{ plugin: "publish", action: "ask" }],
+      values: { [PUBLISH_ASKED]: { for: "publish", at: ago(5_000) } },
+    });
+    expect(stateOf(active)).toBe("publishing");
+    expect(changesAt(active)).toBeUndefined();
+
+    const idle = project({
+      working: false,
+      on: [],
+      values: { [PUBLISH_ASKED]: { for: "publish", at: ago(5_000) } },
+    });
+    expect(stateOf(idle)).toBe("unpublished");
   });
 
-  test("a run's end hands off to the coordinator: busy until it settles after the end", () => {
-    const open = [{ plan: PLAN, state: "waiting" as const, finished: false }];
-    const ended = (
-      settledAt: string,
-      status: RunRead["status"] = "completed",
-    ) =>
-      project({
-        planned: open,
-        settledAt,
-        runs: [run("build", status, ago(60_000), ago(10_000))],
-      });
-    expect(stateOf(ended(ago(30_000)))).toBe("publishing");
-    expect(stateOf(ended(ago(30_000), "failed"))).toBe("publishing");
-    expect(stateOf(ended(ago(5_000)))).toBe("stalled");
-    // A stopped run hands nothing on.
-    expect(stateOf(ended(ago(30_000), "cancelled"))).toBe("stalled");
-  });
+  test("pressing publish again or re-confirming v1 shows publishing while a prior release exists", () => {
+    const completedRun = run("publish", "completed", ago(120_000), ago(60_000));
+    const priorRelease = { ...RELEASE, at: ago(90_000) };
 
-  test("a publishing run at work, or busy with its plan open, is publishing", () => {
     expect(
-      stateOf(project({ runs: [run("publish", "running", ago(5_000))] })),
+      stateOf(
+        project({
+          working: true,
+          on: [{ plugin: "publish", action: "ask" }],
+          values: {
+            [PUBLISH_PLAN]: PLAN,
+            [PUBLISH_RELEASE]: priorRelease,
+            [PUBLISH_ASKED]: { for: "publish", at: ago(5_000) },
+          },
+          runs: [completedRun],
+        }),
+      ),
+    ).toBe("publishing");
+
+    expect(
+      stateOf(
+        project({
+          working: true,
+          on: [{ plugin: "publish", action: "confirm" }],
+          values: {
+            [PUBLISH_PLAN]: PLAN,
+            [PUBLISH_RELEASE]: priorRelease,
+          },
+          runs: [completedRun],
+        }),
+      ),
+    ).toBe("publishing");
+  });
+
+  test("an active publish screen or deploy report origin holds publishing without an open plan", () => {
+    expect(
+      stateOf(
+        project({
+          working: true,
+          on: [{ plugin: "publish", action: "choose" }],
+        }),
+      ),
     ).toBe("publishing");
     expect(
       stateOf(
         project({
           working: true,
+          on: [{ plugin: "host", action: "publish" }],
+          runs: [run("publish", "completed", ago(60_000), ago(10_000))],
+        }),
+      ),
+    ).toBe("publishing");
+  });
+
+  test("an unrelated working turn does not claim publishing even when a publish plan is open", () => {
+    expect(
+      stateOf(
+        project({
+          working: true,
+          on: [{ plugin: "coder", action: "change" }],
           planned: [{ plan: PLAN, state: "waiting", finished: false }],
         }),
       ),
+    ).toBe("stalled");
+    expect(
+      stateOf(
+        project({
+          working: true,
+          on: [],
+          runs: [run("publish", "failed", ago(120_000), ago(60_000))],
+          planned: [{ plan: PLAN, state: "failed", finished: false }],
+        }),
+      ),
+    ).toBe("failed");
+  });
+
+  test("a mid-publish cross-plugin step carrying an inherited publish origin stays publishing", () => {
+    expect(
+      stateOf(
+        project({
+          working: false,
+          on: [
+            { plugin: "publish", action: "ask" },
+            { plugin: "coder", action: "change" },
+          ],
+          values: { [PUBLISH_ASKED]: { for: "publish", at: ago(5_000) } },
+        }),
+      ),
+    ).toBe("publishing");
+  });
+
+  test("a publishing run at work is publishing", () => {
+    expect(
+      stateOf(project({ runs: [run("publish", "running", ago(5_000))] })),
     ).toBe("publishing");
   });
 
@@ -185,7 +250,7 @@ describe("publishing", () => {
     expect(shown?.state.state).toBe("stalled");
   });
 
-  test("a publish run that failed before recording a release failed", () => {
+  test("a publish run that failed before recording a release failed once idle", () => {
     expect(
       stateOf(
         project({
@@ -196,15 +261,89 @@ describe("publishing", () => {
     ).toBe("failed");
   });
 
-  test("a release the latest publish recorded is published, with a take-down offered", () => {
+  test("a release the latest publish recorded is published even while the report turn wraps up", () => {
     const shown = publishState(
       project({
-        values: { [PUBLISH_RELEASE]: { ...RELEASE, at: ago(90_000) } },
-        runs: [run("publish", "failed", ago(120_000), ago(60_000))],
+        working: true,
+        on: [
+          { plugin: "publish", action: "ask" },
+          { plugin: "publish", action: "confirm" },
+          { plugin: "host", action: "publish" },
+        ],
+        values: {
+          [PUBLISH_PLAN]: PLAN,
+          [PUBLISH_RELEASE]: { ...RELEASE, at: ago(90_000) },
+          [PUBLISH_ASKED]: { for: "publish", at: ago(120_000) },
+        },
+        runs: [run("publish", "completed", ago(120_000), ago(60_000))],
       }),
     );
     expect(shown?.state.state).toBe("published");
     expect(shown?.takeDown).toBe(true);
+  });
+
+  test("stale deploy-report origin does not hide take-down or force publishing after a newer app version is saved", () => {
+    const completedRun = run("publish", "completed", ago(120_000), ago(60_000));
+    const release = { ...RELEASE, at: ago(90_000) };
+    const staleReport = publishState(
+      project({
+        app: RELEASE.version + 1,
+        working: true,
+        on: [
+          { plugin: "publish", action: "ask" },
+          { plugin: "publish", action: "confirm" },
+          { plugin: "host", action: "publish" },
+        ],
+        values: {
+          [PUBLISH_PLAN]: PLAN,
+          [PUBLISH_RELEASE]: release,
+          [PUBLISH_ASKED]: { for: "publish", at: ago(120_000) },
+        },
+        runs: [completedRun],
+      }),
+    );
+    expect(staleReport?.state).toEqual({
+      state: "changes",
+      url: release.url,
+      at: release.at,
+    });
+    expect(staleReport?.takeDown).toBe(true);
+
+    const freshPressDuringStaleReport = publishState(
+      project({
+        app: RELEASE.version + 1,
+        working: true,
+        on: [
+          { plugin: "publish", action: "ask" },
+          { plugin: "publish", action: "confirm" },
+          { plugin: "host", action: "publish" },
+        ],
+        values: {
+          [PUBLISH_PLAN]: PLAN,
+          [PUBLISH_RELEASE]: release,
+          [PUBLISH_ASKED]: { for: "publish", at: ago(5_000) },
+        },
+        runs: [completedRun],
+      }),
+    );
+    expect(freshPressDuringStaleReport?.state.state).toBe("publishing");
+    expect(freshPressDuringStaleReport?.takeDown).toBe(false);
+
+    const freshPublish = publishState(
+      project({
+        app: RELEASE.version + 1,
+        working: true,
+        on: [{ plugin: "publish", action: "ask" }],
+        values: {
+          [PUBLISH_PLAN]: PLAN,
+          [PUBLISH_RELEASE]: release,
+          [PUBLISH_ASKED]: { for: "publish", at: ago(5_000) },
+        },
+        runs: [completedRun],
+      }),
+    );
+    expect(freshPublish?.state.state).toBe("publishing");
+    expect(freshPublish?.takeDown).toBe(false);
   });
 
   test("a saved app newer than the release has changes to publish, with a take-down offered", () => {
@@ -223,7 +362,7 @@ describe("publishing", () => {
     expect(shown?.takeDown).toBe(true);
   });
 
-  test("an update attempt that recorded no new release still has changes to publish", () => {
+  test("an update attempt that recorded no new release still has changes to publish once idle", () => {
     expect(
       stateOf(
         project({
@@ -239,13 +378,15 @@ describe("publishing", () => {
 });
 
 describe("taking down", () => {
-  test("a press or a take-down run at work is taking it down", () => {
+  test("a take-down ask origin or running take-down run is taking it down", () => {
     expect(
       stateOf(
         project({
+          working: true,
+          on: [{ plugin: "publish", action: "ask" }],
           values: {
             [PUBLISH_RELEASE]: RELEASE,
-            [PUBLISH_ASKED]: { for: "takeDown", at: ago(1_000) },
+            [PUBLISH_ASKED]: { for: "takeDown", at: ago(5_000) },
           },
         }),
       ),
@@ -260,11 +401,12 @@ describe("taking down", () => {
     ).toBe("takingDown");
   });
 
-  test("the person's go-ahead holds the take-down while the project is busy", () => {
+  test("a take-down screen origin holds takingDown only while the go-ahead stands", () => {
     expect(
       stateOf(
         project({
           working: true,
+          on: [{ plugin: "publish", action: "take-down" }],
           values: {
             [PUBLISH_RELEASE]: RELEASE,
             [PUBLISH_TAKE_DOWN]: { target: "host", release: RELEASE.at },
@@ -272,9 +414,24 @@ describe("taking down", () => {
         }),
       ),
     ).toBe("takingDown");
+
+    // Choosing "Keep it" clears publish.take-down and publish.asked -> back to published immediately.
+    expect(
+      stateOf(
+        project({
+          working: true,
+          on: [{ plugin: "publish", action: "take-down" }],
+          values: {
+            [PUBLISH_RELEASE]: RELEASE,
+            [PUBLISH_TAKE_DOWN]: null,
+            [PUBLISH_ASKED]: null,
+          },
+        }),
+      ),
+    ).toBe("published");
   });
 
-  test("a failed take-down that left the release says so", () => {
+  test("a failed take-down that left the release says so once idle", () => {
     const shown = publishState(
       project({
         values: { [PUBLISH_RELEASE]: RELEASE },
@@ -285,15 +442,149 @@ describe("taking down", () => {
     expect(shown?.takeDown).toBe(false);
   });
 
-  test("a completed take-down leaves the app unpublished", () => {
+  test("starting a new publish after a failed take-down shows publishing instead of takeDownFailed", () => {
+    const failedRemove = run("remove", "failed", ago(120_000), ago(60_000));
     expect(
       stateOf(
         project({
+          working: true,
+          on: [{ plugin: "publish", action: "ask" }],
+          values: {
+            [PUBLISH_RELEASE]: RELEASE,
+            [PUBLISH_ASKED]: { for: "publish", at: ago(5_000) },
+          },
+          runs: [failedRemove],
+        }),
+      ),
+    ).toBe("publishing");
+    expect(
+      stateOf(
+        project({
+          working: true,
+          on: [{ plugin: "publish", action: "confirm" }],
+          values: {
+            [PUBLISH_RELEASE]: RELEASE,
+          },
+          runs: [failedRemove],
+        }),
+      ),
+    ).toBe("publishing");
+    expect(
+      stateOf(
+        project({
+          working: true,
+          on: [{ plugin: "publish", action: "ask" }],
+          values: {
+            [PUBLISH_RELEASE]: RELEASE,
+            [PUBLISH_ASKED]: { for: "takeDown", at: ago(5_000) },
+          },
+          runs: [failedRemove],
+        }),
+      ),
+    ).toBe("takingDown");
+  });
+
+  test("a completed take-down that cleared the release leaves the app unpublished even mid-turn", () => {
+    expect(
+      stateOf(
+        project({
+          working: true,
+          on: [
+            { plugin: "publish", action: "ask" },
+            { plugin: "host", action: "remove" },
+          ],
+          values: {
+            [PUBLISH_ASKED]: { for: "takeDown", at: ago(120_000) },
+          },
           runs: [run("remove", "completed", ago(120_000), ago(60_000))],
           planned: [{ plan: PLAN, state: "waiting", finished: false }],
         }),
       ),
     ).toBe("unpublished");
+  });
+
+  test("target credential origins stay takingDown mid-take-down and unpublished during post-removal report", () => {
+    const cfRelease = { ...RELEASE, target: "cloudflare" };
+    const cfRemove: RunRead = {
+      plugin: "cloudflare",
+      action: "remove",
+      status: "completed",
+      startedAt: ago(120_000),
+      endedAt: ago(60_000),
+    };
+
+    // Mid-take-down credential screen answer with standing go-ahead or takeDown ask stays takingDown.
+    expect(
+      stateOf(
+        project({
+          target: "cloudflare",
+          working: true,
+          on: [{ plugin: "cloudflare", action: "account" }],
+          values: {
+            [PUBLISH_RELEASE]: cfRelease,
+            [PUBLISH_TAKE_DOWN]: {
+              target: "cloudflare",
+              release: cfRelease.at,
+            },
+          },
+        }),
+      ),
+    ).toBe("takingDown");
+    expect(
+      stateOf(
+        project({
+          target: "cloudflare",
+          working: true,
+          on: [{ plugin: "cloudflare", action: "account" }],
+          values: {
+            [PUBLISH_RELEASE]: cfRelease,
+            [PUBLISH_ASKED]: { for: "takeDown", at: ago(5_000) },
+          },
+        }),
+      ),
+    ).toBe("takingDown");
+
+    // Post-removal report turn carrying inherited cloudflare/account never flashes publishing.
+    expect(
+      stateOf(
+        project({
+          target: "cloudflare",
+          working: true,
+          on: [
+            { plugin: "publish", action: "take-down" },
+            { plugin: "cloudflare", action: "account" },
+            { plugin: "cloudflare", action: "remove" },
+          ],
+          runs: [cfRemove],
+          planned: [{ plan: PLAN, state: "waiting", finished: false }],
+        }),
+      ),
+    ).toBe("unpublished");
+    expect(
+      stateOf(
+        project({
+          target: "cloudflare",
+          working: true,
+          on: [{ plugin: "cloudflare", action: "account" }],
+          runs: [cfRemove],
+        }),
+      ),
+    ).toBe("unpublished");
+
+    // A fresh publish ask after removal still transitions to publishing.
+    expect(
+      stateOf(
+        project({
+          target: "cloudflare",
+          working: true,
+          on: [{ plugin: "publish", action: "ask" }],
+          values: {
+            [PUBLISH_ASKED]: { for: "publish", at: ago(5_000) },
+          },
+          runs: [cfRemove],
+        }),
+      ),
+    ).toBe("publishing");
   });
 });
 

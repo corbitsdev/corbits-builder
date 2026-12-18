@@ -13,7 +13,7 @@ import {
 import type { BuilderAgent, Model, TokenUsage } from "@corbits-builder/ai";
 import { type } from "arktype";
 import type { Access, Core } from "../core/runtime.ts";
-import type { Working } from "@corbits-builder/plugin";
+import type { WorkOrigin, Working } from "@corbits-builder/plugin";
 import type { PlanViewStep } from "@corbits-builder/schemas/plan";
 import type { Forwarder } from "../credentials/forward.ts";
 import type { Catalog } from "../plugins/catalog.ts";
@@ -63,6 +63,7 @@ export type SessionContext = {
   readonly isClosed: boolean;
   readonly isStopping: boolean;
   readonly stopEpoch: number;
+  waitStopped(): Promise<void>;
   linkAgent(runId: string, workspace: string): Promise<void>;
   sandbox(
     root: string,
@@ -70,7 +71,16 @@ export type SessionContext = {
     workspace?: string,
     reach?: Pick<TargetOptions, "writable" | "readable" | "allowLocalPorts">,
   ): Promise<{ target: Target; close: () => Promise<void> }>;
-  note(text: string, wakes?: boolean): Promise<void>;
+  note(
+    text: string,
+    wakes?: boolean,
+    origins?: readonly WorkOrigin[],
+    expectedEpoch?: number,
+  ): Promise<void>;
+  withHandoff<T>(
+    origins: readonly WorkOrigin[] | undefined,
+    fn: () => Promise<T>,
+  ): Promise<T>;
   listed(): ReturnType<typeof listedArtifacts>;
   facts(): ReturnType<typeof factsOf>;
   planSteps(cards?: Cards): PlanViewStep[];

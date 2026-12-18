@@ -1,3 +1,4 @@
+import type { WorkOrigin } from "@corbits-builder/plugin";
 import { QuestionAnswer } from "@corbits-builder/schemas/conversation";
 import {
   defineModule,
@@ -19,6 +20,11 @@ export type PendingNote = {
   readonly at: string;
 };
 
+type TurnOriginEntry = {
+  readonly seq: number;
+  readonly origins: readonly WorkOrigin[];
+};
+
 export type ChildMeta = Readonly<typeof ChildMetaShape.infer>;
 export type ChildStatus = ChildMeta["status"];
 
@@ -29,6 +35,7 @@ export type BuilderModuleState = {
   readonly values: Readonly<Record<string, unknown>>;
   readonly rules: readonly Rule[];
   readonly pendingNotes: readonly PendingNote[];
+  readonly turnOrigins: readonly TurnOriginEntry[];
   readonly children: readonly ChildMeta[];
   readonly stoppedAtSeq: number;
 };
@@ -43,6 +50,12 @@ export type BuilderModuleEvent = ModuleEventOf<
 const NonEmpty = type(/^.+$/su);
 const QuestionIdShape = type(/^[A-Za-z0-9_-]{1,119}$/u);
 const ChildRunIdShape = type(/^[A-Za-z0-9_-]{1,128}$/u);
+
+export const WorkOriginShape = type({
+  "+": "reject",
+  plugin: NonEmpty,
+  action: NonEmpty,
+});
 
 const AskedQuestionShape = type({
   "+": "reject",
@@ -89,6 +102,7 @@ const ChildMetaShape = type({
   "pausedReason?": "string",
   "endedAt?": "string",
   "error?": "string",
+  "origins?": WorkOriginShape.array(),
 });
 
 export const QuestionResumeShape = type({
@@ -121,11 +135,13 @@ export const builderInputs = {
     at: "string",
     "contextPrefix?": "string",
     "attachments?": Attachment.array(),
+    "origins?": WorkOriginShape.array(),
   }),
   openQuestion: type({
     questionId: QuestionIdShape,
     asked: AskedQuestionShape,
     "resume?": QuestionResumeShape,
+    "origins?": WorkOriginShape.array(),
     at: "string",
   }),
   shellRecorded: type({
@@ -147,6 +163,7 @@ export const builderEvents = {
     text: "string",
     at: "string",
     "source?": "'person' | 'note'",
+    "origins?": WorkOriginShape.array(),
   }),
   assistantTurnRecorded: type({ text: "string", at: "string" }),
   notesDelivered: type({
@@ -177,8 +194,72 @@ export function emptyBuilderModuleState(): BuilderModuleState {
     values: {},
     rules: [],
     pendingNotes: [],
+    turnOrigins: [],
     children: [],
     stoppedAtSeq: 0,
+  };
+}
+
+/** Deduplicates work origins in insertion order by `(plugin, action)`. */
+export function mergeOrigins(
+  ...lists: readonly (readonly WorkOrigin[] | undefined)[]
+): WorkOrigin[] {
+  const seen = new Set<string>();
+  const merged: WorkOrigin[] = [];
+  for (const list of lists) {
+    if (!list) continue;
+    for (const origin of list) {
+      const key = `${origin.plugin}\0${origin.action}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push({ plugin: origin.plugin, action: origin.action });
+    }
+  }
+  return merged;
+}
+
+function lastRestingTurnSeq(kernel: RunState): number {
+  for (let i = kernel.conversation.length - 1; i >= 0; i -= 1) {
+    const entry = kernel.conversation[i];
+    if (
+      entry !== undefined &&
+      entry.turn.role === "assistant" &&
+      !entry.turn.content.some((block) => block.type === "tool_call")
+    ) {
+      return entry.seq;
+    }
+  }
+  return 0;
+}
+
+/** Active waking turn origins from the Core run state, excluding settled turns. */
+export function activeTurnOriginsOf(
+  state: BuilderModuleState,
+  kernel: RunState,
+): WorkOrigin[] {
+  if (kernel.status.status !== "running") return [];
+  const settledSeq = Math.max(state.stoppedAtSeq, lastRestingTurnSeq(kernel));
+  return mergeOrigins(
+    ...state.turnOrigins
+      .filter((entry) => entry.seq > settledSeq)
+      .map((entry) => entry.origins),
+  );
+}
+
+function appendTurnOrigins(
+  state: BuilderModuleState,
+  kernel: RunState,
+  origins: readonly WorkOrigin[] | undefined,
+): BuilderModuleState {
+  const settledSeq = Math.max(state.stoppedAtSeq, lastRestingTurnSeq(kernel));
+  const keptTurns = state.turnOrigins.filter((entry) => entry.seq > settledSeq);
+  const nextTurns =
+    origins !== undefined && origins.length > 0
+      ? [...keptTurns, { seq: kernel.head, origins }]
+      : keptTurns;
+  return {
+    ...state,
+    turnOrigins: nextTurns,
   };
 }
 
@@ -214,13 +295,24 @@ export function reduceBuilderModuleState(
   kernel: RunState,
 ): BuilderModuleState {
   if (event.class === "decision") {
-    if (event.name !== "notesDelivered") return state;
-    return {
-      ...state,
-      pendingNotes: state.pendingNotes.filter(
-        (n) => n.seq > event.data.throughSeq,
-      ),
-    };
+    if (event.name === "notesDelivered") {
+      return {
+        ...state,
+        pendingNotes: state.pendingNotes.filter(
+          (n) => n.seq > event.data.throughSeq,
+        ),
+      };
+    }
+    if (event.name === "userTurnRecorded") {
+      return appendTurnOrigins(state, kernel, event.data.origins);
+    }
+    if (event.name === "errorRecorded") {
+      return {
+        ...state,
+        turnOrigins: [],
+      };
+    }
+    return state;
   }
   if (event.class !== "input") return state;
 
@@ -263,7 +355,9 @@ export function reduceBuilderModuleState(
         rules: state.rules.filter((r) => r.id !== event.data.id),
       };
     case "noteRecorded":
-      if (event.data.wakes) return state;
+      if (event.data.wakes) {
+        return appendTurnOrigins(state, kernel, event.data.origins);
+      }
       return {
         ...state,
         pendingNotes: [
@@ -283,7 +377,11 @@ export function reduceBuilderModuleState(
       };
     }
     case "stopTurn":
-      return { ...state, stoppedAtSeq: kernel.head };
+      return {
+        ...state,
+        stoppedAtSeq: kernel.head,
+        turnOrigins: [],
+      };
     case "folderFiled":
     case "openQuestion":
     case "shellRecorded":

@@ -68,6 +68,7 @@ export type ConversationSnapshot = {
   planSteps: readonly PlanViewStep[];
   asksApprovals: boolean;
   runningRuns: readonly RunRecord[];
+  handoffWorking?: boolean;
 };
 
 export type RouteContext = {
@@ -204,10 +205,7 @@ export async function manualPictures(
 
 // Agents are Builder's own work, so the person sees one Builder at work while any of them runs.
 export function atWork(session: Session): boolean {
-  return (
-    wakingUnhandled(session.project.history()).length > 0 ||
-    session.working().length > 0
-  );
+  return session.project.working() || session.working().length > 0;
 }
 
 function isWakingInput(event: Log[number]) {
@@ -411,6 +409,7 @@ function deriveStatus(
   log: Log,
   hasOpenQuestion: boolean,
   runningRuns: readonly RunRecord[],
+  handoffWorking = false,
 ): {
   status: ConversationStatus;
   activeRun: ActiveRun | null;
@@ -418,13 +417,13 @@ function deriveStatus(
   errorCode?: string;
 } {
   const waking = wakingUnhandled(log);
-  if (active && waking.length > 0 && waking[0] !== undefined) {
+  if (active && (waking[0] !== undefined || handoffWorking)) {
     return {
       status: "working",
       activeRun: {
         runId: "coordinator",
         role: "coordinator",
-        startedAt: waking[0].at,
+        startedAt: waking[0]?.at ?? log.at(-1)?.at ?? new Date().toISOString(),
       },
     };
   }
@@ -462,7 +461,15 @@ function deriveStatus(
 export function projectConversation(
   snapshot: ConversationSnapshot,
 ): ProjectConversation {
-  const { record, log, data, planSteps, asksApprovals, runningRuns } = snapshot;
+  const {
+    record,
+    log,
+    data,
+    planSteps,
+    asksApprovals,
+    runningRuns,
+    handoffWorking,
+  } = snapshot;
   const active = record.status === "active";
   const messages = log
     .flatMap<ProjectConversation["messages"][number]>((event) => {
@@ -479,7 +486,13 @@ export function projectConversation(
     .slice(-maxConversationTurns);
   const questions = projectQuestions(log, active);
   const hasOpenQuestion = questions.some((q) => q.status === "open");
-  const current = deriveStatus(active, log, hasOpenQuestion, runningRuns);
+  const current = deriveStatus(
+    active,
+    log,
+    hasOpenQuestion,
+    runningRuns,
+    handoffWorking === true,
+  );
   return {
     messages,
     questions,
@@ -607,6 +620,7 @@ function streamStatusPayload(session: Session) {
     log,
     session.project.openQuestions().length > 0,
     runningRuns,
+    session.project.working(),
   );
   return {
     status: current.status,
@@ -809,6 +823,11 @@ export function mountConversationRoutes(
                 seq: session.project.history().at(-1)?.seq ?? 0,
               });
               break;
+            case "plan.changed":
+              send("plan.changed", {
+                seq: session.project.history().at(-1)?.seq ?? 0,
+              });
+              break;
             case "message.delta":
               send("message.delta", heard.run.delta);
               break;
@@ -929,7 +948,13 @@ export function mountMaterialAndAnswerRoutes(
         const body = AnswerQuestionBody(await readJsonBody(request));
         if (body instanceof type.errors)
           return refuse(400, "invalid_answer", body.summary);
-        await session.answer(body.questionId, body.answer);
+        const answered = await session.answer(body.questionId, body.answer);
+        if (!answered)
+          return refuse(
+            409,
+            "session_stopping",
+            "Stopped before the answer was saved.",
+          );
         return json({ questionId: body.questionId });
       }),
     ),

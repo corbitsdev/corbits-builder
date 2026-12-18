@@ -10,7 +10,7 @@ import {
   type ModelInferenceOptions,
   type TokenUsage,
 } from "@corbits-builder/ai";
-import type { Working } from "@corbits-builder/plugin";
+import type { WorkOrigin, Working } from "@corbits-builder/plugin";
 import {
   BUILDER_NOTE_LEAD,
   deliveredAnswer,
@@ -18,6 +18,7 @@ import {
 } from "@corbits-builder/schemas/conversation";
 import { type } from "arktype";
 import type { Attachment } from "../core/attachment.ts";
+import { mergeOrigins } from "../core/project-module.ts";
 import { openCore, totalUsage, type Core } from "../core/runtime.ts";
 import { refreshRefused } from "../credentials/chatgpt-oauth.ts";
 import { env, ISOLATION_MODE } from "../db/environment.ts";
@@ -256,11 +257,21 @@ async function approveShownArtifact(
   await project.approve(design.artifactId, design.version, "screen");
 }
 
+function isStopAbort(cause: unknown): boolean {
+  return (
+    cause instanceof Error &&
+    (cause.message === "session_stopping" || cause.message === "session_closed")
+  );
+}
+
 async function resumeQuestionAnswer(
   session: SessionContext,
   resume: NonNullable<Question["resume"]>,
   given: GivenQuestionAnswer,
+  epoch = session.stopEpoch,
 ): Promise<string> {
+  const halted = () =>
+    session.isClosed || session.isStopping || session.stopEpoch !== epoch;
   try {
     if (resume.call["command"] === "feedback") {
       return await handleFeedbackAnswer(session.project, resume.call, given);
@@ -272,9 +283,11 @@ async function resumeQuestionAnswer(
     if (resume.mode !== "rerun") return "";
     const pause = await executePause(
       session.catalog,
-      adapter(session),
+      adapter(session, undefined, undefined, epoch),
       resume.call,
     );
+    if (halted())
+      throw new Error(session.isClosed ? "session_closed" : "session_stopping");
     if (typeof pause === "string")
       return `With that answer, your execute call was refused: ${pause}`;
     if (pause !== undefined) {
@@ -288,9 +301,16 @@ async function resumeQuestionAnswer(
       });
       return `With that answer, opened ${pause.plugin} ${pause.action} for the person. Wait for their answer.`;
     }
-    const ran = await execute(session.catalog, adapter(session), resume.call);
+    const ran = await execute(
+      session.catalog,
+      adapter(session, undefined, undefined, epoch),
+      resume.call,
+    );
+    if (halted())
+      throw new Error(session.isClosed ? "session_closed" : "session_stopping");
     return `With that answer, your execute call ran: ${ran.content}`;
   } catch (cause) {
+    if (isStopAbort(cause)) throw cause;
     const error = cause instanceof Error ? cause.message : String(cause);
     return `Resuming the previous call failed: ${error}`;
   }
@@ -390,6 +410,9 @@ export class Session implements SessionContext {
   }
   get stopEpoch(): number {
     return this._stopEpoch;
+  }
+  async waitStopped(): Promise<void> {
+    if (this.stopping) await this.stopping;
   }
   // Single-writer lock for app/: at most one inApp agent may mutate app/ per session.
   private appWriter: string | undefined;
@@ -495,13 +518,22 @@ export class Session implements SessionContext {
       const wakingLost = lost.filter(
         (input) => input.type === "message" || input.wakes !== false,
       );
+      const interrupted = project.data.runs.filter(
+        ({ status }) => status === "running",
+      );
+      const lostOrigins = mergeOrigins(
+        ...wakingLost.map((input) =>
+          input.type === "note" ? input.origins : undefined,
+        ),
+        ...interrupted.flatMap((run) => [
+          run.origins,
+          [{ plugin: run.plugin, action: run.action }],
+        ]),
+      );
       if (wakingLost.length > 0) {
         await core.stopTurn(project.coreRunId, "server_restarted");
         await project.sync(false);
       }
-      const interrupted = project.data.runs.filter(
-        ({ status }) => status === "running",
-      );
       for (const run of interrupted)
         await project.record({
           type: "run.paused",
@@ -509,7 +541,12 @@ export class Session implements SessionContext {
           reason: "The server restarted.",
         });
       const note = restartNote(wakingLost, interrupted);
-      if (note) await session.note(note);
+      if (note)
+        await session.note(
+          note,
+          true,
+          lostOrigins.length > 0 ? lostOrigins : undefined,
+        );
       return session;
     } catch (cause) {
       if (session) await session.close().catch(() => {});
@@ -828,27 +865,51 @@ export class Session implements SessionContext {
     return { mapPrefix, hash: map.hash };
   }
 
+  /** Holds one in-memory handoff origin until the waking note commits, errors, or Stop invalidates it. */
+  async withHandoff<T>(
+    origins: readonly WorkOrigin[] | undefined,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    if (origins === undefined || origins.length === 0) return fn();
+    const epoch = this._stopEpoch;
+    const token = this.project.beginHandoff(origins);
+    try {
+      return await fn();
+    } finally {
+      if (epoch === this._stopEpoch) this.project.endHandoff(token);
+    }
+  }
+
   /** Builder reporting to the coordinator; a note that does not wake it waits in Core for its next turn. */
-  async note(text: string, wakes = true, attachments?: readonly Attachment[]) {
-    if (this.closed) return;
+  async note(
+    text: string,
+    wakes = true,
+    origins?: readonly WorkOrigin[],
+    expectedEpoch?: number,
+    attachments?: readonly Attachment[],
+  ) {
+    const staleEpoch = () =>
+      expectedEpoch !== undefined && this._stopEpoch !== expectedEpoch;
+    if (this.closed || staleEpoch()) return;
     let prepared: { mapPrefix: string; hash: string } | undefined;
     if (wakes) {
       if (this.stopping) await this.stopping;
-      if (this.closed) return;
+      if (this.closed || staleEpoch()) return;
       this.ensureTurnAbort();
       prepared = await this.prepareCoordinatorTurn();
-      if (this.closed) return;
+      if (this.closed || staleEpoch()) return;
       if (this.stopping) await this.stopping;
-      if (this.closed) return;
+      if (this.closed || staleEpoch()) return;
       this.ensureTurnAbort();
     }
-    if (this.closed) return;
+    if (this.closed || staleEpoch()) return;
     // An agent's reply and an error may name host paths; the coordinator reads them as it sees them.
     await this.project.note(
       `${BUILDER_NOTE_LEAD}${this.coordinatorTarget.modelText(text)}`,
       wakes,
       prepared?.mapPrefix,
-      attachments,
+      wakes ? attachments : undefined,
+      wakes ? origins : undefined,
     );
     if (prepared !== undefined) this.lastSentMapHash = prepared.hash;
   }
@@ -960,7 +1021,7 @@ export class Session implements SessionContext {
    * The person's answer to an open question. A screen's answer saves what it writes and records
    * what it approves before the coordinator hears it, as Builder's answers route does.
    */
-  async answer(id: string, given: GivenQuestionAnswer) {
+  async answer(id: string, given: GivenQuestionAnswer): Promise<boolean> {
     if (this.closed) throw new Error("session_closed");
     if (this.answering.has(id)) throw new Error("question_not_open");
     const question = this.project
@@ -977,9 +1038,25 @@ export class Session implements SessionContext {
     });
     this.answering.add(id);
     try {
+      const epoch = this._stopEpoch;
+      const halted = () =>
+        this.closed || this.isStopping || this._stopEpoch !== epoch;
+      if (this.stopping) await this.stopping;
+      if (this.closed) throw new Error("session_closed");
+      if (halted()) return false;
       const { asked } = question;
       let heard = "";
       let shouldResume = true;
+      let screenAction:
+        | {
+            values: Record<string, unknown>;
+            approves: readonly { artifactId: string; version: number }[];
+            declines: boolean;
+            plugin: string;
+            action: string;
+          }
+        | undefined;
+      let answerOrigins: readonly WorkOrigin[] | undefined;
       if ("plugin" in asked && "output" in delivered) {
         const screen = this.catalog.surfaces.find(
           (each) =>
@@ -991,57 +1068,90 @@ export class Session implements SessionContext {
         if (!answered.ok) throw new Error(`refused: ${answered.text}`);
         shouldResume = answered.settles || answered.declines;
         await validateShownArtifacts(this.project, answered.approves);
-        if (Object.keys(answered.values).length > 0)
-          await this.project.record({
-            type: "values.saved",
-            values: answered.values,
-          });
-        for (const shown of answered.approves)
-          await approveShownArtifact(this.project, shown);
-        const steps = this.project.data.plan?.steps ?? [];
-        const declined = steps.find(
-          (step) =>
-            !step.skipped &&
-            "plugin" in step &&
-            step.plugin === screen.plugin &&
-            step.action === screen.action,
-        );
-        if (answered.declines && declined) {
-          const skipped = {
-            by: "person" as const,
-            why: "They declined it.",
-            at: now(),
-          };
-          await savePlan(
-            this,
-            steps.map((step) =>
-              step === declined ? { ...step, skipped } : step,
-            ),
-          );
+        if (this.closed) throw new Error("session_closed");
+        if (halted()) return false;
+        screenAction = {
+          values: answered.values,
+          approves: answered.approves,
+          declines: answered.declines,
+          plugin: screen.plugin,
+          action: screen.action,
+        };
+        if (!answered.declines) {
+          answerOrigins = mergeOrigins(question.origins, [
+            { plugin: asked.plugin, action: asked.action },
+          ]);
         }
         heard = `The person answered the ${screen.name} screen: ${json(delivered.output)}`;
-      } else if ("answers" in delivered)
+      } else if ("answers" in delivered) {
+        if (question.origins !== undefined && question.origins.length > 0) {
+          answerOrigins = mergeOrigins(question.origins);
+        }
         heard = `The person answered: ${json(delivered.answers)}`;
-      else if ("reply" in delivered) {
+      } else if ("reply" in delivered) {
         if ("plugin" in asked) {
           shouldResume = false;
           heard = `The person replied in chat instead of answering the ${asked.plugin} ${asked.action} screen (which closed it): ${delivered.reply}`;
         } else {
           heard = `The person replied instead of answering: ${delivered.reply}`;
         }
-      } else heard = `The person answered: ${json(delivered)}`;
-      await this.project.answer(id, delivered);
-      if (question.resume !== undefined && shouldResume) {
-        const resumed = await resumeQuestionAnswer(
-          this,
-          question.resume,
-          delivered,
-        );
-        if (resumed) heard += `\n\n${resumed}`;
+      } else {
+        heard = `The person answered: ${json(delivered)}`;
       }
       if (materials.length > 0)
         heard += `\n\n${WORDING.materialNote(materials.map(({ title }) => `inputs/${title}`))}`;
-      await this.note(heard, true, this.project.attachments(attachmentIds));
+      const attachments = this.project.attachments(attachmentIds);
+      await this.withHandoff(answerOrigins, async () => {
+        if (screenAction !== undefined) {
+          if (Object.keys(screenAction.values).length > 0)
+            await this.project.record({
+              type: "values.saved",
+              values: screenAction.values,
+            });
+          for (const shown of screenAction.approves)
+            await approveShownArtifact(this.project, shown);
+          const steps = this.project.data.plan?.steps ?? [];
+          const declined = steps.find(
+            (step) =>
+              !step.skipped &&
+              "plugin" in step &&
+              step.plugin === screenAction.plugin &&
+              step.action === screenAction.action,
+          );
+          if (screenAction.declines && declined) {
+            const skipped = {
+              by: "person" as const,
+              why: "They declined it.",
+              at: now(),
+            };
+            await savePlan(
+              this,
+              steps.map((step) =>
+                step === declined ? { ...step, skipped } : step,
+              ),
+            );
+          }
+        }
+        await this.project.answer(id, delivered);
+        if (halted()) return;
+        if (question.resume !== undefined && shouldResume) {
+          try {
+            const resumed = await resumeQuestionAnswer(
+              this,
+              question.resume,
+              delivered,
+              epoch,
+            );
+            if (resumed) heard += `\n\n${resumed}`;
+          } catch (cause) {
+            if (isStopAbort(cause)) return;
+            throw cause;
+          }
+        }
+        if (halted()) return;
+        await this.note(heard, true, answerOrigins, epoch, attachments);
+      });
+      return true;
     } finally {
       this.answering.delete(id);
     }
@@ -1053,6 +1163,7 @@ export class Session implements SessionContext {
   stop(): Promise<void> {
     if (this.stopping !== undefined) return this.stopping;
     this._stopEpoch += 1;
+    this.project.clearHandoffs();
     const inflight = (async () => {
       try {
         this.turnAbort?.abort();
