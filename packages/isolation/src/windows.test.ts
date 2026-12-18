@@ -6,6 +6,7 @@ import {
   withChainOperators,
   withSetupLock,
   withShimCommands,
+  withWorkingRedirects,
 } from "./windows.ts";
 
 describe("withChainOperators", () => {
@@ -203,3 +204,165 @@ describe("withSetupLock", () => {
     }
   });
 });
+
+describe("withWorkingRedirects", () => {
+  const old = "1.4.5";
+  const fix = (command: string, version = old) =>
+    withWorkingRedirects(command, version);
+
+  test("leaves a command without these redirects alone", () => {
+    for (const command of [
+      "git status",
+      "cat a.txt | head -5",
+      "echo hi > out.txt",
+      "bun x.ts 2> err.txt",
+      "bun x.ts &> both.txt",
+      "ls && echo done",
+    ])
+      expect(fix(command)).toBe(command);
+  });
+
+  test("drops a bare 2>&1, with or without a pipe after it", () => {
+    expect(fix("git --version 2>&1")).toBe("git --version ");
+    expect(fix("builder discover 2>&1 | head -5")).toBe(
+      "builder discover  | head -5",
+    );
+    expect(fix("a 2>&1; b 2>&1")).toBe("a ; b ");
+  });
+
+  test("turns > file 2>&1 into &> file, and >> file 2>&1 into &>> file", () => {
+    expect(fix("bun x.ts > out.txt 2>&1")).toBe("bun x.ts &> out.txt ");
+    expect(fix("bun x.ts >> out.txt 2>&1")).toBe("bun x.ts &>> out.txt ");
+    expect(fix("bun x.ts 1> out.txt 2>&1")).toBe("bun x.ts &> out.txt ");
+    expect(fix("a > one.txt; b 2>&1")).toBe("a > one.txt; b ");
+  });
+
+  test("drops 2>&1 written before a file redirect, which sends stderr on as it was", () => {
+    expect(fix("bun x.ts 2>&1 > out.txt")).toBe("bun x.ts  > out.txt");
+  });
+
+  test("drops >&2 and 1>&2", () => {
+    expect(fix("echo oops >&2")).toBe("echo oops ");
+    expect(fix("echo oops 1>&2")).toBe("echo oops ");
+  });
+
+  test("leaves quoted text, $( ) and backticks alone", () => {
+    for (const command of [
+      "echo '2>&1'",
+      'echo "x 2>&1 y"',
+      'echo "a \\" 2>&1"',
+      'out=$(git --version 2>&1); echo "$out"',
+      "out=`git --version 2>&1`",
+      "echo $(echo $(a 2>&1))",
+      "echo a\\ 2>&1b",
+    ])
+      expect(fix(command)).toBe(command);
+  });
+
+  test("does not touch 2>&1 glued to another word", () => {
+    expect(fix("echo x2>&1")).toBe("echo x2>&1");
+    expect(fix("echo 2>&1x")).toBe("echo 2>&1x");
+  });
+
+  test("from Bun 1.5.0 a bare 2>&1 stays, but the shapes still broken are rewritten", () => {
+    expect(fix("git --version 2>&1", "1.5.0")).toBe("git --version 2>&1");
+    expect(fix("git --version 2>&1", "1.5.0-canary.7")).toBe(
+      "git --version 2>&1",
+    );
+    expect(fix("git --version 2>&1", "1.4.9")).toBe("git --version ");
+    expect(fix("bun x.ts > o.txt 2>&1", "1.5.0")).toBe("bun x.ts &> o.txt ");
+    expect(fix("echo oops >&2", "1.5.0")).toBe("echo oops ");
+  });
+});
+
+// The real Bun shell, as the sandbox runs commands (`bun exec`). It checks that the rewritten
+// commands print what they should, and that the bug the rewrite works around is still there.
+// When a tripwire test below fails, Bun has fixed that case: delete withWorkingRedirects.
+describe("withWorkingRedirects in Bun's shell", () => {
+  const program = `bun -e 'console.log("OUT");console.error("ERR")'`;
+  async function shell(command: string) {
+    const folder = await mkdtemp(join(tmpdir(), "builder-redirect-"));
+    try {
+      const run = Bun.spawnSync([process.execPath, "exec", command], {
+        cwd: folder,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      return {
+        code: run.exitCode,
+        stdout: run.stdout.toString().replace(/\r/g, ""),
+        stderr: run.stderr.toString().replace(/\r/g, ""),
+      };
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  }
+  const both = (r: { stdout: string; stderr: string }) =>
+    `${r.stdout}${r.stderr}`;
+
+  test("a program's output and errors both arrive after 2>&1", async () => {
+    const r = await shell(withWorkingRedirects(`${program} 2>&1`));
+    expect(both(r)).toContain("OUT");
+    expect(both(r)).toContain("ERR");
+  });
+
+  test("they arrive through a pipe too", async () => {
+    const r = await shell(withWorkingRedirects(`${program} 2>&1 | cat`));
+    expect(both(r)).toContain("OUT");
+    expect(both(r)).toContain("ERR");
+  });
+
+  test("a file gets both after > file 2>&1", async () => {
+    const r = await shell(
+      withWorkingRedirects(`${program} > f.txt 2>&1; cat f.txt`),
+    );
+    expect(r.stdout).toContain("OUT");
+    expect(r.stdout).toContain("ERR");
+  });
+
+  test("a program's output survives >&2", async () => {
+    const r = await shell(withWorkingRedirects(`${program} >&2`));
+    expect(both(r)).toContain("OUT");
+  });
+
+  test("the exit code still arrives", async () => {
+    const r = await shell(
+      withWorkingRedirects(`bun -e 'process.exit(3)' 2>&1`),
+    );
+    expect(r.code).toBe(3);
+  });
+
+  const onWindows = process.platform === "win32";
+
+  test("tripwire: Bun's shell still loses everything after a bare 2>&1", async () => {
+    // Only Bun versions older than the fix drop a bare 2>&1, and only Windows has the bug.
+    if (!onWindows || !bunOlderThanFix()) return;
+    const r = await shell(`${program} 2>&1`);
+    expect(
+      both(r),
+      "Bun fixed a bare 2>&1: stop dropping it in withWorkingRedirects",
+    ).toBe("");
+  });
+
+  test("tripwire: Bun's shell still fails > file 2>&1", async () => {
+    if (!onWindows) return;
+    const r = await shell(`${program} > f.txt 2>&1`);
+    expect(
+      r.code,
+      "Bun fixed > file 2>&1: delete withWorkingRedirects and its call in sandbox-run.ts",
+    ).not.toBe(0);
+  });
+
+  test("tripwire: Bun's shell still fails >&2", async () => {
+    if (!onWindows) return;
+    const r = await shell(`${program} >&2`);
+    expect(
+      both(r) === "" || r.code !== 0,
+      "Bun fixed >&2: delete withWorkingRedirects and its call in sandbox-run.ts",
+    ).toBe(true);
+  });
+});
+
+function bunOlderThanFix(): boolean {
+  return withWorkingRedirects("a 2>&1", Bun.version) !== "a 2>&1";
+}

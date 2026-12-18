@@ -138,6 +138,27 @@ try {
   await check("the builder command reaches the host", "builder ping", (r) =>
     r.output.includes("pong from host"),
   );
+  // Bun's shell loses a program's output on `2>&1` on Windows; withWorkingRedirects works around it.
+  await check(
+    "2>&1 keeps a program's output and errors",
+    `bun -e 'console.log("OUT");console.error("ERR")' 2>&1`,
+    (r) => r.output.includes("OUT") && r.output.includes("ERR"),
+  );
+  await check(
+    "builder --help 2>&1 | head prints",
+    "builder --help 2>&1 | head -5",
+    (r) => r.code === 0 && r.output.includes("builder ping"),
+  );
+  await check(
+    "> file 2>&1 puts both in the file",
+    `bun -e 'console.log("OUT");console.error("ERR")' > both.txt 2>&1; cat both.txt`,
+    (r) => r.output.includes("OUT") && r.output.includes("ERR"),
+  );
+  await check(
+    "2>&1 keeps the exit code",
+    "bun -e 'process.exit(4)' 2>&1",
+    (r) => r.code === 4,
+  );
   // What models write out of habit.
   await check(
     "&& runs the right side after success",

@@ -15,6 +15,7 @@ import {
   withBunShellEnvironment,
   withShimCommands,
   withWindowsEnvironment,
+  withWorkingRedirects,
 } from "./windows.ts";
 
 const CLOUD_METADATA_HOSTS = new Set([
@@ -187,10 +188,15 @@ if (import.meta.main) {
     ? windowsShell() === "bun"
       ? await SandboxManager.wrapWithSandboxArgv(
           withBunShellEnvironment(
-            withShimCommands(command, shimScripts, (name) => {
-              const script = shimScripts.get(name);
-              return `bun --no-env-file ${posixQuote(script ?? "")} ${name}`;
-            }),
+            // Temporary: Bun's shell loses output on `2>&1` on Windows; see withWorkingRedirects.
+            withShimCommands(
+              withWorkingRedirects(command),
+              shimScripts,
+              (name) => {
+                const script = shimScripts.get(name);
+                return `bun --no-env-file ${posixQuote(script ?? "")} ${name}`;
+              },
+            ),
             process.cwd(),
           ),
           bunBinShell(),

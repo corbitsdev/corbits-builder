@@ -194,6 +194,133 @@ export function withShimCommands(
   return out;
 }
 
+/** True when `version` (such as "1.4.5" or "1.5.0-canary.3") is older than `than`. */
+function bunOlderThan(
+  version: string,
+  than: readonly [number, number, number],
+): boolean {
+  const [major = 0, minor = 0, patch = 0] = version
+    .split(/[.-]/)
+    .slice(0, 3)
+    .map(Number);
+  if (major !== than[0]) return major < than[0];
+  if (minor !== than[1]) return minor < than[1];
+  return patch < than[2];
+}
+
+/** The first Bun in which a bare `cmd 2>&1` keeps its output; seen working in 1.5.0 canary. */
+const BARE_STDERR_FIXED_IN = [1, 5, 0] as const;
+
+// A `2>&1`, `1>&2` or `>&2` standing as a word of its own.
+const DUPLICATE = /(?:2>&1|1>&2|>&2)(?![^\s;|&()])/y;
+
+/**
+ * TEMPORARY WORKAROUND for a bug in Bun's shell on Windows. Delete this function, its call in
+ * sandbox-run.ts and its tests when Bun fixes the cases below (the tripwire tests in windows.test.ts
+ * fail once it has), which is expected with Bun 1.5.
+ *
+ * On Windows, Bun 1.4.5's shell mishandles redirects that duplicate one stream onto another when
+ * they follow an external program (`git`, `bun`, `builder`, ...):
+ *
+ * - `cmd 2>&1` and `cmd 2>&1 | x` run but print nothing, not even the program's own output, and
+ *   report success. Models write `2>&1` constantly, so they were told that every command was silent.
+ * - `cmd >&2` and `cmd 1>&2` lose their output or fail the whole command.
+ * - `cmd > file 2>&1` and `cmd 2>&1 > file` fail with "Failed to run script ... [eval]".
+ *
+ * Bun 1.5.0 canary prints both streams for a bare `cmd 2>&1` but still fails the other two, so
+ * that rewrite stops at 1.5.0 and the other two stay until their tripwire test fails.
+ *
+ * What the command is rewritten to, outside quotes and outside `$( )` and backticks (where Bun's
+ * shell already gets these right):
+ *
+ * - `> file 2>&1` becomes `&> file` (and `>>` becomes `&>>`), which Bun handles.
+ * - A bare `2>&1`, `1>&2` or `>&2` is dropped. The command's output is its stdout and stderr
+ *   together anyway, so nothing is lost; the one difference is that in `cmd 2>&1 | filter` the
+ *   filter no longer sees stderr, which then appears unfiltered.
+ */
+export function withWorkingRedirects(
+  command: string,
+  bunVersion: string = Bun.version,
+): string {
+  const dropsBareStderr = bunOlderThan(bunVersion, BARE_STDERR_FIXED_IN);
+  const edits: { start: number; end: number; text: string }[] = [];
+  // The `>` or `>>` that sends stdout to a file in the command being read, if there is one.
+  let toFile: { start: number; end: number; append: boolean } | undefined;
+  let quote: string | undefined;
+  let depth = 0;
+  let backtick = false;
+  const plain = (c: string | undefined) =>
+    c === undefined || /[\s;|&()]/.test(c);
+  let at = 0;
+  while (at < command.length) {
+    const c = command.charAt(at);
+    if (quote !== undefined) {
+      if (c === "\\" && quote === '"') at += 1;
+      else if (c === quote) quote = undefined;
+      at += 1;
+    } else if (c === "\\") {
+      at += 2;
+    } else if (c === "'" || c === '"') {
+      quote = c;
+      at += 1;
+    } else if (c === "`") {
+      backtick = !backtick;
+      at += 1;
+    } else if (c === "$" && command.charAt(at + 1) === "(") {
+      depth += 1;
+      at += 2;
+    } else if (depth > 0 || backtick) {
+      if (c === "(") depth += 1;
+      else if (c === ")") depth -= 1;
+      at += 1;
+    } else if (c === "\n" || c === ";" || c === "|") {
+      toFile = undefined;
+      at += 1;
+    } else if (c === "&") {
+      // `&>` and `&>>` redirect both streams; `&` and `&&` end the command.
+      if (command.charAt(at + 1) !== ">") toFile = undefined;
+      at += command.charAt(at + 1) === ">" ? 2 : 1;
+    } else {
+      DUPLICATE.lastIndex = at;
+      const duplicate =
+        at === 0 || plain(command.charAt(at - 1))
+          ? DUPLICATE.exec(command)
+          : null;
+      if (duplicate !== null) {
+        const end = at + duplicate[0].length;
+        if (duplicate[0] === "2>&1" && toFile !== undefined) {
+          edits.push({
+            start: toFile.start,
+            end: toFile.end,
+            text: toFile.append ? "&>>" : "&>",
+          });
+          edits.push({ start: at, end, text: "" });
+          toFile = undefined;
+        } else if (duplicate[0] !== "2>&1" || dropsBareStderr) {
+          edits.push({ start: at, end, text: "" });
+        }
+        at = end;
+      } else if (c === ">") {
+        const append = command.charAt(at + 1) === ">";
+        const length = append ? 2 : 1;
+        const after = command.charAt(at + length);
+        const fd = command.charAt(at - 1);
+        const numbered = /[0-9]/.test(fd) && plain(command.charAt(at - 2));
+        // `>&-` and the like are left alone, and so is `2> file`, which goes to its own file.
+        if (after !== "&" && !(numbered && fd === "2"))
+          toFile = { start: numbered ? at - 1 : at, end: at + length, append };
+        at += length;
+      } else {
+        at += 1;
+      }
+    }
+  }
+  let out = command;
+  for (const edit of edits.sort((a, b) => b.start - a.start))
+    out = out.slice(0, edit.start) + edit.text + out.slice(edit.end);
+  return out;
+}
+
 /** A single-quoted string for Bun's shell, which reads `\` literally inside quotes. */
 export const posixQuote = (value: string) =>
   `'${value.replaceAll("'", "'\\''")}'`;
