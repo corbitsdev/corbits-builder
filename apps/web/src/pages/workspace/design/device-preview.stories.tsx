@@ -9,13 +9,7 @@ const ORDERS_PAGE = `data:text/html,${encodeURIComponent(`<!doctype html>
 <ul><li>Lemon cake, 2pm</li><li>Sourdough x4, 9am</li></ul>
 </body></html>`)}`;
 
-function Preview({
-  initialDevice,
-  updating = false,
-}: {
-  initialDevice: PreviewDevice;
-  updating?: boolean;
-}) {
+function Preview({ initialDevice }: { initialDevice: PreviewDevice }) {
   const [device, setDevice] = useState(initialDevice);
   return (
     <div style={{ height: 640 }}>
@@ -23,7 +17,6 @@ function Preview({
         page={{ app: ORDERS_PAGE, title: "Bakery orders" }}
         device={device}
         onDevice={setDevice}
-        updating={updating}
       />
     </div>
   );
@@ -42,5 +35,3 @@ type Story = StoryObj<typeof meta>;
 export const Desktop: Story = {};
 
 export const Phone: Story = { args: { initialDevice: "phone" } };
-
-export const Updating: Story = { args: { updating: true } };

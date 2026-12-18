@@ -4,11 +4,10 @@ import type { HttpCredentialDeclaration } from "@corbits-builder/plugin";
 import { ChoiceSegments } from "./choice-segments.tsx";
 import { PasswordInput } from "./password-input.tsx";
 import type { Credentials } from "./screen.ts";
+import { ScreenActions } from "./screen-actions.tsx";
 import form from "./form.module.css";
 import { text as kit } from "./text.ts";
 import styles from "./credential-form.module.css";
-
-const text = kit.credentialForm;
 
 export type CredentialFormProps = {
   /** The credential's name as its plugin declares it. */
@@ -25,22 +24,20 @@ export type CredentialFormProps = {
 
 type Scope = "project" | "workspace";
 
+const text = kit.credentialForm;
+
 const SCOPES: readonly { id: Scope; label: string }[] = [
   { id: "project", label: text.scopes.project },
   { id: "workspace", label: text.scopes.workspace },
 ];
 
-function ScopeSaveRow({
+function ScopeRow({
   id,
   scope,
-  saving,
-  empty,
   onScope,
 }: {
   id: string;
   scope: Scope;
-  saving: boolean;
-  empty: boolean;
   onScope: (scope: Scope) => void;
 }) {
   return (
@@ -58,9 +55,6 @@ function ScopeSaveRow({
           if (picked) onScope(picked.id);
         }}
       />
-      <Button type="submit" className={styles.submit} disabled={empty}>
-        {saving ? text.saving : text.save}
-      </Button>
     </div>
   );
 }
@@ -95,8 +89,12 @@ export function CredentialForm({
     }
   };
 
+  const formId = `${id}-form`;
+  const empty = key.trim() === "";
+
   return (
     <form
+      id={formId}
       className={form.form}
       data-slot="credential-form"
       aria-busy={saving}
@@ -129,15 +127,18 @@ export function CredentialForm({
             {fault}
           </p>
         )}
-        {/* Where the key is kept, and the button that keeps it there, read as one line. */}
-        <ScopeSaveRow
-          id={id}
-          scope={scope}
-          saving={saving}
-          empty={key.trim() === ""}
-          onScope={setScope}
-        />
+        <ScopeRow id={id} scope={scope} onScope={setScope} />
       </fieldset>
+      <ScreenActions>
+        <Button
+          type="submit"
+          form={formId}
+          size="sm"
+          disabled={empty || saving}
+        >
+          {saving ? text.saving : text.save}
+        </Button>
+      </ScreenActions>
     </form>
   );
 }

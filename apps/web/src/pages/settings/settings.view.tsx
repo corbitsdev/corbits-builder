@@ -2,6 +2,7 @@ import { wording, type SettingsTab } from "../../config.ts";
 import {
   Button as UiButton,
   Section,
+  Select,
   Tabs,
   useCopy,
   type ThemeMode,
@@ -61,6 +62,10 @@ export function SettingsView({
     if (item.id === "account" && !showAccount) return false;
     return true;
   });
+  const handleSelectTab = (value: string) => {
+    const next = visibleTabs.find((item) => item.id === value);
+    if (next !== undefined) onTabChange(next.id);
+  };
   const renderTabContent = (active: SettingsTab) => {
     if (active === "providers") return providers;
     if (active === "collaborators") return collaborators;
@@ -102,6 +107,19 @@ export function SettingsView({
         ) : null}
         <h1>{wording.settings.title}</h1>
       </header>
+      <div className={styles.mobileTabs}>
+        <Select
+          aria-label={wording.settings.sections}
+          value={tab}
+          onChange={(event) => handleSelectTab(event.target.value)}
+        >
+          {visibleTabs.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.label}
+            </option>
+          ))}
+        </Select>
+      </div>
       <Tabs
         tabs={visibleTabs}
         active={tab}

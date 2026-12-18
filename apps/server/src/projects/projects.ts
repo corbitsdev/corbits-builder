@@ -14,7 +14,11 @@ import {
   type Router,
 } from "../auth/router.ts";
 import { createWorkspaceAccess } from "../core/access.ts";
-import { openCoreRuntime, type CoreRuntimeHandle } from "../core/runtime.ts";
+import {
+  openCore,
+  type BuilderModuleState,
+  type Core,
+} from "../core/runtime.ts";
 import type { Forwarder } from "../credentials/forward.ts";
 import { deleteProjectData } from "../db/db.ts";
 import { env } from "../db/environment.ts";
@@ -40,18 +44,18 @@ import {
   type RouteHandler,
 } from "./project-routes-helpers.ts";
 import { CATALOG } from "../plugins/catalog.ts";
-import { factsOf, planFor } from "./plan.ts";
+import { cardsFromLog, factsOf, planFor } from "./plan.ts";
 import {
-  fold,
+  findArtifact,
+  projectDataFromModuleState,
   projectRoot,
-  readChanges,
-  readLog,
+  readArtifactContent,
   wakingUnhandled,
+  type ProjectData,
   type ProjectEvent,
   type Stamped,
 } from "./project.ts";
-import type { RecordEntry } from "./project-types.ts";
-import { Session } from "./session.ts";
+import { projectValues, Session } from "./session.ts";
 import { WORDING } from "./wording.ts";
 
 const PROJECT_PREFIX = "/api/tenants/:tenantId/projects/:projectId";
@@ -75,12 +79,22 @@ function validateProjectId(projectId: string): string {
   return parsed;
 }
 
+function isReadOnlyFallbackCause(cause: unknown): boolean {
+  return (
+    cause instanceof Refused &&
+    (cause.code === "project_archived" ||
+      cause.code === "model_provider_missing")
+  );
+}
+
 /** The projects of every workspace, each an open session while anyone looks at it. */
 export class Projects {
   private running = new Map<string, Promise<Session>>();
   private closing = new Map<string, Promise<void>>();
   private deleting = new Set<string>();
-  private coreRuntime: CoreRuntimeHandle | undefined;
+  private _core: Core | undefined;
+  private stopped = false;
+  private stopPromise: Promise<void> | undefined;
 
   constructor(
     private readonly store: Store,
@@ -89,8 +103,12 @@ export class Projects {
     private readonly forwarder: Forwarder,
   ) {}
 
-  private sharedCoreRuntime(): CoreRuntimeHandle {
-    this.coreRuntime ??= openCoreRuntime({
+  /** Returns the shared Core instance owned by this Projects manager. */
+  core(): Core {
+    if (this.stopped) {
+      throw new Refused(503, "server_stopping", "The server is shutting down.");
+    }
+    this._core ??= openCore({
       ...(env.BUILDER_DB_PATH === ":memory:"
         ? { dbPath: ":memory:" }
         : { dataDirectory: this.dataDirectory }),
@@ -99,7 +117,7 @@ export class Projects {
           rolesIn(this.store.state, tenantId, principalId),
       }),
     });
-    return this.coreRuntime;
+    return this._core;
   }
 
   private record(tenantId: string, projectId: string): ProjectRecord {
@@ -115,6 +133,8 @@ export class Projects {
 
   private open(record: ProjectRecord, userId?: string): Promise<Session> {
     validateProjectId(record.projectId);
+    if (this.stopped)
+      throw new Refused(503, "server_stopping", "The server is shutting down.");
     if (this.deleting.has(record.projectId))
       throw new Refused(404, "project_not_found", WORDING.projectMissing);
     const already = this.running.get(record.projectId);
@@ -137,6 +157,12 @@ export class Projects {
       try {
         const pendingClose = this.closing.get(record.projectId);
         if (pendingClose) await pendingClose;
+        if (this.stopped)
+          throw new Refused(
+            503,
+            "server_stopping",
+            "The server is shutting down.",
+          );
         if (this.deleting.has(record.projectId))
           throw new Refused(404, "project_not_found", WORDING.projectMissing);
         if (isArchived())
@@ -148,6 +174,12 @@ export class Projects {
         );
         if (!model)
           throw new Refused(409, "model_provider_missing", WORDING.noModel);
+        if (this.stopped)
+          throw new Refused(
+            503,
+            "server_stopping",
+            "The server is shutting down.",
+          );
         if (this.deleting.has(record.projectId))
           throw new Refused(404, "project_not_found", WORDING.projectMissing);
         if (isArchived())
@@ -159,8 +191,16 @@ export class Projects {
           tenantId: record.tenantId,
           ...(ownerId !== undefined ? { userId: ownerId } : {}),
           forwarder: this.forwarder,
-          coreRuntime: this.sharedCoreRuntime(),
+          core: this.core(),
         });
+        if (this.stopped) {
+          await session.close();
+          throw new Refused(
+            503,
+            "server_stopping",
+            "The server is shutting down.",
+          );
+        }
         if (this.deleting.has(record.projectId)) {
           await session.close();
           throw new Refused(404, "project_not_found", WORDING.projectMissing);
@@ -201,30 +241,74 @@ export class Projects {
     }
   }
 
-  private async log(record: ProjectRecord): Promise<Log> {
-    const open = this.running.get(record.projectId);
-    if (open) return (await open).project.history();
-    return readLog(record.projectId);
+  private async activeSession(projectId: string): Promise<Session | undefined> {
+    const open = this.running.get(projectId);
+    if (!open) return undefined;
+    try {
+      return await open;
+    } catch (cause) {
+      if (isReadOnlyFallbackCause(cause)) return undefined;
+      throw cause;
+    }
   }
 
-  private async changeLog(record: ProjectRecord) {
-    const open = this.running.get(record.projectId);
-    if (open) return (await open).project.changeLog();
-    return readChanges(record.projectId);
+  private async tryOpenSession(
+    record: ProjectRecord,
+    request: Request,
+  ): Promise<Session | undefined> {
+    if (this.stopped)
+      throw new Refused(503, "server_stopping", "The server is shutting down.");
+    if (this.deleting.has(record.projectId))
+      throw new Refused(404, "project_not_found", WORDING.projectMissing);
+    const existing = await this.activeSession(record.projectId);
+    if (existing) return existing;
+    if (record.status === "archived") return undefined;
+    const person = personOf(this.store, request);
+    const canChange = this.mayChange(request, record.tenantId);
+    try {
+      const session = await this.open(
+        record,
+        canChange ? person?.id : undefined,
+      );
+      if (canChange && person) session.setActingUser(person.id);
+      return session;
+    } catch (cause) {
+      if (isReadOnlyFallbackCause(cause)) return undefined;
+      throw cause;
+    }
+  }
+
+  private async log(record: ProjectRecord): Promise<Log> {
+    const session = await this.activeSession(record.projectId);
+    if (session) return session.project.history();
+    const { log } = await this.core().readSnapshotByProject(record.projectId);
+    return log;
+  }
+
+  private async snapshotDataAndLog(
+    record: ProjectRecord,
+  ): Promise<{ log: Log; data: ProjectData }> {
+    const session = await this.activeSession(record.projectId);
+    if (session) {
+      return { log: session.project.history(), data: session.project.data };
+    }
+    const { state, log } = await this.core().readSnapshotByProject(
+      record.projectId,
+    );
+    return { log, data: projectDataFromModuleState(state) };
   }
 
   private async runningAgents(record: ProjectRecord): Promise<number> {
-    const open = this.running.get(record.projectId);
-    return open ? (await open).working().length : 0;
+    const session = await this.activeSession(record.projectId);
+    return session ? session.working().length : 0;
   }
 
   private async conversationSnapshot(
     record: ProjectRecord,
     request: Request,
   ): Promise<ConversationSnapshot> {
-    const open = this.running.get(record.projectId);
-    if (open) {
-      const session = await open;
+    const session = await this.activeSession(record.projectId);
+    if (session) {
       return {
         record,
         log: session.project.history(),
@@ -236,16 +320,19 @@ export class Projects {
         ),
       };
     }
-    const [log, changes] = await Promise.all([
-      readLog(record.projectId),
-      readChanges(record.projectId),
-    ]);
-    const data = fold(changes);
+    const { state, log } = await this.core().readSnapshotByProject(
+      record.projectId,
+    );
+    const data = projectDataFromModuleState(state);
     const person = personOf(this.store, request);
     const prefs = this.settings
       .pluginAccess(record.tenantId)
       .preferences(person?.id);
-    const planSteps = planFor(CATALOG, data, { open: [], answered: [] });
+    const planSteps = planFor(
+      CATALOG,
+      data,
+      cardsFromLog(CATALOG, log, record.status === "active"),
+    );
     return {
       record,
       log,
@@ -261,34 +348,70 @@ export class Projects {
     return mayChange(this.store, request, tenantId);
   }
 
+  private async readableProject(record: ProjectRecord, request: Request) {
+    const session = await this.tryOpenSession(record, request);
+    if (session)
+      return {
+        session,
+        root: session.project.root,
+        data: session.project.data,
+      };
+    const { data } = await this.snapshotDataAndLog(record);
+    return {
+      session: undefined,
+      root: projectRoot(this.dataDirectory, record.projectId),
+      data,
+    };
+  }
+
   /** Whether this person can save the app folder as an app version now. */
   private async snapshotState(
-    session: Session,
+    record: ProjectRecord,
+    session: Session | undefined,
     request: Request,
     tenantId: string,
   ): Promise<AppSnapshotState> {
-    if (!this.mayChange(request, tenantId))
+    if (record.status === "archived" || !this.mayChange(request, tenantId))
       return { ready: false, code: "forbidden" };
-    if ((await appFiles(join(session.project.root, "app"))).length === 0)
+    const root = session
+      ? session.project.root
+      : projectRoot(this.dataDirectory, record.projectId);
+    if ((await appFiles(join(root, "app"))).length === 0)
       return { ready: false, code: "coder_run_not_found" };
-    return { ready: true };
+    return session
+      ? { ready: true }
+      : { ready: false, code: "app_workspace_unavailable" };
   }
 
-  private summary(
-    record: ProjectRecord,
-    log: Log,
-    changes: readonly RecordEntry[],
-  ) {
+  private summary(record: ProjectRecord, log: Log, data: ProjectData) {
     return {
       projectId: record.projectId,
       tenantId: record.tenantId,
       title: record.title,
       status: record.status,
-      stage: projectStage(record, changes),
+      stage: projectStage(record, data),
       shippedAt: record.shippedAt,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
       lastActivityAt: log.at(-1)?.at ?? record.updatedAt,
+    };
+  }
+
+  private readOnlyPlanView(
+    record: ProjectRecord,
+    data: ProjectData,
+    log: Log,
+  ): PlanView {
+    const steps = planFor(
+      CATALOG,
+      data,
+      cardsFromLog(CATALOG, log, record.status === "active"),
+    );
+    return {
+      steps,
+      updatedAt: data.plan?.updatedAt ?? null,
+      screens: [],
+      asked: [],
     };
   }
 
@@ -427,7 +550,16 @@ export class Projects {
       };
       this.store.state.projects.push(record);
       await this.store.save();
-      const session = await this.open(record, person?.id);
+      let session: Session;
+      try {
+        session = await this.open(record, person?.id);
+      } catch (cause) {
+        this.store.state.projects = this.store.state.projects.filter(
+          (candidate) => candidate !== record,
+        );
+        await this.store.save().catch(() => {});
+        throw cause;
+      }
       const opening = body.payload.problemStatement?.trim();
       if (opening) await session.tell(deliveredText(opening));
     }
@@ -453,11 +585,8 @@ export class Projects {
         return json({
           projects: await Promise.all(
             records.map(async (record) => {
-              const [log, changes] = await Promise.all([
-                this.log(record),
-                this.changeLog(record),
-              ]);
-              return this.summary(record, log, changes);
+              const { log, data } = await this.snapshotDataAndLog(record);
+              return this.summary(record, log, data);
             }),
           ),
         });
@@ -540,14 +669,35 @@ export class Projects {
       P,
       ctx.changes(
         ctx.withRecord(async (record) => {
+          if (this.stopped) {
+            throw new Refused(
+              503,
+              "server_stopping",
+              "The server is shutting down.",
+            );
+          }
           if (this.deleting.has(record.projectId)) {
             throw new Refused(404, "project_not_found", WORDING.projectMissing);
           }
           this.deleting.add(record.projectId);
           try {
             await this.close(record.projectId);
-            await this.deleteCoreRuns(record.projectId);
-            await deleteProjectData(record.projectId);
+            const { state } = await this.core().readSnapshotByProject(
+              record.projectId,
+            );
+            const artifactKeys = [
+              ...new Set([
+                ...state.allArtifactKeys,
+                ...state.artifacts.flatMap((artifact) =>
+                  artifact.versions.map(
+                    (version) =>
+                      `artifact:${artifact.artifactId}:${String(version.version)}`,
+                  ),
+                ),
+              ]),
+            ];
+            await this.deleteCoreRuns(record.projectId, state);
+            await deleteProjectData(record.projectId, artifactKeys);
             await rm(projectRoot(this.dataDirectory, record.projectId), {
               recursive: true,
               force: true,
@@ -570,11 +720,10 @@ export class Projects {
   }
 
   /** Removes persisted Core runs (logs and blobs in core.db) when a project is deleted. */
-  private async deleteCoreRuns(projectId: string) {
-    const changes = await readChanges(projectId).catch(() => []);
-    const data = fold(changes);
+  private async deleteCoreRuns(projectId: string, state: BuilderModuleState) {
+    const core = this.core();
     const runIds = new Set<string>();
-    for (const [key, value] of Object.entries(data.values)) {
+    for (const [key, value] of Object.entries(state.values)) {
       if (
         (key === "core.coordinatorRunId" || key.startsWith("core.run.")) &&
         typeof value === "string" &&
@@ -583,7 +732,6 @@ export class Projects {
         runIds.add(value);
       }
     }
-    const core = this.sharedCoreRuntime();
     const labeled = await core.listRunsByProject(projectId);
     for (const runId of labeled) {
       if (runId !== "") runIds.add(runId);
@@ -597,13 +745,23 @@ export class Projects {
     const P = PROJECT_PREFIX;
     router.get(
       `${P}/plan`,
-      ctx.withSession(async (session, request, _url, { tenantId = "" }) =>
-        json(this.planView(session, this.mayChange(request, tenantId))),
-      ),
+      ctx.withRecord(async (record, request, _url, { tenantId = "" }) => {
+        const session = await this.tryOpenSession(record, request);
+        if (session)
+          return json(
+            this.planView(session, this.mayChange(request, tenantId)),
+          );
+        const { data, log } = await this.snapshotDataAndLog(record);
+        return json(this.readOnlyPlanView(record, data, log));
+      }),
     );
     router.get(
       `${P}/app`,
-      ctx.withSession(async (session) => json(await session.preview.state())),
+      ctx.withRecord(async (record, request) => {
+        const session = await this.tryOpenSession(record, request);
+        if (session) return json(await session.preview.state());
+        return json({ state: "stopped" });
+      }),
     );
     router.post(
       `${P}/app/keep-alive`,
@@ -615,8 +773,9 @@ export class Projects {
     );
     router.get(
       `${P}/app/versions`,
-      ctx.withSession(async (session, request, _url, { tenantId = "" }) => {
-        const app = session.project.artifact("app");
+      ctx.withRecord(async (record, request, _url, { tenantId = "" }) => {
+        const { session, data } = await this.readableProject(record, request);
+        const app = findArtifact(data, "app");
         const versions = app
           ? app.versions
               .toReversed()
@@ -624,7 +783,12 @@ export class Projects {
           : [];
         return json({
           versions,
-          snapshot: await this.snapshotState(session, request, tenantId),
+          snapshot: await this.snapshotState(
+            record,
+            session,
+            request,
+            tenantId,
+          ),
         });
       }),
     );
@@ -659,31 +823,29 @@ export class Projects {
     );
     router.get(
       `${P}/acceptance`,
-      ctx.withSession(async (session) => {
-        const markdown = await appFile(session, ACCEPTANCE);
-        if (!markdown)
-          return refuse(
-            404,
-            "acceptance_not_found",
-            "The app has no acceptance checklist yet.",
-          );
+      ctx.withRecord(async (record, request) => {
+        const { root, data } = await this.readableProject(record, request);
+        const markdown = await appFile(root, data, ACCEPTANCE);
+        if (!markdown) return json(null);
         return json({ markdown: new TextDecoder().decode(markdown) });
       }),
     );
     router.get(
       `${P}/manual`,
-      ctx.withSession(async (session) => {
-        const bytes = await appFile(session, MANUAL);
-        if (!bytes)
-          return refuse(
-            404,
-            "manual_not_found",
-            "The app has no user manual yet.",
-          );
-        const markdown = new TextDecoder().decode(bytes);
+      ctx.withRecord(async (record, request) => {
+        const { root, data } = await this.readableProject(record, request);
+        const bytes = await appFile(root, data, MANUAL);
+        let markdown =
+          bytes !== undefined ? new TextDecoder().decode(bytes) : undefined;
+        if (markdown === undefined) {
+          const filed = findArtifact(data, "user_manual");
+          const read = filed && (await readArtifactContent(filed));
+          if (read && read.content.trim() !== "") markdown = read.content;
+        }
+        if (markdown === undefined) return json(null);
         return json({
           markdown,
-          pictures: await manualPictures(session, markdown),
+          pictures: await manualPictures(root, data, markdown),
         });
       }),
     );
@@ -693,7 +855,9 @@ export class Projects {
     const P = PROJECT_PREFIX;
     router.get(
       `${P}/activity`,
-      ctx.withSession(async (session) => {
+      ctx.withRecord(async (record, request) => {
+        const session = await this.tryOpenSession(record, request);
+        if (!session) return json({ agents: [] });
         const log = session.project.history();
         const agents = session.project.data.runs.filter(
           (each) => each.status === "running",
@@ -740,14 +904,17 @@ export class Projects {
     );
     router.get(
       `${P}/values`,
-      ctx.withSession(async (session, request, url, { tenantId = "" }) => {
+      ctx.withRecord(async (record, request, url, { tenantId = "" }) => {
         const keys = (url.searchParams.get("keys") ?? "")
           .split(",")
           .filter((key) => key !== "");
+        const { data } = await this.readableProject(record, request);
         return json({
-          values: session.values(keys, {
-            includePrivate: this.mayChange(request, tenantId),
-          }),
+          values: projectValues(
+            data.values,
+            keys,
+            this.mayChange(request, tenantId),
+          ),
         });
       }),
     );
@@ -836,18 +1003,26 @@ export class Projects {
     mountMaterialAndAnswerRoutes(router, PROJECT_PREFIX, ctx);
   }
 
-  async stop() {
-    try {
-      const initiated = [...this.running.keys()].map((projectId) =>
-        this.close(projectId),
-      );
-      await Promise.allSettled([...initiated, ...this.closing.values()]);
-    } finally {
-      if (this.coreRuntime) {
-        const handle = this.coreRuntime;
-        this.coreRuntime = undefined;
-        await handle.close();
+  stop(): Promise<void> {
+    if (this.stopPromise) return this.stopPromise;
+    this.stopped = true;
+    this.stopPromise = (async () => {
+      try {
+        const initiated = [...this.running.keys()].map((projectId) =>
+          this.close(projectId),
+        );
+        await Promise.allSettled([...initiated, ...this.closing.values()]);
+      } finally {
+        const handle = this._core;
+        if (handle) {
+          try {
+            await handle.close();
+          } finally {
+            this._core = undefined;
+          }
+        }
       }
-    }
+    })();
+    return this.stopPromise;
   }
 }

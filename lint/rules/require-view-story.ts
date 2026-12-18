@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import type { Rule } from "../rule.ts";
+import type { Node, Rule } from "../rule.ts";
 
 const VIEW_SUFFIX = ".view.tsx";
 
@@ -54,7 +54,7 @@ const importedBySiblingView = (dir: string, base: string): boolean =>
 // Every view is photographed in Storybook: by its own sibling story, or, for a sub-view, through
 // the sibling view that renders it.
 const rule: Rule = {
-  create: (context) => {
+  create: (context): Record<string, (node: Node) => void> => {
     const filename = context.filename;
     if (!filename?.endsWith(VIEW_SUFFIX)) return {};
     const absFile = context.cwd

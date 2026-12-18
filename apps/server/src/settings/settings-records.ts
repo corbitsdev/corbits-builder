@@ -443,6 +443,9 @@ export function catalogProviders(
   tenantId: string,
   rows: CatalogRow[],
 ): ModelCatalog["providers"] {
+  const customs = customProviders(store, tenantId);
+  const customCatalogIds = new Set(customs.map((custom) => custom.catalogId));
+  const shippedRows = rows.filter((row) => !customCatalogIds.has(row.id));
   return [
     ...MODEL_PROVIDERS.map((entry) => ({
       id: entry.id,
@@ -452,7 +455,7 @@ export function catalogProviders(
       hint: entry.hint,
       baseURL: entry.baseURL,
       models: entry.models.map((model) => ({ ...model })),
-      connections: rows
+      connections: shippedRows
         .filter((row) => row.plugin === entry.plugin)
         .map(
           (row): ModelCatalog["providers"][number]["connections"][number] => ({
@@ -463,25 +466,23 @@ export function catalogProviders(
           }),
         ),
     })),
-    ...customProviders(store, tenantId).map(
-      (custom): ModelCatalog["providers"][number] => ({
-        id: custom.id,
-        plugin: custom.api,
-        kind: "custom",
-        label: custom.name,
-        hint: CUSTOM_APIS[custom.api],
-        baseURL: custom.baseURL,
-        models: custom.models,
-        connections: rows
-          .filter((row) => row.id === custom.catalogId)
-          .map((row) => ({
-            id: row.id,
-            name: row.name,
-            credentialSet: row.credentialId !== null,
-            keyless: custom.keyless,
-          })),
-      }),
-    ),
+    ...customs.map((custom): ModelCatalog["providers"][number] => ({
+      id: custom.id,
+      plugin: custom.api,
+      kind: "custom",
+      label: custom.name,
+      hint: CUSTOM_APIS[custom.api],
+      baseURL: custom.baseURL,
+      models: custom.models,
+      connections: rows
+        .filter((row) => row.id === custom.catalogId)
+        .map((row) => ({
+          id: row.id,
+          name: row.name,
+          credentialSet: row.credentialId !== null,
+          keyless: custom.keyless,
+        })),
+    })),
   ];
 }
 

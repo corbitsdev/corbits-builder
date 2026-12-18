@@ -18,17 +18,28 @@ const STARTING_POLL_MS = 2_000;
 const PRESENCE_MS = 15_000;
 const text = wording.liveApp;
 
-/** While the project is open the server keeps its app running; it stops a minute after the page closes. */
-export function useLiveAppPresence(projectId: string) {
+/** While the project is open and writable, the server keeps its app running; it stops a minute after the page closes. */
+export function useLiveAppPresence(projectId: string, enabled = true) {
   const client = useQueryClient();
   useQuery({
     queryKey: keys.liveApp.presence(projectId),
+    enabled,
     queryFn: async ({ signal }) => {
       const state = await keepLiveApp(projectId, signal);
       client.setQueryData(keys.liveApp.of(projectId), state);
       return state;
     },
-    refetchInterval: PRESENCE_MS,
+    refetchInterval: (query) => {
+      if (!enabled) return false;
+      const error = query.state.error;
+      if (
+        error instanceof ApiFailure &&
+        (error.httpStatus === 403 || error.httpStatus === 409)
+      ) {
+        return false;
+      }
+      return PRESENCE_MS;
+    },
     refetchIntervalInBackground: true,
     refetchOnWindowFocus: false,
     retry: false,
@@ -104,11 +115,13 @@ export function useLiveApp(projectId: string): LiveAppViewProps {
       : app.error instanceof Error && app.error.message.trim() !== ""
         ? app.error.message
         : text.readFailed;
-  const url = data?.state === "running" ? data.url : undefined;
+  // A 5xx or an unreadable reply can be a passing gateway fault, so only a 4xx stops cached playback.
+  const refusedNow =
+    refusal?.httpStatus !== undefined && refusal.httpStatus < 500;
   const state: AppState =
-    url === undefined
-      ? notRunning(data, unavailable, refused, requestError)
-      : { state: "running", url };
+    data?.state === "running" && data.url !== undefined && !refusedNow
+      ? { state: "running", url: data.url, revision: data.revision }
+      : notRunning(data, unavailable, refused, requestError);
   // The app version downloadApp names, as the zip the server names after the project. The builder's
   // workspace is filed on download, so its current code downloads mid-build too.
   const files = useFileGroup(

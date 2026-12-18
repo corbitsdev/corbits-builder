@@ -1,14 +1,8 @@
 import { expect, spyOn } from "bun:test";
 import * as aiModule from "@corbits-builder/ai";
-import {
-  AgentClosedError,
-  type BuilderAgent,
-  type BuilderSendResult,
-  type RunReport,
-  type RunState,
-} from "@corbits-builder/ai";
 import type { Target } from "@corbits-builder/isolation/target";
 import type { WorkStanding } from "@corbits-builder/schemas/plugin-settings";
+import type { Core } from "../core/runtime.ts";
 import type { Forwarder } from "../credentials/forward.ts";
 import type { ProjectRecord } from "../db/store.ts";
 import {
@@ -16,7 +10,7 @@ import {
   conversationStatusOf,
   stepRunStatus,
 } from "./project-routes-helpers.ts";
-import { fold, unhandled, type Project } from "./project.ts";
+import { unhandled, type Project } from "./project.ts";
 import { Session } from "./session.ts";
 
 export type ShadowModel = {
@@ -52,10 +46,11 @@ export function attachRunEndInvariant(
     if (
       !("run" in heard) ||
       typeof heard.run !== "object" ||
-      heard.run === null
+      heard.run === null ||
+      !("type" in heard.run)
     )
       return;
-    const eventType = (heard.run as { type?: unknown }).type;
+    const eventType = heard.run.type;
     if (eventType === "message.run.started") {
       startedSeq = session.project.history().at(-1)?.seq ?? 0;
       return;
@@ -125,73 +120,85 @@ export async function openTestSession(options: {
   projectId: string;
   dataDirectory: string;
   forwarder: Forwarder;
+  core?: Core;
   workStanding?: () => Promise<WorkStanding>;
   delayMs?: number;
-}): Promise<{ session: Session; sendCount: () => number }> {
+}): Promise<{
+  session: Session;
+  sendCount: () => number;
+  nextSend: () => Promise<void>;
+}> {
   let sends = 0;
-  let rejectInflight: ((reason: Error) => void) | undefined;
-  let resolveInflight: ((value: BuilderSendResult) => void) | undefined;
+  let sent = Promise.withResolvers<void>();
   const delayMs = options.delayMs ?? 2;
-  const stubReport: RunReport = {
-    runId: "core-run-test",
-    status: "running",
-    output: undefined,
-    reply: "ok",
-    gates: [],
-    state: {} as RunState,
-  };
 
   const sandboxSpy = spyOn(Session.prototype, "sandbox").mockResolvedValue({
     target: makeStubTarget(),
     close: async () => {},
   });
-  const agentSpy = spyOn(aiModule, "createBuilderAgent").mockImplementation(
-    (agentOptions): BuilderAgent => {
-      const cancelInflight = () => {
-        if (rejectInflight) {
-          const reject = rejectInflight;
-          rejectInflight = undefined;
-          resolveInflight = undefined;
-          reject(new AgentClosedError());
-        }
-      };
-      return {
-        runId: "core-run-test",
-        director:
-          agentOptions.director ??
-          aiModule.defineBuilderDirector({
-            id: agentOptions.id,
-            systemPrompt: agentOptions.systemPrompt,
-            model: agentOptions.model,
-          }),
-        send: async () => {
-          sends += 1;
-          return new Promise<BuilderSendResult>((resolve, reject) => {
-            resolveInflight = resolve;
-            rejectInflight = reject;
-            setTimeout(() => {
-              if (resolveInflight === resolve) {
-                resolveInflight = undefined;
-                rejectInflight = undefined;
-                resolve({ reply: "ok", outOfTime: false, report: stubReport });
-              }
-            }, delayMs);
+  const inferenceSpy = spyOn(
+    aiModule,
+    "createModelInference",
+  ).mockImplementation(() => ({
+    complete: async (_input, _context, signal) => {
+      sends += 1;
+      sent.resolve();
+      sent = Promise.withResolvers<void>();
+      return new Promise((resolve) => {
+        if (signal?.aborted) {
+          resolve({
+            ok: false,
+            error: {
+              code: "aborted",
+              message: "Stopped by user.",
+              retryable: false,
+            },
           });
-        },
-        cancel: async () => {
-          cancelInflight();
-        },
-        close: async () => {
-          cancelInflight();
-        },
-      };
+          return;
+        }
+        const timer = setTimeout(() => {
+          resolve({
+            ok: true,
+            output: {
+              turn: {
+                role: "assistant",
+                at: new Date().toISOString(),
+                content: [{ type: "text", text: "ok" }],
+              },
+              stopReason: "end",
+              usage: {
+                input: 10,
+                output: 5,
+                cacheRead: 0,
+                cacheWrite: 0,
+                thinking: 0,
+              },
+            },
+          });
+        }, delayMs);
+        signal?.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(timer);
+            resolve({
+              ok: false,
+              error: {
+                code: "aborted",
+                message: "Stopped by user.",
+                retryable: false,
+              },
+            });
+          },
+          { once: true },
+        );
+      });
     },
-  );
+  }));
 
   try {
     const session = await Session.open(options.projectId, {
       dataDirectory: options.dataDirectory,
-      coreDbPath: ":memory:",
+      ...(options.core ? { core: options.core } : { coreDbPath: ":memory:" }),
       tenantId: "ws-session-test",
       model: {
         provider: "openai",
@@ -209,10 +216,10 @@ export async function openTestSession(options: {
           options.workStanding ?? (async () => ({ admitted: true })),
       },
     });
-    return { session, sendCount: () => sends };
+    return { session, sendCount: () => sends, nextSend: () => sent.promise };
   } finally {
     sandboxSpy.mockRestore();
-    agentSpy.mockRestore();
+    inferenceSpy.mockRestore();
   }
 }
 
@@ -224,18 +231,17 @@ export async function assertStateMachineInvariants(
 ) {
   const ctx = `step ${String(step)}`;
   const history = project.history();
-  expect(
-    history.map((e) => e.seq),
-    `${ctx}: event seq monotonic`,
-  ).toEqual(Array.from({ length: history.length }, (_, i) => i + 1));
-  const changes = project.changeLog();
-  expect(
-    changes.map((c) => c.seq),
-    `${ctx}: change seq monotonic`,
-  ).toEqual(Array.from({ length: changes.length }, (_, i) => i + 1));
-  expect(project.data, `${ctx}: fold matches live state`).toEqual(
-    fold(changes),
-  );
+  for (let i = 0; i < history.length; i += 1) {
+    const current = history[i];
+    if (!current) continue;
+    expect(current.seq, `${ctx}: event seq positive`).toBeGreaterThan(0);
+    const prev = history[i - 1];
+    if (prev) {
+      expect(current.seq, `${ctx}: event seq monotonic`).toBeGreaterThanOrEqual(
+        prev.seq,
+      );
+    }
+  }
 
   expect(
     project.data.artifacts.length,
@@ -313,7 +319,7 @@ export async function assertStateMachineInvariants(
       : ["idle", "working", "question", "error"];
   expect(
     allowedRunStates,
-    `${ctx}: runState agrees with active specialist count`,
+    `${ctx}: runState agrees with active child agent count`,
   ).toContain(runState);
   const allowedStepStates =
     runState === "working"

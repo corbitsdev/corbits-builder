@@ -49,10 +49,12 @@ export function QuestionsCard({
   question,
   disabled,
   onAnswer,
+  onSetAside,
 }: {
   question: PromptQuestion;
   disabled: boolean;
   onAnswer: (answer: GivenQuestionAnswer) => Promise<boolean>;
+  onSetAside?: (() => void) | undefined;
 }) {
   const { questionId, asked } = question;
   const outcome = useQuestionOutcome(questionId);
@@ -98,6 +100,7 @@ export function QuestionsCard({
           }
           focusFollows={focusFollows}
           onFocusFollows={() => setFocusFollows(true)}
+          onSetAside={onSetAside}
         />
       );
     case "answered":

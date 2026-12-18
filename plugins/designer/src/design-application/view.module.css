@@ -7,7 +7,7 @@
 }
 
 /* The top padding clears the close button over the page's top corner, and the bottom padding
-   clears the floating prompt box so the last row of cards can always scroll above it. */
+   clears the floating prompt dock so the last row of cards can always scroll above it. */
 .stage {
   display: flex;
   flex: 1;
@@ -17,7 +17,14 @@
   min-height: 0;
   padding-block-start: calc(var(--space-12) + var(--space-2));
   padding-inline: var(--space-6);
-  padding-block-end: calc(var(--box-height, 0px) + var(--space-8));
+  padding-block-end: max(
+    12rem,
+    calc(var(--dock-height, var(--box-height, 0px)) + var(--space-12))
+  );
+  scroll-padding-bottom: max(
+    12rem,
+    calc(var(--dock-height, var(--box-height, 0px)) + var(--space-12))
+  );
   overflow-x: clip;
   overflow-y: auto;
 }

@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +8,8 @@ import { runCall } from "./host.ts";
 import { LookCall, lookCommand, serveWorkspace, stepArgs } from "./look.ts";
 import { createTarget, type Target } from "./target.ts";
 import type { HostTool } from "./tools.ts";
+
+const testWithBrowser = Bun.which("agent-browser") === null ? test.skip : test;
 
 describe("LookCall interactive steps", () => {
   test("accepts click, fill, press, and wait steps and maps them to agent-browser args", () => {
@@ -125,6 +128,45 @@ describe("isolation host CLI error steering", () => {
     );
   });
 
+  test("shows help instead of running the command when --help comes after a subcommand", async () => {
+    const result = await runCall(sampleTools, {
+      plugin: "builder",
+      argv: ["agents", "start", "--help"],
+      stdin: "",
+      cwd: "/tmp",
+    });
+
+    expect(result.out).toContain("builder agents <operation>");
+  });
+
+  test("passes a help word on as data when it is a flag's value or follows --", async () => {
+    const echo: HostTool = {
+      name: "echo",
+      description: "Answers with its input.",
+      inputSchema: {
+        type: "object",
+        properties: { text: { type: "string" }, label: { type: "string" } },
+      },
+      run: async (input) => ({ content: JSON.stringify(input) }),
+    };
+    const cases: [argv: string[], input: object][] = [
+      [["--label", "-h"], { label: "-h" }],
+      [["--label=--help"], { label: "--help" }],
+      [["--", "--help"], { text: "--help" }],
+      [["--label", "x", "--", "--json"], { label: "x", text: "--json" }],
+      [["--text", "x", "--", "y"], { text: "x", label: "y" }],
+    ];
+    for (const [argv, input] of cases) {
+      const result = await runCall([echo], {
+        plugin: "builder",
+        argv: ["echo", ...argv],
+        stdin: "",
+        cwd: "/tmp",
+      });
+      expect(JSON.parse(result.out ?? "null")).toEqual(input);
+    }
+  });
+
   test("lists closest valid commands for unknown subcommand like builder status", async () => {
     const result = await runCall(sampleTools, {
       plugin: "builder",
@@ -182,6 +224,10 @@ describe("lookCommand page validation and serveWorkspace", () => {
     await mkdir(join(workspace, "empty-dir"), { recursive: true });
     await mkdir(join(workspace, "symlink-index"), { recursive: true });
     await writeFile(join(workspace, "out", "index.html"), "<h1>design</h1>");
+    await writeFile(
+      join(workspace, "routes.html"),
+      "<body><script>(onhashchange=()=>console.log((document.body.textContent=location.hash)))()</script></body>",
+    );
     await writeFile(join(workspace, "tokens.css"), ":root { --bg: #fff; }");
     await writeFile(join(workspace, "notes.md"), "# notes");
     await symlink(outsideFile, join(workspace, "escape.html"));
@@ -220,9 +266,100 @@ describe("lookCommand page validation and serveWorkspace", () => {
       "escape.html",
     ]) {
       const result = await tool.run({ url: badUrl }, call);
-      expect(result.isError).toBe(true);
+      expect(typeof result !== "string" && result.isError).toBe(true);
     }
   });
+
+  const shot = (out: string) => {
+    const shots = [
+      { hash: "#/a", out: "a.png" },
+      { hash: "#/b", out },
+    ];
+    return lookCommand(() => target).run(
+      { url: "routes.html#/start", shots },
+      { cwd: workspace },
+    );
+  };
+
+  test("rejects invalid shot destinations before a browser starts", async () => {
+    const spawn = spyOn(Bun, "spawn");
+    for (const bad of [
+      "   ",
+      "../nope/escape.png",
+      "outside-dir/nope/escape.png",
+    ])
+      expect(await shot(bad)).toMatchObject({ isError: true });
+    expect(existsSync(join(root, "nope"))).toBe(false);
+    expect(spawn).not.toHaveBeenCalled();
+    spawn.mockRestore();
+  });
+
+  testWithBrowser(
+    "captures hash routes and fails on bad out",
+    async () => {
+      const spawn = spyOn(Bun, "spawn");
+      const out = "out/.shots/home/default.png";
+      const result = await shot(out);
+      const calls = JSON.stringify(spawn.mock.calls);
+      spawn.mockRestore();
+      const [a, b] = [join(workspace, "a.png"), join(workspace, out)];
+      expect(result).toMatchObject({
+        content: expect.stringContaining(`pass ${JSON.stringify([a, b])}`),
+        data: { console: "[log] #/start\n[log] #/a\n[log] #/b" },
+      });
+      expect(calls.match(/"batch","--bail"/g)).toHaveLength(1);
+      expect(await Bun.file(a).bytes()).not.toEqual(await Bun.file(b).bytes());
+      expect(await shot("empty-dir")).toMatchObject({ isError: true });
+    },
+    30_000,
+  );
+
+  testWithBrowser(
+    "names the element that widens the page, not one its scroller holds in",
+    async () => {
+      const scroller =
+        '<div style="overflow-x:auto"><p class="held" style="width:900px">x</p></div>';
+      const culprit =
+        '<div class="card"><span class="sr-only" style="position:absolute;left:400px;width:28px">x</span></div>';
+      const lookAt = async (body: string) => {
+        await writeFile(
+          join(workspace, "wide.html"),
+          `<!doctype html><body style="margin:0">${body}</body>`,
+        );
+        return lookCommand(() => target).run(
+          { url: "wide.html", width: 390, height: 844 },
+          { cwd: workspace },
+        );
+      };
+      expect(await lookAt(scroller + culprit)).toMatchObject({
+        content: expect.stringContaining(
+          "Page: overflow=yes (428>390px; widest: span.sr-only(right=428px)), brokenImages=0",
+        ),
+      });
+      expect(await lookAt(scroller)).toMatchObject({
+        content: expect.stringContaining("Page: overflow=no, brokenImages=0"),
+        data: { telemetry: { widest: [] } },
+      });
+      for (const { body, line } of [
+        {
+          body: '<div class="outer" style="width:900px"><p class="inner" style="width:410px">x</p></div>',
+          line: "(900>390px; widest: div.outer(right=900px), p.inner(right=410px))",
+        },
+        {
+          body: '<svg class="chart wide" style="display:block;width:420px"></svg>',
+          line: "(420>390px; widest: svg.chart.wide(right=420px))",
+        },
+        {
+          body: '<div class="hairline" style="width:391px">x</div>',
+          line: "(391>390px; widest: div.hairline(right=391px))",
+        },
+      ])
+        expect(await lookAt(body)).toMatchObject({
+          content: expect.stringContaining(`Page: overflow=yes ${line}`),
+        });
+    },
+    30_000,
+  );
 
   test("serves workspace files and folder indexes with tightened CSP while blocking traversal, symlinks, and non-GET/HEAD methods", async () => {
     const htmlRes = await fetch(`${baseUrl}/out/index.html`);

@@ -4,16 +4,15 @@ import {
   type ComponentProps,
   type KeyboardEvent,
 } from "react";
-import { ChevronRight, File, Folder } from "lucide-react";
+import { ChevronRight, File, Folder, Palette } from "lucide-react";
 import { wording } from "../../../config.ts";
 import { SidebarScroll } from "../../../components/sidebar-shell/sidebar-shell.tsx";
 import { SidebarHeading } from "./sidebar-heading.tsx";
 import type { SidebarFile } from "./project-outline.ts";
-export type { SidebarFile };
 import rowStyles from "./sidebar-row.module.css";
 import styles from "./files-list.module.css";
 
-const words = wording.projectShell;
+export type { SidebarFile };
 
 export type FilesListProps = {
   files: readonly SidebarFile[];
@@ -41,6 +40,21 @@ type KeyRow = {
 type ItemProps = Required<
   Pick<ComponentProps<"li">, "ref" | "tabIndex" | "onFocus">
 >;
+
+type FileItemProps = {
+  file: SidebarFile;
+  level: number;
+  /** Some row in the list holds others, so every row leaves room for a chevron. */
+  chevrons: boolean;
+  folded: ReadonlySet<string>;
+  shown: string | null;
+  icons: boolean;
+  activate: (file: SidebarFile) => (() => void) | null;
+  onFold: (key: string) => void;
+  itemProps: (key: string) => ItemProps;
+};
+
+const words = wording.projectShell;
 
 const fileKey = (fileId: string) => `file:${fileId}`;
 // Each level stands 1rem further in than the row that holds it.
@@ -216,19 +230,6 @@ export function FilesList({
   );
 }
 
-type FileItemProps = {
-  file: SidebarFile;
-  level: number;
-  /** Some row in the list holds others, so every row leaves room for a chevron. */
-  chevrons: boolean;
-  folded: ReadonlySet<string>;
-  shown: string | null;
-  icons: boolean;
-  activate: (file: SidebarFile) => (() => void) | null;
-  onFold: (key: string) => void;
-  itemProps: (key: string) => ItemProps;
-};
-
 function FolderChevron({
   holds,
   onToggle,
@@ -274,14 +275,18 @@ function FileItem(props: FileItemProps) {
   const holds = file.files.length > 0;
   const expanded = holds && !folded.has(key);
   const onActivate = activate(file);
-  const Icon = holds ? Folder : File;
+  const isDesign =
+    file.opens === "design" ||
+    (file.opens?.startsWith("design:") ?? false) ||
+    (file.opens?.startsWith("design_option") ?? false);
+  const Icon = holds ? Folder : isDesign ? Palette : File;
   const { name } = file;
   return (
     <li
       role="treeitem"
       aria-level={level}
       aria-expanded={holds ? expanded : undefined}
-      aria-label={file.detail === undefined ? name : `${name}, ${file.detail}`}
+      aria-label={name}
       aria-current={
         file.opens !== null && file.opens === shown ? "page" : undefined
       }
@@ -300,9 +305,6 @@ function FileItem(props: FileItemProps) {
         ) : null}
         {icons ? <Icon className={styles.icon} aria-hidden="true" /> : null}
         <span className={rowStyles.name}>{name}</span>
-        {file.detail === undefined ? null : (
-          <span className={styles.detail}>{file.detail}</span>
-        )}
       </span>
       {expanded ? (
         <ul role="group" className={styles.tree}>

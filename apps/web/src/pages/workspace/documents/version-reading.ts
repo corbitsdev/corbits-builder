@@ -23,13 +23,14 @@ export type LoadedDeliverable = ReadVersion & {
 export type VersionReadingInput = {
   /** The room's read of the document: its newest version, the one before and the versions kept. */
   document: LoadedDeliverable;
-  /** The comparison with an earlier version is open; the pane keeps this per document. */
-  changesOpen: boolean;
-  onToggleChanges: () => void;
   onReadVersion?: ((version: number) => Promise<ReadVersion>) | undefined;
   /** The person chose a version to read, which holds this document in the pane. */
   onViewVersion?: (() => void) | undefined;
 };
+
+export type ReadingMode =
+  | { kind: "read"; version: number }
+  | { kind: "compare"; version: number; baseline: number };
 
 function cachedReadFor(
   cache: Readonly<Record<number, ReadVersion>>,
@@ -98,53 +99,67 @@ function useVersionLoader(
 
 export function useVersionReading({
   document,
-  changesOpen,
-  onToggleChanges,
   onReadVersion,
   onViewVersion,
 }: VersionReadingInput) {
-  const [viewing, setViewing] = useState(document.version);
-  const [baseline, setBaseline] = useState<number | null>(null);
-  // Read after the await: the person may have opened or closed the comparison meanwhile.
-  const changesRef = useRef(changesOpen);
-  useEffect(() => {
-    changesRef.current = changesOpen;
-  }, [changesOpen]);
-
+  const [mode, setMode] = useState<ReadingMode>({
+    kind: "read",
+    version: document.version,
+  });
   const loader = useVersionLoader(document, onReadVersion);
+  const viewing = mode.version;
+  const compareWith = mode.kind === "compare" ? mode.baseline : null;
   const predecessor = predecessorOf(
     document.versions,
     viewing,
     document.version,
     document.before?.version ?? null,
   );
-  const compareWith = changesOpen ? (baseline ?? predecessor) : null;
 
   const selectVersion = (version: number) => {
-    if (version === viewing) return;
+    if (version === viewing && mode.kind === "read") return;
     onViewVersion?.();
     if (loader.textFor(version) !== null) {
       loader.cancelPending();
-      setViewing(version);
+      setMode({ kind: "read", version });
       return;
     }
-    void loader.withVersion(version, () => setViewing(version));
+    void loader.withVersion(version, () => setMode({ kind: "read", version }));
   };
 
   const comparePrevious = () => {
     if (predecessor === null) return;
-    void loader.withVersion(predecessor, () => {
-      setBaseline(predecessor);
-      if (!changesRef.current) onToggleChanges();
-    });
+    const targetVersion = viewing;
+    const targetBaseline = predecessor;
+    if (loader.textFor(targetBaseline) !== null) {
+      loader.cancelPending();
+      setMode({
+        kind: "compare",
+        version: targetVersion,
+        baseline: targetBaseline,
+      });
+      return;
+    }
+    void loader.withVersion(targetBaseline, () =>
+      setMode({
+        kind: "compare",
+        version: targetVersion,
+        baseline: targetBaseline,
+      }),
+    );
   };
 
   const stopComparing = () => {
-    setBaseline(null);
-    if (changesOpen) onToggleChanges();
+    setMode((current) =>
+      current.kind === "compare"
+        ? { kind: "read", version: current.version }
+        : current,
+    );
   };
 
   return {
+    /** Whether the pane is reading one version or comparing it with a baseline. */
+    mode,
     /** The version on show. */
     viewing,
     /** The version on show, read, or null while it is not. */

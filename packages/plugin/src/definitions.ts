@@ -11,7 +11,7 @@ import type {
   PlanViewChild,
   PlanViewGroup,
 } from "@corbits-builder/schemas/plan";
-import { SpecialistInstruction } from "@corbits-builder/schemas/activity";
+import { DirectorInstruction } from "@corbits-builder/schemas/activity";
 import type { Fact, Workspace } from "./manifest.ts";
 import type { Decision, SurfaceEntry, UiSlot } from "./slots.ts";
 
@@ -177,7 +177,7 @@ export type Director<In> = {
 export const defineDirector = <In>(director: Director<In>) => director;
 
 // What a director is told to do. A length floor prevents placeholder doom loops.
-export const Instruction = SpecialistInstruction.and("string >= 40");
+export const Instruction = DirectorInstruction.and("string >= 40");
 
 // ArkType Type instances are callable (typeof === "function") with a custom prototype, so instanceof Function is false.
 const Callable = type("unknown").narrow(
@@ -236,7 +236,7 @@ export type BoundIntents<Intents extends Record<string, AnyIntent>> = {
 
 /**
  * Wraps the server intent dispatcher in a typed object matching the plugin's declared intents.
- * Zero codegen: calling `intents.tweak(input)` posts directly to the server intent route.
+ * Zero codegen: calling `intents.name(input)` posts directly to the server intent route.
  */
 export function bindIntents<const Intents extends Record<string, AnyIntent>>(
   intents: Intents,

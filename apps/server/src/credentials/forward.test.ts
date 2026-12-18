@@ -35,6 +35,15 @@ describe("Forwarder", () => {
           },
         };
       }
+      if (plugin === "server") {
+        return {
+          server: {
+            about: "Server SSH key",
+            sends: "ssh",
+            screen: "connect",
+          },
+        };
+      }
       return {};
     };
     forwarder = new Forwarder(
@@ -95,6 +104,21 @@ describe("Forwarder", () => {
     await access?.close();
     const afterClose = await fetch(`${base}/client/v4/accounts`);
     expect(afterClose.status).toBe(404);
+  });
+
+  test("ssh grant note uses $HOME/.ssh/config and separates rsync -e from scp -F", async () => {
+    const access = forwarder.grant({
+      tenantId: "tenant-1",
+      plugin: "server",
+      home: join(root, "home"),
+      sockets: join(root, "sockets"),
+      record: async () => {},
+    });
+    expect(access?.note).toContain(
+      `ssh -F "$HOME/.ssh/config" server '<command>', rsync -e "ssh -F $HOME/.ssh/config" to server:<path>, or scp -F "$HOME/.ssh/config" to server:<path>.`,
+    );
+    expect(access?.note).not.toContain("~/.ssh/config");
+    await access?.close();
   });
 });
 

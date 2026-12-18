@@ -8,17 +8,18 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
+import { serveLoopback } from "@corbits-builder/isolation/host";
 import type { FilesAddress } from "@corbits-builder/schemas/artifact";
 import { downloadName } from "@corbits-builder/schemas/download-name";
 import { zip } from "@corbits/zip";
 import { type } from "arktype";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import {
+  blobs,
   drizzleDb,
   folderVersions,
   getBlobs,
   readBlob,
-  writeBlobIfMissing,
 } from "../db/db.ts";
 import { env, readEnv, readPort } from "../db/environment.ts";
 import {
@@ -47,7 +48,7 @@ const FilesRow = type({
 // still ride along; the CSP sandbox below gives every page an opaque origin besides, which has no
 // cookies and makes every request it sends cross-site.
 const PORT = readPort("FILES_PORT", readPort("PORT", 8100) + 1);
-const ORIGIN = readEnv("FILES_ORIGIN") ?? `http://127.0.0.1:${String(PORT)}`;
+const ORIGIN = readEnv("FILES_ORIGIN") ?? `http://localhost:${String(PORT)}`;
 
 const SELF = `'self' ${ORIGIN}`;
 // No allow-same-origin, allow-top-navigation or allow-popups: a page runs, but cannot read a
@@ -79,9 +80,19 @@ const FILED = {
   "cache-control": "private, max-age=31536000, immutable",
 };
 
-const blobKey = (sha256: string) => `file:${sha256}`;
-const sha256Of = (bytes: Uint8Array) =>
-  new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+const SHOT = /^\.shots\/[\w-]+(?:\/[\w-]+)?\.png$/;
+
+function isRootShot(path: string) {
+  return path.startsWith(".shots/");
+}
+
+function blobKey(sha256: string) {
+  return `file:${sha256}`;
+}
+
+function sha256Of(bytes: Uint8Array) {
+  return new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+}
 
 /** Where version `version` of output `id` is served, and its zip, named for the person's title. */
 export function filesAddress(
@@ -105,6 +116,7 @@ export async function fileFolder(
 ): Promise<FiledFolder> {
   const root = await realpath(folder);
   const listing: Record<string, string> = {};
+  const fileBlobs = new Map<string, Buffer>();
   for (const entry of await readdir(root, {
     recursive: true,
     withFileTypes: true,
@@ -119,7 +131,13 @@ export async function fileFolder(
     if (entry.isSymbolicLink() && !(await stat(real)).isFile()) continue;
     const bytes = await readFile(real);
     const sha256 = sha256Of(bytes);
-    await writeBlobIfMissing(blobKey(sha256), bytes);
+    const key = blobKey(sha256);
+    if (!fileBlobs.has(key)) {
+      fileBlobs.set(
+        key,
+        Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength),
+      );
+    }
     listing[relative(root, path).split(sep).join("/")] = sha256;
   }
   if (Object.keys(listing).length === 0)
@@ -142,6 +160,14 @@ export async function fileFolder(
       throw new Error(`${id} is not an output of ${projectId}`);
     if (last && sameListing(last.files, listing))
       return { id, version: last.version };
+    // Insert content-addressed blobs inside the same transaction as folderVersions
+    // so concurrent project deletions cannot delete unreferenced blobs mid-filing.
+    for (const [key, bytes] of fileBlobs) {
+      tx.insert(blobs)
+        .values({ key, bytes })
+        .onConflictDoNothing({ target: blobs.key })
+        .run();
+    }
     const version = (last?.version ?? 0) + 1;
     tx.insert(folderVersions)
       .values({ id, version, projectId, files: listing })
@@ -158,6 +184,27 @@ function sameListing(a: Record<string, string>, b: Record<string, string>) {
   );
 }
 
+/** Key identifying a filed folder version in batch lookups. */
+export function folderKey({ id, version }: FiledFolder) {
+  return `${id}\0${String(version)}`;
+}
+
+function withoutRootShots(
+  listing: Record<string, string>,
+): Record<string, string> {
+  const kept: Record<string, string> = {};
+  for (const [path, sha256] of Object.entries(listing)) {
+    if (!isRootShot(path)) kept[path] = sha256;
+  }
+  return kept;
+}
+
+function shotsInListing(listing: Record<string, string>): string[] {
+  return Object.keys(listing)
+    .filter((path) => SHOT.test(path))
+    .sort();
+}
+
 async function listingOf({
   id,
   version,
@@ -167,6 +214,32 @@ async function listingOf({
     .from(folderVersions)
     .where(and(eq(folderVersions.id, id), eq(folderVersions.version, version)));
   return row ? FilesRow.assert(row).files : undefined;
+}
+
+/** Screenshots filed across design folder versions, keyed by `folderKey`, in one query. */
+export async function shotsByFolder(
+  folders: readonly FiledFolder[],
+): Promise<Map<string, string[]>> {
+  const map = new Map<string, string[]>();
+  if (folders.length === 0) return map;
+  // One parameter keeps large lists within SQLite's bind limit.
+  const pairs = JSON.stringify(folders.map(({ id, version }) => [id, version]));
+  const rows = await drizzleDb
+    .select({
+      id: folderVersions.id,
+      version: folderVersions.version,
+      files: folderVersions.files,
+    })
+    .from(folderVersions)
+    .where(sql`(${folderVersions.id}, ${folderVersions.version}) in (
+      select json_extract(value, '$[0]'), json_extract(value, '$[1]')
+      from json_each(${pairs})
+    )`);
+  for (const row of rows) {
+    const shots = shotsInListing(FilesRow.assert(row).files);
+    if (shots.length > 0) map.set(folderKey(row), shots);
+  }
+  return map;
 }
 
 async function bytesOf(sha256: string): Promise<Uint8Array<ArrayBuffer>> {
@@ -192,16 +265,23 @@ async function readListingFiles(
 /** Every file of one version, by its path in the folder. */
 export async function readFiled(
   filed: FiledFolder,
+  options?: { excludeShots?: boolean },
 ): Promise<Record<string, Uint8Array<ArrayBuffer>>> {
   const listing = await listingOf(filed);
   if (!listing)
     throw new Error(`${filed.id} has no version ${String(filed.version)}`);
-  return readListingFiles(listing);
+  return readListingFiles(
+    options?.excludeShots ? withoutRootShots(listing) : listing,
+  );
 }
 
 /** Writes one version's files under `target`, as an agent's workspace starts from it. */
-export async function unpackFolder(filed: FiledFolder, target: string) {
-  for (const [path, bytes] of Object.entries(await readFiled(filed))) {
+export async function unpackFolder(
+  filed: FiledFolder,
+  target: string,
+  options?: { excludeShots?: boolean },
+) {
+  for (const [path, bytes] of Object.entries(await readFiled(filed, options))) {
     await safeWriteInside(target, path, bytes);
   }
 }
@@ -217,7 +297,8 @@ export async function editFolder(
 ): Promise<FiledFolder | string> {
   const scratch = await mkdtemp(join(tmpdir(), "builder-edit-"));
   try {
-    await unpackFolder(saved, scratch);
+    // Drop stale .shots/ from earlier versions so edits never preserve outdated screenshots.
+    await unpackFolder(saved, scratch, { excludeShots: true });
     for (const [path, change] of Object.entries(edit)) {
       if (
         path.includes("\0") ||
@@ -241,21 +322,21 @@ export async function editFolder(
   }
 }
 
+function filesError(cause: Error): Response {
+  process.stderr.write(`Files server error: ${cause.stack ?? cause.message}\n`);
+  return new Response("Internal server error.", {
+    status: 500,
+    headers: HEADERS,
+  });
+}
+
 /** Serves every filed version on the Files origin. */
-export async function serveFiles() {
-  return Bun.serve({
-    port: PORT,
-    hostname: env.HOST ?? "127.0.0.1",
+export async function serveFiles(port = PORT) {
+  return serveLoopback({
+    port,
+    hostname: env.HOST,
     fetch: serve,
-    error: (cause) => {
-      process.stderr.write(
-        `Files server error: ${cause.stack ?? cause.message}\n`,
-      );
-      return new Response("Internal server error.", {
-        status: 500,
-        headers: HEADERS,
-      });
-    },
+    error: filesError,
   });
 }
 
@@ -310,12 +391,17 @@ async function serve(request: Request): Promise<Response> {
   return notFound();
 }
 
-const badRequest = () =>
-  new Response("Bad Request", { status: 400, headers: HEADERS });
-const notFound = () =>
-  new Response("Not filed.", { status: 404, headers: HEADERS });
-const moved = (location: string) =>
-  new Response(null, { status: 301, headers: { ...HEADERS, location } });
+function badRequest() {
+  return new Response("Bad Request", { status: 400, headers: HEADERS });
+}
+
+function notFound() {
+  return new Response("Not filed.", { status: 404, headers: HEADERS });
+}
+
+function moved(location: string) {
+  return new Response(null, { status: 301, headers: { ...HEADERS, location } });
+}
 
 function contentType(path: string) {
   const type = Bun.file(path).type;
@@ -344,7 +430,7 @@ function listPage(listing: Record<string, string>) {
 async function zipOf(filed: FiledFolder, name: string | null) {
   const listing = await listingOf(filed);
   if (!listing) return notFound();
-  const files = await readListingFiles(listing);
+  const files = await readListingFiles(withoutRootShots(listing));
   const archive = await zip(
     Object.entries(files).map(([path, data]) => ({ path, data })),
   );

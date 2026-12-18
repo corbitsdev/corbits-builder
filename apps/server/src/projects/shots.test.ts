@@ -1,0 +1,266 @@
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  ArtifactContent,
+  ArtifactList,
+} from "@corbits-builder/schemas/artifact";
+import { unzip } from "@corbits/zip";
+import { SINGLE_USER } from "../auth/local-session.ts";
+import { Router } from "../auth/router.ts";
+import { openCore } from "../core/runtime.ts";
+import { CodexKeys } from "../credentials/logins.ts";
+import { PluginCredentials } from "../credentials/plugin-credentials.ts";
+import { Vault } from "../credentials/vault.ts";
+import * as dbModule from "../db/db.ts";
+import { Store, type ProjectRecord } from "../db/store.ts";
+import { Settings } from "../settings/settings.ts";
+import { mountArtifactRoutes } from "./artifact-routes.ts";
+import { editFolder, fileFolder, readFiled } from "./files.ts";
+import { Project, projectRoot, readExistingProjectData } from "./project.ts";
+import type { RouteContext } from "./project-routes-helpers.ts";
+import { mountTransfer } from "./transfer.ts";
+
+const TENANT_ID = "ws-shots-test";
+const PROJECT_PREFIX = "/api/tenants/:tenantId/projects/:projectId";
+const tempDirs: string[] = [];
+
+async function writeTree(root: string, files: Record<string, string>) {
+  for (const [path, text] of Object.entries(files)) {
+    const full = join(root, path);
+    await mkdir(join(full, ".."), { recursive: true });
+    await writeFile(full, text);
+  }
+}
+
+async function makeFixture() {
+  const projectId = `proj-shots-${crypto.randomUUID()}`;
+  const dir = await mkdtemp(join(tmpdir(), "builder-shots-"));
+  tempDirs.push(dir);
+  const now = new Date().toISOString();
+  const record: ProjectRecord = {
+    projectId,
+    tenantId: TENANT_ID,
+    title: "Shots Test",
+    status: "active",
+    shippedAt: null,
+    profile: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const readSpy = spyOn(dbModule, "readDoc").mockResolvedValue(undefined);
+  let settings: Settings;
+  let store: Store;
+  try {
+    store = await Store.open();
+    store.state.workspaces.push({
+      id: TENANT_ID,
+      name: "Shots",
+      ownerId: SINGLE_USER.id,
+      createdAt: now,
+    });
+    store.state.projects.push(record);
+    store.save = async () => {};
+    store.saveState = async (mutate) => {
+      mutate(store.state);
+    };
+    const vault = await Vault.open(join(dir, "vault.key"));
+    vault.save = async () => {};
+    settings = new Settings(
+      store,
+      vault,
+      new CodexKeys(vault),
+      await PluginCredentials.open(vault, new URL("http://127.0.0.1:8100")),
+    );
+  } finally {
+    readSpy.mockRestore();
+  }
+  const core = openCore({ dbPath: ":memory:" });
+  const project = await Project.open(
+    projectId,
+    projectRoot(dir, projectId),
+    core,
+    { tenantId: TENANT_ID, workspaceId: TENANT_ID, principal: SINGLE_USER.id },
+  );
+  const router = new Router(store);
+  const ctx: RouteContext = {
+    guarded: (h) => h,
+    changes: (h) => h,
+    withRecord: (h) => (req, params, url) => h(record, req, url, params),
+    withSession: () => () => {
+      throw new Error("unused");
+    },
+    log: async () => [],
+    runningAgents: async () => 0,
+    conversationSnapshot: async () => ({
+      record,
+      log: project.history(),
+      data: await readExistingProjectData(projectId, core),
+      planSteps: [],
+      asksApprovals: false,
+      runningRuns: [],
+    }),
+  };
+  mountArtifactRoutes(router, PROJECT_PREFIX, ctx);
+  mountTransfer(router, store, settings, dir, core);
+  return {
+    dir,
+    project,
+    request: (path: string) =>
+      router.fetch(
+        new Request(
+          `http://localhost:8100/api/tenants/${TENANT_ID}/projects/${projectId}${path}`,
+        ),
+      ),
+    close: async () => {
+      const keys = project.data.artifacts.flatMap(({ artifactId, versions }) =>
+        versions.map(
+          ({ version }) => `artifact:${artifactId}:${String(version)}`,
+        ),
+      );
+      await core.close();
+      await dbModule.deleteProjectData(projectId, keys);
+    },
+  };
+}
+
+async function zipPaths(response: Response) {
+  expect(response.status).toBe(200);
+  const entries = await unzip(new Uint8Array(await response.arrayBuffer()));
+  return entries.map(({ path }) => path).sort();
+}
+
+beforeAll(dbModule.migrate);
+
+afterAll(async () => {
+  for (const dir of tempDirs) {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+describe("design screenshots", () => {
+  test("lists the latest design shots and reads shots from the requested version", async () => {
+    const { dir, project, request, close } = await makeFixture();
+    try {
+      const optionDir = join(dir, "option");
+      await writeTree(optionDir, {
+        "index.html": "<h1>Option</h1>",
+        ".shots/home.png": "home",
+      });
+      const first = await fileFolder(project.id, optionDir);
+      const option = {
+        kind: "design_option",
+        title: "Option",
+        content: "# Option",
+      };
+      const { artifactId } = await project.file({ ...option, files: first });
+
+      await rm(join(optionDir, ".shots/home.png"));
+      await writeTree(optionDir, {
+        ".shots/items/detail.png": "detail",
+        ".shots/settings.png": "settings",
+      });
+      const latest = await fileFolder(project.id, optionDir, first.id);
+      await project.file({ ...option, files: latest });
+
+      const legacyDir = join(dir, "legacy");
+      await writeTree(legacyDir, { "index.html": "<h1>Legacy</h1>" });
+      const legacy = await project.file({
+        kind: "design",
+        title: "Legacy",
+        content: "# Legacy",
+        files: await fileFolder(project.id, legacyDir),
+      });
+      const other = await project.file({
+        kind: "file",
+        title: "Shared folder",
+        content: "",
+        files: latest,
+      });
+
+      const list = await request("/artifacts");
+      expect(list.status).toBe(200);
+      const { artifacts } = ArtifactList.assert(await list.json());
+      const byId = new Map(artifacts.map((item) => [item.artifactId, item]));
+      expect(byId.get(artifactId)).toMatchObject({
+        version: 2,
+        files: { shots: [".shots/items/detail.png", ".shots/settings.png"] },
+      });
+      for (const id of [legacy.artifactId, other.artifactId]) {
+        const files = byId.get(id)?.files;
+        expect(files).toBeDefined();
+        expect(files?.shots).toBeUndefined();
+      }
+
+      const detail = await request(`/artifacts/${artifactId}?version=1`);
+      expect(detail.status).toBe(200);
+      expect(ArtifactContent.assert(await detail.json())).toMatchObject({
+        version: 1,
+        files: { shots: [".shots/home.png"] },
+      });
+    } finally {
+      await close();
+    }
+  });
+
+  test("excludes shots from project exports, package ZIPs, and folder edits", async () => {
+    const { dir, project, request, close } = await makeFixture();
+    try {
+      const designDir = join(dir, "design");
+      await writeTree(designDir, {
+        "index.html": "<h1>Design</h1>",
+        "tokens.css": ":root{}",
+        ".shots/home.png": "design shot",
+      });
+      const filed = await fileFolder(project.id, designDir);
+      const design = await project.file({
+        kind: "design",
+        title: "Design",
+        content: "# Design",
+        files: filed,
+      });
+      const pkgDir = join(dir, "package");
+      await writeTree(pkgDir, {
+        "manifest.json": JSON.stringify({
+          audience: "Team",
+          decisionNeeded: "Approve",
+          tone: "brief",
+          length: "short",
+          sources: [{ ...design, title: "Design" }],
+        }),
+        "index.html": "<h1>Package</h1>",
+        ".shots/stale.png": "package shot",
+      });
+      await project.file({
+        kind: "approval_package",
+        title: "Package",
+        content: "",
+        files: await fileFolder(project.id, pkgDir),
+      });
+
+      const exported = await request("/export/archive?sections=design");
+      expect(await zipPaths(exported)).toEqual([
+        "design/index.html",
+        "design/tokens.css",
+        "project.json",
+      ]);
+
+      const pkg = await request("/packages/1/zip");
+      const paths = await zipPaths(pkg);
+      expect(paths).toContain("index.html");
+      expect(paths.some((path) => path.includes(".shots/"))).toBe(false);
+
+      const edited = await editFolder(project.id, filed, {
+        "tokens.css": () => ":root{--ok:1}",
+      });
+      if (typeof edited === "string") throw new Error(edited);
+      expect(Object.keys(await readFiled(edited)).sort()).toEqual([
+        "index.html",
+        "tokens.css",
+      ]);
+    } finally {
+      await close();
+    }
+  });
+});

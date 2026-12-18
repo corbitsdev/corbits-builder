@@ -1,7 +1,7 @@
 import { type } from "arktype";
 import {
   isSurface,
-  SpecialistBuilder,
+  DirectorPlugin,
   surfacePlacement,
 } from "@corbits-builder/plugin";
 
@@ -48,7 +48,7 @@ export function installRoles({
   const definitionOf = byAction(definitions);
   const plugins = Object.entries(manifests).map(([path, raw]) => ({
     folder: pluginFolder(path),
-    builder: SpecialistBuilder.assert(raw),
+    builder: DirectorPlugin.assert(raw),
   }));
   screens = new Map(
     plugins.flatMap(({ folder, builder }) =>

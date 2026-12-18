@@ -11,6 +11,7 @@ import {
 } from "@corbits/react-ui";
 import { wording } from "../../config.ts";
 import { Banner, Button } from "../../components/primitives.tsx";
+import { pastedFiles } from "../../components/composer/pasted-files.ts";
 import { Dictated } from "../../components/dictation/dictation.jsx";
 import { Composer } from "../../components/composer/composer.tsx";
 import {
@@ -202,6 +203,12 @@ function IdeaComposer({
               <ComposerAttachButton onAdd={attachments.onAdd} />
               <PromptInputTextarea
                 ref={textareaRef}
+                onPaste={(event) => {
+                  const pasted = pastedFiles(event.clipboardData);
+                  if (busy || pasted.length === 0) return;
+                  event.preventDefault();
+                  attachments.onAdd(pasted);
+                }}
                 placeholder={wording.newProject.placeholder}
               />
               <PromptInputToolbar>

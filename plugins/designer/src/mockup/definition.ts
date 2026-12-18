@@ -22,7 +22,7 @@ export default defineDirector({
       done: "Made your design",
     },
     summary:
-      "Has a designer make one design as a clickable HTML design draft that works from phone to desktop width, filed as a design option the person tries, compares and chooses. With idea, it is one static screen, made in minutes, for picking a direction.",
+      "Has a designer make one design, every screen from phone to desktop width, filed as a design option the person reviews, compares and chooses. With idea, it is one static screen, made in minutes, for picking a direction.",
     when: "The person wants to see how an interface could look, a few ideas or directions to pick from, full designs to compare, or a design changed.",
     unless:
       "They want something already built changed, or to choose fonts or colors themselves on designer design-application.",
@@ -38,7 +38,7 @@ export default defineDirector({
       concepts: { about: conceptsAbout(plugin.design.looks) },
       createTheme: {
         about:
-          "true when the look is the person's own or their brand's rather than one of the themes: the designer makes its theme from the direction and their words. Set it on every pass of that design.",
+          "true when the look is the person's own or their brand's rather than one of the themes: the designer makes its theme from the direction and their words. Set it on every pass of that design. Start with a one-screen sample: pass idea too, open designer review, and keep idea while they ask for changes. Once they approve the sample, make the full design with the same label and no idea, even when the plan shows this step done.",
       },
       anotherDesign: {
         about:

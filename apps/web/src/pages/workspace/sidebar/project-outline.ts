@@ -12,8 +12,6 @@ import { LIVE_TAB } from "../tab-follow.ts";
 export type SidebarFile = {
   id: string;
   name: string;
-  /** A quiet word after the name, such as the version approved; left out when the name says enough. */
-  detail?: string | undefined;
   /** The tab the row opens; null for a folder, which only holds its files. */
   opens: string | null;
   files: readonly SidebarFile[];
@@ -195,29 +193,15 @@ function sidebarFileName(
   return stripProjectTitlePrefix(document.title, projectTitle);
 }
 
-/**
- * The filed documents as Files rows, one for each pane. A row says where its file stands when the
- * person approved it, so what they decided stays in sight, or when another row has its name, so the
- * two are told apart.
- */
+/** The filed documents as Files rows, one for each pane. */
 export function fileRows(
   documents: readonly PaneDocument[],
   projectTitle?: string,
 ): SidebarFile[] {
-  const named = documents.map((document) => ({
-    document,
+  return documents.map((document) => ({
+    id: document.id,
     name: sidebarFileName(document, projectTitle),
+    opens: document.id,
+    files: [],
   }));
-  return named.map(({ document, name }) => {
-    const shared = named.some(
-      (other) => other.document !== document && other.name === name,
-    );
-    return {
-      id: document.id,
-      name,
-      ...(document.approved || shared ? { detail: document.status } : {}),
-      opens: document.id,
-      files: [],
-    };
-  });
 }

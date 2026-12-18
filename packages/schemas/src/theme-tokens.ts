@@ -10,9 +10,7 @@ import {
 export {
   FONT_SERVICE,
   SPACE_STEPS,
-  TokenValues,
   fontSheetsOf,
-  lookLayer,
   overrideCss,
   type Look,
   type Scheme,

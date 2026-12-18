@@ -246,6 +246,32 @@
   padding: 0;
 }
 
+@media (max-width: 520px) {
+  .box [data-slot="prompt-input"] {
+    flex-wrap: wrap;
+  }
+
+  .box [data-slot="prompt-input"] > div:has(> textarea) {
+    flex: 1 1 12rem;
+    min-width: 0;
+  }
+
+  .box [data-slot="prompt-input"] textarea {
+    min-width: 0;
+  }
+
+  .box [data-slot="prompt-input"] textarea:placeholder-shown {
+    white-space: normal;
+  }
+
+  .box [data-slot="prompt-input"] [data-slot="prompt-input-toolbar"] {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
+
 /* Attach leads the row: round, on a muted fill, a plus rather than a paperclip. */
 .box [data-slot="prompt-input"] > [data-attach] {
   flex: none;

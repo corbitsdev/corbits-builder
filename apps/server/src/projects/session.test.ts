@@ -18,17 +18,20 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as aiModule from "@corbits-builder/ai";
+import { defineBuilderDirector, type Inference } from "@corbits-builder/ai";
+import type { WorkStanding } from "@corbits-builder/schemas/plugin-settings";
+import { type } from "arktype";
 import {
-  defineBuilderDirector,
-  type RunReport,
-  type RunState,
-} from "@corbits-builder/ai";
+  PLAN_CHANGE_APPROVE_LABEL,
+  PLAN_CHANGE_KEEP_LABEL,
+  setPlanCommand,
+} from "../coordinator/command-handlers.ts";
 import { Forwarder } from "../credentials/forward.ts";
-import { openCoreRuntime } from "../core/runtime.ts";
+import { openCore } from "../core/runtime.ts";
 import * as dbModule from "../db/db.ts";
 import type { ProjectRecord } from "../db/store.ts";
 import { failRun } from "./agent-output.ts";
-import { spawn } from "./agents.ts";
+import { agentsCommand, spawn } from "./agents.ts";
 import {
   clearInputsCache,
   DESIGN_INPUTS,
@@ -40,12 +43,14 @@ import {
   conversationStatusOf,
   stepRunStatus,
 } from "./project-routes-helpers.ts";
-import { fold, Project, unhandled } from "./project.ts";
+import { Project, unhandled } from "./project.ts";
+import type { LiveEvent } from "./project-types.ts";
 import { Session } from "./session.ts";
 import { saveCommand } from "./session-files.ts";
 import {
   assertStateMachineInvariants,
   attachRunEndInvariant,
+  expectReject,
   makeStubTarget,
   openTestSession,
   runMbtStep,
@@ -54,12 +59,10 @@ import {
 } from "./session-mbt-harness.ts";
 import type { Live } from "./shared.ts";
 
-const blobs = new Map<string, Uint8Array>();
-const recordsByProject = new Map<
-  string,
-  { seq: number; at: string; change: unknown }[]
->();
-const eventsByProject = new Map<string, unknown[]>();
+const PLAN_CARD = type({ card: "string" });
+const FILE_KINDS = ["product_requirements", "build_plan", "design_option"];
+
+const blobs = new Map<string, Uint8Array<ArrayBuffer>>();
 let injectedDelay: (() => Promise<void>) | undefined;
 
 const dbSpies: { mockRestore(): void }[] = [];
@@ -76,42 +79,14 @@ beforeAll(async () => {
     forgetRunKey: async () => {},
   });
   dbSpies.push(
-    spyOn(dbModule, "readRecords").mockImplementation(
-      async (projectId: string) => [...(recordsByProject.get(projectId) ?? [])],
-    ),
-    spyOn(dbModule, "appendRecord").mockImplementation(
-      async (projectId: string, seq: number, change: unknown) => {
-        if (injectedDelay) await injectedDelay();
-        const list = recordsByProject.get(projectId) ?? [];
-        if (list.some((row) => row.seq === seq))
-          throw new Error(`duplicate record seq ${String(seq)}`);
-        list.push({ seq, at: new Date().toISOString(), change });
-        recordsByProject.set(projectId, list);
-      },
-    ),
-    spyOn(dbModule, "readEvents").mockImplementation(
-      async <E>(projectId: string) => [
-        ...((eventsByProject.get(projectId) ?? []) as E[]),
-      ],
-    ),
-    spyOn(dbModule, "appendEvent").mockImplementation(
-      async (projectId: string, seq: number, event: unknown) => {
-        const list = eventsByProject.get(projectId) ?? [];
-        if (list.length + 1 !== seq)
-          throw new Error(`out-of-order event seq ${String(seq)}`);
-        list.push(event);
-        eventsByProject.set(projectId, list);
-      },
-    ),
     spyOn(dbModule, "writeBlob").mockImplementation(
       async (key: string, bytes: Uint8Array) => {
         if (injectedDelay) await injectedDelay();
         blobs.set(key, new Uint8Array(bytes));
       },
     ),
-    spyOn(dbModule, "readBlob").mockImplementation(
-      async (key: string) =>
-        blobs.get(key) as Uint8Array<ArrayBuffer> | undefined,
+    spyOn(dbModule, "readBlob").mockImplementation(async (key: string) =>
+      blobs.get(key),
     ),
   );
 });
@@ -119,8 +94,6 @@ beforeAll(async () => {
 afterEach(async () => {
   injectedDelay = undefined;
   blobs.clear();
-  recordsByProject.clear();
-  eventsByProject.clear();
   for (const dir of tempDirs.splice(0)) {
     clearInputsCache(dir);
     await rm(dir, { recursive: true, force: true });
@@ -128,7 +101,7 @@ afterEach(async () => {
 });
 
 afterAll(() => {
-  forwarder.stop();
+  forwarder?.stop();
   for (const spy of dbSpies.splice(0)) spy.mockRestore();
 });
 
@@ -142,19 +115,10 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-async function waitForSend(
-  sendCount: () => number,
-  expectedMin: number,
-): Promise<void> {
-  for (let i = 0; i < 40; i += 1) {
-    if (sendCount() >= expectedMin) return;
-    await Bun.sleep(5);
-  }
-}
-
 async function runStopRaceTrial(
   session: Session,
   sendCount: () => number,
+  nextSend: () => Promise<void>,
   rng: () => number,
   trial: number,
 ) {
@@ -173,14 +137,6 @@ async function runStopRaceTrial(
       assignment: "Build the app.",
     },
   });
-  const stubReport: RunReport = {
-    runId: `core-${runId}`,
-    status: "running",
-    output: undefined,
-    reply: "ok",
-    gates: [],
-    state: {} as RunState,
-  };
   const live: Live = {
     record: session.run(runId),
     agent: {
@@ -190,7 +146,9 @@ async function runStopRaceTrial(
         systemPrompt: "test",
         model: session.options.model,
       }),
-      send: async () => ({ reply: "ok", outOfTime: false, report: stubReport }),
+      send: async () => {
+        throw new Error("The stopped agent must not receive input");
+      },
       cancel: async () => {},
       close: async () => {},
     },
@@ -213,12 +171,13 @@ async function runStopRaceTrial(
   })();
 
   const beforeDeliver = sendCount();
+  const delivered = nextSend();
   await Promise.all([
     session.stopRun(runId, { notify: true }),
     live.close(),
     simulatedCompletion,
   ]);
-  await waitForSend(sendCount, beforeDeliver + 1);
+  await delivered;
 
   expect(closeCalls).toBe(1);
   const finalStatus = session.run(runId).status;
@@ -235,47 +194,59 @@ describe("Project.file concurrency", () => {
   test("preserves strict version monotonicity and blob integrity under randomized concurrency", async () => {
     const rng = mulberry32(20261214);
     injectedDelay = () => Bun.sleep(Math.floor(rng() * 6));
-    const project = await Project.open("proj-file-race", "/tmp/proj-file-race");
-    const kinds = [
-      "product_requirements",
-      "build_plan",
-      "design_option",
-    ] as const;
-
-    const batch = Array.from({ length: 24 }, (_, idx) => {
-      const kind =
-        kinds[Math.floor(rng() * kinds.length)] ?? "product_requirements";
-      const title =
-        kind === "design_option"
-          ? `Concept ${String(idx % 2)}`
-          : `Title ${kind}`;
-      const reuse = rng() < 0.15 && idx > 0;
-      const content = reuse
-        ? "# Shared body\nSame content."
-        : `# Doc ${String(idx)}\nBody ${String(Math.floor(rng() * 100000))}`;
-      return project.file({ kind, title, content });
-    });
-
-    const results = await Promise.all(batch);
-    expect(results).toHaveLength(24);
-
-    for (const artifact of project.data.artifacts) {
-      const versions = artifact.versions.map((v) => v.version);
-      expect(versions).toEqual(
-        Array.from({ length: versions.length }, (_, i) => i + 1),
+    const core = openCore({ dbPath: ":memory:" });
+    try {
+      const runOptions = {
+        tenantId: "ws-file-race",
+        workspaceId: "ws-file-race",
+        principal: undefined,
+      };
+      const project = await Project.open(
+        "proj-file-race",
+        "/tmp/proj-file-race",
+        core,
+        runOptions,
       );
-      for (const entry of artifact.versions) {
-        const read = await project.content(artifact, entry.version);
-        expect(read).toBeDefined();
-        expect(sha256(read?.content ?? "")).toBe(entry.sha256);
-      }
-    }
+      const batch = Array.from({ length: 24 }, (_, idx) => {
+        const kind =
+          FILE_KINDS[Math.floor(rng() * FILE_KINDS.length)] ??
+          "product_requirements";
+        const title =
+          kind === "design_option"
+            ? `Concept ${String(idx % 2)}`
+            : `Title ${kind}`;
+        const reuse = rng() < 0.15 && idx > 0;
+        const content = reuse
+          ? "# Shared body\nSame content."
+          : `# Doc ${String(idx)}\nBody ${String(Math.floor(rng() * 100000))}`;
+        return project.file({ kind, title, content });
+      });
 
-    const changeSeqs = project.changeLog().map((entry) => entry.seq);
-    expect(changeSeqs).toEqual(
-      Array.from({ length: changeSeqs.length }, (_, i) => i + 1),
-    );
-    expect(project.data).toEqual(fold(project.changeLog()));
+      const results = await Promise.all(batch);
+      expect(results).toHaveLength(24);
+
+      for (const artifact of project.data.artifacts) {
+        const versions = artifact.versions.map((v) => v.version);
+        expect(versions).toEqual(
+          Array.from({ length: versions.length }, (_, i) => i + 1),
+        );
+        for (const entry of artifact.versions) {
+          const read = await project.content(artifact, entry.version);
+          expect(read).toBeDefined();
+          expect(sha256(read?.content ?? "")).toBe(entry.sha256);
+        }
+      }
+
+      const reopened = await Project.open(
+        "proj-file-race",
+        "/tmp/proj-file-race",
+        core,
+        runOptions,
+      );
+      expect(reopened.data).toEqual(project.data);
+    } finally {
+      await core.close();
+    }
   });
 });
 
@@ -331,6 +302,111 @@ describe("single-writer app lock", () => {
   });
 });
 
+describe("one run per concept", () => {
+  const startWorkbench = (session: Session) =>
+    spawn(session, {
+      workflow: "designer",
+      context: {
+        plugin: "designer",
+        action: "mockup",
+        values: "",
+        step: undefined,
+        minutes: 5,
+        kind: undefined,
+      },
+      concept: { label: "Workbench", direction: "Tables." },
+      assignment: () => {
+        throw new Error("set up");
+      },
+    });
+
+  test("refuses competing concept starts and blocks resume while the concept is active", async () => {
+    const dataDirectory = await mkdtemp(join(tmpdir(), "builder-concept-"));
+    tempDirs.push(dataDirectory);
+    const { session } = await openTestSession({
+      projectId: "proj-concept",
+      dataDirectory,
+      forwarder,
+    });
+    const sandboxEntered = Promise.withResolvers<void>();
+    const sandboxGate = Promise.withResolvers<void>();
+    const sandboxSpy = spyOn(Session.prototype, "sandbox").mockImplementation(
+      async () => {
+        sandboxEntered.resolve();
+        await sandboxGate.promise;
+        throw new Error("sandbox down");
+      },
+    );
+    try {
+      const [first, second] = await Promise.allSettled([
+        startWorkbench(session),
+        startWorkbench(session),
+      ]);
+      expect(first).toMatchObject({ reason: { message: "set up" } });
+      expect(second).toMatchObject({
+        reason: { message: expect.stringContaining("already working") },
+      });
+      await expectReject(startWorkbench(session), "set up");
+
+      const run = (runId: string) => ({
+        runId,
+        plugin: "designer",
+        action: "mockup",
+        workflow: "designer",
+        role: "designer",
+        concept: "Workbench",
+        assignment: "Draft.",
+      });
+      await session.project.record({
+        type: "run.started",
+        run: run("agent-paused"),
+      });
+      await session.project.record({
+        type: "run.paused",
+        runId: "agent-paused",
+        reason: "Paused.",
+      });
+      await session.project.record({
+        type: "run.started",
+        run: run("agent-active"),
+      });
+      expect(
+        (
+          await agentsCommand(session, {
+            operation: "continue",
+            id: "agent-paused",
+          })
+        ).content,
+      ).toContain("already working");
+
+      await session.project.record({
+        type: "run.ended",
+        runId: "agent-active",
+        status: "completed",
+      });
+      const pending = agentsCommand(session, {
+        operation: "continue",
+        id: "agent-paused",
+      });
+      await Promise.race([sandboxEntered.promise, pending]);
+      expect(session.run("agent-paused").status).toBe("running");
+
+      await session.project.record({
+        type: "run.ended",
+        runId: "agent-paused",
+        status: "cancelled",
+      });
+      await expectReject(startWorkbench(session), "set up");
+      sandboxGate.resolve();
+      await expectReject(pending, "sandbox down");
+    } finally {
+      sandboxGate.resolve();
+      sandboxSpy.mockRestore();
+      await session.close();
+    }
+  });
+});
+
 describe("stopRun wake-up liveness and stop/close guards", () => {
   test("wakes coordinator, keeps close idempotent, and cancelled run never emits done", async () => {
     const rng = mulberry32(987654321);
@@ -339,7 +415,7 @@ describe("stopRun wake-up liveness and stop/close guards", () => {
       join(tmpdir(), "builder-stop-liveness-"),
     );
     tempDirs.push(dataDirectory);
-    const { session, sendCount } = await openTestSession({
+    const { session, sendCount, nextSend } = await openTestSession({
       projectId: "proj-stop-liveness",
       dataDirectory,
       forwarder,
@@ -348,7 +424,7 @@ describe("stopRun wake-up liveness and stop/close guards", () => {
     const { project } = session;
 
     for (let trial = 0; trial < 8; trial += 1) {
-      await runStopRaceTrial(session, sendCount, rng, trial);
+      await runStopRaceTrial(session, sendCount, nextSend, rng, trial);
     }
 
     await session.tell("before stop");
@@ -376,7 +452,7 @@ describe("session.answer rerun error recovery", () => {
       join(tmpdir(), "builder-answer-recover-"),
     );
     tempDirs.push(dataDirectory);
-    const { session, sendCount } = await openTestSession({
+    const { session, sendCount, nextSend } = await openTestSession({
       projectId: "proj-answer-recover",
       dataDirectory,
       forwarder,
@@ -409,8 +485,9 @@ describe("session.answer rerun error recovery", () => {
         },
       });
 
+      const sent = nextSend();
       await session.answer(asked.id, { answers: { q1: ["Yes"] } });
-      await waitForSend(sendCount, 1);
+      await sent;
 
       expect(project.openQuestions()).toHaveLength(0);
       const notes = project.history().filter((event) => event.type === "note");
@@ -540,62 +617,69 @@ describe("seeded stateful model-based test", () => {
       const dataDirectory = await mkdtemp(join(tmpdir(), "builder-mbt-"));
       tempDirs.push(dataDirectory);
       const projectId = `proj-mbt-${String(seed)}`;
+      const core = openCore({ dbPath: ":memory:" });
 
-      let opened = await openTestSession({
-        projectId,
-        dataDirectory,
-        forwarder,
-      });
-      let session = opened.session;
-      let project = session.project;
-      const shadow: ShadowModel = {
-        closed: false,
-        artifacts: new Map(),
-        openQuestions: new Set(),
-        answeredQuestions: new Set(),
-        activeInAppRunId: undefined,
-        runEndViolations: [],
-      };
-      let detachInvariant = attachRunEndInvariant(
-        session,
-        shadow.runEndViolations,
-      );
-      let runSeq = 0;
-
-      for (let step = 1; step <= 80; step += 1) {
-        await runMbtStep({
-          project,
-          session,
-          shadow,
-          rng,
-          step,
-          nextRunId: () => `agent-mbt-${String(++runSeq)}`,
-          reopen: async () => {
-            detachInvariant();
-            opened = await openTestSession({
-              projectId,
-              dataDirectory,
-              forwarder,
-            });
-            session = opened.session;
-            project = session.project;
-            detachInvariant = attachRunEndInvariant(
-              session,
-              shadow.runEndViolations,
-            );
-            shadow.closed = false;
-            shadow.activeInAppRunId = undefined;
-          },
+      try {
+        let opened = await openTestSession({
+          projectId,
+          dataDirectory,
+          forwarder,
+          core,
         });
-        await assertStateMachineInvariants(project, session, shadow, step);
-      }
+        let session = opened.session;
+        let project = session.project;
+        const shadow: ShadowModel = {
+          closed: false,
+          artifacts: new Map(),
+          openQuestions: new Set(),
+          answeredQuestions: new Set(),
+          activeInAppRunId: undefined,
+          runEndViolations: [],
+        };
+        let detachInvariant = attachRunEndInvariant(
+          session,
+          shadow.runEndViolations,
+        );
+        let runSeq = 0;
 
-      detachInvariant();
-      if (!shadow.closed) {
-        await session.close();
-        shadow.closed = true;
-        shadow.activeInAppRunId = undefined;
-        await assertStateMachineInvariants(project, session, shadow, 81);
+        for (let step = 1; step <= 80; step += 1) {
+          await runMbtStep({
+            project,
+            session,
+            shadow,
+            rng,
+            step,
+            nextRunId: () => `agent-mbt-${String(++runSeq)}`,
+            reopen: async () => {
+              detachInvariant();
+              opened = await openTestSession({
+                projectId,
+                dataDirectory,
+                forwarder,
+                core,
+              });
+              session = opened.session;
+              project = session.project;
+              detachInvariant = attachRunEndInvariant(
+                session,
+                shadow.runEndViolations,
+              );
+              shadow.closed = false;
+              shadow.activeInAppRunId = undefined;
+            },
+          });
+          await assertStateMachineInvariants(project, session, shadow, step);
+        }
+
+        detachInvariant();
+        if (!shadow.closed) {
+          await session.close();
+          shadow.closed = true;
+          shadow.activeInAppRunId = undefined;
+          await assertStateMachineInvariants(project, session, shadow, 81);
+        }
+      } finally {
+        await core.close();
       }
     });
   }
@@ -624,14 +708,7 @@ describe("turn-end ordering, fast stop abort, and route status agreement", () =>
         ended = resolve;
       });
       const unsubscribe = session.project.subscribe((heard) => {
-        if (
-          !("run" in heard) ||
-          typeof heard.run !== "object" ||
-          heard.run === null
-        )
-          return;
-        if ((heard.run as { type?: unknown }).type !== "message.run.ended")
-          return;
+        if (!("run" in heard) || heard.run.type !== "message.run.ended") return;
         observed.push({
           atWork: atWork(session),
           runState: conversationStatusOf(session),
@@ -719,7 +796,7 @@ describe("turn-end ordering, fast stop abort, and route status agreement", () =>
           credential: async () => undefined,
           preferences: () => ({}),
           pluginSettings: () => ({}),
-          workStanding: async () => ({ admitted: true as const }),
+          workStanding: async () => ({ admitted: true }),
         },
       });
       try {
@@ -747,14 +824,8 @@ describe("turn-end ordering, fast stop abort, and route status agreement", () =>
           secondDone = resolve;
         });
         const unsubscribe = session.project.subscribe((heard) => {
-          if (
-            "run" in heard &&
-            typeof heard.run === "object" &&
-            heard.run !== null
-          ) {
-            if ((heard.run as { type?: unknown }).type === "message.run.ended")
-              secondDone();
-          }
+          if ("run" in heard && heard.run.type === "message.run.ended")
+            secondDone();
         });
         try {
           await session.tell("Now reply normally");
@@ -942,7 +1013,7 @@ describe("Session.close() non-blocking shutdown and interrupted subagent status"
           credential: async () => undefined,
           preferences: () => ({}),
           pluginSettings: () => ({}),
-          workStanding: async () => ({ admitted: true as const }),
+          workStanding: async () => ({ admitted: true }),
         },
       });
 
@@ -1044,19 +1115,14 @@ describe("Core hard cutover and failure surfacing regressions", () => {
           credential: async () => undefined,
           preferences: () => ({}),
           pluginSettings: () => ({}),
-          workStanding: async () => ({ admitted: true as const }),
+          workStanding: async () => ({ admitted: true }),
         },
       });
       try {
         const waitTurnEnd = () =>
           new Promise<void>((resolve) => {
             const unsub = session.project.subscribe((heard) => {
-              if (
-                "run" in heard &&
-                typeof heard.run === "object" &&
-                heard.run !== null &&
-                (heard.run as { type?: unknown }).type === "message.run.ended"
-              ) {
+              if ("run" in heard && heard.run.type === "message.run.ended") {
                 unsub();
                 resolve();
               }
@@ -1066,7 +1132,7 @@ describe("Core hard cutover and failure surfacing regressions", () => {
         const firstDone = waitTurnEnd();
         await session.tell("Remember the codeword: saffron");
         await firstDone;
-        const firstRunId = session.project.data.values["core.coordinatorRunId"];
+        const firstRunId = session.coreRunIdOf("coordinator");
         expect(typeof firstRunId).toBe("string");
 
         // Stop while completely idle; must NOT queue input.cancel into Core.
@@ -1075,8 +1141,7 @@ describe("Core hard cutover and failure surfacing regressions", () => {
         const secondDone = waitTurnEnd();
         await session.tell("What was the codeword?");
         await secondDone;
-        const secondRunId =
-          session.project.data.values["core.coordinatorRunId"];
+        const secondRunId = session.coreRunIdOf("coordinator");
 
         expect(secondRunId).toBe(firstRunId);
         expect(seenMessageCounts).toHaveLength(2);
@@ -1158,7 +1223,7 @@ describe("Core hard cutover and failure surfacing regressions", () => {
           credential: async () => undefined,
           preferences: () => ({}),
           pluginSettings: () => ({}),
-          workStanding: async () => ({ admitted: true as const }),
+          workStanding: async () => ({ admitted: true }),
         },
       });
       try {
@@ -1180,7 +1245,7 @@ describe("Core hard cutover and failure surfacing regressions", () => {
           await Bun.sleep(10);
         }
         expect(enteredSpecialistInference).toBe(true);
-        expect(session.coreHandle.specialistCount).toBe(1);
+        expect(session.core.childDirectorCount).toBe(1);
         const live = session.live.get(runId);
         // Active Core runId is already known during Turn 1 before runtime.run() finishes.
         const coreRunId = live?.agent.runId;
@@ -1193,15 +1258,15 @@ describe("Core hard cutover and failure surfacing regressions", () => {
         if (coreRunId === undefined) {
           throw new Error("Expected coreRunId during Turn 1");
         }
-        let finalCoreStatus = (await session.coreRuntime.state(coreRunId))
+        let finalCoreStatus = (await session.core.runtime.state(coreRunId))
           .status.status;
         for (let i = 0; i < 40 && finalCoreStatus !== "cancelled"; i += 1) {
           await Bun.sleep(10);
-          finalCoreStatus = (await session.coreRuntime.state(coreRunId)).status
+          finalCoreStatus = (await session.core.runtime.state(coreRunId)).status
             .status;
         }
         expect(finalCoreStatus).toBe("cancelled");
-        expect(session.coreHandle.specialistCount).toBe(0);
+        expect(session.core.childDirectorCount).toBe(0);
       } finally {
         const close1 = session.close();
         const close2 = session.close();
@@ -1497,7 +1562,7 @@ describe("Core hard cutover and failure surfacing regressions", () => {
       expect(missingSourceRes.content).toContain("is not saved");
       expect(session.project.artifact("approval_package")).toBeUndefined();
 
-      // 5. Valid manifest.json saves cleanly as v1.
+      // 5a. Valid manifest.json without index.html is refused.
       const validDir = join(cwd, "pkg-valid");
       await mkdir(validDir, { recursive: true });
       await writeFile(
@@ -1518,6 +1583,12 @@ describe("Core hard cutover and failure surfacing regressions", () => {
           ],
         }),
       );
+      const missingIndexRes = await runSave("pkg-valid");
+      expect(missingIndexRes.isError).toBe(true);
+      expect(missingIndexRes.content).toContain("index.html");
+      expect(session.project.artifact("approval_package")).toBeUndefined();
+
+      // 5b. Valid manifest.json with index.html saves cleanly as v1.
       await writeFile(join(validDir, "index.html"), "<h1>Deck</h1>");
       const validRes = await runSave("pkg-valid");
       expect(validRes.isError).toBeUndefined();
@@ -1537,7 +1608,7 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
     );
     tempDirs.push(dataDirectory);
 
-    const sharedCore = openCoreRuntime({ dbPath: ":memory:" });
+    const sharedCore = openCore({ dbPath: ":memory:" });
     const commandsA: string[] = [];
     const commandsB: string[] = [];
     const targetA = {
@@ -1564,7 +1635,10 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
 
     const seenModelsByProject = new Map<string, string[]>();
     let phase: "shell" | "abort" | "post-delete" = "shell";
-    const shellCalled = new Set<string>();
+    const shellContexts = new Map<
+      string,
+      Parameters<Inference["complete"]>[1]
+    >();
     let enteredAbortA = false;
     let enteredAbortB = false;
     let abortedA = false;
@@ -1593,10 +1667,17 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
         };
 
         if (phase === "shell") {
-          if (!shellCalled.has(projectId)) {
-            shellCalled.add(projectId);
+          const staleContext = shellContexts.get(projectId);
+          if (staleContext === undefined) {
+            shellContexts.set(projectId, context);
             options?.onDelta?.(
-              { type: "text", text: `delta-${tag}-1` },
+              { type: "thinking", thinking: `plan-${tag}` },
+              context,
+            );
+            options?.onDelta?.({ type: "text", text: `delta-${tag}` }, context);
+            options?.onDelta?.({ type: "text", text: "-1" }, context);
+            options?.onDelta?.(
+              { type: "thinking", thinking: "-more" },
               context,
             );
             return {
@@ -1620,6 +1701,11 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
             };
           }
           const reply = `reply-${tag}`;
+          options?.onDelta?.({ type: "text", text: "stale" }, staleContext);
+          options?.onDelta?.(
+            { type: "text", text: "foreign" },
+            { ...context, runId: "another-run" },
+          );
           options?.onDelta?.({ type: "text", text: reply }, context);
           return {
             ok: true,
@@ -1638,6 +1724,7 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
         if (phase === "abort") {
           if (projectId === "proj-shared-a") {
             enteredAbortA = true;
+            options?.onDelta?.({ type: "text", text: "before-stop" }, context);
             await new Promise<void>((resolve) => {
               if (signal.aborted) {
                 abortedA = true;
@@ -1653,6 +1740,7 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
                 { once: true },
               );
             });
+            options?.onDelta?.({ type: "text", text: "-after-stop" }, context);
             return {
               ok: false,
               error: {
@@ -1708,26 +1796,22 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
       credential: async () => undefined,
       preferences: () => ({}),
       pluginSettings: () => ({}),
-      workStanding: async () => ({ admitted: true as const }),
+      workStanding: async (): Promise<WorkStanding> => ({ admitted: true }),
     };
 
     const waitForTurnEnd = (session: Session) =>
       new Promise<void>((resolve) => {
         const unsub = session.project.subscribe((heard) => {
-          if (
-            "run" in heard &&
-            typeof heard.run === "object" &&
-            heard.run !== null &&
-            (heard.run as { type?: unknown }).type === "message.run.ended"
-          ) {
+          if ("run" in heard && heard.run.type === "message.run.ended") {
             unsub();
             resolve();
           }
         });
       });
 
-    const deltasA: string[] = [];
-    const deltasB: string[] = [];
+    type Delta = Extract<LiveEvent, { type: "message.delta" }>["delta"];
+    const deltasA: Delta[] = [];
+    const deltasB: Delta[] = [];
     let sessionA: Session | undefined;
     let sessionB: Session | undefined;
 
@@ -1743,7 +1827,7 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
         },
         forwarder,
         access,
-        coreRuntime: sharedCore,
+        core: sharedCore,
       });
       sessionB = await Session.open("proj-shared-b", {
         dataDirectory,
@@ -1756,27 +1840,17 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
         },
         forwarder,
         access,
-        coreRuntime: sharedCore,
+        core: sharedCore,
       });
 
-      // Both sessions share the exact same LocalRuntime instance.
-      expect(sessionA.coreRuntime).toBe(sessionB.coreRuntime);
+      // Both sessions share the exact same Core instance.
+      expect(sessionA.core).toBe(sessionB.core);
 
       const collectDelta =
-        (bucket: string[]): Parameters<Project["subscribe"]>[0] =>
+        (bucket: Delta[]): Parameters<Project["subscribe"]>[0] =>
         (heard) => {
-          if ("run" in heard && heard.run && typeof heard.run === "object") {
-            const run = heard.run as {
-              type?: unknown;
-              data?: { partial?: { text?: unknown } };
-            };
-            if (
-              run.type === "inference.text.delta" &&
-              typeof run.data?.partial?.text === "string"
-            ) {
-              bucket.push(run.data.partial.text);
-            }
-          }
+          if ("run" in heard && heard.run.type === "message.delta")
+            bucket.push(heard.run.delta);
         };
       const unsubA = sessionA.project.subscribe(collectDelta(deltasA));
       const unsubB = sessionB.project.subscribe(collectDelta(deltasB));
@@ -1793,12 +1867,22 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
 
         expect(commandsA).toEqual(["echo from-A"]);
         expect(commandsB).toEqual(["echo from-B"]);
-        expect(deltasA).toContain("delta-A-1");
-        expect(deltasA).toContain("reply-A");
-        expect(deltasA.some((text) => text.includes("B"))).toBe(false);
-        expect(deltasB).toContain("delta-B-1");
-        expect(deltasB).toContain("reply-B");
-        expect(deltasB.some((text) => text.includes("A"))).toBe(false);
+        // Each delta carries the whole turn so far; a new intent starts empty, and deltas from a
+        // finished intent or another run are dropped.
+        expect(deltasA).toEqual([
+          { thinking: "plan-A" },
+          { text: "delta-A", thinking: "plan-A" },
+          { text: "delta-A-1", thinking: "plan-A" },
+          { text: "delta-A-1", thinking: "plan-A-more" },
+          { text: "reply-A" },
+        ]);
+        expect(deltasB).toEqual([
+          { thinking: "plan-B" },
+          { text: "delta-B", thinking: "plan-B" },
+          { text: "delta-B-1", thinking: "plan-B" },
+          { text: "delta-B-1", thinking: "plan-B-more" },
+          { text: "reply-B" },
+        ]);
         expect(seenModelsByProject.get("proj-shared-a")).toEqual([
           "model-a",
           "model-a",
@@ -1810,6 +1894,8 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
 
         // 2. Concurrent turnAbort isolation: stopping A never aborts B.
         phase = "abort";
+        deltasA.length = 0;
+        deltasB.length = 0;
         const doneB2 = waitForTurnEnd(sessionB);
         await Promise.all([
           sessionA.tell("Slow turn A"),
@@ -1831,6 +1917,8 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
         releaseB();
         await doneB2;
         expect(abortedB).toBe(false);
+        expect(deltasA).toEqual([{ text: "before-stop" }]);
+        expect(deltasB).toEqual([{ text: "b-survived-stop" }]);
         expect(
           sessionB.project
             .history()
@@ -1876,6 +1964,285 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
       if (sessionA) await sessionA.close();
       if (sessionB) await sessionB.close();
       await sharedCore.close();
+      inferenceSpy.mockRestore();
+      sandboxSpy.mockRestore();
+    }
+  });
+});
+
+describe("coordinator read-only app sandbox and set_plan confirmation resume", () => {
+  test("mounts app/ read-only for the coordinator and commits set_plan changes only when approved via session.answer", async () => {
+    const dataDirectory = await mkdtemp(
+      join(tmpdir(), "builder-plan-confirm-"),
+    );
+    tempDirs.push(dataDirectory);
+
+    let capturedReach:
+      | { writable?: readonly string[]; readable?: readonly string[] }
+      | undefined;
+    const sandboxSpy = spyOn(Session.prototype, "sandbox").mockImplementation(
+      async (_root, _tools, _workspace, reach) => {
+        capturedReach = reach;
+        return { target: makeStubTarget(), close: async () => {} };
+      },
+    );
+    const inferenceSpy = spyOn(
+      aiModule,
+      "createModelInference",
+    ).mockImplementation(() => ({
+      complete: async () => {
+        return {
+          ok: true,
+          output: {
+            turn: {
+              role: "assistant",
+              at: new Date().toISOString(),
+              content: [{ type: "text", text: "ok" }],
+            },
+            stopReason: "end",
+            usage: {
+              input: 10,
+              output: 5,
+              cacheRead: 0,
+              cacheWrite: 0,
+              thinking: 0,
+            },
+          },
+        };
+      },
+    }));
+
+    const session = await Session.open("proj-plan-confirm", {
+      dataDirectory,
+      tenantId: "ws-plan-confirm",
+      model: {
+        provider: "openai",
+        model: "gpt-4o-mini",
+        baseURL: "https://api.openai.com/v1",
+        key: "k",
+      },
+      forwarder,
+      access: {
+        hasCredential: async () => false,
+        credential: async () => undefined,
+        preferences: () => ({}),
+        pluginSettings: () => ({}),
+        workStanding: async () => ({ admitted: true }),
+      },
+    });
+    try {
+      expect(capturedReach?.writable).toBeUndefined();
+      expect(capturedReach?.readable).toContain(session.appFolder);
+
+      await setPlanCommand(session, { plan: "build-web-app" });
+      const steps = session.project.data.plan?.steps ?? [];
+      expect(steps.length).toBeGreaterThan(2);
+      const target = steps[1];
+      if (!target) throw new Error("Expected a second plan step");
+
+      const skipInput = steps.map((step) => ({
+        ...step,
+        ...(step.id === target.id
+          ? { skipped: { why: "Skip for test." } }
+          : {}),
+      }));
+
+      // 1. Declining keeps the active plan untouched.
+      const firstPending = await setPlanCommand(session, { steps: skipInput });
+      const { card: firstCardId } = PLAN_CARD.assert(firstPending.data);
+      expect(session.project.openQuestions().map((q) => q.id)).toEqual([
+        firstCardId,
+      ]);
+
+      await session.answer(firstCardId, {
+        answers: { confirm: [PLAN_CHANGE_KEEP_LABEL] },
+      });
+      expect(
+        session.project.data.plan?.steps.find((s) => s.id === target.id)
+          ?.skipped,
+      ).toBeUndefined();
+
+      // 2. Approving commits the skip via Session.answer -> resumeQuestionAnswer.
+      const secondPending = await setPlanCommand(session, { steps: skipInput });
+      const { card: secondCardId } = PLAN_CARD.assert(secondPending.data);
+
+      await session.answer(secondCardId, {
+        answers: { confirm: [PLAN_CHANGE_APPROVE_LABEL] },
+      });
+      expect(
+        session.project.data.plan?.steps.find((s) => s.id === target.id)
+          ?.skipped?.why,
+      ).toBe("Skip for test.");
+    } finally {
+      await session.close();
+      inferenceSpy.mockRestore();
+      sandboxSpy.mockRestore();
+    }
+  });
+});
+
+describe("post-stop zombie launch prevention", () => {
+  test("session.stop() during spawn() before run.started or inside launch() aborts cleanly without zombie runs", async () => {
+    const dataDirectory = await mkdtemp(
+      join(tmpdir(), "builder-stop-spawn-race-"),
+    );
+    tempDirs.push(dataDirectory);
+
+    let sandboxCalls = 0;
+    let closedSandboxes = 0;
+    let enteredChildSandbox!: () => void;
+    const childSandboxEntered = new Promise<void>((resolve) => {
+      enteredChildSandbox = resolve;
+    });
+    let releaseChildSandbox!: () => void;
+    const childSandboxGate = new Promise<void>((resolve) => {
+      releaseChildSandbox = resolve;
+    });
+
+    const sandboxSpy = spyOn(Session.prototype, "sandbox").mockImplementation(
+      async () => {
+        sandboxCalls += 1;
+        if (sandboxCalls === 2) {
+          enteredChildSandbox();
+          await childSandboxGate;
+        }
+        return {
+          target: makeStubTarget(),
+          close: async () => {
+            closedSandboxes += 1;
+          },
+        };
+      },
+    );
+    const inferenceSpy = spyOn(
+      aiModule,
+      "createModelInference",
+    ).mockImplementation(() => ({
+      complete: async () => ({
+        ok: true,
+        output: {
+          turn: {
+            role: "assistant",
+            at: new Date().toISOString(),
+            content: [{ type: "text", text: "ok" }],
+          },
+          stopReason: "end",
+          usage: {
+            input: 1,
+            output: 1,
+            cacheRead: 0,
+            cacheWrite: 0,
+            thinking: 0,
+          },
+        },
+      }),
+    }));
+
+    const session = await Session.open("proj-stop-spawn-race", {
+      dataDirectory,
+      coreDbPath: ":memory:",
+      tenantId: "ws-stop-spawn-race",
+      model: {
+        provider: "openai",
+        model: "gpt-test",
+        baseURL: "https://api.openai.com/v1",
+        key: "test-key",
+      },
+      forwarder,
+      access: {
+        hasCredential: async () => true,
+        credential: async () => undefined,
+        preferences: () => ({}),
+        pluginSettings: () => ({}),
+        workStanding: async () => ({ admitted: true }),
+      },
+    });
+
+    try {
+      // 1. stop() completes while spawn() is still awaiting assignment() before run.started.
+      let enteredAssignment!: () => void;
+      const assignmentEntered = new Promise<void>((resolve) => {
+        enteredAssignment = resolve;
+      });
+      let releaseAssignment!: () => void;
+      const assignmentGate = new Promise<void>((resolve) => {
+        releaseAssignment = resolve;
+      });
+
+      const earlySpawn = spawn(session, {
+        workflow: "coder",
+        context: {
+          plugin: "coder",
+          action: "build",
+          values: "",
+          step: undefined,
+          minutes: 5,
+          kind: undefined,
+        },
+        assignment: async () => {
+          enteredAssignment();
+          await assignmentGate;
+          return "Build app.";
+        },
+      });
+
+      await assignmentEntered;
+      const epochBeforeFirstStop = session.stopEpoch;
+      await session.stop();
+      expect(session.stopEpoch).toBe(epochBeforeFirstStop + 1);
+      expect(session.isStopping).toBe(false);
+      releaseAssignment();
+
+      let earlyError: unknown;
+      try {
+        await earlySpawn;
+      } catch (cause) {
+        earlyError = cause;
+      }
+      expect(earlyError).toBeInstanceOf(Error);
+      expect(String(earlyError)).toContain("session_stopping");
+      expect(session.project.data.runs).toHaveLength(0);
+      expect(session.live.size).toBe(0);
+      expect(session.activeAppWriter()).toBeUndefined();
+
+      // 2. stop() completes while launch() is awaiting sandbox() after run.started.
+      const midLaunchSpawn = spawn(session, {
+        workflow: "coder",
+        context: {
+          plugin: "coder",
+          action: "build",
+          values: "",
+          step: undefined,
+          minutes: 5,
+          kind: undefined,
+        },
+        assignment: () => "Build app.",
+      });
+
+      await childSandboxEntered;
+      const epochBeforeSecondStop = session.stopEpoch;
+      await session.stop();
+      expect(session.stopEpoch).toBe(epochBeforeSecondStop + 1);
+      expect(session.isStopping).toBe(false);
+      releaseChildSandbox();
+
+      let midLaunchError: unknown;
+      try {
+        await midLaunchSpawn;
+      } catch (cause) {
+        midLaunchError = cause;
+      }
+      expect(midLaunchError).toBeInstanceOf(Error);
+      expect(String(midLaunchError)).toContain("session_stopping");
+      expect(closedSandboxes).toBe(1);
+      expect(session.live.size).toBe(0);
+      expect(session.working()).toHaveLength(0);
+      expect(session.core.childDirectorCount).toBe(0);
+      expect(session.activeAppWriter()).toBeUndefined();
+      expect(session.project.data.runs).toHaveLength(1);
+      expect(session.project.data.runs[0]?.status).toBe("cancelled");
+    } finally {
+      await session.close();
       inferenceSpy.mockRestore();
       sandboxSpy.mockRestore();
     }

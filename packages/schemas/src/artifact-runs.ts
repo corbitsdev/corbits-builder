@@ -6,7 +6,7 @@ export const RunStatus = type(
 );
 export type RunStatus = typeof RunStatus.infer;
 
-// A specialist run the server reports as running in the project.
+// A child director run the server reports as running in the project.
 export const InFlightRun = type({
   "+": "reject",
   runId: "string > 0",
@@ -19,7 +19,7 @@ export const InFlightRun = type({
 });
 export type InFlightRun = typeof InFlightRun.infer;
 
-// A specialist run the server settled as failed, with the error its terminal event carries.
+// A child director run the server settled as failed, with the error its terminal event carries.
 export const FailedRun = type({
   "+": "reject",
   runId: "string > 0",

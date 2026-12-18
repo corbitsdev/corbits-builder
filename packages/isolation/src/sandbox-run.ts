@@ -154,8 +154,10 @@ if (import.meta.main) {
   const rawSettings: unknown = JSON.parse(await Bun.file(settingsPath).text());
   const { config, allowLocalPorts } = parseSandboxSettings(rawSettings);
 
+  // The runtime has already matched allowedDomains with their ports. isAllowedSandboxHost ignores
+  // ports, so passing the list again would open every port of an allowed host.
   await SandboxManager.initialize(config, ({ host }) =>
-    Promise.resolve(isAllowedSandboxHost(host, config.network?.allowedDomains)),
+    Promise.resolve(isAllowedSandboxHost(host)),
   );
   const baseWrapped = await SandboxManager.wrapWithSandbox(command, "/bin/sh");
   const wrapped =

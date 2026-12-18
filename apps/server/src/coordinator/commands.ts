@@ -2,7 +2,7 @@ import { searchTools } from "@corbits-builder/ai";
 import type { Started } from "@corbits-builder/plugin";
 import type { ResolvedPluginSettings } from "@corbits-builder/schemas/plugin-settings";
 import { type } from "arktype";
-import { isSpecialist, type Catalog } from "../plugins/catalog.ts";
+import { isDirectorPlugin, type Catalog } from "../plugins/catalog.ts";
 import {
   checkedDiscover,
   discoverFor,
@@ -27,6 +27,9 @@ import {
   ENDED,
   FEEDBACK_APPROVE_LABEL,
   feedbackCommand,
+  handleSetPlanAnswer,
+  PLAN_CHANGE_APPROVE_LABEL,
+  PLAN_CHANGE_KEEP_LABEL,
   questionCommand,
   rulesCommand,
   savePlan,
@@ -53,14 +56,17 @@ const PropertiesSchema = type
   .narrow((value) => !Array.isArray(value));
 
 // The coordinator's commands, each a tool on its sandbox's builder command, and the project as the
-// plugin host's discover and execute act on it.
+// plugin host's discover and execute act on it. A description's first line goes in the system prompt
+// on every turn; the lines after it show only in builder <name> --help.
 
 const DISCOVER =
-  "Finds the plugin actions and skills that fit what the person asked for: --query with their words, or --plugin for one plugin. Add --action to read that action's input and guidance, which you need before you first run it with execute.";
+  "Finds plugin actions, ready-made plans, and skills: --query with the person's words, or --plugin for one plugin. Add --action to read an action's input before you first execute it.";
 const EXECUTE =
-  "Runs a plugin action. A work action starts an agent and returns its id; a screen action opens a card for the person, and their answer comes as your next message. --step ties the action to a plan step, so the step's state follows it. --minutes sets the agent's time.";
+  "Runs a plugin action: a work action starts an agent; a screen action opens a card, and the answer comes as your next message.\n" +
+  "A work action returns the agent's id. --step ties the action to a plan step, so the step's state follows it. --minutes sets the agent's time.";
 const SET_PLAN =
-  'Sets the project plan, the steps the person sees as next. Each step\'s state follows its outcome: what its action returns, or a file of its kind you save. Pass { plan: "<handle>" } to adopt a ready-made plan (discover lists them), or pass { steps: [...] } for a full-plan overwrite. Keep a step\'s id to preserve its metadata and state. Done and running steps cannot be dropped; mark unneeded steps with skipped: { why: "..." } instead of wiping an active unfinished plan.';
+  "Adopts a ready-made plan with --plan <handle>, or overwrites the whole plan with --steps.\n" +
+  "The plan is the steps the person sees as next. Each step's state follows its outcome: what its action returns, or a file of its kind you save. Keep a step's id to preserve its metadata and state. Done and running steps cannot be dropped. Optional steps skip at once unless their screen has a Skip control; open that screen instead. Skipping a required step, dropping, or replacing unfinished steps on an active plan opens a confirmation card.";
 const SET_PLAN_INPUT_SCHEMA = {
   type: "object",
   properties: {
@@ -109,36 +115,35 @@ const SET_PLAN_INPUT_SCHEMA = {
         required: ["title"],
       },
     },
-    approveReplace: {
-      type: "boolean",
-      description:
-        "Set true only after the person confirms replacing an active unfinished plan.",
-    },
   },
 };
 const AGENTS =
-  "Starts and steers agents for big, long or parallel work; do lookups and small tweaks yourself. When a plugin action fits the work, start it with execute instead, since it brings its own prompt and skills; start brings an agent on your own assignment with the skills you name. " +
+  "Lists, starts, continues, and stops agents. Start one only for big or parallel work no plugin action fits.\n" +
+  "A plugin action brings its own prompt and skills through execute; start brings an agent on your own assignment with the skills you name. Do lookups and small tweaks yourself. " +
   `Each agent works in its own folder, which you read at ${AGENTS_FOLDER}/<id>/, and reports back by itself when it is done or paused, so carry on with other work meanwhile.\n` +
   "  list                   each agent's status: running, paused, done, failed or stopped\n" +
   '  start "<assignment>"   an agent on your own assignment; --skills a,b, --kind of the file it makes, --title\n' +
   "  continue <id>          more minutes for a paused agent; --note says what to do next\n" +
   "  stop <id>";
 const FILES =
-  "Saves a file or folder from your workspace for the person to see, and prints its id and version; edit small things yourself and save them here.\n" +
+  "Saves a file or folder from your workspace for the person to see.\n" +
+  "It prints the id and version. Edit small things yourself and save them here.\n" +
   "  save <path> [--id <id>] [--kind <kind>] [--title <title>] [--values <json file>]\n" +
   "--kind is what the plan's steps read, such as product_requirements; saving the same kind again makes its next version, and so does --id. Saving the app folder saves the app; saving a designer's out folder saves its design. --values saves the project values in that JSON file. .inputs holds the latest of every saved file, and .inputs/files.md lists them; for a small edit, copy the file from .inputs, change it and save it.";
 const RULES =
-  "Keeps the person's rules: preferences they state for the whole project, which you and every agent you start follow. A request about the work in hand is done, not saved. Remove a rule when they take it back.\n" +
+  "Keeps preferences the person states for the whole project, which you and every agent follow.\n" +
+  "A request about the work in hand is done, not saved. Remove a rule when they take it back.\n" +
   '  add --rule "<rule>" --why "<reason>"\n' +
   "  list\n" +
   "  remove --id <id>";
 const FEEDBACK =
-  "Drafts a bug report or feedback about Builder and opens a confirmation card for the person to approve before recording or submitting it. Never submits without the person's go-ahead.\n" +
+  "Drafts a bug report or feedback about Builder on a card the person approves.\n" +
+  "Nothing is recorded or submitted without the person's go-ahead.\n" +
   '  --title "<short summary>" --body "<details>" [--kind bug|feedback]';
 const USAGE =
-  "Shows the model you run on and the tokens and time this project has used on it: yours, and each agent's. When estimating time and cost, always report both agent time and token counts from builder usage; on subscription sign-ins like ChatGPT, state that the plan covers tokens and give the token count.";
+  "Shows your model and the tokens and time this project has used.\nUsage covers yours and each agent's. When estimating time and cost, always report both agent time and token counts from builder usage; on subscription sign-ins like ChatGPT, state that the plan covers tokens and give the token count.";
 const QUESTION =
-  "Asks the person questions on one card; their answer comes as your next message. Use it as new work starts, for the choices only they can settle that change what gets made, such as who it is for and what it must do. When an action has a card for the choice, open it with execute.\n  --questions '[{question, header (2 or 3 words), options: [{label, description}], multiple?}]'\nPut your recommendation first, its label ending (Recommended).";
+  "Asks the person questions on one card; their answer comes as your next message.\nUse it as new work starts, for the choices only they can settle that change what gets made, such as who it is for and what it must do. When an action has a card for the choice, open it with execute.\n  --questions '[{question, header (2 or 3 words), options: [{label, description}], multiple?}]'\nPut your recommendation first, its label ending (Recommended).";
 const QUESTION_INPUT_SCHEMA = {
   type: "object",
   properties: {
@@ -171,7 +176,8 @@ const QUESTION_INPUT_SCHEMA = {
   required: ["questions"],
 };
 const SECRETS =
-  "Lists tenant secrets available for proxy access, requests the person's approval, or sends an HTTP request through the host proxy with an approved secret injected. Secret values are never revealed.\n" +
+  "Lists secrets, asks the person to approve one, or sends an HTTP request with an approved one.\n" +
+  "The host proxy injects the approved secret. Secret values are never revealed.\n" +
   "  list\n" +
   '  request --name "<name>" --reason "<reason>"\n' +
   "  proxy <name> <url> [--method POST] [--header \"Key: Value\"] [--body '...']";
@@ -615,7 +621,7 @@ function discoverData(
       .map((plugin) => ({
         plugin: plugin.builder.handle,
         label: plugin.label,
-        ...(isSpecialist(plugin)
+        ...(isDirectorPlugin(plugin)
           ? {
               actions: plugin.actions
                 .filter(
@@ -640,4 +646,10 @@ function discoverData(
   };
 }
 
-export { FEEDBACK_APPROVE_LABEL, savePlan };
+export {
+  FEEDBACK_APPROVE_LABEL,
+  handleSetPlanAnswer,
+  PLAN_CHANGE_APPROVE_LABEL,
+  PLAN_CHANGE_KEEP_LABEL,
+  savePlan,
+};

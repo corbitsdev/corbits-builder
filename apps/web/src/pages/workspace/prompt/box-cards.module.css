@@ -20,6 +20,50 @@
   overflow-wrap: anywhere;
 }
 
+.detail {
+  margin-top: var(--space-1);
+  max-height: 8.5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--wb-muted-foreground);
+  font-size: var(--text-sm);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.detail [data-slot="prose"] {
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+}
+
+.detail [data-slot="prose"] > * {
+  margin-block: 0;
+}
+
+.detail [data-slot="prose"] > * + * {
+  margin-top: var(--space-1);
+}
+
+.detail [data-slot="prose"] strong {
+  color: var(--wb-foreground);
+  font-weight: 500;
+}
+
+.detail [data-slot="prose"] ul,
+.detail [data-slot="prose"] ol {
+  margin: 0;
+  padding-left: 1.125rem;
+}
+
+.detail [data-slot="prose"] li + li {
+  margin-top: 2px;
+}
+
+.detail [data-slot="prose"] li::marker {
+  color: var(--wb-muted-foreground);
+}
+
 /* The pill shape of the row's buttons; a way to the screen, not the step forward. */
 .open {
   flex: none;

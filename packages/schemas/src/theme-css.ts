@@ -23,8 +23,6 @@ const SHADOW = `(inset )?${OFFSET} ${OFFSET} ${OFFSET} ${OFFSET} ${COLOR}`;
 const BEZIER_POINT = "-?\\d{1,3}(\\.\\d{1,4})?";
 // A color token's name is its custom property's, so it must be one CSS reads as written.
 export const COLOR_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
-// The background is a light tone, so dark keeps its own when one value applies to both schemes.
-const LIGHT_ONLY = new Set(["background"]);
 
 const VALUE_CHECKS: Readonly<Record<TokenType, Type<string>>> = {
   border: type(
@@ -65,8 +63,8 @@ const REGULAR_WEIGHT = "400";
 
 export const SPACE_STEPS: readonly number[] = [1, 2, 3, 4, 6, 8, 12, 16];
 
-// A save writes these tweak tokens into the design stylesheet, so this set stays small.
-const TOKEN_TYPES: ReadonlyMap<string, TokenType> = new Map([
+// The tokens that the designer themes and cards read. Any other name a look sets is a color token's.
+const FILE_TOKEN_TYPES: ReadonlyMap<string, TokenType> = new Map([
   ["primary", "color"],
   ["primary-foreground", "color"],
   ["primary-active", "color"],
@@ -75,12 +73,6 @@ const TOKEN_TYPES: ReadonlyMap<string, TokenType> = new Map([
   ["radius", "dimension"],
   ["font-sans", "fontFamily"],
   ["font-mono", "fontFamily"],
-]);
-
-// A theme file also sets the tokens that the designer themes and cards read. Any other name a look
-// sets is a color token's.
-const FILE_TOKEN_TYPES: ReadonlyMap<string, TokenType> = new Map([
-  ...TOKEN_TYPES,
   ["radius-sm", "dimension"],
   ["radius-lg", "dimension"],
   ["radius-control", "dimension"],
@@ -110,24 +102,11 @@ const FILE_TOKEN_TYPES: ReadonlyMap<string, TokenType> = new Map([
   ]),
 ]);
 
-// ArkType cannot infer a shape built from a table, so the return type states it.
-function valuesOf(
-  tokenTypes: ReadonlyMap<string, TokenType>,
-): Type<Record<string, string>> {
-  const checks: Record<string, Type<string>> = {};
-  for (const [name, kind] of tokenTypes)
-    checks[`${name}?`] = VALUE_CHECKS[kind];
-  return type({ "+": "reject", ...checks });
-}
-
 function fitsName(name: string, value: string) {
   const kind = FILE_TOKEN_TYPES.get(name);
   if (kind !== undefined) return VALUE_CHECKS[kind].allows(value);
   return COLOR_NAME.test(name) && VALUE_CHECKS.color.allows(value);
 }
-
-export const TokenValues = valuesOf(TOKEN_TYPES);
-export type TokenValues = typeof TokenValues.infer;
 
 export const FileTokenValues = type({ "[string]": "string" }).narrow(
   (scheme, ctx) =>
@@ -183,31 +162,16 @@ function declarations(scheme: Scheme) {
     .join(";");
 }
 
-export function lookLayer(tokens: Scheme): Look {
-  const dark: Record<string, string> = {};
-  for (const [name, value] of Object.entries(tokens))
-    if (!LIGHT_ONLY.has(name)) dark[name] = value;
-  return { light: tokens, dark };
-}
-
 /**
- * Each scheme is checked again, so no value can end its rule, whoever built the look. Declarations
- * are important because the system-dark rule of a theme outranks a plain selector. The light rule
- * stays out of system dark, so a token that dark does not set keeps the theme's dark value.
+ * Re-validates each scheme so no value can end its rule. Declarations use !important to outrank
+ * theme selectors. Light rules target `:root:not(.dark)` so unset dark tokens keep the theme's
+ * dark values under `.dark`.
  */
 export function overrideCss(look: Look): string {
   const light = declarations(FileTokenValues.assert(look.light));
   const dark = declarations(FileTokenValues.assert(look.dark));
   const rules: string[] = [];
-  if (light.length > 0)
-    rules.push(
-      `@media not (prefers-color-scheme:dark){:root:not(.dark){${light}}}`,
-      `:root.light{${light}}`,
-    );
-  if (dark.length > 0)
-    rules.push(
-      `.dark{${dark}}`,
-      `@media (prefers-color-scheme:dark){:root:not(.light){${dark}}}`,
-    );
+  if (light.length > 0) rules.push(`:root:not(.dark){${light}}`);
+  if (dark.length > 0) rules.push(`.dark{${dark}}`);
   return rules.join("");
 }

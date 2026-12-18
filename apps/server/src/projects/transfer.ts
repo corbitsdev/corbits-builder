@@ -1,4 +1,4 @@
-import { mkdir, readdir } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   APP_VERSION_HEADER,
@@ -23,12 +23,17 @@ import { zip } from "@corbits/zip";
 import { type } from "arktype";
 import { personOf, requireWorkspaceChange } from "../auth/auth.ts";
 import { json, readJsonBody, refuse, type Router } from "../auth/router.ts";
+import type { Core } from "../core/runtime.ts";
+import { deleteProjectData } from "../db/db.ts";
 import type { ProjectRecord, Store } from "../db/store.ts";
 import type { Settings } from "../settings/settings.ts";
 import { readFiled } from "./files.ts";
 import {
+  findArtifact,
   Project,
   projectRoot,
+  readArtifactContent,
+  readExistingProjectData,
   type Artifact,
   type ArtifactVersion,
   type ProjectData,
@@ -38,12 +43,15 @@ import {
   isErrorCode,
   materialBytes,
   materialName,
+  safeWriteInside,
 } from "./shared.ts";
 import { WORDING } from "./wording.ts";
 
 type Reviewer = { name: string; persona: string };
 
 const APPROVAL_PACKAGE_KIND = "approval_package";
+// Exported projects can embed base64 materials alongside documents, exceeding the default 1 MiB JSON cap.
+const MAX_IMPORT_JSON_BYTES = 128 * 1024 * 1024;
 const PackageManifest = type("string.json.parse").to(
   ApprovalPackageManifest.onDeepUndeclaredKey("ignore"),
 );
@@ -93,8 +101,8 @@ const isContained = (path: string) =>
   !path.includes("\\") &&
   !path.split("/").includes("..");
 
-async function current(project: Project, artifact: Artifact, version?: number) {
-  const read = await project.content(artifact, version);
+async function current(artifact: Artifact, version?: number) {
+  const read = await readArtifactContent(artifact, version);
   if (!read)
     throw new Error(
       `${artifact.kind} ${artifact.artifactId} has no stored content${version === undefined ? "" : ` at version ${String(version)}`}`,
@@ -119,11 +127,17 @@ async function attached(
   }
 }
 
-/** A material's stored content: UTF-8 text when short enough, or a base64 data: URL otherwise. */
+/**
+ * A material's stored content, which materialBytes turns back into the same bytes: UTF-8 text when
+ * short enough, or a base64 data: URL otherwise, and for text that itself starts as a data: URL.
+ */
 export function materialContent(bytes: Uint8Array, mimeType: string): string {
   try {
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    if (DocumentContent.allows(text)) return text;
+    const text = new TextDecoder("utf-8", {
+      fatal: true,
+      ignoreBOM: true,
+    }).decode(bytes);
+    if (DocumentContent.allows(text) && !text.startsWith("data:")) return text;
   } catch (cause) {
     if (!(cause instanceof TypeError)) throw cause;
   }
@@ -133,20 +147,19 @@ export function materialContent(bytes: Uint8Array, mimeType: string): string {
 /** The project as project.json: filed documents and materials in the chosen sections. */
 async function projectFile(
   record: ProjectRecord,
-  project: Project,
+  data: ProjectData,
   dataDirectory: string,
   sections: readonly ExportSection[] = EXPORT_SECTIONS,
   appVersion?: number,
 ): Promise<ProjectExport> {
   const documents = [];
-  for (const artifact of project.data.artifacts) {
+  for (const artifact of data.artifacts) {
     // Design options are one round's candidates; the chosen one is the design.
     if (artifact.kind === "design_option" || artifact.kind === MATERIAL_KIND)
       continue;
     const section = exportSection(artifact.kind);
     if (!sections.includes(section)) continue;
     const read = await current(
-      project,
       artifact,
       section === "build" ? appVersion : undefined,
     );
@@ -183,7 +196,7 @@ async function projectFile(
 /** Project zip archive: project.json, then planning/, design/ and build/ as the sections ask. */
 async function projectArchive(
   record: ProjectRecord,
-  project: Project,
+  data: ProjectData,
   dataDirectory: string,
   sections: readonly ExportSection[],
   appVersion: number | undefined,
@@ -192,7 +205,7 @@ async function projectArchive(
     [
       "project.json",
       JSON.stringify(
-        await projectFile(record, project, dataDirectory, sections, appVersion),
+        await projectFile(record, data, dataDirectory, sections, appVersion),
         null,
         2,
       ),
@@ -210,21 +223,21 @@ async function projectArchive(
         );
   };
   const options = new Set<string>();
-  for (const artifact of project.data.artifacts) {
+  for (const artifact of data.artifacts) {
     const section = exportSection(artifact.kind);
     if (!sections.includes(section) || artifact.kind === MATERIAL_KIND)
       continue;
     if (section === "build") {
-      const read = await current(project, artifact, appVersion);
+      const read = await current(artifact, appVersion);
       add("build", bundleFiles(AppBundle.assert(JSON.parse(read.content))));
       continue;
     }
-    const read = await current(project, artifact);
+    const read = await current(artifact);
     if (section === "planning")
       files.set(`planning/${artifact.kind}.md`, read.content);
     else {
       const bundle: Record<string, string | Uint8Array> = read.version.files
-        ? await readFiled(read.version.files)
+        ? await readFiled(read.version.files, { excludeShots: true })
         : { "DESIGN.md": read.content };
       if (artifact.kind === "design") add("design", bundle);
       else add(`design/options/${uniqueName(artifact.title, options)}`, bundle);
@@ -241,7 +254,7 @@ async function projectArchive(
 
 /** One approval package version as a zip archive, or why its folder cannot be packed. */
 async function packageArchive(
-  project: Project,
+  data: ProjectData,
   projectTitle: string,
   packageTitle: string,
   saved: ArtifactVersion,
@@ -258,16 +271,17 @@ async function packageArchive(
   if (!written) return "The package folder has no manifest.json.";
   const manifest = validateApprovalPackageManifest(
     new TextDecoder().decode(written),
-    project.data,
+    data,
   );
   if (typeof manifest === "string") return manifest;
   const documents: { path: string; data: string }[] = [];
   for (const source of manifest.sources) {
     if (UNPACKED_KINDS.has(source.kind)) continue;
-    const artifact = project.data.artifacts.find(
+    const artifact = data.artifacts.find(
       (each) => each.artifactId === source.artifactId,
     );
-    const read = artifact && (await project.content(artifact, source.version));
+    const read =
+      artifact && (await readArtifactContent(artifact, source.version));
     if (!read)
       return `The ${source.kind} v${String(source.version)} its manifest names is not saved.`;
     documents.push({ path: `documents/${source.kind}.md`, data: read.content });
@@ -346,25 +360,23 @@ async function fileImport(
     const filed = await project.file(document);
     if (approved) await project.approve(filed.artifactId, filed.version);
   }
-  const names = [];
-  for (const material of file.materials ?? []) {
-    const name = materialName(material.title);
-    await mkdir(inputs, { recursive: true });
-    await Bun.write(join(inputs, name), materialBytes(material.content));
-    await project.file({
-      kind: MATERIAL_KIND,
-      title: name,
-      content: material.content,
-    });
-    names.push(`inputs/${name}`);
+  const names = new Set<string>();
+  for (const { title, content } of file.materials ?? []) {
+    const bytes = materialBytes(content);
+    const kept = await project.attach(
+      { title: materialName(title), bytes, content },
+      (name) => safeWriteInside(inputs, name, bytes),
+    );
+    names.add(`inputs/${kept.title}`);
   }
-  return names;
+  return [...names];
 }
 
 async function exportArchiveResponse(
   record: ProjectRecord,
   url: URL,
   dataDirectory: string,
+  core: Core,
 ): Promise<Response> {
   const asked = url.searchParams.get("sections");
   const sections = ExportSection.array()(
@@ -383,15 +395,12 @@ async function exportArchiveResponse(
       "invalid_app_version",
       "version is a whole number from 1.",
     );
-  const project = await Project.open(
-    record.projectId,
-    projectRoot(dataDirectory, record.projectId),
-  );
+  const data = await readExistingProjectData(record.projectId, core);
   if (
     appVersion !== undefined &&
-    !project
-      .artifact("app")
-      ?.versions.some((each) => each.version === appVersion)
+    !findArtifact(data, "app")?.versions.some(
+      (each) => each.version === appVersion,
+    )
   )
     return refuse(
       404,
@@ -401,7 +410,7 @@ async function exportArchiveResponse(
   const name = `${downloadName(record.title)}.zip`;
   const files = await projectArchive(
     record,
-    project,
+    data,
     dataDirectory,
     sections,
     appVersion,
@@ -422,6 +431,7 @@ async function appArchiveResponse(
   record: ProjectRecord,
   url: URL,
   dataDirectory: string,
+  core: Core,
 ): Promise<Response> {
   const asked = url.searchParams.get("version");
   const version = asked === null ? undefined : Number(asked);
@@ -431,12 +441,9 @@ async function appArchiveResponse(
       "invalid_app_version",
       "version is a whole number from 1.",
     );
-  const project = await Project.open(
-    record.projectId,
-    projectRoot(dataDirectory, record.projectId),
-  );
-  const app = project.artifact("app");
-  const read = app && (await project.content(app, version));
+  const data = await readExistingProjectData(record.projectId, core);
+  const app = findArtifact(data, "app");
+  const read = app && (await readArtifactContent(app, version));
   if (!read)
     return refuse(
       404,
@@ -470,6 +477,7 @@ async function packageZipResponse(
   versionParam: string | undefined,
   url: URL,
   dataDirectory: string,
+  core: Core,
 ): Promise<Response> {
   const version = Number(versionParam);
   if (!(Number.isInteger(version) && version > 0))
@@ -478,11 +486,8 @@ async function packageZipResponse(
       "invalid_package_version",
       "The package version is a whole number from 1.",
     );
-  const project = await Project.open(
-    record.projectId,
-    projectRoot(dataDirectory, record.projectId),
-  );
-  const saved = project.artifact(APPROVAL_PACKAGE_KIND);
+  const data = await readExistingProjectData(record.projectId, core);
+  const saved = findArtifact(data, APPROVAL_PACKAGE_KIND);
   const filed = saved?.versions.find((each) => each.version === version);
   if (!saved || !filed?.files)
     return refuse(
@@ -496,11 +501,11 @@ async function packageZipResponse(
       ? undefined
       : { name, persona: url.searchParams.get("persona")?.trim() ?? "" };
   const built = await packageArchive(
-    project,
+    data,
     record.title,
     saved.title,
     filed,
-    await readFiled(filed.files),
+    await readFiled(filed.files, { excludeShots: true }),
     reviewer,
   );
   if (typeof built === "string")
@@ -520,12 +525,13 @@ async function importProjectResponse(
     store: Store;
     settings: Settings;
     dataDirectory: string;
+    core: Core;
   },
   request: Request,
   tenantId: string,
   url: URL,
 ): Promise<Response> {
-  const { router, store, settings, dataDirectory } = deps;
+  const { router, store, settings, dataDirectory, core } = deps;
   requireWorkspaceChange(
     store,
     request,
@@ -542,7 +548,7 @@ async function importProjectResponse(
       "json_content_type_required",
       "Send the project file as JSON.",
     );
-  const body = await readJsonBody(request);
+  const body = await readJsonBody(request, MAX_IMPORT_JSON_BYTES);
   const read = readProjectImport(body);
   if (read instanceof type.errors)
     return refuse(400, "invalid_project_import", read.summary);
@@ -553,54 +559,101 @@ async function importProjectResponse(
       "duplicate_document_kind",
       "The file has two documents of one kind.",
     );
+  const person = personOf(store, request);
+  const principal =
+    person?.id ??
+    store.state.workspaces.find((workspace) => workspace.id === tenantId)
+      ?.ownerId;
   // Refused before anything is filed, so a project that cannot start leaves nothing behind.
   const profile = settings.profileFor(
     tenantId,
-    personOf(store, request)?.id,
+    person?.id,
     url.searchParams.get("profile") ?? undefined,
   );
   if (!profile) return refuse(409, "model_provider_missing", WORDING.noModel);
 
   const projectId = `i-${crypto.randomUUID().replaceAll("-", "")}`;
   const root = projectRoot(dataDirectory, projectId);
-  const materials = await fileImport(
-    await Project.open(projectId, root),
-    inputsOf(dataDirectory, projectId),
-    read.file,
-  );
-  // The project is created through the server's own create route, after filing, so the coordinator's
-  // first look already shows every imported document.
-  const created = await router.handle(
-    new Request(
-      new URL(
-        `/api/tenants/${encodeURIComponent(tenantId)}/projects/${projectId}/mutations`,
-        request.url,
-      ).toString(),
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          cookie: request.headers.get("cookie") ?? "",
-        },
-        body: JSON.stringify({
-          mutationId: crypto.randomUUID(),
-          command: "create_project",
-          payload: {
-            title: read.file.title,
-            profile,
-            problemStatement: [
-              WORDING.imported,
-              materials.length > 0 ? WORDING.materialNote(materials) : "",
-            ]
-              .join("\n")
-              .trim(),
+  const rollbackImport = async () => {
+    const snapshot = await core
+      .readSnapshotByProject(projectId)
+      .catch(() => undefined);
+    const state = snapshot?.state;
+    const artifactKeys = state
+      ? [
+          ...new Set([
+            ...state.allArtifactKeys,
+            ...state.artifacts.flatMap((artifact) =>
+              artifact.versions.map(
+                (version) =>
+                  `artifact:${artifact.artifactId}:${String(version.version)}`,
+              ),
+            ),
+          ]),
+        ]
+      : [];
+    const runIds = await core
+      .listRunsByProject(projectId)
+      .catch(() => [] as readonly string[]);
+    for (const runId of runIds) {
+      await core.deleteRun(runId).catch(() => {});
+    }
+    await deleteProjectData(projectId, artifactKeys).catch(() => {});
+    await rm(root, { recursive: true, force: true }).catch(() => {});
+  };
+
+  let created: Response | undefined;
+  try {
+    const project = await Project.open(projectId, root, core, {
+      tenantId,
+      workspaceId: tenantId,
+      principal,
+    });
+    const materials = await fileImport(
+      project,
+      inputsOf(dataDirectory, projectId),
+      read.file,
+    );
+    // The project is created through the server's own create route, after filing, so the coordinator's
+    // first look already shows every imported document.
+    created = await router.handle(
+      new Request(
+        new URL(
+          `/api/tenants/${encodeURIComponent(tenantId)}/projects/${projectId}/mutations`,
+          request.url,
+        ).toString(),
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            cookie: request.headers.get("cookie") ?? "",
           },
-        }),
-      },
-    ),
-  );
-  if (!created) throw new Error("The create route is not mounted.");
-  if (!created.ok) return created;
+          body: JSON.stringify({
+            mutationId: crypto.randomUUID(),
+            command: "create_project",
+            payload: {
+              title: read.file.title,
+              profile,
+              problemStatement: [
+                WORDING.imported,
+                materials.length > 0 ? WORDING.materialNote(materials) : "",
+              ]
+                .join("\n")
+                .trim(),
+            },
+          }),
+        },
+      ),
+    );
+    if (!created) throw new Error("The create route is not mounted.");
+    if (!created.ok) {
+      await rollbackImport();
+      return created;
+    }
+  } catch (cause) {
+    await rollbackImport();
+    throw cause;
+  }
   return json(
     ProjectImportReceipt.assert({ projectId, omitted: read.omitted }),
   );
@@ -612,6 +665,7 @@ export function mountTransfer(
   store: Store,
   settings: Settings,
   dataDirectory: string,
+  core: Core,
 ) {
   const P = "/api/tenants/:tenantId/projects/:projectId";
   const recordOf = (params: Record<string, string>) =>
@@ -634,10 +688,7 @@ export function mountTransfer(
     return json(
       await projectFile(
         record,
-        await Project.open(
-          record.projectId,
-          projectRoot(dataDirectory, record.projectId),
-        ),
+        await readExistingProjectData(record.projectId, core),
         dataDirectory,
         sections,
       ),
@@ -648,7 +699,7 @@ export function mountTransfer(
     const record = recordOf(params);
     if (!record)
       return refuse(404, "project_not_found", WORDING.projectMissing);
-    return exportArchiveResponse(record, url, dataDirectory);
+    return exportArchiveResponse(record, url, dataDirectory, core);
   });
 
   // App archive download: one filed app version, the latest without ?version, under one folder named
@@ -657,7 +708,7 @@ export function mountTransfer(
     const record = recordOf(params);
     if (!record)
       return refuse(404, "project_not_found", WORDING.projectMissing);
-    return appArchiveResponse(record, url, dataDirectory);
+    return appArchiveResponse(record, url, dataDirectory, core);
   });
 
   // Approval package zip: the presenter's saved folder at that version, the documents its
@@ -666,14 +717,26 @@ export function mountTransfer(
     const record = recordOf(params);
     if (!record)
       return refuse(404, "project_not_found", WORDING.projectMissing);
-    return packageZipResponse(record, params["version"], url, dataDirectory);
+    return packageZipResponse(
+      record,
+      params["version"],
+      url,
+      dataDirectory,
+      core,
+    );
   });
 
   router.post(
     "/api/tenants/:tenantId/projects/import",
     (request, { tenantId = "" }, url) =>
       importProjectResponse(
-        { router, store, settings, dataDirectory },
+        {
+          router,
+          store,
+          settings,
+          dataDirectory,
+          core,
+        },
         request,
         tenantId,
         url,

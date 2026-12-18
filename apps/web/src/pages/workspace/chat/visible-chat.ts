@@ -1,10 +1,14 @@
 import { type } from "arktype";
+import type { ProjectArtifact } from "../../../api/types.ts";
 import { wording } from "../../../config.ts";
 import type { ConversationPart } from "@corbits/react-ui";
 import { attachedFiles } from "@corbits-builder/schemas/conversation";
 import { readJson } from "../../../lib/json.ts";
 
 const JsonContainer = type("object");
+const IMAGE_NAME = /\.(?:png|jpe?g|webp|gif)$/i;
+const URL_PATTERN = /https?:\/\/(?:[^\s<>()[\]`"']|\([^\s<>()[\]`"']*\))+/gi;
+const TRAILING_URL_PUNCTUATION = /[.,;:!?]+$/;
 
 const INTERNAL = [
   /\b[a-z][a-z0-9]*(?:_[a-z0-9]+){1,}\b/,
@@ -73,7 +77,7 @@ const FUNCTION_WORDS = new Set([
 ]);
 
 const OPERATOR_WORDS = new Set([
-  "specialist",
+  "director",
   "run",
   "revision",
   "revisions",
@@ -96,6 +100,34 @@ const OPERATOR_WORDS = new Set([
 
 const hasInternal = (text: string) =>
   INTERNAL.some((pattern) => pattern.test(text));
+
+/** Shield http(s) URLs from bookkeeping scrubbing so query parameters like utm_source survive. */
+function maskUrls(text: string): {
+  masked: string;
+  restore: (value: string) => string;
+} {
+  const urls: string[] = [];
+  let marker = "\uE000";
+  while (text.includes(marker)) marker += "\uE000";
+  const close = "\uE001";
+  const masked = text.replace(URL_PATTERN, (match) => {
+    const trailing = TRAILING_URL_PUNCTUATION.exec(match)?.[0] ?? "";
+    const url = trailing.length > 0 ? match.slice(0, -trailing.length) : match;
+    const index = urls.length;
+    urls.push(url);
+    return `${marker}${index}${close}${trailing}`;
+  });
+  if (urls.length === 0) return { masked: text, restore: (value) => value };
+  const pattern = new RegExp(`${marker}(\\d+)${close}`, "g");
+  return {
+    masked,
+    restore: (value) =>
+      value.replace(pattern, (match, index: string) => {
+        const original = urls[Number(index)];
+        return original ?? match;
+      }),
+  };
+}
 
 /** Drop JSON values. A status object is not a sentence. */
 function stripJson(text: string): string {
@@ -188,7 +220,8 @@ export function visibleChatText(text: string): string {
       if (!hasInternal(block)) kept.push(block.trim());
       continue;
     }
-    const cleanedBlock = stripJson(block)
+    const { masked, restore } = maskUrls(stripJson(block));
+    const cleanedBlock = masked
       .replace(/[ \t]*\([^()\n]*\)/g, (group) =>
         hasInternal(group) ? "" : group,
       )
@@ -202,7 +235,8 @@ export function visibleChatText(text: string): string {
           .split(/(?<=[.!?])\s+/)
           .map((sentence) => scrubSentence(sentence))
           .filter((sentence): sentence is string => sentence !== null);
-        if (sentences.length > 0) lines.push(`${marker}${sentences.join(" ")}`);
+        if (sentences.length > 0)
+          lines.push(restore(`${marker}${sentences.join(" ")}`));
       }
       if (lines.length > 0) kept.push(lines.join("\n"));
     }
@@ -219,9 +253,9 @@ export function visibleChatText(text: string): string {
   )
     return wording.message.stepFailed;
   if (/\bassignmentReady\b[^.\n]{0,80}\btrue\b/.test(text))
-    return wording.message.specialistReady;
+    return wording.message.directorReady;
   if (/\bassignmentReady\b[^.\n]{0,80}\bfalse\b/.test(text))
-    return wording.message.specialistNotReady;
+    return wording.message.directorNotReady;
   return "";
 }
 
@@ -344,4 +378,36 @@ export function visibleTurnParts(turn: {
     if (text.length > 0) visible.push({ kind: "text", text });
   }
   return visible;
+}
+
+/**
+ * Committed turns with their attached pictures. A removed file's name can be used again, so a turn
+ * from before the current file was filed keeps its plain tile, as does one that names a file twice.
+ */
+export function withMaterialImages(
+  turns: readonly TranscriptTurn[],
+  artifacts: readonly ProjectArtifact[],
+): TranscriptTurn[] {
+  const images = new Map(
+    artifacts
+      .filter(
+        (item) => item.materialUrl !== undefined && IMAGE_NAME.test(item.title),
+      )
+      .map((item) => [item.title, item]),
+  );
+  return turns.map((turn) => {
+    if (turn.role !== "person" || turn.parts !== undefined) return turn;
+    const { names } = attachedFiles(turn.text);
+    if (names.length === 0) return turn;
+    const parts = visibleTurnParts(turn).map((part) => {
+      if (part.kind !== "file") return part;
+      const image = images.get(part.name);
+      return image?.materialUrl !== undefined &&
+        turn.at >= Date.parse(image.filedAt) &&
+        names.indexOf(part.name) === names.lastIndexOf(part.name)
+        ? { ...part, url: image.materialUrl }
+        : part;
+    });
+    return { ...turn, parts };
+  });
 }

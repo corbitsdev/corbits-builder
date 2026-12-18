@@ -16,8 +16,15 @@ const SAVED_VALUES: SliderValues = {
 const SAVED_SLIDERS = { values: SAVED_VALUES, notes: "Crisp" };
 const SAVED_OVERRIDES = { ...NO_OVERRIDES, notes: "Roomy tables" };
 
-test("inspiration entry, quick pick with words, and word cap", () => {
-  expect(answerOf({}, ` ${WORDS} `)).toEqual({
+test("words before a pick go to chat unless materials are attached, quick pick with words, and word cap", () => {
+  const card = {
+    id: "board",
+    source: "inspiration" as const,
+    title: "Mood board",
+  };
+  expect(answerOf({}, WORDS, [card])).toBeUndefined();
+  const attached = [{ ...card, materialNames: ["moodboard.png"] }];
+  expect(answerOf({}, ` ${WORDS} `, attached)).toEqual({
     draft: {
       path: "inspiration",
       design: "",
@@ -37,12 +44,17 @@ test("inspiration entry, quick pick with words, and word cap", () => {
       "a".repeat(MAX_WORDS_LENGTH + 1),
     ),
   ).toEqual({
-    draft: {
-      step: "color",
-      palette: "quiet",
-      ideas: "a".repeat(MAX_WORDS_LENGTH),
-    },
+    answer: { path: "inspiration", ideas: "a".repeat(MAX_WORDS_LENGTH) },
   });
+});
+
+test("inspiration with a palette already set opens on that palette", () => {
+  expect(
+    answerOf(
+      { path: "inspiration", palette: "glass", pairing: "console" },
+      WORDS,
+    ),
+  ).toEqual({ draft: { step: "color", ideas: WORDS } });
 });
 
 test("guided reopen preserves saved sliders and overrides, and fresh guided seeds coordinator inspiration", () => {

@@ -5,6 +5,7 @@ import {
   SLIDER_IDS,
   type InspirationCard,
   type AtEachStop,
+  type CardOverrides,
   type DesignOverrides,
   type SliderId,
   type SliderValues,
@@ -131,7 +132,7 @@ export const inspirationKey = (card: InspirationCard) =>
   `inspiration/${card.id}`;
 
 // A card draws one kind of look at every stop, so its key never changes.
-const SLIDER_CARD_KEYS = SLIDERS.flatMap((slider) =>
+export const SLIDER_CARD_KEYS = SLIDERS.flatMap((slider) =>
   slider.cards.map(({ stops }) => cardKey(slider.id, stops[0].look.kind)),
 );
 
@@ -163,7 +164,7 @@ export function commentsOnCards({
  * The scorecard's sections for the sliders where the person left them, in the sliders' order.
  * Computed from the slider values every time, never saved.
  */
-export function scorecard(values: SliderValues): Section[] {
+export function scorecard(values: SliderValues, overrides: CardOverrides = {}) {
   return SLIDERS.map((slider) => {
     const position = values[slider.id];
     const lead = atStop(LEADS, position);
@@ -175,8 +176,8 @@ export function scorecard(values: SliderValues): Section[] {
       position,
       summary: atStop(slider.summaries, position),
       cards: slider.cards.map(({ stops }) => {
-        const { title, not, look } = atStop(stops, position);
-        return { key: cardKey(slider.id, look.kind), title, not, look };
+        const key = cardKey(slider.id, stops[0].look.kind);
+        return { key, ...atStop(stops, position), ...overrides[key] };
       }),
     };
   });

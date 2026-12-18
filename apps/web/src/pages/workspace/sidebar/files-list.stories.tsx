@@ -25,6 +25,7 @@ const smallFiles = [
   file("problem_brief", "Brief"),
   file("constraints", "Constraints"),
   file("product_requirements", "Requirements"),
+  file("design", "Design"),
 ];
 
 const largeFiles = [

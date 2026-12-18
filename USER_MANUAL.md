@@ -66,7 +66,7 @@ Builder includes a unified Secrets store under **Settings -> Secrets** so projec
 
 ## 4. Plugins
 
-All ten built-in specialists and integrations live in **Settings -> Plugins**. Each plugin can be inspected, enabled, or configured from the plugins table.
+All ten built-in child directors and integrations live in **Settings -> Plugins**. You can inspect, enable, or configure each plugin from the plugins table.
 
 | Plugin                  | Role                                                                        |
 | ----------------------- | --------------------------------------------------------------------------- |
@@ -107,7 +107,7 @@ Inside a project, the workspace centers on your conversation with the coordinato
 
 ### Conversation and approvals
 
-- The coordinator lays out a plan and delegates tasks to specialists.
+- The coordinator lays out a plan and delegates tasks to child directors.
 - When Builder needs a decision, it opens an inline question card or a dedicated decision screen (document approval, design review, font/color picker, or package install approval).
 - Approvals bind to exact document versions. You can approve directly or type requested changes in the message box.
 - Attach additional files at any time using the **+** button in the composer.
@@ -124,7 +124,7 @@ Open the plan panel beside the conversation to track every step:
 Open **Project** to browse documents, mockups, and the live app:
 
 - **Documents**: read versioned Markdown documents, compare versions, or highlight passages to leave inline comments.
-- **Design mockups**: preview desktop and phone layouts, switch light/dark themes, tweak primary colors and fonts, and pin tagged comments before approving.
+- **Design mockups**: preview desktop and phone layouts, switch light/dark themes, and pin tagged comments before approving.
 
 ### Live app preview
 

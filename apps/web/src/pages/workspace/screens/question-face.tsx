@@ -2,11 +2,13 @@ import {
   useEffect,
   useId,
   useRef,
+  useState,
   type KeyboardEvent,
   type ReactNode,
   type Ref,
 } from "react";
 import { Check, MessageCircleQuestionMark } from "lucide-react";
+import { Button } from "@corbits/react-ui";
 import {
   ScreenTag,
   SettledAnswers,
@@ -28,9 +30,9 @@ import {
 } from "./questions-model.ts";
 import styles from "./questions-card.module.css";
 
-const text = wording.questions;
-
 export type QuestionRule = { readonly id: string; readonly words: ReactNode };
+
+const text = wording.questions;
 
 export function Settled({
   ask,
@@ -167,7 +169,9 @@ export function QuestionFace({
   rule,
   step,
   recommends,
+  disabled,
   onPick,
+  onHide,
 }: {
   ref?: Ref<HTMLDivElement>;
   name: string;
@@ -176,25 +180,53 @@ export function QuestionFace({
   rule: QuestionRule | undefined;
   step?: ReactNode;
   recommends: boolean;
+  disabled?: boolean | undefined;
   onPick: (index: number) => void;
+  onHide?: (() => void) | undefined;
 }) {
   const multi = question.multiple;
-  const lone = question.header === "" && question.options.length === 0;
-  const heading = lone
-    ? `${styles.boxQuestion} ${styles.lone}`
-    : styles.boxQuestion;
+  const untitled = question.header === "";
+  const lone = untitled && question.options.length === 0;
+  const hasControls = step !== undefined || onHide !== undefined;
+  const heading = (
+    <h3
+      className={
+        lone ? `${styles.boxQuestion} ${styles.lone}` : styles.boxQuestion
+      }
+    >
+      {question.question}
+    </h3>
+  );
   return (
     <>
-      {!lone && (
-        <header className={styles.boxHeader}>
+      <header className={styles.boxHeader}>
+        {untitled ? (
+          heading
+        ) : (
           <p className={styles.topic}>
             <MessageCircleQuestionMark aria-hidden="true" />
             {question.header}
           </p>
-          {step}
-        </header>
-      )}
-      <h3 className={heading}>{question.question}</h3>
+        )}
+        {hasControls ? (
+          <div className={styles.headerControls}>
+            {step}
+            {onHide === undefined ? null : (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={disabled}
+                onClick={onHide}
+                data-slot="skip-question"
+              >
+                {text.hide}
+              </Button>
+            )}
+          </div>
+        ) : null}
+      </header>
+      {untitled ? null : heading}
       <div ref={ref} className={styles.thread}>
         <fieldset
           key={name}
@@ -248,8 +280,17 @@ export function pickRule(
   };
 }
 
-export function ScreenAsk({ ask }: { ask: PromptAsk }) {
+export function ScreenAsk({
+  ask,
+  onHide,
+}: {
+  ask: PromptAsk;
+  onHide?: (() => void) | undefined;
+}) {
   const name = useId();
+  const askKey = `${ask.topic}\0${ask.question}`;
+  const [hiddenFor, setHiddenFor] = useState<string | null>(null);
+  const collapsed = onHide === undefined && hiddenFor === askKey;
   const question: FacedQuestion = {
     header: ask.topic,
     question: ask.question,
@@ -300,6 +341,34 @@ export function ScreenAsk({ ask }: { ask: PromptAsk }) {
     }
     if (intent.kind === "pick") pickAt(intent.index);
   };
+  if (collapsed) {
+    return (
+      <section
+        className={styles.inBox}
+        aria-label={ask.topic || ask.question}
+        data-place="box"
+        data-slot="screen-ask"
+        data-collapsed=""
+      >
+        <header className={styles.boxHeader}>
+          <p className={styles.topic}>
+            <MessageCircleQuestionMark aria-hidden="true" />
+            {ask.topic || ask.question}
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={ask.disabled}
+            onClick={() => setHiddenFor(null)}
+          >
+            {wording.promptBox.waiting.openScreen}
+          </Button>
+        </header>
+      </section>
+    );
+  }
+  const handleHide = onHide ?? (() => setHiddenFor(askKey));
   return (
     <section
       ref={section}
@@ -317,7 +386,9 @@ export function ScreenAsk({ ask }: { ask: PromptAsk }) {
         chosen={chosen}
         rule={undefined}
         recommends={false}
+        disabled={ask.disabled}
         onPick={pickAt}
+        onHide={handleHide}
       />
     </section>
   );

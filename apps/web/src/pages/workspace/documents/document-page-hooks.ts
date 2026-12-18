@@ -25,6 +25,15 @@ import {
   type PassagePlace,
 } from "./document-passages.ts";
 
+type DocumentMeasureArgs = {
+  passages: readonly MarginPassage[];
+  scroller: RefObject<HTMLDivElement | null>;
+  sheet: RefObject<HTMLElement | null>;
+  marginColumn: RefObject<HTMLDivElement | null>;
+  pageColumn: RefObject<HTMLDivElement | null>;
+  onMeasuredHeadings: (nodes: HTMLElement[]) => void;
+};
+
 /** Tracks the currently read section as the user scrolls or jumps to headings. */
 export function useDocumentScroll(
   scroller: RefObject<HTMLDivElement | null>,
@@ -99,34 +108,6 @@ export function useDocumentScroll(
   return { current, follow, scrollOn, openSection, onScrollAdvance };
 }
 
-function useTrackedPassages(passages: readonly MarginPassage[]) {
-  const passageKey = JSON.stringify(
-    passages.map(({ id, quote, occurrence, state }) => [
-      id,
-      quote,
-      occurrence,
-      state ?? null,
-    ]),
-  );
-  const [tracked, setTracked] = useState(() => ({
-    key: passageKey,
-    items: passages,
-  }));
-  if (tracked.key !== passageKey) {
-    setTracked({ key: passageKey, items: passages });
-  }
-  return tracked.items;
-}
-
-type DocumentMeasureArgs = {
-  passages: readonly MarginPassage[];
-  scroller: RefObject<HTMLDivElement | null>;
-  sheet: RefObject<HTMLElement | null>;
-  marginColumn: RefObject<HTMLDivElement | null>;
-  pageColumn: RefObject<HTMLDivElement | null>;
-  onMeasuredHeadings: (nodes: HTMLElement[]) => void;
-};
-
 /** Measures document headings, passage positions, handle ends, and margin roominess. */
 export function useDocumentMeasure(args: DocumentMeasureArgs) {
   const {
@@ -144,7 +125,14 @@ export function useDocumentMeasure(args: DocumentMeasureArgs) {
   const [places, setPlaces] = useState<readonly PassagePlace[]>([]);
   const [ends, setEnds] = useState<PassageEnds | null>(null);
   const [roomy, setRoomy] = useState(true);
-  const activePassages = useTrackedPassages(passages);
+  const passageKey = JSON.stringify(
+    passages.map(({ id, quote, occurrence, state }) => [
+      id,
+      quote,
+      occurrence,
+      state ?? null,
+    ]),
+  );
 
   const remeasure = useEffectEvent(() => {
     const paper = sheet.current;
@@ -153,7 +141,7 @@ export function useDocumentMeasure(args: DocumentMeasureArgs) {
       paper,
       marginColumn.current,
       pageColumn.current,
-      activePassages,
+      passages,
     );
     paint(
       paper,
@@ -179,9 +167,10 @@ export function useDocumentMeasure(args: DocumentMeasureArgs) {
   });
 
   useLayoutEffect(() => {
+    if (passageKey.length === 0) return;
     const frame = requestAnimationFrame(() => remeasure());
     return () => cancelAnimationFrame(frame);
-  }, [activePassages]);
+  }, [passageKey]);
 
   useEffect(() => {
     const paper = sheet.current;

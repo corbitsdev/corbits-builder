@@ -93,22 +93,6 @@ function TemporaryConsent({
   );
 }
 
-function TemporaryAction({
-  disabled,
-  onSubmit,
-}: {
-  disabled: boolean;
-  onSubmit: () => void;
-}) {
-  return (
-    <ScreenActions>
-      <Button type="button" size="sm" disabled={disabled} onClick={onSubmit}>
-        {text.temporary.go}
-      </Button>
-    </ScreenActions>
-  );
-}
-
 export function AccountScreen(props: Props) {
   const {
     prepared: { data, resources },
@@ -154,15 +138,21 @@ export function AccountScreen(props: Props) {
   return (
     <ScreenCard
       title={text.title}
-      // The body can scroll past the card's height; this action stays visible below it.
+      // The body can scroll past the card's height; these actions stay visible below it.
       actions={
         way === "temporary" ? (
-          <TemporaryAction
-            disabled={!accepted || submitting}
-            onSubmit={() =>
-              void props.submit({ account: "temporary", accepted: true })
-            }
-          />
+          <ScreenActions>
+            <Button
+              type="button"
+              size="sm"
+              disabled={!accepted || submitting}
+              onClick={() =>
+                void props.submit({ account: "temporary", accepted: true })
+              }
+            >
+              {text.temporary.go}
+            </Button>
+          </ScreenActions>
         ) : undefined
       }
     >

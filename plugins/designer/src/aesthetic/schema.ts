@@ -114,11 +114,22 @@ export const InspirationInputCards = InspirationInputCard.array()
   );
 export type InspirationInputCards = typeof InspirationInputCards.infer;
 
+/** One slider card's own words, keyed by the card's comment target. */
+export const CardOverrides = type({
+  "[string]": {
+    "+": "reject",
+    "title?": "0 < string <= 120",
+    "not?": "0 < string <= 120",
+  },
+});
+export type CardOverrides = typeof CardOverrides.infer;
+
 // A comment targets an inspiration card by its id, so two cards with one id would share their comments.
 export const DesignOverrides = type({
   "+": "reject",
   inspiration: InspirationCards,
   comments: Comments,
+  "cardOverrides?": CardOverrides,
   "notes?": Notes,
 }).onDeepUndeclaredKey("reject");
 export type DesignOverrides = typeof DesignOverrides.infer;

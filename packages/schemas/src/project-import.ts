@@ -53,7 +53,7 @@ const isMaterial = ({ node, content }: OriginalDocument) =>
   MaterialContent.allows(content);
 
 // Every current document of a kind with no Builder equivalent, each under a title of its own, since a
-// material's title is its name and filing the same name again files that material's next version.
+// material's title is its name.
 function originalMaterials(current: readonly OriginalDocument[]) {
   const titles = new Set<string>();
   return current.filter(isMaterial).map(({ node, content }) => {

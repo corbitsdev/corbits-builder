@@ -9,7 +9,7 @@ import {
 import { AppBundle, MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
 import { readFiled, unpackFolder } from "./files.ts";
-import { FILE_KIND } from "./project.ts";
+import { FILE_KIND, type Project } from "./project.ts";
 import {
   isLexicallyInside,
   materialBytes,
@@ -234,6 +234,7 @@ export async function writeInputs(
           await unpackFolder(
             read.version.files,
             await safeMkdirInside(workspace, designAt),
+            designAt === APP_DESIGN ? { excludeShots: true } : undefined,
           );
         else
           await safeWriteInside(
@@ -343,20 +344,26 @@ export async function seed(
 
 const SETUP_MS = 300_000;
 
+export async function hydrateAppFolder(
+  project: Project,
+  appFolder: string,
+): Promise<boolean> {
+  if ((await appFiles(appFolder)).length > 0) return true;
+  const app = project.artifact("app");
+  const read = app && (await project.content(app));
+  if (!read) return false;
+  for (const [path, data] of Object.entries(
+    bundleFiles(AppBundle.assert(JSON.parse(read.content))),
+  ))
+    await safeWriteInside(appFolder, path, data);
+  return true;
+}
+
 export async function startApp(
   session: SessionContext,
   root: string,
 ): Promise<string> {
-  if ((await appFiles(session.appFolder)).length > 0) return "";
-  const app = session.project.artifact("app");
-  const read = app && (await session.project.content(app));
-  if (read) {
-    for (const [path, data] of Object.entries(
-      bundleFiles(AppBundle.assert(JSON.parse(read.content))),
-    ))
-      await safeWriteInside(session.appFolder, path, data);
-    return "";
-  }
+  if (await hydrateAppFolder(session.project, session.appFolder)) return "";
   const name = session.project.data.values["stack.starter"];
   const starterName = typeof name === "string" ? name : undefined;
   const starter =

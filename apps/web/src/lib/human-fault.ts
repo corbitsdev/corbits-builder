@@ -13,7 +13,9 @@ function faultForStatus(status: number, fallback: string): string {
   if (status === 404) return text.notFound;
   if (status === 408 || status === 429) return text.slow;
   if (status === 409) return text.busy;
-  if (status >= 500) return text.unreachable;
+  if (status === 502 || status === 503 || status === 504)
+    return text.unreachable;
+  if (status >= 500) return text.serverError;
   return fallback;
 }
 

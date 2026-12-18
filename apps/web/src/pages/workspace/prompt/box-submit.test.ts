@@ -1,5 +1,21 @@
 import { describe, expect, mock, test } from "bun:test";
-import { stops, submit, type SendTo } from "./box-submit.ts";
+import {
+  composerAction,
+  submit,
+  type ComposerAction,
+  type ComposerBox,
+  type SendTo,
+} from "./box-submit.ts";
+
+const working: ComposerBox = {
+  needsProvider: false,
+  typed: false,
+  commentsReady: false,
+  label: null,
+  working: true,
+  stoppable: true,
+  screenAlone: false,
+};
 
 const nowhere = (): SendTo => ({
   files: false,
@@ -58,26 +74,54 @@ describe("submit", () => {
   });
 });
 
-describe("stops", () => {
-  const work = { working: true, stoppable: true, typed: false };
-  test.each([
-    ["Stop while work runs and nothing waits to go", work, undefined, true],
-    ["Stop while a screen takes only words", work, screen(false), true],
+describe("composerAction", () => {
+  test.each<[string, Partial<ComposerBox>, ComposerAction]>([
+    [
+      "a card's buttons stay while work runs, and Stop stands only without them",
+      {},
+      { showCardActions: true, stops: true },
+    ],
     [
       "Send with no work running",
-      { ...work, working: false },
-      undefined,
-      false,
+      { working: false },
+      { showCardActions: true, stops: false },
     ],
     [
       "Send where work cannot be stopped",
-      { ...work, stoppable: false },
-      undefined,
-      false,
+      { stoppable: false },
+      { showCardActions: true, stops: false },
     ],
-    ["Send once words are typed", { ...work, typed: true }, undefined, false],
-    ["Send while a screen's pick goes alone", work, screen(true), false],
-  ])("%s", (_, state, offer, stopping) => {
-    expect(stops({ ...state, screen: offer })).toBe(stopping);
+    [
+      "Send while a screen's pick goes alone",
+      { screenAlone: true },
+      { showCardActions: true, stops: false },
+    ],
+    [
+      "words typed while work runs take Send over a card's buttons",
+      { typed: true },
+      { showCardActions: false, stops: false },
+    ],
+    [
+      "ready comments that Send names take it while work runs",
+      { commentsReady: true, label: "Make changes" },
+      { showCardActions: false, stops: false },
+    ],
+    [
+      "a screen that names Send takes it over a card's buttons",
+      { working: false, screenAlone: true, label: "Make changes" },
+      { showCardActions: false, stops: false },
+    ],
+    [
+      "ready comments Send does not name leave a card's buttons and Stop",
+      { commentsReady: true },
+      { showCardActions: true, stops: true },
+    ],
+    [
+      "a missing provider leaves neither, even while work runs",
+      { needsProvider: true },
+      { showCardActions: false, stops: false },
+    ],
+  ])("%s", (_, box, action) => {
+    expect(composerAction({ ...working, ...box })).toEqual(action);
   });
 });

@@ -1,14 +1,18 @@
+import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, realpath, unlink } from "node:fs/promises";
-import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
-import type {
-  BuilderAgent,
-  LocalRuntime,
-  Model,
-  TokenUsage,
-} from "@corbits-builder/ai";
+import {
+  basename,
+  extname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
+import type { BuilderAgent, Model, TokenUsage } from "@corbits-builder/ai";
 import { type } from "arktype";
-import type { Access, CoreRuntimeHandle } from "../core/runtime.ts";
+import type { Access, Core } from "../core/runtime.ts";
 import type { Working } from "@corbits-builder/plugin";
 import type { PlanViewStep } from "@corbits-builder/schemas/plan";
 import type { Forwarder } from "../credentials/forward.ts";
@@ -30,7 +34,7 @@ export type SessionOptions = {
   forwarder: Forwarder;
   coreAccess?: Access;
   coreDbPath?: string;
-  coreRuntime?: CoreRuntimeHandle;
+  core?: Core;
 };
 
 export type Live = {
@@ -44,8 +48,7 @@ export type SessionContext = {
   readonly project: Project;
   readonly options: SessionOptions;
   readonly actingUserId: string | undefined;
-  readonly coreHandle: CoreRuntimeHandle;
-  readonly coreRuntime: LocalRuntime;
+  readonly core: Core;
   readonly live: Map<string, Live>;
   readonly catalog: Catalog;
   readonly appFolder: string;
@@ -55,6 +58,7 @@ export type SessionContext = {
   readonly previewTool: HostTool;
   readonly isClosed: boolean;
   readonly isStopping: boolean;
+  readonly stopEpoch: number;
   linkAgent(runId: string, workspace: string): Promise<void>;
   sandbox(
     root: string,
@@ -81,7 +85,13 @@ export type SessionContext = {
   releaseAppWriter(runId: string): void;
   workspaceOf(run: RunRecord): string;
   usageOf(key: string): Promise<TokenUsage>;
+  coreRunIdOf(key: string): string | undefined;
   recordCoreRunId(key: string, coreRunId: string): Promise<void>;
+};
+
+type ExistingParentResolution = {
+  realRoot: string;
+  finalPath: string;
 };
 
 // Where the coordinator reads each agent's workspace, read-only.
@@ -95,6 +105,10 @@ export const STATUS_WORD: Record<RunRecord["status"], string> = {
   failed: "failed",
   cancelled: "stopped",
 };
+
+export const PlainRecord = type
+  .Record("string", "unknown")
+  .narrow((value) => !Array.isArray(value));
 
 export const json = (value: unknown) => JSON.stringify(value, null, 1);
 export const now = () => new Date().toISOString();
@@ -120,8 +134,22 @@ export function materialBytes(content: string): string | Uint8Array {
   return Buffer.from(content.slice(comma + 1), "base64");
 }
 
-export const materialName = (name: string) =>
-  basename(name).replace(/[^\w.-]+/g, "_") || "file";
+export function materialName(name: string): string {
+  const base = basename(name.replace(/\\/g, "/")).normalize("NFC");
+  const normalized = base
+    .replace(/[^\p{L}\p{N}\p{M}._-]+/gu, "_")
+    .replace(/\.{2,}/g, "_")
+    .replace(/\.+$/u, "")
+    .normalize("NFC");
+  if (normalized === "" || normalized === "." || normalized === "..")
+    return "file";
+  const ext = extname(normalized);
+  const stem = ext ? normalized.slice(0, -ext.length) : normalized;
+  const cleanExt = ext === "." ? "" : ext;
+  if (/[\p{L}\p{N}]/u.test(stem)) return `${stem}${cleanExt}`;
+  const hash = createHash("sha256").update(base).digest("hex").slice(0, 8);
+  return `file-${hash}${cleanExt}`;
+}
 
 export function attachment(filename: string) {
   const ascii = filename.replace(/[^\x20-\x7e]|["\\]/g, "_");
@@ -129,10 +157,6 @@ export function attachment(filename: string) {
 }
 
 export const isDigits = (text: string) => /^\d+$/.test(text);
-
-export const PlainRecord = type
-  .Record("string", "unknown")
-  .narrow((value) => !Array.isArray(value));
 
 export function isErrorCode(cause: unknown, code: string): boolean {
   return (
@@ -214,11 +238,6 @@ export async function safeMkdirInside(
   }
   return realDir;
 }
-
-type ExistingParentResolution = {
-  realRoot: string;
-  finalPath: string;
-};
 
 /** Validates that `root` and every parent directory of `targetPath` exist without traversing symlinks. */
 export async function resolveExistingParentInside(

@@ -81,13 +81,36 @@ export const GATEWAY_PRESETS: readonly GatewayPreset[] = [
   {
     id: "opencode-zen",
     label: "OpenCode Zen",
-    hint: "OpenCode Zen curated model gateway",
+    hint: "Kimi, GLM, MiniMax and DeepSeek models through OpenCode Zen",
     prefill: {
       name: "OpenCode Zen",
       api: "openai-compatible",
-      baseUrl: "https://opencode.ai/zen/v1",
+      baseUrl: "https://opencode.ai/inference/openai/v1",
       keyless: false,
-      model: { id: "kimi-k2.5" },
+    },
+  },
+  {
+    id: "opencode-zen-anthropic",
+    label: "OpenCode Zen Claude",
+    hint: "Claude and Qwen models through OpenCode Zen",
+    prefill: {
+      name: "OpenCode Zen Claude",
+      api: "anthropic",
+      baseUrl: "https://opencode.ai/inference/anthropic",
+      keyless: false,
+      model: { id: "claude-haiku-5-5" },
+    },
+  },
+  {
+    id: "opencode-zen-responses",
+    label: "OpenCode Zen GPT",
+    hint: "GPT and Grok models through OpenCode Zen",
+    prefill: {
+      name: "OpenCode Zen GPT",
+      api: "openai-responses",
+      baseUrl: "https://opencode.ai/inference/openai/v1",
+      keyless: false,
+      model: { id: "gpt-6-luna" },
     },
   },
   {

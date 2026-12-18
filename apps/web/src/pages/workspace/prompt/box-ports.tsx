@@ -90,8 +90,7 @@ export function InBox({
       setPlaceholder: on ? ports.setPlaceholder : null,
       setOffer: on ? ports.setOffer : null,
       setAsk: isSpace ? ports.setAsk : null,
-      setTokens: isSpace ? ports.setTokens : null,
-      setDecisionBlock: null,
+      setTokens: on ? ports.setTokens : null,
     }),
     [on, isSpace, ports],
   );

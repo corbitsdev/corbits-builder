@@ -28,8 +28,6 @@ process.once("exit", () => {
 const { createServerAuth } = await import("../auth/better-auth.ts");
 const { Vault } = await import("../credentials/vault.ts");
 const {
-  appendEvent,
-  appendRecord,
   getBlobs,
   keepDoc,
   migrate,
@@ -37,15 +35,13 @@ const {
   openSqliteDatabase,
   readBlob,
   readDoc,
-  readEvents,
-  readRecords,
   writeBlob,
   writeBlobIfMissing,
   writeDoc,
 } = await import("../db/db.ts");
 const { Store } = await import("../db/store.ts");
 const { createWorkspaceAccess } = await import("./access.ts");
-const { openCoreRuntime } = await import("./runtime.ts");
+const { openCore } = await import("./runtime.ts");
 const { createVaultSecrets } = await import("./secrets.ts");
 
 const tempDirs: string[] = [];
@@ -121,8 +117,6 @@ describe("SQLite builder.db and core.db setup", () => {
         "docs",
         "doc_versions",
         "blobs",
-        "records",
-        "events",
         "folder_versions",
         "user",
         "session",
@@ -135,7 +129,7 @@ describe("SQLite builder.db and core.db setup", () => {
       builderDb.close();
     }
 
-    const core = openCoreRuntime({ dbPath: corePath });
+    const core = openCore({ dbPath: corePath });
     try {
       expect(await core.listRunsByProject("proj-empty")).toEqual([]);
     } finally {
@@ -154,7 +148,7 @@ describe("SQLite builder.db and core.db setup", () => {
     }
   });
 
-  test("builder.db helpers round-trip docs, doc_versions, blobs, records, and events", async () => {
+  test("builder.db helpers round-trip docs, doc_versions, and blobs", async () => {
     await migrate();
     const suffix = crypto.randomUUID();
 
@@ -174,17 +168,6 @@ describe("SQLite builder.db and core.db setup", () => {
     const map = await getBlobs([`blob-${suffix}`, "missing-blob"]);
     expect(map.size).toBe(1);
     expect(map.get(`blob-${suffix}`)).toEqual(payload);
-
-    await appendRecord(`proj-${suffix}`, 1, { op: "init" });
-    const recs = await readRecords(`proj-${suffix}`);
-    expect(recs).toHaveLength(1);
-    expect(recs[0]?.seq).toBe(1);
-    expect(recs[0]?.change).toEqual({ op: "init" });
-
-    await appendEvent(`proj-${suffix}`, 1, { type: "created" });
-    expect(await readEvents<{ type: string }>(`proj-${suffix}`)).toEqual([
-      { type: "created" },
-    ]);
   });
 
   test("Better Auth runs sign-up and session lookup on SQLite", async () => {
@@ -518,7 +501,7 @@ describe("Core LocalRuntime SQLite restart persistence", () => {
       conversation: "open",
     });
 
-    const first = openCoreRuntime({
+    const first = openCore({
       dbPath: corePath,
       directors: [agent],
       inference: createInferenceScripted({ script: [say(largeReply)] }),
@@ -535,7 +518,7 @@ describe("Core LocalRuntime SQLite restart persistence", () => {
       await first.close();
     }
 
-    const second = openCoreRuntime({
+    const second = openCore({
       dbPath: corePath,
       directors: [agent],
       inference: createInferenceScripted({
@@ -568,7 +551,7 @@ describe("Core LocalRuntime SQLite restart persistence", () => {
     const corePath = join(dir, "core.db");
     const commands: string[] = [];
 
-    const first = openCoreRuntime({
+    const first = openCore({
       dbPath: corePath,
       inference: createInferenceScripted({
         script: [
@@ -581,7 +564,7 @@ describe("Core LocalRuntime SQLite restart persistence", () => {
 
     let persistedRunId: string;
     try {
-      expect(first.specialistCount).toBe(0);
+      expect(first.childDirectorCount).toBe(0);
 
       const shellTool: Tool = {
         name: "shell",
@@ -606,24 +589,24 @@ describe("Core LocalRuntime SQLite restart persistence", () => {
         tools: [shellTool],
       });
 
-      // Run 1: executes via shared specialistDirector, unregisters to 0, and deletes in-process.
+      // Run 1: executes via shared childDirector, unregisters to 0, and deletes in-process.
       const key1 = "proj-1/agent-1";
-      first.registerSpecialist(key1, { director: innerDirector, shellTool });
-      expect(first.specialistCount).toBe(1);
+      first.registerChild(key1, { director: innerDirector, shellTool });
+      expect(first.childDirectorCount).toBe(1);
 
       let runId1: string;
       try {
-        const report = await first.runtime.run(first.specialistDirector, {
+        const report = await first.runtime.run(first.childDirector, {
           trigger: { type: "message", payload: "run shell" },
-          labels: { projectId: "proj-1", specialistKey: key1 },
+          labels: { projectId: "proj-1", childKey: key1 },
         });
         runId1 = report.runId;
         expect(report.status).toBe("running");
         expect(report.reply).toBe("specialist done");
       } finally {
-        first.unregisterSpecialist(key1);
+        first.unregisterChild(key1);
       }
-      expect(first.specialistCount).toBe(0);
+      expect(first.childDirectorCount).toBe(0);
       expect(commands).toEqual(["echo specialist-ok"]);
 
       await first.deleteRun(runId1);
@@ -631,18 +614,18 @@ describe("Core LocalRuntime SQLite restart persistence", () => {
 
       // Run 2: left persisted across restart to prove deleteRun cleans up pre-restart specialist runs.
       const key2 = "proj-2/agent-2";
-      first.registerSpecialist(key2, { director: innerDirector, shellTool });
+      first.registerChild(key2, { director: innerDirector, shellTool });
       try {
-        const report = await first.runtime.run(first.specialistDirector, {
+        const report = await first.runtime.run(first.childDirector, {
           trigger: { type: "message", payload: "persist me" },
-          labels: { projectId: "proj-2", specialistKey: key2 },
+          labels: { projectId: "proj-2", childKey: key2 },
         });
         persistedRunId = report.runId;
         expect(report.status).toBe("running");
       } finally {
-        first.unregisterSpecialist(key2);
+        first.unregisterChild(key2);
       }
-      expect(first.specialistCount).toBe(0);
+      expect(first.childDirectorCount).toBe(0);
     } finally {
       // Concurrent close() calls share one in-flight teardown promise.
       const c1 = first.close();
@@ -651,9 +634,9 @@ describe("Core LocalRuntime SQLite restart persistence", () => {
       await Promise.all([c1, c2]);
     }
 
-    const second = openCoreRuntime({ dbPath: corePath });
+    const second = openCore({ dbPath: corePath });
     try {
-      expect(second.specialistCount).toBe(0);
+      expect(second.childDirectorCount).toBe(0);
       expect(await second.listRunsByProject("proj-2")).toEqual([
         persistedRunId,
       ]);

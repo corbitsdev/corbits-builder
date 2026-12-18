@@ -362,8 +362,8 @@ function slideHtml(deck: Deck, assets: Assets, slide: Slide, index: number) {
 }
 
 const STYLE = `*{box-sizing:border-box}
-body{margin:0;padding:24px;background:#e9e9ee;font-family:system-ui,sans-serif}
-.slide{position:relative;width:min(100%,1280px);aspect-ratio:16/9;margin:0 auto 24px;overflow:hidden;border-radius:6px;box-shadow:0 2px 12px rgba(0,0,0,.18)}
+body{margin:0;padding:12px 12px 0;background:#e9e9ee;font-family:system-ui,sans-serif}
+.slide{position:relative;width:min(100%,1280px,calc((100vh - 64px)*16/9));aspect-ratio:16/9;margin:0 auto 12px;overflow:hidden;border-radius:6px;box-shadow:0 2px 12px rgba(0,0,0,.18)}
 .canvas{position:absolute;top:0;left:0;width:1280px;height:720px;transform:scale(var(--scale,1));transform-origin:0 0;overflow:hidden;color:var(--text);font-family:var(--body),system-ui,sans-serif;font-size:27px;line-height:1.3}
 .canvas p,.canvas ul,.canvas ol{margin:0}
 .canvas a{color:inherit}
@@ -385,17 +385,53 @@ body{margin:0;padding:24px;background:#e9e9ee;font-family:system-ui,sans-serif}
 .fill{flex:1;min-height:0;width:100%}
 .logo{position:absolute;top:24px;right:32px;width:120px;height:48px;object-fit:contain}
 footer{position:absolute;left:80px;right:80px;bottom:24px;font-size:16px;color:var(--muted);text-align:right}
-.notes{width:min(100%,1280px);margin:-12px auto 24px;color:#555;font-size:14px;white-space:pre-wrap}
+.notes{width:min(100%,1280px);margin:0 auto 12px;color:#555;font-size:14px;white-space:pre-wrap}
+nav{position:sticky;bottom:0;display:flex;align-items:center;justify-content:center;gap:12px;height:40px;background:#e9e9ee}
+nav button{flex:none;font:inherit;font-size:14px}
+.dots{display:flex;min-width:0;overflow-x:auto}
+.dots button{width:24px;height:24px;padding:0;border:8px solid transparent;border-radius:50%;background:#777 padding-box;cursor:pointer}
+.dots button[aria-current=true]{border-width:6px;background-color:#1b1b1f}
+@media screen{.off,.off+.notes{display:none}}
 @page{size:1280px 720px;margin:0}
 @media print{
   body{padding:0;background:transparent;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .slide{width:1280px;height:720px;margin:0;border-radius:0;box-shadow:none;break-after:page;page-break-after:always}
   .slide:last-of-type{break-after:auto;page-break-after:auto}
   .canvas{transform:none}
-  .notes{display:none}
+  .notes,nav{display:none}
 }`;
 
-const SCALE = `const fit=()=>{for(const s of document.querySelectorAll(".slide"))s.style.setProperty("--scale",s.clientWidth/1280)};new ResizeObserver(fit).observe(document.body);fit();`;
+const SCRIPT = `const slides=[...document.querySelectorAll(".slide")],dots=[...document.querySelectorAll(".dots button")];
+const [prev,next]=document.querySelectorAll(".step");
+let at=0;
+const fit=()=>slides[at].style.setProperty("--scale",slides[at].clientWidth/1280);
+const show=(to)=>{
+  at=Math.max(0,Math.min(to,slides.length-1));
+  slides.forEach((slide,i)=>slide.classList.toggle("off",i!==at));
+  dots.forEach((dot,i)=>dot.setAttribute("aria-current",i===at));
+  prev.disabled=at===0;
+  next.disabled=at===slides.length-1;
+  dots[at].scrollIntoView({block:"nearest",inline:"nearest"});
+  scrollTo(0,0);
+  fit();
+};
+prev.onclick=()=>show(at-1);
+next.onclick=()=>show(at+1);
+dots.forEach((dot,i)=>{dot.onclick=()=>show(i)});
+document.onkeydown=(e)=>{
+  const step={ArrowLeft:-1,ArrowRight:1}[e.key];
+  if(step&&!e.altKey&&!e.ctrlKey&&!e.metaKey)show(at+step);
+};
+document.onclick=(e)=>{
+  const link=e.target.closest('a[href^="#slide-"]');
+  if(!link)return;
+  const idx=slides.findIndex((slide)=>"#"+slide.id===link.hash);
+  if(idx===-1)return;
+  e.preventDefault();
+  show(idx);
+};
+new ResizeObserver(fit).observe(document.body);
+show(0);`;
 
 const escStyle = (css: string): string =>
   css.replace(/<\/style/gi, "<\\/style");
@@ -421,6 +457,9 @@ export function deckHtml(
   const slides = deck.slides
     .map((slide, index) => slideHtml(deck, assets, slide, index))
     .join("\n");
+  const dots = deck.slides
+    .map((_, i) => `<button aria-label="Slide ${String(i + 1)}"></button>`)
+    .join("");
   const extraTokens =
     tokensCss === undefined || tokensCss.trim() === ""
       ? ""
@@ -435,7 +474,8 @@ ${extraTokens}<style>${escStyle(STYLE)}</style>
 </head>
 <body${tokens}>
 ${slides}
-<script>${SCALE}</script>
+<nav aria-label="Slides"><button class="step">Previous</button><div class="dots">${dots}</div><button class="step">Next</button></nav>
+<script>${SCRIPT}</script>
 </body>
 </html>
 `;

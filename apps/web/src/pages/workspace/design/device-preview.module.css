@@ -10,6 +10,7 @@
 .bezel {
   position: relative;
   width: 100%;
+  min-width: 0;
   border: 1px solid var(--wb-border);
   border-radius: var(--radius-panel);
   background: var(--wb-background);
@@ -21,76 +22,49 @@
   display: flex;
   flex: 1;
   width: 100%;
+  min-width: 0;
   min-height: 0;
+  overflow: hidden;
 }
 
-.commentOverlay {
+.pins {
   position: absolute;
   inset: 0;
   z-index: 2;
-  cursor: crosshair;
-  background: transparent;
-}
-
-.pin {
-  position: absolute;
-  z-index: 3;
-  width: 12px;
-  height: 12px;
-  border: 2px solid var(--wb-background);
-  border-radius: 9999px;
-  background: var(--wb-action);
-  box-shadow: var(--wb-shadow);
-  transform: translate(-50%, -50%);
   pointer-events: none;
 }
 
-.commentPopover {
-  position: absolute;
-  z-index: 4;
-  width: min(16rem, calc(100% - 2 * var(--space-3)));
-  max-width: calc(100% - 2 * var(--space-3));
-  max-height: calc(100% - 2 * var(--space-3));
+.pins[data-placing],
+.pins:not([data-placing]) > div > div > * {
+  pointer-events: auto;
+}
+
+.pins > div,
+.pins > div > div {
+  height: 100%;
+}
+
+.shotScroll {
+  flex: 1;
+  min-height: 0;
+  max-height: 65dvh;
   overflow-y: auto;
 }
 
-.commentDockedBottom {
-  left: var(--space-3);
-  right: var(--space-3);
-  bottom: var(--space-3);
-  width: auto;
+.preview[data-fill] .shotScroll,
+.expanded .shotScroll {
+  max-height: none;
 }
 
-.commentDockedTop {
-  left: var(--space-3);
-  right: var(--space-3);
-  top: var(--space-3);
-  width: auto;
-}
-
-.commentDockedBottom > *,
-.commentDockedTop > * {
+.shotStage {
+  position: relative;
   width: 100%;
 }
 
-.updatingBanner {
-  position: absolute;
-  top: var(--space-3);
-  left: 50%;
-  z-index: 3;
-  transform: translateX(-50%);
-  display: inline-flex;
-  align-items: center;
-  width: fit-content;
-  max-width: calc(100% - 2 * var(--space-4));
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--wb-border);
-  border-radius: 9999px;
-  background: var(--wb-background);
-  box-shadow: var(--wb-shadow);
-  font-size: var(--text-xs);
-  line-height: 16px;
-  pointer-events: none;
+.shotStage img {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
 /* A page shown among a document's other parts takes most of the viewport's height. */
@@ -104,11 +78,14 @@
   background: #fff;
 }
 
-/* Filling the pane or the expanded view, the page takes the whole bezel. */
-.preview[data-fill] > .bezel > .stage > *,
-.expanded .bezel > .stage > * {
-  flex: 1;
-  height: auto;
+/* Filling the pane or the expanded view, the page takes exactly the stage's box; sized by flex,
+   Safari lets a page using vw or vh overflow it. */
+.preview[data-fill] > .bezel > .stage > :is(.frame, [data-slot="page-frame"]),
+.expanded .bezel > .stage > :is(.frame, [data-slot="page-frame"]) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   min-height: 0;
 }
 

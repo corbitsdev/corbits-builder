@@ -3,7 +3,6 @@ import {
   createContext,
   useContext,
   useMemo,
-  useState,
   type ComponentType,
   type ReactNode,
 } from "react";
@@ -50,14 +49,6 @@ import {
 } from "./screen-host-helpers.tsx";
 import styles from "./screen-question.module.css";
 
-/**
- * The room already shows what the screen waiting in the box is about, such as the document it asks
- * to approve, so the box holds only the screen's decision.
- */
-export const ActionOnly = createContext(false);
-
-const text = wording.questions;
-
 export type ScreenHostConfig<In, Out, Prepared> = {
   handle: string;
   screen: Surface<In, Out, Prepared, ViewResources>;
@@ -78,6 +69,14 @@ export type ScreenHostConfig<In, Out, Prepared> = {
     | undefined;
   promptBoxSize: "sm" | "md" | undefined;
 };
+
+/**
+ * The room already shows what the screen waiting in the box is about, such as the document it asks
+ * to approve, so the box holds only the screen's decision.
+ */
+export const ActionOnly = createContext(false);
+
+const text = wording.questions;
 
 function OpenScreenFrame<Out>({
   busy,
@@ -104,33 +103,25 @@ function OpenScreenFrame<Out>({
   const slot = bridge?.renderActions ?? null;
   const action = bridge?.renderPrimaryAction ?? null;
   const actionOnly = useContext(ActionOnly);
-  const [decisionBlock, setDecisionBlock] = useState<string | undefined>(
-    undefined,
-  );
-  const baseDecision =
+  const activeDecision =
     decision === undefined
       ? null
       : decisionControls(decision, offer, {
           drafted,
           accept: onAccept,
         });
-  const activeDecision =
-    baseDecision === null || decisionBlock === undefined
-      ? baseDecision
-      : {
-          ...baseDecision,
-          accept: decisionBlock,
-          onAccept: null,
-        };
   const held = (place: ((buttons: ReactNode) => ReactNode) | null) =>
     place === null
       ? null
-      : (buttons: ReactNode) =>
-          place(
+      : (buttons: ReactNode) => {
+          if (buttons === null || buttons === undefined || buttons === false)
+            return null;
+          return place(
             <div className={styles.screen} inert={busy}>
               {buttons}
             </div>,
           );
+        };
   const heldSlot = held(slot);
   const heldAction = held(action);
   const frameBridge = useMemo<ComposerBridge>(
@@ -141,7 +132,6 @@ function OpenScreenFrame<Out>({
       setOffer: bridge?.setOffer ?? null,
       setAsk: bridge?.setAsk ?? null,
       setTokens: bridge?.setTokens ?? null,
-      setDecisionBlock,
     }),
     [heldSlot, heldAction, bridge],
   );
@@ -155,7 +145,15 @@ function OpenScreenFrame<Out>({
       <ComposerBridgeProvider value={frameBridge}>
         <ScreenDecision value={activeDecision}>
           <div className={styles.screen} inert={busy}>
-            {actionOnly ? null : view}
+            {actionOnly ? (
+              decision !== undefined ? (
+                <div hidden inert>
+                  {view}
+                </div>
+              ) : null
+            ) : (
+              view
+            )}
             {decision !== undefined &&
             offer !== undefined &&
             (actionOnly || promptBoxSize === "sm") ? (

@@ -1,6 +1,6 @@
 import { Button, Textarea } from "@corbits/react-ui";
 import { Tooltip } from "@corbits/react-ui/ui/tooltip";
-import { Download, Eye, EyeOff } from "lucide-react";
+import { ChevronDown, Download } from "lucide-react";
 import type { ProjectDocuments } from "@corbits-builder/plugin-ui/screen";
 import { ScreenActions } from "@corbits-builder/plugin-ui/screen-actions";
 import { ChoiceSegmentsOrList } from "@corbits-builder/plugin-ui/choice-segments";
@@ -27,6 +27,28 @@ import { SKIPPED, SkipButton, type SignOffAnswer } from "./skip.tsx";
 type Decision = typeof Decision.infer;
 // What the person heard back from one reviewer, or that they skip them.
 type Heard = Decision["choice"];
+
+type ReviewerRowProps = {
+  reviewer: RoundReviewer;
+  version: number;
+  documents: ProjectDocuments;
+  packages: Packages;
+  heard: Heard | undefined;
+  notes: string;
+  onHeard: (heard: Heard) => void;
+  onNotes: (notes: string) => void;
+  onDownload: () => void;
+};
+
+type ResponsesProps = {
+  title: string;
+  round: Round;
+  rounds: readonly Round[];
+  documents: ProjectDocuments;
+  onSubmit: (answer: SignOffAnswer) => Promise<void>;
+  submitting: boolean;
+  fault: string | undefined;
+};
 
 const HEARD: readonly Heard[] = ["approve", "feedback", "skip"];
 const DECISIONS = HEARD.map((id) => ({ id, label: text.signOff.choices[id] }));
@@ -100,7 +122,12 @@ function Deck({
   const served = usePackageFiles(documents, version);
   if (served.is === "failed") return <Fault>{served.fault}</Fault>;
   return (
-    <PageFrame files={served.files} title={text.signOff.deckLabel(name)} />
+    <>
+      <PageFrame files={served.files} title={text.signOff.deckLabel(name)} />
+      <a href={served.files.url} target="_blank" rel="noopener noreferrer">
+        {text.signOff.openDeck}
+      </a>
+    </>
   );
 }
 
@@ -124,48 +151,36 @@ function ReviewerActions({
     : text.signOff.viewDeckLabel(name);
   return (
     <span className={styles.rowActions}>
-      <button
+      <Button
         type="button"
-        className={styles.slidesToggle}
+        variant="ghost"
+        size="sm"
+        className={styles.slides}
         aria-label={deckLabel}
         aria-pressed={deckOpen}
         aria-expanded={deckOpen}
         aria-controls={deckOpen ? deckId : undefined}
         onClick={onToggleDeck}
       >
-        {deckOpen ? (
-          <Eye size={14} aria-hidden="true" />
-        ) : (
-          <EyeOff size={14} aria-hidden="true" />
-        )}
         {text.signOff.slides}
-      </button>
+        <ChevronDown size={14} aria-hidden="true" />
+      </Button>
       <Tooltip label={text.signOff.download}>
-        <button
+        <Button
           type="button"
-          className={styles.downloadButton}
+          variant="ghost"
+          size="icon"
+          className={styles.download}
           aria-label={text.signOff.downloadLabel(name)}
           disabled={!canDownload}
           onClick={onDownload}
         >
           <Download size={14} aria-hidden="true" />
-        </button>
+        </Button>
       </Tooltip>
     </span>
   );
 }
-
-type ReviewerRowProps = {
-  reviewer: RoundReviewer;
-  version: number;
-  documents: ProjectDocuments;
-  packages: Packages;
-  heard: Heard | undefined;
-  notes: string;
-  onHeard: (heard: Heard) => void;
-  onNotes: (notes: string) => void;
-  onDownload: () => void;
-};
 
 // One row per reviewer: who they are, their package's actions, then what they said at the right edge.
 // Under it, the open slides, then the note when they asked for changes.
@@ -226,7 +241,7 @@ function ReviewerRow({
         </div>
       )}
       {heard === "feedback" && (
-        <ScreenGroup>
+        <ScreenGroup data-slot="change-note">
           <label htmlFor={field} className={styles.label}>
             {text.signOff.notesField}
           </label>
@@ -284,16 +299,6 @@ function ResponseActions({
   );
 }
 
-type ResponsesProps = {
-  title: string;
-  round: Round;
-  rounds: readonly Round[];
-  documents: ProjectDocuments;
-  onSubmit: (answer: SignOffAnswer) => Promise<void>;
-  submitting: boolean;
-  fault: string | undefined;
-};
-
 function ReviewerList({
   round,
   documents,
@@ -314,7 +319,7 @@ function ReviewerList({
   onDownload: (reviewer: RoundReviewer, version: number) => void;
 }) {
   return (
-    <ul className={styles.reviewers}>
+    <ul className={styles.surface}>
       {round.reviewers.map((reviewer) => {
         const version = reviewerVersion(
           reviewer,

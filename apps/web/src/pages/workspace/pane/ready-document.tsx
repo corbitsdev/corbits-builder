@@ -1,12 +1,19 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Download } from "lucide-react";
 import { Button, CsvTable } from "@corbits/react-ui";
+import type { ScreenshotPinsProps } from "@corbits-builder/plugin-ui/comment-layer";
+import {
+  CommentPoint,
+  type Comments,
+} from "@corbits-builder/plugin-ui/comments";
 import { wording } from "../../../config.ts";
+import { documentDrafts } from "../documents/comments.ts";
 import { ComparisonView } from "../documents/comparison-view.tsx";
-import { useDesignComments } from "../design/design-comments.model.ts";
 import {
   DevicePreview,
+  shotRoute,
   type PreviewDevice,
+  type PreviewPage,
 } from "../design/device-preview.tsx";
 import { versionGroup } from "../documents/version-menu.tsx";
 import {
@@ -30,9 +37,96 @@ import {
 import type { DocumentComments } from "../documents/document-page.model.ts";
 import styles from "./deliverable-block.module.css";
 
-export type MediaKind = "json" | "prose" | "sheet" | "text" | "image" | "file";
+export type MediaKind =
+  | "html"
+  | "json"
+  | "prose"
+  | "sheet"
+  | "text"
+  | "image"
+  | "file";
+
+export type ReadyDocumentProps = {
+  document: LoadedDeliverable;
+  approval: DocumentApprovalControl | undefined;
+  comments: DocumentComments | undefined;
+  fileName: { project: string; document: string };
+  onReadVersion?: (version: number) => Promise<ReadVersion>;
+  onViewVersion?: () => void;
+};
+
+// A draft keeps no point of its own, so its quote carries the pin's spot to the designer and back.
+const PIN_QUOTE = /^Design opened at (\S+), pin at ([\d.]+)% x ([\d.]+)%$/;
+
+export function designRoute(
+  folder: LoadedDeliverable["files"],
+  shot: string | null,
+): string {
+  if (folder === undefined) return "#/";
+  if (shot !== null && folder.shots?.includes(shot) === true)
+    return `#/${shotRoute(shot)}`;
+  return new URL(folder.url, "http://x").hash || "#/";
+}
+
+export function buildDesignPins({
+  comments,
+  folder,
+  title,
+  version,
+  shot,
+  open,
+  onOpen,
+}: {
+  comments: DocumentComments | undefined;
+  folder: LoadedDeliverable["files"];
+  title: string;
+  version: number;
+  shot: string | null;
+  open: [string, Comments["writing"]];
+  onOpen: (next: [string, Comments["writing"]]) => void;
+}): ScreenshotPinsProps | undefined {
+  if (comments === undefined || folder === undefined) return undefined;
+  if (!/^design(_option(:.+)?)?$/.test(comments.document)) return undefined;
+  const { document, drafts, onSave, onDelete } = comments;
+  const route = designRoute(folder, shot);
+  const target = `${document}:v${String(version)}:${route}`;
+  const saved = documentDrafts(drafts, document).flatMap((draft) => {
+    const match =
+      draft.version === version ? PIN_QUOTE.exec(draft.quote) : null;
+    if (match?.[1] !== route) return [];
+    const at = { x: Number(match[2]) / 100, y: Number(match[3]) / 100 };
+    return CommentPoint.allows(at)
+      ? [{ id: draft.id, target, label: title, at, text: draft.comment }]
+      : [];
+  });
+  return {
+    target,
+    label: title,
+    words: {
+      commentOn: () => wording.preview.comment,
+      pin: (number) => `${wording.comments.field} ${String(number)}`,
+      comment: wording.comments.save,
+      cancel: wording.action.cancel,
+      remove: wording.comments.remove,
+    },
+    // Words begun on another version stay off this one, so they are never saved under it.
+    value: { comments: saved, writing: open[0] === target ? open[1] : null },
+    onChange: (next) => {
+      onOpen([target, next.writing]);
+      for (const { id, at, text: comment } of next.comments) {
+        if (saved.some((pin) => pin.id === id && pin.text === comment))
+          continue;
+        const quote = `Design opened at ${route}, pin at ${(at.x * 100).toFixed(1)}% x ${(at.y * 100).toFixed(1)}%`;
+        onSave({ id, document, title, version, quote, occurrence: 0, comment });
+      }
+      for (const { id } of saved)
+        if (!next.comments.some((pin) => pin.id === id)) onDelete(id);
+    },
+  };
+}
 
 export function mediaKind(mediaType: string, title: string): MediaKind {
+  if (mediaType === "text/html") return "html";
   if (mediaType === "application/json") return "json";
   if (mediaType === "text/markdown") return "prose";
   if (mediaType === "text/plain")
@@ -162,27 +256,15 @@ function buildReadyBarGroups(params: {
   ];
 }
 
-export type ReadyDocumentProps = {
-  document: LoadedDeliverable;
-  approval: DocumentApprovalControl | undefined;
-  comments: DocumentComments | undefined;
-  updating: boolean;
-  fileName: { project: string; document: string };
-  changesOpen: boolean;
-  onToggleChanges: () => void;
-  onReadVersion?: (version: number) => Promise<ReadVersion>;
-  onViewVersion?: () => void;
-};
-
 function ReadyDocumentReading({
   folder,
   title,
   device,
   onDevice,
+  shot,
+  onShotChange,
   barGroups,
-  stageRef,
-  designComments,
-  updating,
+  pins,
   kind,
   afterText,
   comparing,
@@ -195,10 +277,10 @@ function ReadyDocumentReading({
   title: string;
   device: PreviewDevice;
   onDevice: (device: PreviewDevice) => void;
+  shot: string | null;
+  onShotChange: (shot: string | null) => void;
   barGroups: PaneBarGroup[];
-  stageRef: React.RefObject<HTMLDivElement | null>;
-  designComments: ReturnType<typeof useDesignComments>;
-  updating: boolean;
+  pins: ScreenshotPinsProps | undefined;
   kind: MediaKind;
   afterText: string | null;
   comparing: boolean;
@@ -208,22 +290,28 @@ function ReadyDocumentReading({
   onStopComparing: () => void;
 }) {
   const fill = folder !== undefined || kind === "sheet";
+  const previewPage: PreviewPage | null =
+    folder !== undefined
+      ? { files: folder, title }
+      : kind === "html" && afterText !== null
+        ? { html: afterText, title }
+        : null;
   return (
     <div
       className={styles.reading}
       data-slot="document-reading"
       data-fill={fill ? "" : undefined}
     >
-      {folder !== undefined ? (
+      {previewPage !== null ? (
         <DevicePreview
-          page={{ files: folder, title }}
+          page={previewPage}
           device={device}
           onDevice={onDevice}
           trailing={barGroups}
-          stageRef={stageRef}
-          designComments={designComments}
-          updating={updating}
-          fill
+          pins={pins}
+          fill={folder !== undefined}
+          shot={shot}
+          onShotChange={onShotChange}
         />
       ) : (
         <NonFolderContent kind={kind} afterText={afterText} title={title} />
@@ -246,32 +334,35 @@ function ReadyDocumentReading({
 }
 
 export function ReadyDocument(props: ReadyDocumentProps) {
-  const { document, fileName, changesOpen, onToggleChanges, onReadVersion } =
-    props;
+  const { document, fileName, onReadVersion } = props;
   const reading = useVersionReading({
     document,
-    changesOpen,
-    onToggleChanges,
     onReadVersion,
     onViewVersion: props.onViewVersion,
   });
-  const { viewing, shown, afterText, beforeText, compareWith } = reading;
+  const { mode, viewing, shown, afterText, beforeText, compareWith } = reading;
   const [device, setDevice] = useState<PreviewDevice>("desktop");
-  const stageRef = useRef<HTMLDivElement>(null);
+  const [shot, setShot] = useState<string | null>(null);
+  const [openPin, setOpenPin] = useState<[string, Comments["writing"]]>([
+    "",
+    null,
+  ]);
   const viewed = document.versions.find((item) => item.version === viewing);
   const title = viewed?.title ?? document.title;
   const kind = mediaKind(viewed?.mediaType ?? document.mediaType, title);
   const folder = shown?.files;
-  const designComments = useDesignComments({
-    comments: folder === undefined ? undefined : props.comments,
+  const pins = buildDesignPins({
+    comments: props.comments,
+    folder,
     title,
     version: viewing,
-    stageRef,
+    shot,
+    open: openPin,
+    onOpen: setOpenPin,
   });
   const comparing =
     folder === undefined &&
-    changesOpen &&
-    compareWith !== null &&
+    mode.kind === "compare" &&
     beforeText !== null &&
     afterText !== null;
   const approveGroup = useApproveGroup(
@@ -292,6 +383,7 @@ export function ReadyDocument(props: ReadyDocumentProps) {
     comparing,
   });
   const fill = folder !== undefined || kind === "sheet";
+  const visual = folder !== undefined || kind === "html";
   const notes = (
     <VersionNotes
       viewing={viewing}
@@ -300,9 +392,7 @@ export function ReadyDocument(props: ReadyDocumentProps) {
       readError={reading.readError}
       historyError={document.historyError}
       readingForComparison={
-        changesOpen && compareWith !== null && beforeText === null
-          ? compareWith
-          : null
+        mode.kind === "compare" && beforeText === null ? mode.baseline : null
       }
       pill={fill}
     />
@@ -316,10 +406,10 @@ export function ReadyDocument(props: ReadyDocumentProps) {
         title={title}
         device={device}
         onDevice={setDevice}
+        shot={shot}
+        onShotChange={setShot}
         barGroups={barGroups}
-        stageRef={stageRef}
-        designComments={designComments}
-        updating={props.updating}
+        pins={pins}
         kind={kind}
         afterText={afterText}
         comparing={comparing}
@@ -328,7 +418,7 @@ export function ReadyDocument(props: ReadyDocumentProps) {
         viewing={viewing}
         onStopComparing={reading.stopComparing}
       />
-      {folder !== undefined ? null : (
+      {visual ? null : (
         <PaneBar label={wording.documentBar} groups={barGroups} floating />
       )}
     </div>

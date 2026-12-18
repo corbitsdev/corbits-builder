@@ -1,8 +1,8 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { ProjectArtifact } from "../../../api/types.ts";
-import type { LiveApp } from "@corbits-builder/schemas/artifact";
+import { isApproved, type LiveApp } from "@corbits-builder/schemas/artifact";
 import {
   showsScreen,
   type ConversationQuestion,
@@ -54,6 +54,12 @@ import { LIVE_TAB } from "../tab-follow.ts";
 export type PromptBoxRoom = {
   /** The coordinator's open question, if any. */
   openQuestion: ConversationQuestion | undefined;
+  /** Whether the open question is temporarily set aside into a collapsed bar. */
+  questionSetAside?: boolean | undefined;
+  /** Sets aside the open question so the person can chat normally. */
+  onSetAsideQuestion?: (() => void) | undefined;
+  /** Restores a set-aside question card. */
+  onRestoreQuestion?: (() => void) | undefined;
   onAnswer: (
     questionId: string,
     answer: QuestionAnswer,
@@ -61,7 +67,8 @@ export type PromptBoxRoom = {
   ) => Promise<boolean>;
   /** Durable pending document approval from GET /conversation. */
   pendingDocumentApproval: PendingDocumentApproval | null;
-  onApprovePending?: (approval: PendingDocumentApproval) => Promise<void>;
+  onApproveArtifact?: (artifactId: string, version: number) => Promise<void>;
+  approvingDocument?: boolean | undefined;
   /** A message or an answer is on its way. */
   sending: boolean;
   plan: PlanView["steps"];
@@ -107,13 +114,8 @@ export type PromptBox = {
   decides: boolean;
 };
 
-const at = (iso: string | undefined) =>
-  iso === undefined ? Number.NaN : Date.parse(iso);
-
 /** What the room knows that the comment drafts and their sending need. */
 export type CommentsRoom = {
-  /** The coordinator's question is open, so a message would answer it. */
-  question: boolean;
   /** A message or an answer is on its way. */
   sending: boolean;
   /**
@@ -140,6 +142,9 @@ export type BoxComments = {
 type WaitingItem = ReturnType<typeof waitingOn>[number];
 type SpaceWaiting = ReturnType<typeof spaceScreens>[number];
 
+const at = (iso: string | undefined) =>
+  iso === undefined ? Number.NaN : Date.parse(iso);
+
 function buildBoxWaiting(
   card: WaitingItem,
   session: RoomSession,
@@ -155,6 +160,13 @@ function buildBoxWaiting(
     question: openQuestion,
     disabled: room.sending || session.archived,
     onAnswer: (answer) => room.onAnswer(openQuestion.questionId, answer),
+    ...(room.questionSetAside === true ? { setAside: true } : {}),
+    ...(room.onSetAsideQuestion === undefined
+      ? {}
+      : { onSetAside: room.onSetAsideQuestion }),
+    ...(room.onRestoreQuestion === undefined
+      ? {}
+      : { onRestore: room.onRestoreQuestion }),
   };
 }
 
@@ -296,41 +308,41 @@ export function usePromptBox(
     session,
     room,
   );
-  const [approvingPending, setApprovingPending] = useState(false);
-  const approvingPendingRef = useRef(false);
-  const approvePending = () => {
-    const target = room.pendingDocumentApproval;
-    const handler = room.onApprovePending;
-    if (target === null || handler === undefined || approvingPendingRef.current)
-      return;
-    approvingPendingRef.current = true;
-    setApprovingPending(true);
-    void (async () => {
-      try {
-        await handler(target);
-      } finally {
-        approvingPendingRef.current = false;
-        setApprovingPending(false);
-      }
-    })();
-  };
   const cardWaiting =
     card === null ? null : buildBoxWaiting(card, session, room, decides);
-  const hasPendingApproval =
+  const pending = room.pendingDocumentApproval;
+  const pendingOpenInPane =
+    pending !== null &&
+    session.projectOpen &&
+    (session.shown === pending.kind ||
+      session.shown === `${pending.kind}:${pending.artifactId}`);
+  const { onApproveArtifact } = room;
+  const approvalWaiting: BoxWaiting | null =
     card === null &&
     !session.archived &&
-    room.pendingDocumentApproval !== null &&
-    room.onApprovePending !== undefined;
-  const waiting: BoxWaiting | null =
-    cardWaiting ??
-    (hasPendingApproval && room.pendingDocumentApproval !== null
+    pending !== null &&
+    onApproveArtifact !== undefined
       ? {
           kind: "approval",
-          approval: room.pendingDocumentApproval,
-          approving: approvingPending,
-          onApprove: approvePending,
+          approval: pending,
+          approving: room.approvingDocument ?? false,
+          onApprove: () =>
+            void onApproveArtifact(pending.artifactId, pending.version),
+          ...(pendingOpenInPane
+            ? {}
+            : {
+                onOpen: () =>
+                  session.openTab(
+                    room.documents.find(
+                      (doc) => doc.artifactId === pending.artifactId,
+                    )?.kind ?? pending.kind,
+                  ),
+              }),
         }
-      : null);
+      : null;
+  const waiting: BoxWaiting | null = cardWaiting ?? approvalWaiting;
+  const hasPendingApproval = approvalWaiting !== null;
+  const boxDecides = decides || hasPendingApproval;
 
   const facts: RoomStatusFacts = {
     sending: room.sending,
@@ -342,7 +354,10 @@ export function usePromptBox(
         id: item.kind,
         title: item.title,
         version: item.version,
-        seen: room.seen[item.artifactId] === item.version,
+        approved: isApproved(item),
+        seen:
+          item.approvedVersion === item.version ||
+          room.seen[item.artifactId] === item.version,
       })),
     app: room.hasApp ? (app?.state ?? null) : null,
     asking: cardWaiting !== null || hasPendingApproval,
@@ -363,7 +378,7 @@ export function usePromptBox(
     spaceScreen: buildSpaceScreen({ first, held, shown, session, room }),
     status: buildStatusPill(session, facts),
     facts,
-    decides,
+    decides: boxDecides,
   };
 }
 
@@ -386,7 +401,6 @@ export function useCommentDrafts(
   const send = commentsSend({
     drafts,
     sending: room.sending || going,
-    question: room.question,
   });
 
   const sendAll = async (words = "") => {
@@ -415,7 +429,6 @@ export function useCommentDrafts(
   };
 
   if (session.archived) return { comments: undefined, box: null };
-  const words = wording.promptBox;
   return {
     comments: {
       drafts,
@@ -427,8 +440,7 @@ export function useCommentDrafts(
         ? null
         : {
             count: drafts.length,
-            blocked:
-              send.state === "blocked" ? words.commentsAfterQuestion : null,
+            blocked: null,
             sending: send.state === "sending",
             onSend: (typed) => void sendAll(typed),
             onShow: () => {

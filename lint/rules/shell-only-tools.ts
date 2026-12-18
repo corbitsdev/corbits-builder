@@ -1,5 +1,5 @@
 import path from "node:path";
-import { IN_TEST, toPosix, type Rule } from "../rule.ts";
+import { IN_TEST, toPosix, type Node, type Rule } from "../rule.ts";
 
 // Every agent capability in Builder runs through the sandbox `builder` CLI via the single `shell`
 // tool registered inside packages/ai/src/agent.ts. Adding extra native LLM tools creates split
@@ -74,7 +74,7 @@ const isAllowed = (filename: string | undefined, cwd: string | undefined) => {
 };
 
 const rule: Rule = {
-  create: (context) => {
+  create: (context): Record<string, (node: Node) => void> => {
     if (isAllowed(context.filename, context.cwd)) return {};
     return {
       CallExpression(node: CallNode) {

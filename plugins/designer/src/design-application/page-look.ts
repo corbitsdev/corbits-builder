@@ -45,9 +45,9 @@ function pageWithLook(page: string, look: Look): string {
   return intoHead(styled, links);
 }
 
-// The root class that the light and dark switch of a page sets opens a design in its home scheme,
-// whatever the system scheme is. Setting it directly on <html> works inside sandboxed iframes that
-// block scripts. A design that states no home scheme follows the system.
+// The root class that the light and dark switch of a page sets opens a design in its home scheme.
+// Setting it directly on <html> works inside sandboxed iframes that block scripts. A design that
+// states no home scheme opens in light mode.
 export function pageInQuickDesign(
   page: string,
   { look, home }: { look: Look; home?: DesignNotes["home"] | undefined },

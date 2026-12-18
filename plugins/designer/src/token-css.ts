@@ -28,21 +28,16 @@ const rule = (selector: string, scheme: Scheme) =>
     .join("\n")}\n}`;
 
 /** The @import of each font sheet a set needs, which must lead a stylesheet to take effect. */
-export const fontImports = ({ light, dark }: Look) =>
+const fontImports = ({ light, dark }: Look) =>
   fontSheetsOf([light, dark]).map((sheet) => `@import url("${sheet}");`);
 
-/** A set's tokens as rules for the light, dark and system-dark schemes, after any they follow. */
-export function setRules({ light, dark }: Look): string[] {
+/** A set's tokens as rules for the light and dark schemes, after any they follow. */
+function setRules({ light, dark }: Look): string[] {
   const rules: string[] = [];
   if (Object.keys(light).length > 0)
     rules.push(rule(":root", { ...SET_DERIVED, ...light }));
-  if (Object.keys(dark).length > 0) {
-    const scheme = { ...SET_DERIVED, ...dark };
-    rules.push(
-      rule(".dark", scheme),
-      `@media (prefers-color-scheme: dark) {\n${rule(":root:not(.dark):not(.light)", scheme)}\n}`,
-    );
-  }
+  if (Object.keys(dark).length > 0)
+    rules.push(rule(".dark", { ...SET_DERIVED, ...dark }));
   return rules;
 }
 

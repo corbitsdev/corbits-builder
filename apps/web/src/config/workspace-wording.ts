@@ -28,8 +28,9 @@ export const workspaceWording = {
     enableAiFirst: "Enable AI to start the conversation",
     dropFiles: "Drop files to attach them",
     noCoordinator: "Builder is not running for this project.",
-    backToChat: "Back to chat",
-    backToChatHint: "Back to chat (Esc)",
+    closeOverlay: "Close",
+    closeDesign: "Close design",
+    closeOverlayHint: (label: string) => `${label} (Esc)`,
     tabStatus: (tab: string, status: string) => {
       if (status === tab) return tab;
       return `${tab}: ${status}`;
@@ -228,11 +229,12 @@ export const workspaceWording = {
     device: "Device preview",
     desktop: "Desktop",
     phone: "Phone",
+    screens: "Screens",
+    live: "Live",
     expand: "Expand to full screen",
     expandedTitle: "Preview",
     comment: "Comment on preview",
     commentHint: "Click anywhere on the preview to comment",
-    updating: "Updating design…",
     permissions: "App permissions",
     permissionsTitle: "Preview permissions",
     permissionsLead:
@@ -256,8 +258,8 @@ export const workspaceWording = {
     projectEmpty: "Describe what you want to build to start a project.",
     stepFailed: "That step could not finish.",
     notSent: "That message was not sent.",
-    specialistReady: "Builder is ready for the next step.",
-    specialistNotReady: "Builder is not ready yet.",
+    directorReady: "Builder is ready for the next step.",
+    directorNotReady: "Builder is not ready yet.",
   },
   dictation: {
     refused: {
@@ -273,6 +275,8 @@ export const workspaceWording = {
   },
   questions: {
     title: "A question for you",
+    setAsideTitle: "Question",
+    hide: "Hide",
     position: (at: number, count: number) =>
       `${String(at)} of ${String(count)}`,
     pickOne: "Pick one",

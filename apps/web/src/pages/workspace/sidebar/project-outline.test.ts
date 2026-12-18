@@ -266,4 +266,57 @@ describe("fileRows", () => {
       "Warm Editorial",
     ]);
   });
+
+  test("approved and drafted files show clean file names with no status or version labels", () => {
+    const approvedBrief: PaneDocument = {
+      id: "problem_brief",
+      title: "Problem brief",
+      status: wording.documentStatus.approved(1),
+      approved: true,
+      unread: false,
+    };
+    const draftedPlan: PaneDocument = {
+      id: "build_plan",
+      title: "Build plan",
+      status: wording.documentStatus.drafted(4),
+      approved: false,
+      unread: true,
+    };
+    const rows = fileRows([
+      approvedBrief,
+      draftedPlan,
+      filedDocument("doc-1", "Notes", 1),
+      filedDocument("doc-2", "  Notes ", 2),
+    ]);
+    expect(rows).toEqual([
+      {
+        id: "problem_brief",
+        name: wording.deliverableFileLabels.problem_brief ?? "",
+        opens: "problem_brief",
+        files: [],
+      },
+      {
+        id: "build_plan",
+        name: wording.deliverableFileLabels.build_plan ?? "",
+        opens: "build_plan",
+        files: [],
+      },
+      {
+        id: "doc-1",
+        name: "Notes",
+        opens: "doc-1",
+        files: [],
+      },
+      {
+        id: "doc-2",
+        name: "  Notes ",
+        opens: "doc-2",
+        files: [],
+      },
+    ]);
+    for (const row of rows) {
+      expect("detail" in row).toBe(false);
+      expect(row.name).not.toMatch(/Approved|Drafted|\bv\d+/);
+    }
+  });
 });

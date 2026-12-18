@@ -18,8 +18,130 @@ describe("what the status line says", () => {
     });
   });
 
-  test("the coordinator thinking, with no specialist at work", () => {
+  test("the coordinator thinking, with no child director at work", () => {
     expect(roomStatus(rooms.thinking)).toEqual({
+      state: "working",
+      label: text.thinking,
+      action: null,
+    });
+  });
+
+  test("the coordinator thinking with an unapproved design option offers Open when closed, and plain Thinking when open", () => {
+    const withDesign = {
+      ...rooms.thinking,
+      documents: [
+        {
+          id: "problem_brief",
+          title: "Problem brief",
+          version: 1,
+          seen: true,
+          approved: true,
+        },
+        {
+          id: "design_option",
+          title: "Design option",
+          version: 1,
+          seen: true,
+          approved: false,
+        },
+      ],
+    };
+    expect(roomStatus(withDesign)).toEqual({
+      state: "working",
+      label: text.thinking,
+      action: { label: text.open, kind: "openDocument", id: "design_option" },
+    });
+    expect(roomStatus({ ...withDesign, projectOpen: true })).toEqual({
+      state: "working",
+      label: text.thinking,
+      action: null,
+    });
+  });
+
+  test("the coordinator thinking offers Open for an unapproved document produced by a running plan step", () => {
+    const runningPlan = [
+      {
+        id: "s-1",
+        title: "Write the build plan",
+        plugin: "builder",
+        action: "save",
+        kind: "director" as const,
+        input: {},
+        askFirst: false,
+        state: "running" as const,
+        finished: false,
+        makes: ["build_plan"],
+      },
+    ];
+    expect(
+      roomStatus({
+        ...rooms.thinking,
+        plan: runningPlan,
+        documents: [
+          {
+            id: "build_plan",
+            title: "Build plan",
+            version: 1,
+            seen: true,
+            approved: false,
+          },
+        ],
+      }),
+    ).toEqual({
+      state: "working",
+      label: text.thinking,
+      action: { label: text.open, kind: "openDocument", id: "build_plan" },
+    });
+    expect(
+      roomStatus({
+        ...rooms.thinking,
+        plan: runningPlan,
+        documents: [
+          {
+            id: "build_plan",
+            title: "Build plan",
+            version: 1,
+            seen: true,
+            approved: true,
+          },
+        ],
+      }),
+    ).toEqual({
+      state: "working",
+      label: text.thinking,
+      action: null,
+    });
+  });
+
+  test("the coordinator thinking ignores unrelated unapproved documents (such as Problem brief) and material uploads", () => {
+    expect(
+      roomStatus({
+        ...rooms.thinking,
+        documents: [
+          {
+            id: "problem_brief",
+            title: "Problem brief",
+            version: 1,
+            seen: true,
+            approved: false,
+          },
+          {
+            id: "product_requirements",
+            title: "Product requirements",
+            version: 1,
+            seen: true,
+            approved: true,
+          },
+          {
+            id: "material:att-1",
+            title: "spec.pdf",
+            version: 1,
+            seen: false,
+            approved: false,
+          },
+        ],
+      }),
+    ).toEqual({
       state: "working",
       label: text.thinking,
       action: null,
@@ -64,6 +186,32 @@ describe("what the status line says", () => {
 
   test("the running app, once everything is opened", () => {
     expect(roomStatus(rooms.appRunning)).toEqual({
+      state: "running",
+      label: text.appRunning,
+      action: { label: text.open, kind: "openApp" },
+    });
+  });
+
+  test("does not resurface an older unopened document once newer work is opened", () => {
+    expect(
+      roomStatus({
+        ...rooms.appRunning,
+        documents: [
+          {
+            id: "problem_brief",
+            title: "Problem Brief",
+            version: 1,
+            seen: false,
+          },
+          {
+            id: "user_manual",
+            title: "User Manual",
+            version: 1,
+            seen: true,
+          },
+        ],
+      }),
+    ).toEqual({
       state: "running",
       label: text.appRunning,
       action: { label: text.open, kind: "openApp" },
@@ -140,10 +288,13 @@ describe("where the room stands with its coordinator", () => {
     ).toMatchObject({ parked: false, thinking: false, streaming: false });
   });
 
-  test("a failed send drops the thinking mark", () => {
+  test("a stale local send failure does not hide server-confirmed working", () => {
     expect(
       roomPhase({ ...quiet, conversationStatus: "working", failed: true }),
-    ).toMatchObject({ thinking: false });
+    ).toMatchObject({ thinking: true });
+    expect(roomPhase({ ...quiet, sending: false, failed: true })).toMatchObject(
+      { thinking: false },
+    );
   });
 
   test("a message on its way keeps the composer waiting and thinking", () => {

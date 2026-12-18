@@ -12,34 +12,14 @@
   font-weight: 600;
 }
 
-/* 2 or 3 designs sit side by side in equal columns; 4+ designs switch to a balanced grid. */
+/* The items side by side as far as the container allows; narrower modals and panes wrap them. */
 .items {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
   gap: var(--space-4);
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.items[data-layout="2"] {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.items[data-layout="3"] {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-@media (max-width: 56rem) {
-  .items[data-layout="3"] {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
-  }
-}
-
-@media (max-width: 40rem) {
-  .items[data-layout="2"] {
-    grid-template-columns: 1fr;
-  }
 }
 
 .items > li {

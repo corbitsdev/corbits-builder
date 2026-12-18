@@ -368,6 +368,7 @@ export class Vault {
   /**
    * Puts a secret in the tenant's credential of this name, under its provider of that name made or
    * updated to send it through `shape`, or saves a new one. A person's form writes the same rows.
+   * With `replaces`, nothing is written unless the credential still holds that sealed secret.
    */
   async hold(input: {
     tenantId: string;
@@ -378,7 +379,22 @@ export class Vault {
     refresh?: string | undefined;
     expiresAt?: string | null;
     metadata: Record<string, unknown> | null;
-  }): Promise<CredentialRow> {
+    replaces?: string;
+  }): Promise<CredentialRow | undefined> {
+    const existing = this.held(input.tenantId, input.name);
+    const stamped = existing ?? stamp(input.tenantId);
+    const aad = `${input.tenantId}:${stamped.id}`;
+    const secret = await this.seal(input.secret, aad);
+    const sealedRefresh =
+      input.refresh === undefined
+        ? null
+        : await this.seal(input.refresh, `${aad}:refresh`);
+    // Sealing yields, so this check and the writes below stay in one synchronous step.
+    if (
+      input.replaces !== undefined &&
+      this.held(input.tenantId, input.name)?.sealed !== input.replaces
+    )
+      return undefined;
     let provider = this.data.providers.find(
       (row) => row.tenantId === input.tenantId && row.name === input.name,
     );
@@ -386,20 +402,14 @@ export class Vault {
       provider = { ...stamp(input.tenantId), name: input.name, ...input.shape };
       this.data.providers.push(provider);
     } else Object.assign(provider, input.shape, { updatedAt: now() });
-    const existing = this.held(input.tenantId, input.name);
-    const stamped = existing ?? stamp(input.tenantId);
-    const aad = `${input.tenantId}:${stamped.id}`;
     const sealed: SealedMaterial = {
       providerId: provider.id,
       type: input.type,
       status: "active",
       expiresAt: input.expiresAt ?? null,
       metadata: input.metadata,
-      sealed: await this.seal(input.secret, aad),
-      sealedRefresh:
-        input.refresh === undefined
-          ? null
-          : await this.seal(input.refresh, `${aad}:refresh`),
+      sealed: secret,
+      sealedRefresh,
     };
     const row: CredentialRow = existing ?? {
       ...stamped,
@@ -411,6 +421,14 @@ export class Vault {
     else this.data.credentials.push(row);
     await this.save();
     return row;
+  }
+
+  /** Revokes the tenant's credential of this name only while it still holds `sealed`. */
+  async revoke(tenantId: string, name: string, sealed: string): Promise<void> {
+    const row = this.held(tenantId, name);
+    if (row?.sealed !== sealed) return;
+    Object.assign(row, { status: "revoked", updatedAt: now() });
+    await this.save();
   }
 
   putSecret(

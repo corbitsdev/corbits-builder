@@ -93,10 +93,7 @@ export async function failRun(
     error,
   });
   if (session.run(runId).status !== "failed") return;
-  await session.project.emit({
-    type: "error",
-    text: `${agent} failed: ${error}${detail}`,
-  });
+  await session.project.recordError(`${agent} failed: ${error}${detail}`);
   const report = `${agent} failed: ${error}${detail}\n\nNext: ${again}, or tell the person what went wrong.`;
   await session.note(report);
 }

@@ -6,6 +6,11 @@ import type { ProjectSidebarViewProps } from "../sidebar/project-sidebar.types.t
 import type { RoomSpaceDescriptor } from "./room-view-hooks.ts";
 import type { TabStatus } from "./room-view-parts.tsx";
 
+export type RoomSpaceHandle = {
+  opening: (tab: string) => void;
+  sheetShown: boolean;
+};
+
 export type RoomContent = {
   title: string;
   layout: {
@@ -13,6 +18,7 @@ export type RoomContent = {
     projectOpen: boolean;
     documentGround: "grey" | "white";
     waitedOnShown: boolean;
+    shownTab?: string | null | undefined;
     onCloseProject: () => void;
   };
   conversation: {
@@ -23,6 +29,7 @@ export type RoomContent = {
   sidebar: ProjectSidebarViewProps;
   waiting: BoxWaiting | null;
   space: RoomSpaceDescriptor | null;
+  spaceRef?: RefObject<RoomSpaceHandle | null> | undefined;
   documentPane: ArtifactPaneContent;
   topRight: readonly TabStatus[];
   paneRef: RefObject<HTMLElement | null>;

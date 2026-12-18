@@ -14,7 +14,7 @@ import {
   requireParam,
   type Router,
 } from "../auth/router.ts";
-import { readEvents } from "../db/db.ts";
+import type { Core } from "../core/runtime.ts";
 import type { Store } from "../db/store.ts";
 import { currentVault, type UserSecretRow, type Vault } from "./vault.ts";
 
@@ -67,26 +67,10 @@ const SecretProxyRequestBody = type({
   "body?": "string",
 });
 
-const SecretQuestionEvent = type({
-  type: "'question'",
-  question: {
-    id: "string > 0",
-    "resume?": {
-      call: {
-        command: "'secrets.request'",
-        secretId: "string > 0",
-        name: "string > 0",
-      },
-    },
-  },
-});
-
-const SecretAnswerEvent = type({
-  type: "'answer'",
-  id: "string > 0",
-  answer: {
-    answers: "Record<string, string[]>",
-  },
+const SecretResumeCall = type({
+  command: "'secrets.request'",
+  secretId: "string > 0",
+  name: "string > 0",
 });
 
 export type UserSecretView = {
@@ -194,22 +178,27 @@ export async function isSecretApprovedForProject(
   projectId: string,
   secretId: string,
   vault: Vault | undefined = currentVault(),
+  core?: Core,
 ): Promise<boolean> {
   if (vault?.data.revokedSecretIds?.includes(secretId)) return false;
-  const events = await readEvents<unknown>(projectId);
-  const questionIds = new Set<string>();
+  if (!core) return false;
+  const { log } = await core.readSnapshotByProject(projectId);
+  const matchingIds = new Set<string>();
   let decision = false;
-  for (const raw of events) {
-    const question = SecretQuestionEvent(raw);
-    if (!(question instanceof type.errors)) {
-      if (question.question.resume?.call.secretId === secretId)
-        questionIds.add(question.question.id);
+  for (const event of log) {
+    if (event.type === "question") {
+      const call = SecretResumeCall(event.question.resume?.call);
+      if (!(call instanceof type.errors) && call.secretId === secretId) {
+        matchingIds.add(event.question.id);
+      }
       continue;
     }
-    const answer = SecretAnswerEvent(raw);
-    if (!(answer instanceof type.errors) && questionIds.has(answer.id)) {
-      const chosen = answer.answer.answers["approve"];
+    if (event.type !== "answer" || !matchingIds.has(event.id)) continue;
+    if ("answers" in event.answer) {
+      const chosen = event.answer.answers["approve"];
       decision = Array.isArray(chosen) && chosen.includes(SECRET_APPROVE_LABEL);
+    } else {
+      decision = false;
     }
   }
   return decision;
@@ -238,6 +227,7 @@ export function secretProxy(
   projectId: string,
   secretName: string,
   vault: Vault | undefined = currentVault(),
+  core?: Core,
 ): (targetUrl: string, init?: RequestInit) => Promise<Response> {
   return async (
     targetUrl: string,
@@ -256,7 +246,9 @@ export function secretProxy(
         "secret_not_found",
         `No secret named "${secretName}".`,
       );
-    if (!(await isSecretApprovedForProject(projectId, secret.id, vault))) {
+    if (
+      !(await isSecretApprovedForProject(projectId, secret.id, vault, core))
+    ) {
       return refuse(
         403,
         "secret_not_approved",
@@ -366,7 +358,9 @@ export function mountUserSecrets(
   router: Router,
   vault: Vault,
   store: Store | undefined = router.store,
+  core?: Core | (() => Core | undefined),
 ) {
+  const resolveCore = () => (typeof core === "function" ? core() : core);
   router.get(USER_SECRETS_PREFIX, (_request, params) => {
     const tenantId = requireParam(params, "tenantId");
     const secrets = vault.data.userSecrets
@@ -464,7 +458,13 @@ export function mountUserSecrets(
       const input = SecretProxyRequestBody(await readJsonBody(request));
       if (input instanceof type.errors)
         return refuse(400, "bad_request", input.summary);
-      const forward = secretProxy(tenantId, projectId, secretName, vault);
+      const forward = secretProxy(
+        tenantId,
+        projectId,
+        secretName,
+        vault,
+        resolveCore(),
+      );
       return forward(input.url, {
         method: input.method ?? "GET",
         ...(input.headers ? { headers: input.headers } : {}),

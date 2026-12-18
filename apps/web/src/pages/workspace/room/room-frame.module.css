@@ -22,7 +22,7 @@
   min-height: 0;
 }
 
-/* Over the main pane's top right corner, above whatever the pane shows. */
+/* Over the main pane's top right corner, level with the sidebar header card. */
 .actions {
   position: absolute;
   inset-block-start: var(--frame-edge);
@@ -30,7 +30,8 @@
   z-index: 1;
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-2);
+  min-height: calc(2.25rem + 2 * var(--space-1) + 2px);
 }
 
 /* Below 90rem, the rail renders as a bottom sheet anchored strictly above the prompt composer. */
@@ -135,4 +136,25 @@
     2.25rem + 2 * var(--space-1) + 2px + var(--space-2) + 1.75rem + 2 *
       var(--frame-edge)
   );
+}
+
+/* On desktop, when top-right tab status or close controls sit over a filled preview or full-bleed
+   canvas plugin, expose their clearance height so host and plugin previews start cleanly below. */
+.frame:not(:has([data-drawer])):has(
+    > .main
+      > [data-slot="room-actions"]
+      :is([data-has-controls], [data-has-close])
+  ) {
+  --room-top-clearance: calc(
+    var(--frame-edge) + 2.25rem + 2 * var(--space-1) + 2px + var(--space-2)
+  );
+}
+
+.frame:not(:has([data-drawer])):has(
+    > .main
+      > [data-slot="room-actions"]
+      :is([data-has-controls], [data-has-close])
+  )
+  [data-slot="device-preview"][data-fill] {
+  padding-block-start: var(--room-top-clearance);
 }

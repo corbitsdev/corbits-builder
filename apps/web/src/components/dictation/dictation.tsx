@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { DictationStatusLine, MicButton } from "@corbits/react-ui";
+import { MicButton } from "@corbits/react-ui";
 import { useDictation } from "./dictation.model.ts";
 import styles from "./dictation.module.css";
 
@@ -14,11 +14,12 @@ export function Dictated({
   disabled?: boolean;
   children: (control: ReactNode, stop: () => void) => ReactNode;
 }) {
-  const { supported, wrapper, listening, levels, refusal, stop, onToggle } =
-    useDictation({ onValueChange, disabled });
+  const { supported, wrapper, listening, stop, onToggle } = useDictation({
+    onValueChange,
+    disabled,
+  });
 
   if (!supported) return <>{children(null, stop)}</>;
-  const state = listening ? "listening" : "idle";
   return (
     <div
       ref={wrapper}
@@ -31,18 +32,12 @@ export function Dictated({
       {children(
         <MicButton
           className={styles.dictate ?? ""}
-          state={state}
+          state={listening ? "listening" : "idle"}
           disabled={disabled}
           onToggle={onToggle}
         />,
         stop,
       )}
-      <DictationStatusLine
-        className={styles.state ?? ""}
-        state={refusal ? "denied" : state}
-        levels={levels}
-        {...(refusal ? { errorMessage: refusal } : {})}
-      />
     </div>
   );
 }

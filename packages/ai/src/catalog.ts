@@ -22,6 +22,38 @@ export type ShippedProvider = Readonly<{
   models: readonly Readonly<{ id: string; label: string }>[];
 }>;
 
+export type Profile = { id: string; label: string; hint: string; tiers: Tiers };
+
+/** Known model capabilities a person can pick as a preset for any custom or self-hosted endpoint. */
+export type ModelPreset = Readonly<{
+  id: string;
+  label: string;
+  family: string;
+  api: CustomApi;
+  contextWindow: number;
+  maxOutputTokens?: number;
+  efforts?: readonly Effort[];
+}>;
+
+export type ProviderPresetModel = Readonly<{
+  id: string;
+  label: string;
+  contextWindow: number;
+  maxOutputTokens?: number;
+  efforts?: readonly Effort[];
+}>;
+
+/** Curated hosted gateway and inference provider presets with default models. */
+export type ProviderPreset = Readonly<{
+  id: string;
+  label: string;
+  hint: string;
+  api: CustomApi;
+  baseURL: string;
+  oauthLogin?: boolean;
+  models: readonly ProviderPresetModel[];
+}>;
+
 // The providers a person can connect, as Builder offers them.
 export const MODEL_PROVIDERS: readonly ShippedProvider[] = [
   {
@@ -106,46 +138,18 @@ export const TIERS: readonly { id: Tier; label: string }[] = [
   { id: "max", label: "Max" },
 ];
 
-/** Builder is one agent, so there is one model setting; its agents run on the same tier. */
-export const ROLES = [
-  {
-    id: "builder",
-    label: "Builder",
-    hint: "Talks with you and does the work.",
-    tier: "high" as Tier,
-  },
-];
 export const AGENT_TIER: Tier = "high";
 
-export type Profile = { id: string; label: string; hint: string; tiers: Tiers };
-
-function bind(
-  provider: string,
-  entry: readonly [model: string, effort: Effort],
-): RoleBinding {
-  const [model, effort] = entry;
-  return { provider, model, effort };
-}
-
-function shipped(
-  name: string,
-  provider: string,
-  label: string,
-  hint: string,
-  tiers: Record<Tier, readonly [model: string, effort: Effort]>,
-): Profile {
-  return {
-    id: `${name}_default`,
-    label: `${label} Default`,
-    hint,
-    tiers: {
-      low: bind(provider, tiers.low),
-      medium: bind(provider, tiers.medium),
-      high: bind(provider, tiers.high),
-      max: bind(provider, tiers.max),
+/** Builder is one agent, so there is one model setting; its agents run on the same tier. */
+export const ROLES: { id: string; label: string; hint: string; tier: Tier }[] =
+  [
+    {
+      id: "builder",
+      label: "Builder",
+      hint: "Talks with you and does the work.",
+      tier: AGENT_TIER,
     },
-  };
-}
+  ];
 
 export const PROFILES: readonly Profile[] = [
   shipped(
@@ -179,17 +183,6 @@ export const PROFILES: readonly Profile[] = [
     max: ["gemini-4-argon", "max"],
   }),
 ];
-
-/** Known model capabilities a person can pick as a preset for any custom or self-hosted endpoint. */
-export type ModelPreset = Readonly<{
-  id: string;
-  label: string;
-  family: string;
-  api: CustomApi;
-  contextWindow: number;
-  maxOutputTokens?: number;
-  efforts?: readonly Effort[];
-}>;
 
 // Top ~25 open-weight and hosted models so custom endpoints can pick a preset or leave blank for provider defaults.
 export const MODEL_PRESETS: readonly ModelPreset[] = [
@@ -433,7 +426,7 @@ export const MODEL_PRESETS: readonly ModelPreset[] = [
     id: "grok-4",
     label: "Grok 4",
     family: "xAI",
-    api: "openai-compatible",
+    api: "openai-responses",
     contextWindow: 500_000,
     maxOutputTokens: 65_536,
     efforts: ["low", "medium", "high"],
@@ -501,25 +494,6 @@ export const MODEL_PRESETS: readonly ModelPreset[] = [
     efforts: ["low", "medium", "high", "max"],
   },
 ];
-
-export type ProviderPresetModel = Readonly<{
-  id: string;
-  label: string;
-  contextWindow: number;
-  maxOutputTokens?: number;
-  efforts?: readonly Effort[];
-}>;
-
-/** Curated hosted gateway and inference provider presets with default models. */
-export type ProviderPreset = Readonly<{
-  id: string;
-  label: string;
-  hint: string;
-  api: CustomApi;
-  baseURL: string;
-  oauthLogin?: boolean;
-  models: readonly ProviderPresetModel[];
-}>;
 
 export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   {
@@ -626,36 +600,35 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
       },
     ],
   },
-  {
-    id: "opencode-zen",
-    label: "OpenCode Zen",
-    hint: "OpenCode Zen curated model gateway.",
-    api: "openai-compatible",
-    baseURL: "https://opencode.ai/zen/v1",
-    models: [
-      {
-        id: "claude-sonnet-4",
-        label: "Claude Sonnet 4",
-        contextWindow: 200_000,
-        maxOutputTokens: 64_000,
-        efforts: ["low", "medium", "high", "max"],
-      },
-      {
-        id: "gpt-4.1",
-        label: "GPT-4.1",
-        contextWindow: 1_047_576,
-        maxOutputTokens: 32_768,
-      },
-      {
-        id: "qwen3-coder",
-        label: "Qwen3-Coder",
-        contextWindow: 262_144,
-        maxOutputTokens: 65_536,
-        efforts: ["low", "medium", "high", "max"],
-      },
-    ],
-  },
 ];
 
 /** How much of a model's window the agent may use, when a shipped model does not say. */
 export const DEFAULT_MAX_OUTPUT_TOKENS = 32_000;
+
+function bind(
+  provider: string,
+  entry: readonly [model: string, effort: Effort],
+): RoleBinding {
+  const [model, effort] = entry;
+  return { provider, model, effort };
+}
+
+function shipped(
+  name: string,
+  provider: string,
+  label: string,
+  hint: string,
+  tiers: Record<Tier, readonly [model: string, effort: Effort]>,
+): Profile {
+  return {
+    id: `${name}_default`,
+    label: `${label} Default`,
+    hint,
+    tiers: {
+      low: bind(provider, tiers.low),
+      medium: bind(provider, tiers.medium),
+      high: bind(provider, tiers.high),
+      max: bind(provider, tiers.max),
+    },
+  };
+}

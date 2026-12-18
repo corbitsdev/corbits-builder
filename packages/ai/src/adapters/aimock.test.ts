@@ -12,13 +12,21 @@ import {
   bytesReader,
   createBlobsMemory,
   type PortContext,
-  type ToolDef,
+  type ToolDefinition,
   type Turn,
 } from "@corbits-experimental/core-protocol";
 import { type } from "arktype";
 import { createModelInference, type Model } from "../index.ts";
 
-const WEATHER_TOOL: ToolDef = {
+type AdapterCase = {
+  readonly label: string;
+  readonly expectedPath: string;
+  readonly authHeader: string;
+  readonly makeModel: (serverUrl: string) => Model;
+  readonly expectedWebTools?: readonly Record<string, unknown>[];
+};
+
+const WEATHER_TOOL: ToolDefinition = {
   name: "get_weather",
   description: "Returns the current weather for a city.",
   inputSchema: {
@@ -32,34 +40,6 @@ const WEATHER_TOOL: ToolDef = {
 };
 
 const RequestWithTools = type({ "tools?": "unknown[]" });
-
-function makeContext(): PortContext {
-  const blobs = createBlobsMemory();
-  return {
-    runId: "aimock-run",
-    intentId: "aimock-intent",
-    directorRef: "builder/aimock-test",
-    bytes: bytesReader(blobs, "aimock-run"),
-  };
-}
-
-function userTurn(text: string): Turn[] {
-  return [
-    {
-      role: "user",
-      content: [{ type: "text", text }],
-      at: "2026-01-01T00:00:00.000Z",
-    },
-  ];
-}
-
-type AdapterCase = {
-  readonly label: string;
-  readonly expectedPath: string;
-  readonly authHeader: string;
-  readonly makeModel: (serverUrl: string) => Model;
-  readonly expectedWebTools?: readonly Record<string, unknown>[];
-};
 
 const ADAPTER_CASES: readonly AdapterCase[] = [
   {
@@ -114,6 +94,26 @@ const ADAPTER_CASES: readonly AdapterCase[] = [
     expectedWebTools: [{ googleSearch: {} }, { urlContext: {} }],
   },
 ];
+
+function makeContext(): PortContext {
+  const blobs = createBlobsMemory();
+  return {
+    runId: "aimock-run",
+    intentId: "aimock-intent",
+    directorRef: "builder/aimock-test",
+    bytes: bytesReader(blobs, "aimock-run"),
+  };
+}
+
+function userTurn(text: string): Turn[] {
+  return [
+    {
+      role: "user",
+      content: [{ type: "text", text }],
+      at: "2026-01-01T00:00:00.000Z",
+    },
+  ];
+}
 
 describe("aimock HTTP/SSE wire-protocol integration", () => {
   const mock = new LLMock({

@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 import {
   isSurface,
-  SpecialistBuilder,
+  DirectorPlugin,
   SurfaceActionBuilder,
   surfacePlacement,
 } from "@corbits-builder/plugin";
@@ -62,7 +62,7 @@ export function installScreens({ manifests, definitions, views }: ScreenFiles) {
   installed = new Map(
     Object.entries(manifests).flatMap(([path, raw]) => {
       const folder = pluginFolder(path);
-      const { handle, actions } = SpecialistBuilder.assert(raw);
+      const { handle, actions } = DirectorPlugin.assert(raw);
       return Object.entries(actions).flatMap(([action, entry]) => {
         const files = `${folder} ${action}`;
         const view = viewOf.get(files);

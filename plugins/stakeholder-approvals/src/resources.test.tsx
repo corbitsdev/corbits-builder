@@ -259,4 +259,31 @@ describe("stakeholder-approvals package loading", () => {
     expect(html).toContain("Reading reviewers");
     expect(html).toContain(">Skip</button>");
   });
+
+  test("PickReviewers renders centered stage shell, empty helper, and inline add-reviewer form", async () => {
+    const emptyZip: ProjectDocuments["packageZip"] = async () => {
+      throw new Error("should not fetch when no package exists");
+    };
+    const html = await renderAsync(
+      <Suspense fallback={<span>loading</span>}>
+        <PickReviewers
+          documents={makeDocuments(emptyZip)}
+          saved={[]}
+          named={[]}
+          onSubmit={async () => {}}
+          submitting={false}
+          fault={undefined}
+        />
+      </Suspense>,
+    );
+    expect(html).toContain('data-slot="add-reviewer-form"');
+    expect(html).toContain(
+      "No saved reviewers yet. Add a reviewer below, or skip approval.",
+    );
+    expect(html).toContain('name="reviewer-name"');
+    expect(html).toContain('name="reviewer-persona"');
+    expect(html).toContain('name="reviewer-email"');
+    expect(html).toContain("Add reviewer");
+    expect(html).toContain(">Skip</button>");
+  });
 });

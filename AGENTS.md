@@ -1,8 +1,9 @@
 # Contributing to Builder
 
-Builder is an app where a person talks to one coordinator that directs
-sandboxed specialists to build, write, design, test, and publish software and
-documents on a server built on Corbits Core `0.47.0` (`createLocalRuntime`).
+Builder is an app where a person talks to one coordinator. The coordinator
+delegates work to sandboxed child directors to build, write, design, test, and
+publish software and documents on a server built on Corbits Core `0.47.0`
+(`createLocalRuntime`).
 Start with [README.md](README.md), [USER_MANUAL.md](USER_MANUAL.md), and
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -39,7 +40,7 @@ Dependencies flow strictly upward through five layers (enforced by
   sandboxed `builder` CLI via the single `shell` tool registered in
   `packages/ai/src/agent.ts`. Never add native LLM tools (`defineTool` or
   `createToolsFromHandlers`) outside `packages/ai/src/agent.ts` and tests.
-- **Plugins-as-code isolation:** Each specialist lives entirely in its folder
+- **Plugins-as-code isolation:** Each child director lives in its own folder
   under `plugins/` (manifest, roles, prompts, actions, screens, skills,
   starters, themes). The host in `apps/` and `packages/` never imports a plugin
   or hardcodes a plugin handle; plugins import only `@corbits-builder/plugin`,
@@ -47,7 +48,7 @@ Dependencies flow strictly upward through five layers (enforced by
   `@corbits-builder/plan`, `@corbits-builder/publish-contract`, and
   `@corbits-builder/zip`.
 - **Coordinator in `apps/server/src/coordinator`:** The coordinator is the one
-  agent outside `plugins/`. New specialist work is added as a plugin action,
+  agent outside `plugins/`. Add new child director work as a plugin action,
   not a new coordinator tool.
 - **Decisions via screen actions:** Anything shown to the person for a decision
   is a screen action whose answer is recorded by the server's answers route.

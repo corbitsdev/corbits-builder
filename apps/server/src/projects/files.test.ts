@@ -1,0 +1,53 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { networkInterfaces, tmpdir } from "node:os";
+import { join } from "node:path";
+import { unzip } from "@corbits/zip";
+import { deleteProjectData, migrate } from "../db/db.ts";
+import { fileFolder, serveFiles, type FiledFolder } from "./files.ts";
+
+const PROJECT_ID = `proj-files-test-${crypto.randomUUID()}`;
+const HOSTS = ["127.0.0.1", "localhost"];
+const HAS_IPV6_LOOPBACK = Object.values(networkInterfaces())
+  .flat()
+  .some((address) => address?.address === "::1");
+let tempDir: string | undefined;
+let filed: FiledFolder;
+let server: Awaited<ReturnType<typeof serveFiles>> | undefined;
+
+if (HAS_IPV6_LOOPBACK) HOSTS.push("[::1]");
+
+beforeAll(async () => {
+  await migrate();
+  tempDir = await mkdtemp(join(tmpdir(), "files-test-"));
+  await writeFile(join(tempDir, "index.html"), "<h1>hello</h1>");
+  await mkdir(join(tempDir, ".shots"));
+  await writeFile(join(tempDir, ".shots/home.png"), "shot");
+  filed = await fileFolder(PROJECT_ID, tempDir);
+  server = await serveFiles(0);
+});
+
+afterAll(async () => {
+  await server?.stop(true);
+  await deleteProjectData(PROJECT_ID);
+  if (tempDir) await rm(tempDir, { recursive: true, force: true });
+});
+
+test.each(HOSTS)("serves files with a CSP sandbox over %s", async (host) => {
+  if (!server) throw new Error("Files server did not start");
+  const url = `http://${host}:${String(server.port)}/${filed.id}/${String(filed.version)}/`;
+  const response = await fetch(url);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-security-policy")).toContain("sandbox");
+  expect(await response.text()).toBe("<h1>hello</h1>");
+});
+
+test("excludes shots from the Files ZIP", async () => {
+  if (!server) throw new Error("Files server did not start");
+  const zip = await fetch(
+    `${server.url.origin}/${filed.id}/${String(filed.version)}.zip`,
+  );
+  expect(zip.status).toBe(200);
+  const entries = await unzip(new Uint8Array(await zip.arrayBuffer()));
+  expect(entries.map(({ path }) => path)).toEqual(["index.html"]);
+});

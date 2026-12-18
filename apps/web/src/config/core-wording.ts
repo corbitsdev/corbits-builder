@@ -95,7 +95,8 @@ export const coreWording = {
       notFound: "That is not available.",
       slow: "That is taking too long. Try again.",
       busy: "That is still being updated. Try again.",
-      unreachable: "The project could not be reached. Try again.",
+      serverError: "The server hit an error. Try again in a moment.",
+      unreachable: "The server could not be reached. Try again.",
     },
   },
   boot: {
@@ -222,6 +223,12 @@ export const coreWording = {
         (approvedAt) =>
           `Version ${String(version)} was approved on ${new Date(approvedAt).toLocaleString()}`,
       ),
+    cardApprove: "Approve",
+    cardLooksGood: "Looks good",
+    cardApproveLabel: (document: string) => `Approve ${document}`,
+    cardLooksGoodLabel: (document: string) => `Looks good: ${document}`,
+    cardHeading: (document: string, version: number) =>
+      `${document} v${String(version)}`,
     failed:
       "Could not save your changes just now—your draft is still intact. Try again, or report this issue if it keeps happening.",
   },

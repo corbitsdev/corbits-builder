@@ -17,7 +17,7 @@ import { ServerAddress } from "@corbits-builder/schemas/settings";
 import { type } from "arktype";
 import type { Subprocess } from "bun";
 import { readEnv } from "../db/environment.ts";
-import { CATALOG, isReadyPlan, isSpecialist } from "../plugins/catalog.ts";
+import { CATALOG, isDirectorPlugin, isReadyPlan } from "../plugins/catalog.ts";
 import {
   pinnedHostKey,
   Refused,
@@ -73,7 +73,7 @@ const answer = (status: number, body: Record<string, unknown>) =>
 
 const installedCredentials: Declared = (plugin) => {
   const installed = CATALOG.installed(plugin);
-  return installed && isSpecialist(installed)
+  return installed && isDirectorPlugin(installed)
     ? installed.builder.credentials
     : {};
 };
@@ -366,7 +366,7 @@ export class Forwarder {
       : "not connected";
     if (each.sends !== "ssh")
       return `- ${each.name} (${each.about}), ${state}: send what you would send to ${each.origin} to ${at} instead, same path and query. Builder adds the credential unless you send that header yourself.`;
-    const open = `curl -sX POST ${at}/ssh opens it and answers the server's address; then ssh -F ~/.ssh/config ${each.name} '<command>', and rsync or scp with -e "ssh -F ~/.ssh/config" to ${each.name}:<path>.`;
+    const open = `curl -sX POST ${at}/ssh opens it and answers the server's address; then ssh -F "$HOME/.ssh/config" ${each.name} '<command>', rsync -e "ssh -F $HOME/.ssh/config" to ${each.name}:<path>, or scp -F "$HOME/.ssh/config" to ${each.name}:<path>.`;
     if (!isProvisioned(each))
       return `- ${each.name} (${each.about}), ${state}: ${open}`;
     return `- ${each.name} (${each.about}), ${state}: curl -sX POST ${at}/key answers the public key to put on a server you make. Once it is up, curl -sX POST ${at}/bind -d '{"host":"<its IPv4 address>"}' connects it and opens it. ${open} curl -sX DELETE ${at} forgets it once the server is deleted.`;
@@ -661,7 +661,7 @@ export class Forwarder {
     return {
       host: name,
       address: held.host,
-      ssh: `ssh -F ~/.ssh/config ${name}`,
+      ssh: `ssh -F "$HOME/.ssh/config" ${name}`,
     };
   }
 }

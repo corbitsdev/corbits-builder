@@ -8,7 +8,7 @@ import {
   type InspirationCard,
   type SliderValues,
 } from "../aesthetic/schema.ts";
-import { SLIDERS } from "../aesthetic/traits.ts";
+import { commentsOnCards, SLIDERS } from "../aesthetic/traits.ts";
 import { pairings, palettes, recommendedOn } from "./palettes-and-pairings.ts";
 import {
   CLEARED,
@@ -170,11 +170,10 @@ function keptSliders({ values, notes }: DesignSliders): DesignSliders {
   return { values, notes };
 }
 
-function finishedAnswer(draft: Draft): Answer | undefined {
+function finishedAnswer(draft: Draft, details = notesOf(draft)) {
   if (draft.path === undefined) return undefined;
   const candidate: Record<string, unknown> = { path: draft.path };
-  const notes = notesOf(draft);
-  if (notes !== "") candidate["details"] = notes;
+  if (details !== "") candidate["details"] = details;
   for (const field of fieldsOf(draft.path)) {
     const value = draft[field];
     if (typeof value !== "string" || isPicked(value)) candidate[field] = value;
@@ -196,26 +195,15 @@ function notesOf({ notes }: Draft): string {
   return typed.join("\n").slice(0, MAX_WORDS_LENGTH);
 }
 
-function scorecardChange(overrides: DesignOverrides, typed: string): Draft {
-  const hasWriting = overrides.comments.writing !== null;
-  if (typed === "" && !hasWriting) return {};
-  const next: DesignOverrides = { ...overrides };
-  if (typed !== "") next.notes = typed;
-  // Words still in an open comment box go too, so advancing off the scorecard loses nothing.
-  if (hasWriting)
-    next.comments = {
-      comments: [...withWriting(overrides.comments)],
-      writing: null,
-    };
-  return { overrides: next };
+/** The comments Send would carry, with the words still in an open comment box. */
+export function unsentComments({ overrides = NO_OVERRIDES }: Draft) {
+  return [...withWriting(commentsOnCards(overrides))];
 }
 
 // Words typed again on a step after Back replace that step's note, so they do not repeat.
 function typedOn(draft: Draft, words: string): Draft {
   const typed = words.slice(0, MAX_NOTES_LENGTH);
   const step = stepOf(draft);
-  if (step === "scorecard" && draft.overrides !== undefined)
-    return scorecardChange(draft.overrides, typed);
   if (typed === "") return {};
   if (step === "sliders" && draft.sliders !== undefined)
     return { sliders: { ...draft.sliders, notes: typed } };
@@ -226,6 +214,20 @@ function typedOn(draft: Draft, words: string): Draft {
 export function sendOn(draft: Draft, words: string): Sent | undefined {
   const typed = words.trim();
   if (!canContinue(draft)) return undefined;
+  if (stepOf(draft) === "scorecard") {
+    const comments = unsentComments(draft);
+    if (typed === "" && comments.length === 0) return undefined;
+    const { overrides = NO_OVERRIDES } = draft;
+    const answer = finishedAnswer(
+      {
+        ...draft,
+        path: "guided-feedback",
+        overrides: { ...overrides, comments: { comments, writing: null } },
+      },
+      typed.slice(0, MAX_WORDS_LENGTH),
+    );
+    return answer === undefined ? undefined : { answer };
+  }
   const change = typedOn(draft, typed);
   const next = stepAt(draft, 1);
   if (next !== undefined)

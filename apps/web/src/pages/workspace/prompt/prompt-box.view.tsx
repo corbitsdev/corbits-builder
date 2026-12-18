@@ -19,23 +19,35 @@ export function waitingCard(
 ): ReactNode {
   if (waiting === null) return undefined;
   switch (waiting.kind) {
-    case "question":
+    case "question": {
+      if (waiting.setAside) {
+        const firstHeader = waiting.question.asked.questions[0]?.header.trim();
+        const title =
+          firstHeader !== undefined && firstHeader.length > 0
+            ? firstHeader
+            : wording.questions.setAsideTitle;
+        return <ScreenCard title={title} onOpen={waiting.onRestore} />;
+      }
       return (
         <QuestionsCard
           question={waiting.question}
           disabled={waiting.disabled}
           onAnswer={waiting.onAnswer}
+          onSetAside={waiting.onSetAside}
         />
       );
+    }
     case "screen":
       if (screen !== null) return screen;
       return <ScreenCard title={waiting.title} onOpen={openSpace} />;
     case "approval":
       return (
         <ApprovalCard
+          key={`${waiting.approval.artifactId}:${String(waiting.approval.version)}`}
           approval={waiting.approval}
           approving={waiting.approving}
           onApprove={waiting.onApprove}
+          onOpen={waiting.onOpen}
         />
       );
     default:

@@ -150,7 +150,9 @@ const ReadyPlanOutcomeStep = type({
   "+": "reject",
   title: "string > 0",
   kind: DocumentKind,
+  requires: Facts.default(() => []),
   "optional?": "boolean",
+  "approval?": PlanStepApprovalWrite,
 });
 type ReadyPlanOutcomeStep = typeof ReadyPlanOutcomeStep.infer;
 
@@ -201,7 +203,7 @@ export const ReadyPlanBuilder = type({
 });
 export type ReadyPlanBuilder = typeof ReadyPlanBuilder.infer;
 
-export const SpecialistBuilder = type({
+export const DirectorPlugin = type({
   "+": "reject",
   handle: "string > 0",
   description: "string > 0",
@@ -209,7 +211,7 @@ export const SpecialistBuilder = type({
   "label?": "string > 0",
   "facts?": { "[string]": "string > 0" },
   "values?": { "[string]": ValueDeclaration },
-  runs: "'specialist'",
+  runs: "'director'",
   "starters?": { "[string]": "string > 0" },
   agents: type({ "[string]": AgentBuilder }).default(() => ({})),
   "appStarters?": { "[string]": AppStarter },
@@ -220,10 +222,10 @@ export const SpecialistBuilder = type({
   actions: type({ "[string]": "object" }).default(() => ({})),
   plans: ReadyPlanDeclared.array().default(() => []),
 });
-export type SpecialistBuilder = typeof SpecialistBuilder.infer;
+export type DirectorPlugin = typeof DirectorPlugin.infer;
 
 type PluginInput = Omit<
-  typeof SpecialistBuilder.inferIn,
+  typeof DirectorPlugin.inferIn,
   "runs" | "actions" | "agents" | "credentials" | "plans"
 > & {
   actions?: Record<string, object>;
@@ -232,9 +234,32 @@ type PluginInput = Omit<
   plans?: readonly PlanInput[];
 };
 
+type PlanStepApprovalInput = Omit<
+  typeof PlanStepApprovalWrite.inferIn,
+  "of"
+> & {
+  of: readonly string[];
+};
+
+type PlanActionStepInput = Omit<
+  typeof ReadyPlanActionStep.inferIn,
+  "requires" | "approval"
+> & {
+  requires?: readonly string[];
+  approval?: PlanStepApprovalInput;
+};
+
+type PlanOutcomeStepInput = Omit<
+  typeof ReadyPlanOutcomeStep.inferIn,
+  "requires" | "approval"
+> & {
+  requires?: readonly string[];
+  approval?: PlanStepApprovalInput;
+};
+
 type PlanStepInput =
-  | typeof ReadyPlanActionStep.inferIn
-  | typeof ReadyPlanOutcomeStep.inferIn
+  | PlanActionStepInput
+  | PlanOutcomeStepInput
   | typeof ReadyPlanIncludeStep.inferIn;
 
 type PlanInput = Omit<typeof ReadyPlanDeclared.inferIn, "steps"> & {
@@ -254,6 +279,6 @@ export function definePlan<const T extends PlanInput>(plan: T): T {
 /** Defines a Builder plugin in TypeScript. */
 export function definePlugin<const T extends PluginInput>(
   plugin: T,
-): T & { readonly runs: "specialist" } {
-  return { ...plugin, runs: "specialist" };
+): T & { readonly runs: "director" } {
+  return { ...plugin, runs: "director" };
 }

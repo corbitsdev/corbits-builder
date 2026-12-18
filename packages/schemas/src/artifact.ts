@@ -22,9 +22,9 @@ export const BUNDLE_KINDS = [
 ] as const;
 const BUNDLE_KIND_SET: ReadonlySet<string> = new Set(BUNDLE_KINDS);
 export const isBundleKind = (kind: string) => BUNDLE_KIND_SET.has(kind);
-// A file the person attached to the project, filed under its filename; attaching the same name
-// again files its next version. A text file's content is its text, any other file's a base64
-// data: URL.
+// A file the person attached to the project, filed under its filename. A different file of the same
+// name is kept beside it under a numbered name; the same bytes stay one file. A text file's content
+// is its text, any other file's a base64 data: URL.
 export const MATERIAL_KIND = "material";
 // Any kind a model writes as text: a short slug, the known kinds among them. A kind the server does not
 // know is simply a document, filed, versioned, reviewed and approved like the known ones. A pattern
@@ -189,6 +189,8 @@ export const LiveApp = type({
   "commit?": "string",
   "phase?": "'installing' | 'starting'",
   "url?": "string",
+  // Increments each time a new app process answers, so the preview frame reloads after recovery/restart.
+  "revision?": "number.integer > 0",
   "error?": "string",
   "log?": "string[]",
   // The demo account the app seeds, from the starter's demo account file in its current files.
@@ -305,6 +307,8 @@ export const FilesAddress = type({
   "+": "reject",
   url: "string > 0",
   download: "string > 0",
+  // The filed screenshots by path, one per route of a design; a design filed without them has none.
+  "shots?": "string[]",
 });
 export type FilesAddress = typeof FilesAddress.infer;
 
@@ -379,17 +383,19 @@ export const AcceptedMaterials = type({
 });
 export type AcceptedMaterials = typeof AcceptedMaterials.infer;
 
-// A document is approved only when its latest filed version has been approved.
+// Written documents are approved once, so any approved version settles later revisions; plain files
+// share their kind's pattern but are approved version by version.
+export const isApprovedOnce = (kind: string) =>
+  isDocumentKind(kind) && kind !== "file";
+
+// Any recorded approval settles a written document; other artifacts match their latest version.
 export function isApproved(item: {
+  kind: string;
   version: number;
   approvedVersion?: number;
-  writtenFor?: { version: number };
 }): boolean {
   if (item.approvedVersion === undefined) return false;
-  if (
-    item.writtenFor !== undefined &&
-    item.approvedVersion < item.writtenFor.version
-  )
-    return false;
-  return item.approvedVersion === item.version;
+  return isApprovedOnce(item.kind)
+    ? item.approvedVersion >= 1
+    : item.approvedVersion === item.version;
 }

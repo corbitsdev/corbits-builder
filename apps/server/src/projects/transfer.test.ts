@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { unzip, zip, ZipError } from "@corbits/zip";
 import { SINGLE_USER } from "../auth/local-session.ts";
 import { Router } from "../auth/router.ts";
+import { openCore } from "../core/runtime.ts";
 import { CodexKeys } from "../credentials/logins.ts";
 import { PluginCredentials } from "../credentials/plugin-credentials.ts";
 import { Vault } from "../credentials/vault.ts";
@@ -21,8 +22,13 @@ import { Store, type ProjectRecord } from "../db/store.ts";
 import { Settings } from "../settings/settings.ts";
 import { fileFolder } from "./files.ts";
 import { Project, projectRoot } from "./project.ts";
-import { safeMkdirInside, safeReadInside, safeWriteInside } from "./shared.ts";
-import { mountTransfer } from "./transfer.ts";
+import {
+  materialBytes,
+  safeMkdirInside,
+  safeReadInside,
+  safeWriteInside,
+} from "./shared.ts";
+import { materialContent, mountTransfer } from "./transfer.ts";
 
 const TENANT_ID = "ws-transfer-test";
 const tempDirs: string[] = [];
@@ -165,6 +171,14 @@ describe("host symlink defense", () => {
   });
 });
 
+test("a material's stored content gives back its own bytes", () => {
+  for (const text of ["﻿A", "data:text/plain;base64,QQ==", ""]) {
+    const bytes = Buffer.from(text);
+    const content = materialContent(bytes, "text/plain");
+    expect(Buffer.from(materialBytes(content))).toEqual(bytes);
+  }
+});
+
 describe("ZIP export section filtering and ZIP bomb bounds", () => {
   test("transfer export with sections=planning excludes app code in JSON and ZIP", async () => {
     const dataDirectory = await mkdtemp(join(tmpdir(), "builder-export-sec-"));
@@ -181,10 +195,17 @@ describe("ZIP export section filtering and ZIP bomb bounds", () => {
       updatedAt: now,
     };
     const artifactIds: string[] = [];
+    const core = openCore({ dbPath: ":memory:" });
     try {
       const project = await Project.open(
         projectId,
         projectRoot(dataDirectory, projectId),
+        core,
+        {
+          tenantId: TENANT_ID,
+          workspaceId: TENANT_ID,
+          principal: SINGLE_USER.id,
+        },
       );
       const prd = await project.file({
         kind: "product_requirements",
@@ -200,7 +221,7 @@ describe("ZIP export section filtering and ZIP bomb bounds", () => {
 
       const { store, settings } = await makeTransferFixture([record]);
       const router = new Router(store);
-      mountTransfer(router, store, settings, dataDirectory);
+      mountTransfer(router, store, settings, dataDirectory, core);
 
       const jsonRes = await router.fetch(
         new Request(
@@ -229,8 +250,7 @@ describe("ZIP export section filtering and ZIP bomb bounds", () => {
       expect(paths).toContain("planning/product_requirements.md");
       expect(paths.some((path) => path.startsWith("build/"))).toBe(false);
     } finally {
-      db.run("delete from records where project_id = ?", [projectId]);
-      db.run("delete from events where project_id = ?", [projectId]);
+      await core.close();
       for (const id of artifactIds)
         db.run("delete from blobs where key like ?", [`artifact:${id}:%`]);
       await rm(dataDirectory, { recursive: true, force: true });
@@ -252,11 +272,18 @@ describe("ZIP export section filtering and ZIP bomb bounds", () => {
       updatedAt: now,
     };
     const artifactIds: string[] = [];
+    const core = openCore({ dbPath: ":memory:" });
     try {
       const { store, settings } = await makeTransferFixture([record]);
       const project = await Project.open(
         projectId,
         projectRoot(dataDirectory, projectId),
+        core,
+        {
+          tenantId: TENANT_ID,
+          workspaceId: TENANT_ID,
+          principal: SINGLE_USER.id,
+        },
       );
       const prd = await project.file({
         kind: "product_requirements",
@@ -310,7 +337,7 @@ describe("ZIP export section filtering and ZIP bomb bounds", () => {
       });
 
       const router = new Router(store);
-      mountTransfer(router, store, settings, dataDirectory);
+      mountTransfer(router, store, settings, dataDirectory, core);
 
       const v1Res = await router.fetch(
         new Request(
@@ -338,8 +365,7 @@ describe("ZIP export section filtering and ZIP bomb bounds", () => {
       expect(paths).toContain("index.html");
       expect(paths).toContain("documents/product_requirements.md");
     } finally {
-      db.run("delete from records where project_id = ?", [projectId]);
-      db.run("delete from events where project_id = ?", [projectId]);
+      await core.close();
       for (const id of artifactIds)
         db.run("delete from blobs where key like ?", [`artifact:${id}:%`]);
       await rm(dataDirectory, { recursive: true, force: true });

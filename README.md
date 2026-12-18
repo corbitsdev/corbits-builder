@@ -1,6 +1,6 @@
 # Corbits Builder
 
-Corbits Builder is an app where a person talks to one coordinator that directs sandboxed specialists to build, write, design, test, and publish software and documents.
+Corbits Builder is an app where a person talks to one coordinator. The coordinator delegates work to sandboxed child directors to build, write, design, test, and publish software and documents.
 
 See [USER_MANUAL.md](USER_MANUAL.md) for the complete user guide, provider setup, and plugin reference.
 

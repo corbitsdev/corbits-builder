@@ -1,5 +1,5 @@
 import { formatRelativeTime } from "@corbits/react-ui";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import {
   useLibraryView,
   writeLibraryView,
@@ -25,6 +25,12 @@ export type ProjectLibraryProps = {
     complete?: boolean,
     action?: NoticeAction,
   ) => void;
+};
+
+type PendingFocus = {
+  id: string;
+  before: readonly ProjectSummary[];
+  target: { index: number };
 };
 
 /** A project as its card shows it, with the cover page read for it so far. */
@@ -63,6 +69,7 @@ export function useProjectLibrary({
   menuOf: (projectId: string) => ProjectMenuHost;
 } {
   const [filter, setFilter] = useState<LibraryFilter | null>(null);
+  const [pendingFocus, setPendingFocus] = useState<PendingFocus | null>(null);
   const layout = useLibraryView();
   const sorted = projects.toSorted((a, b) =>
     b.lastActivityAt.localeCompare(a.lastActivityAt),
@@ -81,26 +88,21 @@ export function useProjectLibrary({
 
   // A menu action can take its card out of the filter; once the list has been read again, the
   // page is told where the card was, so focus can move to the card now in its place.
-  const changed = useRef<{
-    id: string;
-    index: number;
-    before: typeof projects;
-  } | null>(null);
-  const [focusAfterChange, setFocusAfterChange] =
-    useState<ProjectLibraryViewProps["focusAfterChange"]>(null);
-  useEffect(() => {
-    const pending = changed.current;
-    if (pending === null || pending.before === projects) return;
-    changed.current = null;
-    if (shown.some((project) => project.id === pending.id)) return;
-    setFocusAfterChange({ index: pending.index });
-  }, [projects, shown]);
+  const focusAfterChange =
+    pendingFocus !== null &&
+    pendingFocus.before !== projects &&
+    !shown.some((project) => project.id === pendingFocus.id)
+      ? pendingFocus.target
+      : null;
 
   return {
     view: {
       status: statusOf(loaded, failed),
       filter,
-      onFilterChange: setFilter,
+      onFilterChange: (next) => {
+        setPendingFocus(null);
+        setFilter(next);
+      },
       counts: {
         idea: matching("idea").length,
         building: matching("building").length,
@@ -122,7 +124,11 @@ export function useProjectLibrary({
       return {
         project: shown[index]!,
         onChanged: () => {
-          changed.current = { id: projectId, index, before: projects };
+          setPendingFocus({
+            id: projectId,
+            before: projects,
+            target: { index },
+          });
           onChanged();
         },
         onError,

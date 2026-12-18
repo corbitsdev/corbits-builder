@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -54,8 +55,11 @@ type LayerProps = {
 type AreaProps = {
   target: string;
   label: string;
-  children: ReactNode;
+  /** What the pins sit on; without it, they lie over whatever the parent places the area on. */
+  children?: ReactNode;
 };
+
+export type ScreenshotPinsProps = Omit<LayerProps, "children"> & AreaProps;
 
 const LayerContext = createContext<Layer | null>(null);
 
@@ -324,13 +328,21 @@ export function CommentArea({ target, label, children }: AreaProps) {
   const pins = pinsOn(state, target);
   const writing = writingOn(state, target);
   const shown = writing !== null && !disabled ? writing.id : null;
-
-  // The surface unmounts while disabled and takes its pointerleave with it. Clearing the cursor here
-  // stops it from coming back at a stale spot.
-  if (disabled && cursor !== null) setCursor(null);
-  const pointed = cursor !== null && !disabled ? "" : undefined;
+  const activeCursor = disabled ? null : cursor;
+  const pointed = activeCursor !== null ? "" : undefined;
   useBoxPlacement({ area, box, bounds, spots, writing, open: shown !== null });
   useFocusReturn(shown, box, spots, surface);
+
+  const attachSurface = useCallback((node: HTMLButtonElement | null) => {
+    surface.current = node;
+    if (node === null) return;
+    // The surface unmounts while disabled and takes its pointerleave with it. Clearing the cursor
+    // on unmount stops it from coming back at a stale spot if commenting re-enables.
+    return () => {
+      surface.current = null;
+      setCursor(null);
+    };
+  }, []);
 
   const point = (event: PointerEvent) => {
     // Touch can't hover, so it never moves the pin; a mouse and a pen do.
@@ -361,7 +373,7 @@ export function CommentArea({ target, label, children }: AreaProps) {
       {children}
       {!disabled && (
         <button
-          ref={surface}
+          ref={attachSurface}
           type="button"
           className={styles.surface}
           aria-label={words.commentOn(label)}
@@ -370,10 +382,10 @@ export function CommentArea({ target, label, children }: AreaProps) {
           onClick={place}
         />
       )}
-      {pointed !== undefined && cursor !== null && (
+      {activeCursor !== null && (
         <span
           className={styles.spot}
-          style={{ left: cursor.x, top: cursor.y }}
+          style={{ left: activeCursor.x, top: activeCursor.y }}
           aria-hidden="true"
         >
           <CommentPin state="placing" label="" />
@@ -397,5 +409,20 @@ export function CommentArea({ target, label, children }: AreaProps) {
         />
       )}
     </div>
+  );
+}
+
+export function ScreenshotPins({
+  target,
+  label,
+  children,
+  ...layer
+}: ScreenshotPinsProps) {
+  return (
+    <CommentLayer {...layer}>
+      <CommentArea target={target} label={label}>
+        {children}
+      </CommentArea>
+    </CommentLayer>
   );
 }

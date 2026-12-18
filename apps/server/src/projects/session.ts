@@ -2,27 +2,20 @@ import { mkdir, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
-  AgentClosedError,
-  createBuilderAgent,
   createModelInference,
   createShellTool,
   defineBuilderDirector,
-  type BuilderAgent,
   type Inference,
-  type LocalRuntime,
   type TokenUsage,
 } from "@corbits-builder/ai";
 import type { Working } from "@corbits-builder/plugin";
 import {
   BUILDER_NOTE_LEAD,
+  deliveredAnswer,
   type GivenQuestionAnswer,
 } from "@corbits-builder/schemas/conversation";
 import { type } from "arktype";
-import {
-  openCoreRuntime,
-  totalUsage,
-  type CoreRuntimeHandle,
-} from "../core/runtime.ts";
+import { openCore, totalUsage, type Core } from "../core/runtime.ts";
 import { env } from "../db/environment.ts";
 import { CATALOG, type Catalog } from "../plugins/catalog.ts";
 import { execute, executePause } from "../plugins/execute.ts";
@@ -44,21 +37,30 @@ import {
   adapter,
   coordinatorTools,
   FEEDBACK_APPROVE_LABEL,
+  handleSetPlanAnswer,
   savePlan,
 } from "../coordinator/commands.ts";
-import { clearInputsCache, DESIGN_INPUTS, writeInputs } from "./inputs.ts";
-import { factsOf, listedArtifacts, planFor, type Cards } from "./plan.ts";
+import {
+  clearInputsCache,
+  DESIGN_INPUTS,
+  hydrateAppFolder,
+  writeInputs,
+} from "./inputs.ts";
+import {
+  cardsFromLog,
+  factsOf,
+  listedArtifacts,
+  planFor,
+  type Cards,
+} from "./plan.ts";
 import { buildProjectMap, writeProjectMap } from "./project-map.ts";
 import {
   Project,
   projectRoot,
   unhandled,
-  wakingUnhandled,
-  type Input,
-  type ProjectEvent,
+  type ProjectData,
   type Question,
   type RunRecord,
-  type Stamped,
 } from "./project.ts";
 import {
   approvalPreferencesSection,
@@ -87,6 +89,33 @@ const FeedbackResumeCall = type({
 });
 
 const UnknownArray = type("unknown[]");
+const PRIVATE_VALUE_PATTERN = /(?:claimurl|secret|token)/i;
+
+export function isPrivateValue(
+  name: string,
+  catalog: Catalog = CATALOG,
+): boolean {
+  return (
+    catalog.values.get(name)?.private === true ||
+    PRIVATE_VALUE_PATTERN.test(name)
+  );
+}
+
+export function projectValues(
+  values: ProjectData["values"],
+  names: readonly string[],
+  includePrivate: boolean,
+  catalog: Catalog = CATALOG,
+) {
+  return Object.fromEntries(
+    names.map((name) => [
+      name,
+      !includePrivate && isPrivateValue(name, catalog)
+        ? null
+        : (values[name] ?? null),
+    ]),
+  );
+}
 
 export function isAppWorkflow(
   workflow: string,
@@ -130,20 +159,6 @@ async function openContainerSandbox(
       await rm(dirname(options.paths.socket), { recursive: true, force: true });
     },
   };
-}
-
-// What the coordinator reads after its turn, when several things arrived while it worked: each in
-// order, a person's message marked as theirs, as a Builder note already is.
-function inboxText(inputs: readonly Input[]) {
-  const [only] = inputs;
-  if (inputs.length === 1 && only) return only.text;
-  const parts = inputs.map((input) =>
-    input.type === "message" ? `From the person: ${input.text}` : input.text,
-  );
-  return [
-    `${String(inputs.length)} messages arrived while you worked, oldest first.`,
-    ...parts,
-  ].join("\n\n---\n\n");
 }
 
 // What the coordinator hears after a server restart: the messages its lost turns were handling, and
@@ -240,6 +255,10 @@ async function resumeQuestionAnswer(
     if (resume.call["command"] === "feedback") {
       return await handleFeedbackAnswer(session.project, resume.call, given);
     }
+    if (resume.call["command"] === "set_plan") {
+      const result = await handleSetPlanAnswer(session, resume.call, given);
+      return result.content;
+    }
     if (resume.mode !== "rerun") return "";
     const pause = await executePause(
       session.catalog,
@@ -281,14 +300,12 @@ function projectDenyRead(
  */
 export class Session implements SessionContext {
   readonly live = new Map<string, Live>();
-  // The coordinator's turn under way, while it has one.
-  private turn: Promise<void> | undefined;
   // Aborted when the person stops the coordinator's active turn.
   private turnAbort: AbortController | undefined;
-  // The inputs the coordinator's turn under way has read, marked handled when it ends.
-  private taken = new Set<number>();
   // Shared in-flight stop promise so concurrent stop() calls serialize cleanly.
   private stopping: Promise<void> | undefined;
+  // Monotonic counter incremented on every stop() so in-flight launches detect a stop even after stop() finishes.
+  private _stopEpoch = 0;
   // Once closed, the session refuses further turns, notes, and messages.
   private closed = false;
   private closePromise: Promise<void> | undefined;
@@ -297,6 +314,9 @@ export class Session implements SessionContext {
   }
   get isStopping(): boolean {
     return this.stopping !== undefined;
+  }
+  get stopEpoch(): number {
+    return this._stopEpoch;
   }
   // Single-writer lock for app/: at most one inApp agent may mutate app/ per session.
   private appWriter: string | undefined;
@@ -311,17 +331,15 @@ export class Session implements SessionContext {
   private liveText = "";
   private liveThinking = "";
   private readonly closeAbort = new AbortController();
-  private _coreHandle!: CoreRuntimeHandle;
-  private ownsCoreRuntime = false;
-  get coreHandle(): CoreRuntimeHandle {
-    return this._coreHandle;
+  private readonly shellCommands = new Map<string, string>();
+  private stopWatching: (() => void) | undefined;
+  private readonly _core: Core;
+  private readonly ownsCore: boolean;
+  get core(): Core {
+    return this._core;
   }
-  get coreRuntime(): LocalRuntime {
-    return this._coreHandle.runtime;
-  }
-  private coordinator!: BuilderAgent;
   coordinatorTarget!: Target;
-  private closeCoordinator!: () => Promise<void>;
+  private closeCoordinator: (() => Promise<void>) | undefined;
   readonly catalog: Catalog = CATALOG;
   // The project's code: the one folder every agent with an app workspace works in.
   readonly appFolder: string;
@@ -333,7 +351,11 @@ export class Session implements SessionContext {
   private constructor(
     readonly project: Project,
     readonly options: SessionOptions,
+    core: Core,
+    ownsCore: boolean,
   ) {
+    this._core = core;
+    this.ownsCore = ownsCore;
     this._actingUserId = options.userId;
     this.appFolder = join(project.root, "app");
     this.cacheDir = join(project.root, ".cache");
@@ -349,54 +371,89 @@ export class Session implements SessionContext {
   }
 
   static async open(id: string, options: SessionOptions): Promise<Session> {
-    const project = await Project.open(
-      id,
-      projectRoot(options.dataDirectory, id),
-    );
-    const session = new Session(project, options);
-    // Initialize coordinator before marking recovery state so a failed startup leaves the log untouched.
-    await session.startCoordinator();
-    // The turns the server stopped in are lost; what they were handling comes back in one note.
-    const lost = unhandled(project.history());
-    for (const input of lost)
-      await project.emit({ type: "handled", of: input.seq });
-    const wakingLost = lost.filter(
-      (input) => input.type === "message" || input.wakes !== false,
-    );
-    const interrupted = project.data.runs.filter(
-      ({ status }) => status === "running",
-    );
-    for (const run of interrupted)
-      await project.record({
-        type: "run.paused",
-        runId: run.runId,
-        reason: "The server restarted.",
+    let core: Core;
+    let ownsCore = false;
+    if (options.core) {
+      core = options.core;
+    } else {
+      const coreDbOptions =
+        options.coreDbPath !== undefined
+          ? { dbPath: options.coreDbPath }
+          : env.BUILDER_DB_PATH === ":memory:"
+            ? { dbPath: ":memory:" }
+            : { dataDirectory: options.dataDirectory };
+      core = openCore({
+        ...coreDbOptions,
+        tenantId: options.tenantId,
+        ...(options.coreAccess ? { access: options.coreAccess } : {}),
       });
-    const note = restartNote(wakingLost, interrupted);
-    if (note) await session.note(note);
-    return session;
+      ownsCore = true;
+    }
+    let session: Session | undefined;
+    try {
+      const project = await Project.open(
+        id,
+        projectRoot(options.dataDirectory, id),
+        core,
+        {
+          tenantId: options.tenantId,
+          workspaceId: options.tenantId,
+          principal: options.userId,
+        },
+      );
+      session = new Session(project, options, core, ownsCore);
+      // Initialize coordinator before marking recovery state so a failed startup leaves the log untouched.
+      await session.startCoordinator();
+      // The turns the server stopped in are lost; what they were handling comes back in one note.
+      const lost = unhandled(project.history());
+      const wakingLost = lost.filter(
+        (input) => input.type === "message" || input.wakes !== false,
+      );
+      if (wakingLost.length > 0) {
+        await core.stopTurn(project.coreRunId, "server_restarted");
+        await project.sync(false);
+      }
+      const interrupted = project.data.runs.filter(
+        ({ status }) => status === "running",
+      );
+      for (const run of interrupted)
+        await project.record({
+          type: "run.paused",
+          runId: run.runId,
+          reason: "The server restarted.",
+        });
+      const note = restartNote(wakingLost, interrupted);
+      if (note) await session.note(note);
+      return session;
+    } catch (cause) {
+      if (session) await session.close().catch(() => {});
+      else if (ownsCore) await core.close().catch(() => {});
+      throw cause;
+    }
   }
 
   /**
-   * The coordinator works in its own folder, where it changes the project's app at ./app and reads
-   * each agent's folder at ./agents/<id>, which it cannot change.
+   * The coordinator works in its own folder, where it inspects the project's app at ./app
+   * read-only and reads each agent's folder at ./agents/<id>, routing code edits through coding
+   * actions.
    */
   private async startCoordinator() {
     const root = join(this.project.root, "coordinator");
     const runs = join(this.project.root, "runs");
     const tools = coordinatorTools(this);
     await mkdir(this.appFolder, { recursive: true });
+    await hydrateAppFolder(this.project, this.appFolder);
     await mkdir(runs, { recursive: true });
     const { target, close } = await this.sandbox(
       root,
       tools,
       this.coordinatorWorkspace,
       {
-        writable: [this.appFolder],
-        readable: [runs],
+        readable: [runs, this.appFolder],
       },
     );
     this.coordinatorTarget = target;
+    this.closeCoordinator = close;
     await target.link("app", this.appFolder);
     for (const run of this.project.data.runs)
       await this.linkAgent(run.runId, this.workspaceOf(run));
@@ -424,19 +481,15 @@ export class Session implements SessionContext {
     };
     const coordinatorSignal = () => this.turnAbort?.signal;
     const hooks = {
-      said: (text: string) =>
-        this.turnAbort?.signal.aborted
-          ? Promise.resolve()
-          : this.project.emit({ type: "message", from: "builder", text }),
-      shell: (id: string, command: string) =>
-        this.project.emit({ type: "shell", id, command }),
-      shellDone: (id: string, output: string, code: number) =>
-        this.project.emit({ type: "shell-done", id, output, code }),
-      error: (text: string) =>
-        this.turnAbort?.signal.aborted
-          ? Promise.resolve()
-          : this.project.emit({ type: "error", text }),
-      heard: () => this.arrived(),
+      shell: (id: string, command: string) => {
+        this.shellCommands.set(id, command);
+        return this.project.recordShell(id, command);
+      },
+      shellDone: (id: string, output: string, code: number) => {
+        const command = this.shellCommands.get(id) ?? "";
+        this.shellCommands.delete(id);
+        return this.project.recordShellDone(id, command, output, code);
+      },
     };
     const shellTool = createShellTool({
       target,
@@ -450,51 +503,44 @@ export class Session implements SessionContext {
       tools: [shellTool],
       rules,
     });
+    const activeIntentSignals = new Map<string, AbortSignal>();
     const baseInference = createModelInference(this.options.model, {
       onDelta: (delta, context) => {
+        const callSignal = activeIntentSignals.get(context.intentId);
         if (
-          context.directorRef !== "coordinator" ||
+          context.runId !== this.project.coreRunId ||
           this.closeAbort.signal.aborted ||
-          this.turnAbort?.signal.aborted
+          !callSignal ||
+          callSignal.aborted
         )
           return;
         if (context.intentId !== this.liveIntentId) {
           this.liveIntentId = context.intentId;
           this.liveText = "";
           this.liveThinking = "";
-          this.project.live({ type: "inference.start" });
         }
         if (delta.type === "text" && delta.text !== "") {
           this.liveText += delta.text;
-          this.project.live({
-            type: "inference.text.delta",
-            data: {
-              partial: {
-                text: this.liveText,
-                ...(this.liveThinking !== ""
-                  ? { thinking: this.liveThinking }
-                  : {}),
-              },
-            },
-          });
         } else if (delta.type === "thinking" && delta.thinking !== "") {
           this.liveThinking += delta.thinking;
-          this.project.live({
-            type: "inference.text.delta",
-            data: {
-              partial: {
-                ...(this.liveText !== "" ? { text: this.liveText } : {}),
-                thinking: this.liveThinking,
-              },
-            },
-          });
+        } else {
+          return;
         }
+        this.project.live({
+          type: "message.delta",
+          delta: {
+            ...(this.liveText !== "" ? { text: this.liveText } : {}),
+            ...(this.liveThinking !== ""
+              ? { thinking: this.liveThinking }
+              : {}),
+          },
+        });
       },
     });
     const inference: Inference = {
       complete: async (input, context, signal) => {
         const turnSignal =
-          context.directorRef === "coordinator"
+          context.runId === this.project.coreRunId
             ? this.turnAbort?.signal
             : undefined;
         if (this.closeAbort.signal.aborted || turnSignal?.aborted) {
@@ -510,6 +556,7 @@ export class Session implements SessionContext {
         const signals = [signal, this.closeAbort.signal];
         if (turnSignal) signals.push(turnSignal);
         const combined = AbortSignal.any(signals);
+        activeIntentSignals.set(context.intentId, combined);
         try {
           return await baseInference.complete(input, context, combined);
         } catch (cause) {
@@ -524,50 +571,23 @@ export class Session implements SessionContext {
             };
           }
           throw cause;
+        } finally {
+          activeIntentSignals.delete(context.intentId);
         }
       },
     };
-    if (this.options.coreRuntime) {
-      this._coreHandle = this.options.coreRuntime;
-      this.ownsCoreRuntime = false;
-    } else {
-      const coreDbOptions =
-        this.options.coreDbPath !== undefined
-          ? { dbPath: this.options.coreDbPath }
-          : env.BUILDER_DB_PATH === ":memory:"
-            ? { dbPath: ":memory:" }
-            : { dataDirectory: this.options.dataDirectory };
-      this._coreHandle = openCoreRuntime({
-        ...coreDbOptions,
-        tenantId: this.options.tenantId,
-        ...(this.options.coreAccess ? { access: this.options.coreAccess } : {}),
-      });
-      this.ownsCoreRuntime = true;
-    }
-    this._coreHandle.registerProject(this.project.id, {
+    this._core.registerProject(this.project.id, {
       coordinatorDirector,
       shellTool,
       inference,
     });
-    const savedRunId = this.coreRunIdOf("coordinator");
-    this.coordinator = createBuilderAgent({
-      id: "coordinator",
-      director: this._coreHandle.coordinatorDirector,
-      ...(savedRunId !== undefined ? { runId: savedRunId } : {}),
-      ...(this.actingUserId !== undefined
-        ? { principal: this.actingUserId }
-        : {}),
-      labels: {
-        tenantId: this.options.tenantId,
-        workspaceId: this.options.tenantId,
-        projectId: this.project.id,
-      },
-      systemPrompt,
-      model: this.options.model,
-      runtime: this._coreHandle.runtime,
-      hooks,
+    this.stopWatching = this.project.startWatching((watchEvent) => {
+      if (watchEvent.kind === "settling") {
+        this.liveIntentId = undefined;
+        this.liveText = "";
+        this.liveThinking = "";
+      }
     });
-    this.closeCoordinator = close;
   }
 
   linkAgent(runId: string, workspace: string) {
@@ -649,167 +669,66 @@ export class Session implements SessionContext {
     };
   }
 
-  /**
-   * Hands the coordinator everything in its inbox as one message once it has no turn under way, and
-   * marks all of it handled when that turn ends; what arrives meanwhile reaches it at its next command.
-   */
-  private deliver() {
-    if (this.closed || this.stopping !== undefined || this.turn) return;
-    if (wakingUnhandled(this.project.history()).length === 0) return;
-    const inputs = unhandled(this.project.history());
-    if (inputs.length === 0) return;
-    this.turn = (async () => {
-      let open = false;
-      let started = false;
-      try {
-        const result = await this.take(inputs);
-        open = result.open;
-        started = result.started;
-      } finally {
-        this.turn = undefined;
-        if (started) this.project.live({ type: "message.run.ended" });
-      }
-      if (open) this.deliver();
-    })();
-  }
-
-  /** One coordinator turn on these inputs; open is false when the server closed it or the person stopped it. */
-  private async take(
-    inputs: readonly Input[],
-  ): Promise<{ open: boolean; started: boolean }> {
-    const initial = inputs.map((input) => input.seq);
-    this.taken = new Set(initial);
-    const abort = new AbortController();
-    this.turnAbort = abort;
-    let outcome: "completed" | "failed" | "aborted" | "closed" = "completed";
-    let started = false;
-    try {
-      await writeInputs(this, this.coordinatorWorkspace, DESIGN_INPUTS, true);
-      const map = buildProjectMap({
-        data: this.project.data,
-        planSteps: this.planSteps(),
-        openQuestions: this.project.openQuestions(),
-        preview: await this.preview.state(),
-      });
-      await writeProjectMap(this.coordinatorWorkspace, map.markdown);
-      if (this.closed) {
-        outcome = "closed";
-      } else if (abort.signal.aborted) {
-        outcome = "aborted";
-      } else {
-        const mapPrefix =
-          map.hash !== this.lastSentMapHash ? `${map.compact}\n\n` : "";
-        this.lastSentMapHash = map.hash;
-        this.liveIntentId = undefined;
-        this.liveText = "";
-        this.liveThinking = "";
-        started = true;
-        this.project.live({ type: "message.run.started" });
-        const sent = await this.coordinator.send(
-          `${mapPrefix}${inboxText(inputs)}`,
-        );
-        if (this.closed) {
-          outcome = "closed";
-        } else {
-          if (this.coordinator.runId !== undefined) {
-            await this.recordCoreRunId("coordinator", this.coordinator.runId);
-          }
-          if (abort.signal.aborted) {
-            outcome = "aborted";
-          } else if (
-            sent.error !== undefined ||
-            sent.report.status === "failed"
-          ) {
-            outcome = "failed";
-            this.project.live({ type: "inference.error" });
-            if (sent.error === undefined && sent.report.error !== undefined) {
-              await this.project.emit({
-                type: "error",
-                text: sent.report.error.message,
-              });
-            }
-          } else if (sent.report.status === "cancelled") {
-            outcome = "failed";
-            this.project.live({ type: "inference.error" });
-            await this.project.emit({
-              type: "error",
-              text: "Coordinator run was cancelled unexpectedly.",
-            });
-          } else {
-            this.project.live({ type: "inference.done" });
-          }
-        }
-      }
-    } catch (cause) {
-      if (this.closed) {
-        outcome = "closed";
-      } else if (abort.signal.aborted) {
-        outcome = "aborted";
-      } else if (cause instanceof AgentClosedError) {
-        outcome = "closed";
-      } else {
-        outcome = "failed";
-        this.project.live({ type: "inference.error" });
-        await this.project.emit({
-          type: "error",
-          text: cause instanceof Error ? cause.message : String(cause),
-        });
-      }
-    } finally {
-      // Single explicit turn-end transition: mark handled BEFORE emitting message.run.ended so any
-      // client refetching GET /conversation immediately observes atWork(session) === false.
-      const toHandle =
-        outcome === "closed"
-          ? []
-          : outcome === "failed"
-            ? initial
-            : [...this.taken];
-      this.taken.clear();
-      for (const seq of toHandle) {
-        await this.project.emit({ type: "handled", of: seq });
-      }
-      this.liveIntentId = undefined;
-      this.liveText = "";
-      this.liveThinking = "";
-      if (this.turnAbort === abort) this.turnAbort = undefined;
+  private ensureTurnAbort(): void {
+    if (this.turnAbort === undefined || this.turnAbort.signal.aborted) {
+      this.turnAbort = new AbortController();
     }
-    return {
-      open: outcome === "completed" || outcome === "failed",
-      started,
-    };
   }
 
-  /** What reached the inbox since the turn under way began, so the person never waits on a turn. */
-  private async arrived(): Promise<string | undefined> {
-    const fresh = unhandled(this.project.history()).filter(
-      (input) => !this.taken.has(input.seq),
-    );
-    if (fresh.length === 0) return undefined;
-    for (const input of fresh) this.taken.add(input.seq);
-    return inboxText(fresh);
+  private async prepareCoordinatorTurn(): Promise<{
+    mapPrefix: string;
+    hash: string;
+  }> {
+    await writeInputs(this, this.coordinatorWorkspace, DESIGN_INPUTS, true);
+    const map = buildProjectMap({
+      data: this.project.data,
+      planSteps: this.planSteps(),
+      openQuestions: this.project.openQuestions(),
+      preview: await this.preview.state(),
+    });
+    await writeProjectMap(this.coordinatorWorkspace, map.markdown);
+    const mapPrefix =
+      map.hash !== this.lastSentMapHash ? `${map.compact}\n\n` : "";
+    return { mapPrefix, hash: map.hash };
   }
 
-  /** Builder reporting to the coordinator; a note that does not wake it waits in the inbox for its next turn. */
+  /** Builder reporting to the coordinator; a note that does not wake it waits in Core for its next turn. */
   async note(text: string, wakes = true) {
     if (this.closed) return;
+    let prepared: { mapPrefix: string; hash: string } | undefined;
+    if (wakes) {
+      if (this.stopping) await this.stopping;
+      if (this.closed) return;
+      this.ensureTurnAbort();
+      prepared = await this.prepareCoordinatorTurn();
+      if (this.closed) return;
+      if (this.stopping) await this.stopping;
+      if (this.closed) return;
+      this.ensureTurnAbort();
+    }
+    if (this.closed) return;
     // An agent's reply and an error may name host paths; the coordinator reads them as it sees them.
-    await this.project.emit({
-      type: "note",
-      text: `${BUILDER_NOTE_LEAD}${this.coordinatorTarget.modelText(text)}`,
-      ...(wakes ? {} : { wakes: false }),
-    });
-    if (wakes) this.deliver();
+    await this.project.note(
+      `${BUILDER_NOTE_LEAD}${this.coordinatorTarget.modelText(text)}`,
+      wakes,
+      prepared?.mapPrefix,
+    );
+    if (prepared !== undefined) this.lastSentMapHash = prepared.hash;
   }
 
-  async tell(text: string): Promise<Stamped<ProjectEvent> | undefined> {
+  async tell(text: string): Promise<{ seq: number; at: string } | undefined> {
     if (this.closed) return undefined;
-    const kept = await this.project.emit({
-      type: "message",
-      from: "person",
-      text,
-    });
-    this.deliver();
-    return kept;
+    if (this.stopping) await this.stopping;
+    if (this.closed) return undefined;
+    this.ensureTurnAbort();
+    const prepared = await this.prepareCoordinatorTurn();
+    if (this.closed) return undefined;
+    if (this.stopping) await this.stopping;
+    if (this.closed) return undefined;
+    this.ensureTurnAbort();
+    const sent = await this.project.message(text, prepared.mapPrefix);
+    this.lastSentMapHash = prepared.hash;
+    return sent;
   }
 
   /**
@@ -837,12 +756,16 @@ export class Session implements SessionContext {
         return false;
       this.answering.add(questionId);
       try {
-        const reply = payload.message || `Attached ${payload.names.join(", ")}`;
-        await this.project.emit({
-          type: "answer",
-          id: questionId,
-          answer: { reply },
-        });
+        const fileNames = payload.names.map((name) =>
+          name.slice(name.lastIndexOf("/") + 1),
+        );
+        const fileNote =
+          fileNames.length > 0 ? `Attached ${fileNames.join(", ")}` : "";
+        const reply =
+          [fileNote, payload.message.trim()]
+            .filter((part) => part !== "")
+            .join("\n\n") || "Attached files";
+        await this.project.answer(questionId, { reply });
         return true;
       } finally {
         this.answering.delete(questionId);
@@ -864,11 +787,7 @@ export class Session implements SessionContext {
             type: "values.saved",
             values: checked.values,
           });
-        await this.project.emit({
-          type: "answer",
-          id: questionId,
-          answer: { output },
-        });
+        await this.project.answer(questionId, { output });
         return true;
       } finally {
         this.answering.delete(questionId);
@@ -887,11 +806,12 @@ export class Session implements SessionContext {
       await Promise.all(liveEntries.map(([, run]) => run.close()));
       this.appWriter = undefined;
       await this.preview.close();
-      await this.coordinator.close();
-      if (this.turn) await this.turn.catch(() => {});
-      this._coreHandle.unregisterProject(this.project.id);
-      if (this.ownsCoreRuntime) await this._coreHandle.close();
-      await this.closeCoordinator();
+      this.stopWatching?.();
+      this.stopWatching = undefined;
+      await this._core.waitIdle(this.project.coreRunId).catch(() => {});
+      this._core.unregisterProject(this.project.id);
+      if (this.ownsCore) await this._core.close();
+      await this.closeCoordinator?.();
       clearInputsCache(this.coordinatorWorkspace);
     })();
     return this.closePromise;
@@ -922,49 +842,11 @@ export class Session implements SessionContext {
   }
 
   cards(): Cards {
-    const answers = new Map<
-      string,
-      Extract<
-        ReturnType<Project["history"]>[number],
-        { type: "answer" }
-      >["answer"]
-    >();
-    for (const event of this.project.history()) {
-      if (event.type === "answer") answers.set(event.id, event.answer);
-    }
-    const latestByScreen = new Map<
-      string,
-      { plugin: string; action: string; settled: boolean }
-    >();
-    for (const event of this.project.history()) {
-      if (event.type !== "question") continue;
-      const { id, asked } = event.question;
-      if (!("plugin" in asked)) continue;
-      const answer = answers.get(id);
-      if (answer === undefined) continue;
-      let settled = false;
-      if ("output" in answer) {
-        const screen = this.catalog.surfaces.find(
-          (each) =>
-            each.plugin === asked.plugin && each.action === asked.action,
-        );
-        if (screen) {
-          const checked = screen.answer(answer.output);
-          settled = checked.ok && checked.settles;
-        } else {
-          settled = true;
-        }
-      }
-      latestByScreen.set(`${asked.plugin}\0${asked.action}`, {
-        plugin: asked.plugin,
-        action: asked.action,
-        settled,
-      });
-    }
-    const screens = [...latestByScreen.values()]
-      .filter((entry) => entry.settled)
-      .map(({ plugin, action }) => ({ plugin, action }));
-    return { open: this.openScreens(), answered: screens };
+    return {
+      open: this.openScreens(),
+      answered: cardsFromLog(this.catalog, this.project.history(), false)
+        .answered,
+    };
   }
 
   setActingUser(userId: string) {
@@ -972,21 +854,15 @@ export class Session implements SessionContext {
   }
 
   isPrivateValue(name: string): boolean {
-    return (
-      this.catalog.values.get(name)?.private === true ||
-      /(?:claimurl|secret|token)/i.test(name)
-    );
+    return isPrivateValue(name, this.catalog);
   }
 
   values(names: readonly string[], options?: { includePrivate?: boolean }) {
-    const includePrivate = options?.includePrivate ?? true;
-    return Object.fromEntries(
-      names.map((name) => [
-        name,
-        !includePrivate && this.isPrivateValue(name)
-          ? null
-          : (this.project.data.values[name] ?? null),
-      ]),
+    return projectValues(
+      this.project.data.values,
+      names,
+      options?.includePrivate ?? true,
+      this.catalog,
     );
   }
 
@@ -1015,16 +891,17 @@ export class Session implements SessionContext {
     this.answering.add(id);
     try {
       const { asked } = question;
+      const delivered = deliveredAnswer(given);
       let heard = "";
       let shouldResume = true;
-      if ("plugin" in asked && "output" in given) {
+      if ("plugin" in asked && "output" in delivered) {
         const screen = this.catalog.surfaces.find(
           (each) =>
             each.plugin === asked.plugin && each.action === asked.action,
         );
         if (!screen)
           throw new Error(`${asked.plugin} ${asked.action} is not installed`);
-        const answered = screen.answer(given.output);
+        const answered = screen.answer(delivered.output);
         if (!answered.ok) throw new Error(`refused: ${answered.text}`);
         shouldResume = answered.settles || answered.declines;
         await validateShownArtifacts(this.project, answered.approves);
@@ -1056,19 +933,23 @@ export class Session implements SessionContext {
             ),
           );
         }
-        heard = `The person answered the ${screen.name} screen: ${json(given.output)}`;
-      } else if ("answers" in given)
-        heard = `The person answered: ${json(given.answers)}`;
-      else if ("reply" in given) {
-        if ("plugin" in asked) shouldResume = false;
-        heard = `The person replied instead of answering: ${given.reply}`;
-      } else heard = `The person answered: ${json(given)}`;
-      await this.project.emit({ type: "answer", id, answer: given });
+        heard = `The person answered the ${screen.name} screen: ${json(delivered.output)}`;
+      } else if ("answers" in delivered)
+        heard = `The person answered: ${json(delivered.answers)}`;
+      else if ("reply" in delivered) {
+        if ("plugin" in asked) {
+          shouldResume = false;
+          heard = `The person replied in chat instead of answering the ${asked.plugin} ${asked.action} screen (which closed it): ${delivered.reply}`;
+        } else {
+          heard = `The person replied instead of answering: ${delivered.reply}`;
+        }
+      } else heard = `The person answered: ${json(delivered)}`;
+      await this.project.answer(id, delivered);
       if (question.resume !== undefined && shouldResume) {
         const resumed = await resumeQuestionAnswer(
           this,
           question.resume,
-          given,
+          delivered,
         );
         if (resumed) heard += `\n\n${resumed}`;
       }
@@ -1080,40 +961,31 @@ export class Session implements SessionContext {
 
   // ---- The project's agents ----------------------------------------------------------------
 
-  /** Stops the active coordinator turn and any running specialist agents. */
+  /** Stops the active coordinator turn and any running child agents without terminating the project run. */
   stop(): Promise<void> {
     if (this.stopping !== undefined) return this.stopping;
-    const cutoffSeq = this.project.history().at(-1)?.seq ?? 0;
+    this._stopEpoch += 1;
     const inflight = (async () => {
       try {
-        const activeTurn = this.turn;
-        // Only cancel the coordinator when a turn is actively running; cancelling an idle Core
-        // open-conversation run queues input.cancel in core.db and wipes history on the next turn.
-        if (activeTurn !== undefined) {
-          this.turnAbort?.abort();
-          await this.coordinator
-            .cancel({ reason: "stopped_by_user" })
-            .catch(() => {});
-        }
+        this.turnAbort?.abort();
+        await this._core.stopTurn(this.project.coreRunId, "stopped_by_user");
         const activeRunIds = new Set([
           ...this.live.keys(),
           ...this.project.data.runs
-            .filter((run) => run.status === "running")
+            .filter(
+              (run) => run.status === "running" || run.status === "paused",
+            )
             .map((run) => run.runId),
         ]);
         await Promise.all(
           [...activeRunIds].map((runId) => this.stopRun(runId)),
         );
-        if (activeTurn !== undefined) await activeTurn;
-        for (const input of unhandled(this.project.history())) {
-          if (input.seq <= cutoffSeq) {
-            await this.project.emit({ type: "handled", of: input.seq });
-          }
-        }
+        await this._core.waitIdle(this.project.coreRunId).catch(() => {});
+        await this.project.sync(true);
       } finally {
+        this.turnAbort = undefined;
         this.stopping = undefined;
       }
-      this.deliver();
     })();
     this.stopping = inflight;
     return inflight;
@@ -1125,13 +997,25 @@ export class Session implements SessionContext {
       run !== undefined &&
       (run.status === "running" || run.status === "paused");
     const live = this.live.get(runId);
+    const coreRunId = live?.agent.runId ?? this.coreRunIdOf(runId);
     try {
       await this.project.record({
         type: "run.ended",
         runId,
         status: "cancelled",
       });
-      if (live) await live.close();
+      if (live) {
+        await live.agent.cancel({ reason: "stopped" }).catch(() => {});
+      }
+      const targetCoreRunId = live?.agent.runId ?? coreRunId;
+      if (targetCoreRunId !== undefined) {
+        await this._core
+          .cancelChild(targetCoreRunId, "stopped")
+          .catch(() => {});
+      }
+      if (live) {
+        await live.close();
+      }
     } finally {
       this.releaseAppWriter(runId);
     }
@@ -1179,16 +1063,15 @@ export class Session implements SessionContext {
       : join(this.project.root, "runs", run.runId, "workspace");
   }
 
-  private coreRunIdOf(key: string): string | undefined {
-    const valueKey =
-      key === "coordinator" ? "core.coordinatorRunId" : `core.run.${key}`;
-    const saved = this.project.data.values[valueKey];
+  coreRunIdOf(key: string): string | undefined {
+    if (key === "coordinator") return this.project.coreRunId;
+    const saved = this.project.data.values[`core.run.${key}`];
     return typeof saved === "string" && saved !== "" ? saved : undefined;
   }
 
   async recordCoreRunId(key: string, coreRunId: string): Promise<void> {
-    const valueKey =
-      key === "coordinator" ? "core.coordinatorRunId" : `core.run.${key}`;
+    if (key === "coordinator") return;
+    const valueKey = `core.run.${key}`;
     if (this.project.data.values[valueKey] === coreRunId) return;
     await this.project.record({
       type: "values.saved",
@@ -1206,11 +1089,11 @@ export class Session implements SessionContext {
     };
     const runId =
       key === "coordinator"
-        ? (this.coordinator?.runId ?? this.coreRunIdOf(key))
+        ? this.project.coreRunId
         : (this.live.get(key)?.agent.runId ?? this.coreRunIdOf(key));
     if (runId === undefined) return zero;
     try {
-      return totalUsage(await this.coreRuntime.state(runId));
+      return totalUsage(await this._core.runtime.state(runId));
     } catch {
       return zero;
     }

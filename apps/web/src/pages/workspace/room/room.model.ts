@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
-import type {
-  PendingDocumentApproval,
-  QuestionAnswer,
+import {
+  showsScreen,
+  type ConversationQuestion,
+  type QuestionAnswer,
 } from "@corbits-builder/schemas/conversation";
 import { toast } from "sonner";
 import { stopRun } from "../../../api/activity.ts";
@@ -13,6 +14,12 @@ import type { EnableAiDialogProps } from "../../model-setup.model.ts";
 import type { ProjectMenuHost } from "../../project-menu.model.ts";
 import { useAppPreview } from "../app/app-preview.model.ts";
 import { usePaneDocuments } from "../pane/pane-documents.model.ts";
+import {
+  isSideTab,
+  resolveProjectOpen,
+  writeProjectOpen,
+  type ProjectOpenState,
+} from "../pane/pane-selection.ts";
 import { useDelivery } from "../prompt/delivery.model.ts";
 import { useCommentDrafts, usePromptBox } from "../prompt/prompt-box.model.ts";
 import { roomDock } from "../prompt/room-dock.ts";
@@ -31,15 +38,71 @@ import {
   resolveEmptyConversation,
   screenShowsTab,
 } from "./room-view-builders.ts";
-import type { RoomContent } from "./room.types.ts";
+import type { RoomContent, RoomSpaceHandle } from "./room.types.ts";
 import { useScreenSupplies } from "./screen-supplies.model.ts";
 
-function useRoomDocumentsAndDelivery(
-  props: ReadyRoomProps,
-  conv: ReturnType<typeof useRoomConversation>,
-  openProject: (tab: string) => void,
-  setProjectOpen: (open: boolean) => void,
-) {
+/** Whether the current non-screen question has been temporarily set aside so the person can chat normally. */
+export function isQuestionSetAside(
+  openQuestion: ConversationQuestion | undefined,
+  setAsideQuestionId: string | null,
+): boolean {
+  return (
+    openQuestion !== undefined &&
+    !showsScreen(openQuestion) &&
+    setAsideQuestionId === openQuestion.questionId
+  );
+}
+
+function useSpaceBridge() {
+  const spaceRef = useRef<RoomSpaceHandle | null>(null);
+  return {
+    spaceRef,
+    opening: (tab: string) => {
+      spaceRef.current?.opening(tab);
+    },
+    isSheetShown: () => spaceRef.current?.sheetShown === true,
+  };
+}
+
+function useDocumentApproval(args: {
+  projectId: string;
+  reload: () => Promise<void>;
+  closeProject: () => void;
+  onChanged: () => void;
+}) {
+  const { projectId, reload, closeProject, onChanged } = args;
+  const [approving, setApproving] = useState(false);
+  const inFlightRef = useRef(false);
+  const approveArtifact = async (artifactId: string, version: number) => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    setApproving(true);
+    try {
+      await approveDocument(projectId, artifactId, version);
+      await reload();
+      closeProject();
+      onChanged();
+    } catch (cause) {
+      toast.error(
+        await humanFaultWithCode(cause, wording.documentApproval.failed),
+      );
+    } finally {
+      inFlightRef.current = false;
+      setApproving(false);
+    }
+  };
+  return { approving, approveArtifact };
+}
+
+function useRoomDocumentsAndDelivery(args: {
+  props: ReadyRoomProps;
+  conv: ReturnType<typeof useRoomConversation>;
+  docs: ReturnType<typeof usePaneDocuments>;
+  openProject: (tab: string) => void;
+  setProjectOpen: (open: boolean) => void;
+  isSheetShown: () => boolean;
+}) {
+  const { props, conv, docs, openProject, setProjectOpen, isSheetShown } = args;
   const {
     projectId,
     onChanged,
@@ -50,51 +113,6 @@ function useRoomDocumentsAndDelivery(
     refetchProject,
   } = props;
   const restore = useProjectRestore({ projectId, refetchProject, onChanged });
-  const docs = usePaneDocuments({
-    projectId,
-    artifacts,
-    following: {
-      working: conv.phase.streaming || conv.phase.thinking,
-      liveText: `${conv.liveTurn?.text ?? ""}\n${conv.latestAssistant ?? ""}`,
-    },
-    reload: conv.reloadAsync,
-    onChanged,
-    closeProject: () => setProjectOpen(false),
-  });
-  const answerScreen = async (
-    questionId: string,
-    given: QuestionAnswer,
-    options?: AnswerOptions,
-  ) => {
-    const isCurrent =
-      conv.screenQuestion !== undefined &&
-      questionId === conv.screenQuestion.questionId;
-    const accepted = conv.screenDecides && isCurrent && "output" in given;
-    const isFeedback = "reply" in given && options?.cancel !== true;
-    const requestedChanges = conv.screenDecides && isCurrent && isFeedback;
-    const targetTab = requestedChanges
-      ? screenShowsTab(conv.screenAsks?.shows, docs.paneDocuments)
-      : null;
-    const sent = await conv.answer(questionId, given);
-    if (sent && accepted) setProjectOpen(false);
-    else if (sent && targetTab !== null) openProject(targetTab);
-    return sent;
-  };
-  const { deliver, send } = useDelivery({
-    composer: conv.composer,
-    question: { openQuestion: conv.openQuestion, answer: answerScreen },
-  });
-  const approvePendingDocument = async (approval: PendingDocumentApproval) => {
-    try {
-      await approveDocument(projectId, approval.artifactId, approval.version);
-      await conv.reloadAsync();
-      onChanged();
-    } catch (cause) {
-      toast.error(
-        await humanFaultWithCode(cause, wording.documentApproval.failed),
-      );
-    }
-  };
   const screenData = useScreenSupplies({
     projectId,
     archived: conv.archived,
@@ -108,6 +126,50 @@ function useRoomDocumentsAndDelivery(
     drafted: conv.composer.text.trim().length > 0,
     reload: conv.reload,
   });
+  const answerScreen = async (
+    questionId: string,
+    given: QuestionAnswer,
+    options?: AnswerOptions,
+  ) => {
+    const currentScreen =
+      conv.screenQuestion !== undefined &&
+      questionId === conv.screenQuestion.questionId
+        ? conv.screenQuestion
+        : undefined;
+    const isCurrent = currentScreen !== undefined;
+    const accepted = conv.screenDecides && isCurrent && "output" in given;
+    const isCancel = options?.cancel === true;
+    const isFeedback = "reply" in given && !isCancel;
+    const requestedChanges = conv.screenDecides && isCurrent && isFeedback;
+    const reviewVisible = isSheetShown();
+    const targetTab =
+      requestedChanges && reviewVisible
+        ? screenShowsTab(conv.screenAsks?.shows, docs.paneDocuments)
+        : null;
+    const sent = await conv.answer(questionId, given);
+    if (sent && accepted) setProjectOpen(false);
+    else if (sent && targetTab !== null) openProject(targetTab);
+    return sent;
+  };
+  const [setAsideQuestionId, setSetAsideQuestionId] = useState<string | null>(
+    null,
+  );
+  const questionSetAside = isQuestionSetAside(
+    conv.openQuestion,
+    setAsideQuestionId,
+  );
+  const onSetAsideQuestion = () => {
+    if (conv.openQuestion !== undefined && !showsScreen(conv.openQuestion))
+      setSetAsideQuestionId(conv.openQuestion.questionId);
+  };
+  const onRestoreQuestion = () => setSetAsideQuestionId(null);
+  const { deliver, send } = useDelivery({
+    composer: conv.composer,
+    question: {
+      openQuestion: questionSetAside ? undefined : conv.openQuestion,
+      answer: answerScreen,
+    },
+  });
   const { liveApp, userManual } = useAppPreview({
     projectId,
     conversationSeq: conversation.seq,
@@ -116,29 +178,30 @@ function useRoomDocumentsAndDelivery(
     restore,
     docs,
     answerScreen,
-    approvePendingDocument,
     deliver,
     send,
+    questionSetAside,
+    onSetAsideQuestion,
+    onRestoreQuestion,
     screenData,
     liveApp,
     userManual,
   };
 }
 
-function useRoomWorkspace(
-  props: ReadyRoomProps,
-  conv: ReturnType<typeof useRoomConversation>,
-  openProject: (tab: string) => void,
-  setProjectOpen: (open: boolean) => void,
-  shownTab: string | null,
-  projectOpen: boolean,
-) {
-  const base = useRoomDocumentsAndDelivery(
-    props,
-    conv,
-    openProject,
-    setProjectOpen,
-  );
+function useRoomWorkspace(args: {
+  props: ReadyRoomProps;
+  conv: ReturnType<typeof useRoomConversation>;
+  docs: ReturnType<typeof usePaneDocuments>;
+  approval: ReturnType<typeof useDocumentApproval>;
+  openProject: (tab: string) => void;
+  setProjectOpen: (open: boolean) => void;
+  shownTab: string | null;
+  projectOpen: boolean;
+  isSheetShown: () => boolean;
+}) {
+  const { props, conv, approval, openProject, shownTab, projectOpen } = args;
+  const base = useRoomDocumentsAndDelivery(args);
   const nothingYet =
     base.docs.paneDeliverables.length === 0 && base.liveApp === null;
   const projectShown = projectOpen && !nothingYet;
@@ -152,7 +215,6 @@ function useRoomWorkspace(
     reload: conv.reload,
   };
   const commentDrafts = useCommentDrafts(session, {
-    question: conv.openQuestion !== undefined && !conv.screenDecides,
     sending: conv.phase.busy,
     mail: (message, clearBox) =>
       conv.screenDecides
@@ -161,9 +223,13 @@ function useRoomWorkspace(
   });
   const promptBox = usePromptBox(session, {
     openQuestion: conv.openQuestion,
+    questionSetAside: base.questionSetAside,
+    onSetAsideQuestion: base.onSetAsideQuestion,
+    onRestoreQuestion: base.onRestoreQuestion,
     onAnswer: base.answerScreen,
     pendingDocumentApproval: conv.pendingDocumentApproval,
-    onApprovePending: base.approvePendingDocument,
+    onApproveArtifact: approval.approveArtifact,
+    approvingDocument: approval.approving,
     sending: conv.composer.sending,
     plan: props.plan.steps,
     screens: props.plan.screens.filter((screen) =>
@@ -210,19 +276,32 @@ function assembleRoomDock(args: {
   setEnablingAi: (open: boolean) => void;
 }) {
   const { props, conv, ws } = args;
-  const activeRunId = conv.runId;
-  const onStop =
-    activeRunId === null
-      ? undefined
-      : () => {
-          void (async () => {
-            try {
-              await stopRun(props.projectId, activeRunId);
-            } finally {
-              conv.reload();
-            }
-          })();
-        };
+  const planRunning = props.plan.steps.some((step) =>
+    "steps" in step
+      ? step.steps.some((child) => child.state === "running")
+      : step.state === "running",
+  );
+  const canStop =
+    !conv.archived &&
+    (conv.runId !== null ||
+      conv.phase.streaming ||
+      conv.phase.thinking ||
+      planRunning);
+  const onStop = canStop
+    ? () => {
+        void (async () => {
+          try {
+            await stopRun(props.projectId, "coordinator");
+          } catch (cause) {
+            toast.error(
+              await humanFaultWithCode(cause, wording.message.notSent),
+            );
+          } finally {
+            conv.reload();
+          }
+        })();
+      }
+    : undefined;
   return roomDock({
     archived: conv.archived,
     restore: ws.restore,
@@ -238,7 +317,7 @@ function assembleRoomDock(args: {
       onEnableAi: () => args.setEnablingAi(true),
       suggestedReplies: conv.replies,
       onReply: (reply) => void ws.deliver(reply),
-      questionOpen: conv.openQuestion !== undefined,
+      questionOpen: conv.openQuestion !== undefined && !ws.questionSetAside,
       screenReply: conv.screenAsks?.reply,
       nothingFiled: ws.nothingYet,
       promptBox: ws.promptBox,
@@ -257,8 +336,20 @@ function assembleRoomView(args: {
   setProjectOpen: (open: boolean) => void;
   setEnablingAi: (open: boolean) => void;
   openProject: (tab: string) => void;
-}): Omit<RoomContent, "paneRef"> {
+}): Omit<RoomContent, "paneRef" | "spaceRef"> {
   const { props, conv, ws, paneTab, shownTab, openProject } = args;
+  const rawSpace = ws.promptBox.space;
+  const space =
+    rawSpace === null
+      ? null
+      : {
+          ...rawSpace,
+          shows:
+            rawSpace.shows === null
+              ? null
+              : (screenShowsTab(rawSpace.shows, ws.docs.paneDocuments) ??
+                rawSpace.shows),
+        };
   return {
     title: props.projectTitle,
     layout: buildRoomLayout({
@@ -289,7 +380,7 @@ function assembleRoomView(args: {
     dock: assembleRoomDock(args),
     sidebar: ws.sidebar,
     waiting: ws.promptBox.waiting,
-    space: ws.promptBox.space,
+    space,
     documentPane: buildDocumentPane({
       projectId: props.projectId,
       projectTitle: props.projectTitle,
@@ -305,8 +396,6 @@ function assembleRoomView(args: {
       markDocumentSeen: ws.docs.markDocumentSeen,
       comments: ws.commentDrafts.comments,
       approveRead: ws.docs.approveRead,
-      updating:
-        conv.phase.streaming || conv.phase.thinking || conv.composer.sending,
       plugins: ws.screenData.pluginScreens.tabs,
     }),
     topRight: buildTopRight(ws.screenData.pluginScreens.tabs, openProject),
@@ -325,31 +414,74 @@ export function useRoom(props: ReadyRoomProps): {
   spaceScreen: SpaceScreenProps | null;
   questionOutcomes: ReadonlyMap<string, AnswerOutcome>;
 } {
-  const [paneTab, setPaneTab] = useState<{ value: string } | null>(null);
+  const archived = props.status === "archived";
+  const [paneTab, setPaneTab] = useState<{
+    projectId: string;
+    value: string;
+    filedCount: number | null;
+  } | null>(null);
   const [shownTab, setShownTab] = useState<string | null>(null);
   const documentPaneRef = useRef<HTMLElement>(null);
-  const [projectOpen, setProjectOpen] = useState(false);
+  const spaceBridge = useSpaceBridge();
+  const [openState, setOpenState] = useState<ProjectOpenState | null>(null);
+  const projectOpen = resolveProjectOpen(openState, props.projectId, archived);
+  const setProjectOpen = (open: boolean) => {
+    setOpenState({ projectId: props.projectId, open });
+    if (!archived) writeProjectOpen(props.projectId, open);
+  };
   const [enablingAi, setEnablingAi] = useState(false);
   const conv = useRoomConversation(props);
+  const approval = useDocumentApproval({
+    projectId: props.projectId,
+    reload: conv.reloadAsync,
+    closeProject: () => setProjectOpen(false),
+    onChanged: props.onChanged,
+  });
+  const docs = usePaneDocuments({
+    projectId: props.projectId,
+    artifacts: props.artifacts,
+    following: {
+      working: conv.phase.streaming || conv.phase.thinking,
+      liveText: `${conv.liveTurn?.text ?? ""}\n${conv.latestAssistant ?? ""}`,
+    },
+    approveArtifact: approval.approveArtifact,
+  });
   const openProject = (tab: string) => {
-    setPaneTab({ value: tab });
+    spaceBridge.opening(tab);
+    const isDocument =
+      !isSideTab(tab) && docs.paneDocuments.some((item) => item.id === tab);
+    if (isDocument) docs.chooseDocument(tab);
+    setPaneTab({
+      projectId: props.projectId,
+      value: tab,
+      filedCount: isDocument ? docs.filedCount : null,
+    });
     setProjectOpen(true);
   };
-  const ws = useRoomWorkspace(
+  const activePaneTab =
+    paneTab !== null &&
+    paneTab.projectId === props.projectId &&
+    (paneTab.filedCount === null || paneTab.filedCount === docs.filedCount)
+      ? paneTab
+      : null;
+  const ws = useRoomWorkspace({
     props,
     conv,
+    docs,
+    approval,
     openProject,
     setProjectOpen,
     shownTab,
     projectOpen,
-  );
+    isSheetShown: spaceBridge.isSheetShown,
+  });
   return {
     view: {
       ...assembleRoomView({
         props,
         conv,
         ws,
-        paneTab,
+        paneTab: activePaneTab,
         shownTab,
         setShownTab,
         setProjectOpen,
@@ -357,6 +489,7 @@ export function useRoom(props: ReadyRoomProps): {
         openProject,
       }),
       paneRef: documentPaneRef,
+      spaceRef: spaceBridge.spaceRef,
     },
     projectMenu: ws.projectMenu,
     enableAi: { open: enablingAi, onOpenChange: setEnablingAi },

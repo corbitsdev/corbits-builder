@@ -28,11 +28,6 @@ import type {
   UserSecretsState,
 } from "./secrets.types.ts";
 
-const copy = wording.secrets;
-
-// Every plugin key is saved under a provider of this prefix, so other credentials stay out.
-const PREFIX = credentialProvider("");
-
 type Declared = PluginCredentials["credentials"][number];
 
 /** The credentials one tenant holds: the workspace's, or one project's. */
@@ -59,6 +54,25 @@ type Secrets = {
   canManage: boolean;
 };
 
+const copy = wording.secrets;
+
+// Every plugin key is saved under a provider of this prefix, so other credentials stay out.
+const PREFIX = credentialProvider("");
+
+const USER_SECRETS_KEY = [...keys.secrets, "user"] as const;
+
+const UserSecretRecord = type({
+  id: "string",
+  name: "string",
+  description: "string",
+  "allowedHost?": "string | null",
+  "headerName?": "string",
+  createdAt: "string",
+});
+const UserSecretsResponse = type({ secrets: UserSecretRecord.array() });
+const ErrorBody = type({ message: "string" });
+const NestedErrorBody = type({ error: { message: "string" } });
+
 async function readSecrets(): Promise<Secrets> {
   const workspace = await workspaceTenantId();
   const [{ credentials: declared }, { projects }, principals] =
@@ -71,13 +85,17 @@ async function readSecrets(): Promise<Secrets> {
     (principal) => principal.tenantId === workspace,
   );
   const canManage =
-    mine === undefined ||
-    mine.roles.length === 0 ||
-    mine.roles.some((role) => role.name !== "member");
-  const tenants = [
+    mine?.roles.some(({ name }) => name === "owner" || name === "admin") ??
+    false;
+  const seen = new Set<string>([workspace]);
+  const tenants: { tenant: string; project: string | null }[] = [
     { tenant: workspace, project: null },
-    ...projects.map((row) => ({ tenant: row.tenantId, project: row.title })),
   ];
+  for (const row of projects) {
+    if (seen.has(row.tenantId)) continue;
+    seen.add(row.tenantId);
+    tenants.push({ tenant: row.tenantId, project: row.title });
+  }
   const places = await Promise.all(
     tenants.map(async ({ tenant, project }) => {
       const [credentials, servers] = await Promise.all([
@@ -196,20 +214,6 @@ function locate({ places, declared }: Secrets, id: string) {
   }
   throw new Error(`secret_unknown:${id}`);
 }
-
-const USER_SECRETS_KEY = [...keys.secrets, "user"] as const;
-
-const UserSecretRecord = type({
-  id: "string",
-  name: "string",
-  description: "string",
-  "allowedHost?": "string | null",
-  "headerName?": "string",
-  createdAt: "string",
-});
-const UserSecretsResponse = type({ secrets: UserSecretRecord.array() });
-const ErrorBody = type({ message: "string" });
-const NestedErrorBody = type({ error: { message: "string" } });
 
 function userSecretsUrl(tenantId: string, secretId?: string): string {
   const base = `${serverOrigin()}/api/tenants/${encodeURIComponent(tenantId)}/user-secrets`;
@@ -393,7 +397,7 @@ export function useSecretsSection(): SecretsSectionViewProps {
 
   return {
     userSecrets,
-    canManage: read.data?.canManage ?? true,
+    canManage: read.isSuccess && read.data.canManage,
     loading: read.isPending,
     fault: read.error ? message(read.error) : null,
     groups:

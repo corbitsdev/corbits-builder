@@ -64,5 +64,5 @@ export const ProjectActivity = type({
 });
 export type ProjectActivity = typeof ProjectActivity.infer;
 
-// What a specialist's assignment may say it is to do.
-export const SpecialistInstruction = type("string > 0").atMostLength(16384);
+// What a director's assignment may say it is to do.
+export const DirectorInstruction = type("string > 0").atMostLength(16384);

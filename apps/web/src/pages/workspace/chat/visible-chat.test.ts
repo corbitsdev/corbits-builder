@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { ConversationPart } from "@corbits/react-ui";
+import type { ProjectArtifact } from "../../../api/types.ts";
 import {
   sentItemId,
   turnItemId,
   visibleChatText,
   withLiveTurn,
+  withMaterialImages,
   withSteps,
   type TranscriptTurn,
 } from "./visible-chat.ts";
@@ -107,6 +109,58 @@ describe("the send the conversation pins", () => {
   });
 });
 
+describe("the pictures on committed turns", () => {
+  const logo: ProjectArtifact = {
+    artifactId: "a-1",
+    kind: "material:a-1",
+    title: "logo.png",
+    version: 2,
+    sha256: "0".repeat(64),
+    filedAt: new Date(20).toISOString(),
+    materialUrl: "/materials/a-1?v=2",
+  };
+  const attached = (at: number, paths: string): TranscriptTurn => ({
+    role: "person",
+    text: `[The person attached ${paths}]\nUse this`,
+    at,
+  });
+  const urls = (turn: TranscriptTurn) =>
+    withMaterialImages([turn], [logo])[0]?.parts?.flatMap((part) =>
+      part.kind === "file" ? [part.url] : [],
+    );
+
+  test("a turn sent with the current version shows it", () => {
+    expect(urls(attached(20, "inputs/logo.png"))).toEqual([logo.materialUrl]);
+  });
+
+  test("an older version, a repeated name or another file keeps its plain tile", () => {
+    expect(urls(attached(19, "inputs/logo.png"))).toEqual([undefined]);
+    expect(urls(attached(20, "inputs/logo.png, inputs/logo.png"))).toEqual([
+      undefined,
+      undefined,
+    ]);
+    expect(urls(attached(20, "inputs/notes.txt"))).toEqual([undefined]);
+  });
+
+  test("a non-material artifact sharing an image filename does not drop the material thumbnail", () => {
+    const nonMaterial: ProjectArtifact = {
+      artifactId: "a-2",
+      kind: "design_option",
+      title: logo.title,
+      version: 1,
+      sha256: logo.sha256,
+      filedAt: logo.filedAt,
+    };
+    const parts = withMaterialImages(
+      [attached(20, "inputs/logo.png")],
+      [logo, nonMaterial],
+    )[0]?.parts;
+    expect(
+      parts?.flatMap((part) => (part.kind === "file" ? [part.url] : [])),
+    ).toEqual([logo.materialUrl]);
+  });
+});
+
 describe("visibleChatText", () => {
   test("preserves harmless JSON inside fenced code blocks while stripping bare JSON blobs", () => {
     const input = [
@@ -147,5 +201,43 @@ describe("visibleChatText", () => {
       "prose [not json]",
     );
     expect(visibleChatText('note {"ok":1}')).toBe("note");
+  });
+
+  test("preserves Markdown links and bare URLs with snake_case query parameters", () => {
+    const citation =
+      "The theme ZIP is what goes into Shopify. ([shopify.dev](https://shopify.dev/docs/api/shopify-cli/theme/theme-package?utm_source=openai))";
+    expect(visibleChatText(citation)).toBe(citation);
+
+    const wiki =
+      "See [Hoop](https://en.wikipedia.org/wiki/Hoop_(toy)?utm_source=openai) and https://help.shopify.com/en/manual?utm_medium=referral.";
+    expect(visibleChatText(wiki)).toBe(wiki);
+
+    const mixed =
+      "We saved the guide (kind: problem_brief) for upload. ([help.shopify.com](https://help.shopify.com/en/manual?utm_source=openai))";
+    expect(visibleChatText(mixed)).toBe(
+      "We saved the guide for upload. ([help.shopify.com](https://help.shopify.com/en/manual?utm_source=openai))",
+    );
+
+    const internalWithUrl =
+      "The draft is ready (run_abc123 https://example.com/a_b) for your review.";
+    expect(visibleChatText(internalWithUrl)).toBe(
+      "The draft is ready for your review.",
+    );
+
+    const inlineCodeUrl =
+      "Check `https://example.com/a_b` and run_abc123 `details`.";
+    expect(visibleChatText(inlineCodeUrl)).toBe(
+      "Check `https://example.com/a_b` and `details`.",
+    );
+
+    const bareUrlBeforeBookkeeping =
+      "See https://help.shopify.com/en/manual?utm_source=openai. Status: run_abc123.";
+    expect(visibleChatText(bareUrlBeforeBookkeeping)).toBe(
+      "See https://help.shopify.com/en/manual?utm_source=openai.",
+    );
+
+    expect(
+      visibleChatText("Read https://example.com/docs. artifact artifact-123."),
+    ).toBe("Read https://example.com/docs.");
   });
 });

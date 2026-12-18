@@ -11,6 +11,9 @@ export type BoxWaiting =
       question: PromptQuestion;
       disabled: boolean;
       onAnswer: (answer: QuestionAnswer) => Promise<boolean>;
+      setAside?: boolean | undefined;
+      onSetAside?: (() => void) | undefined;
+      onRestore?: (() => void) | undefined;
     }
   | {
       kind: "screen";
@@ -22,6 +25,7 @@ export type BoxWaiting =
       approval: PendingDocumentApproval;
       approving: boolean;
       onApprove: () => void;
+      onOpen?: (() => void) | undefined;
     };
 
 export type RoomDock =

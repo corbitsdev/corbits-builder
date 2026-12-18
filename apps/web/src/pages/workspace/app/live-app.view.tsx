@@ -208,7 +208,11 @@ export function LiveAppView({
     <div className={styles.app} data-slot="live-app">
       {app.state === "running" ? (
         <DevicePreview
-          page={{ app: app.url, title: text.frameTitle }}
+          page={{
+            app: app.url,
+            title: text.frameTitle,
+            revision: app.revision,
+          }}
           device={device}
           onDevice={setDevice}
           trailing={[own, checklistGroup, files]}

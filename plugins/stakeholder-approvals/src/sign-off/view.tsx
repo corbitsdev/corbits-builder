@@ -1,10 +1,10 @@
 import type { ScreenViewProps } from "@corbits-builder/plugin-ui/screen";
 import { ScreenActions } from "@corbits-builder/plugin-ui/screen-actions";
-import { useComposerBridge } from "@corbits-builder/plugin-ui/composer-bridge";
 import {
   ScreenCard,
   ScreenSettled,
 } from "@corbits-builder/plugin-ui/screen-card";
+import { useComposerBridge } from "@corbits-builder/plugin-ui/composer-bridge";
 import { Suspense } from "react";
 import { Fault, Note } from "../notes.tsx";
 import type { Resources } from "../resources.tsx";
@@ -34,11 +34,9 @@ export function SignOffScreen(props: Props) {
   const round = answer === undefined ? openRound(data.rounds) : undefined;
   useComposerBridge({
     placeholder:
-      answer !== undefined
-        ? undefined
-        : round !== undefined
-          ? text.signOff.describeChanges
-          : text.signOff.nameSomeone,
+      answer === undefined && round !== undefined
+        ? text.signOff.describeChanges
+        : undefined,
   });
   if (answer !== undefined)
     return (
@@ -63,6 +61,7 @@ export function SignOffScreen(props: Props) {
         fallback={
           <ScreenCard
             title={text.signOff.pickHeading}
+            hint={text.signOff.pickLead}
             actions={
               <ScreenActions note={faultNote} declines>
                 <SkipButton

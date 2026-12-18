@@ -31,7 +31,12 @@ const forwarder = new Forwarder(pluginCredentials);
 let projects: Projects | undefined;
 
 const { server } = await startServer(
-  { port, dataDirectory, store: initialStore },
+  {
+    port,
+    dataDirectory,
+    store: initialStore,
+    core: () => projects?.core(),
+  },
   (router, store) => {
     mountVault(router, vault);
     mountLogins(router, vault);
@@ -46,7 +51,7 @@ const { server } = await startServer(
     settings.mount(router);
     projects = new Projects(store, settings, dataDirectory, forwarder);
     projects.mount(router);
-    mountTransfer(router, store, settings, dataDirectory);
+    mountTransfer(router, store, settings, dataDirectory, projects.core());
   },
 );
 const bootToken = isSingleUserMode() ? localBootTokenValue() : undefined;

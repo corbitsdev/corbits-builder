@@ -303,7 +303,9 @@
     },
   },
   "patchedDependencies": {
+    "@corbits-experimental/core-adapter-inference-anthropic@0.47.0": "patches/@corbits-experimental%2Fcore-adapter-inference-anthropic@0.47.0.patch",
     "@corbits-experimental/core-protocol@0.47.0": "patches/@corbits-experimental%2Fcore-protocol@0.47.0.patch",
+    "@corbits-experimental/core-adapter-inference-openai@0.47.0": "patches/@corbits-experimental%2Fcore-adapter-inference-openai@0.47.0.patch",
     "@corbits/react-ui@0.5.1": "patches/@corbits%2Freact-ui@0.5.1.patch",
   },
   "catalog": {

@@ -1,8 +1,9 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as aiModule from "@corbits-builder/ai";
 import type { Model } from "@corbits-builder/ai";
+import { MaterialReceipt } from "@corbits-builder/schemas/artifact";
 import { ProjectConversation } from "@corbits-builder/schemas/conversation";
 import { type } from "arktype";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
@@ -11,12 +12,13 @@ import { questionCommand } from "../coordinator/command-handlers.ts";
 import { adapter } from "../coordinator/commands.ts";
 import { Forwarder } from "../credentials/forward.ts";
 import * as dbModule from "../db/db.ts";
-import type { ProjectRecord } from "../db/store.ts";
+import { Store, type ProjectRecord } from "../db/store.ts";
 import { CATALOG } from "../plugins/catalog.ts";
 import { executePause } from "../plugins/execute.ts";
 import { mountArtifactRoutes } from "./artifact-routes.ts";
 import { readyPlanSteps } from "./plan.ts";
 import {
+  approvalDocumentSummary,
   atWork,
   conversationStatusOf,
   mountConversationRoutes,
@@ -24,7 +26,8 @@ import {
   pendingDocumentApproval,
   type RouteContext,
 } from "./project-routes-helpers.ts";
-import { wakingUnhandled, type ProjectEvent, type Stamped } from "./project.ts";
+import { wakingUnhandled } from "./project.ts";
+import { Projects } from "./projects.ts";
 import { makeStubTarget } from "./session-mbt-harness.ts";
 import { Session } from "./session.ts";
 
@@ -47,11 +50,6 @@ const PROJECT_PREFIX = "/api/tenants/:tenantId/projects/:projectId";
 
 function setupMemoryDb() {
   const blobs = new Map<string, Uint8Array>();
-  const recordsByProject = new Map<
-    string,
-    Array<{ seq: number; at: string; change: unknown }>
-  >();
-  const eventsByProject = new Map<string, Array<Stamped<ProjectEvent>>>();
   const spies = [
     spyOn(dbModule, "writeBlob").mockImplementation(
       async (key: string, data: Uint8Array) => {
@@ -62,32 +60,6 @@ function setupMemoryDb() {
       const value = blobs.get(key);
       return value ? new Uint8Array(value) : undefined;
     }),
-    spyOn(dbModule, "readRecords").mockImplementation(
-      async (projectId: string) =>
-        structuredClone(recordsByProject.get(projectId) ?? []),
-    ),
-    spyOn(dbModule, "appendRecord").mockImplementation(
-      async (projectId: string, seq: number, change: unknown) => {
-        const list = recordsByProject.get(projectId) ?? [];
-        list.push({
-          seq,
-          at: new Date().toISOString(),
-          change: structuredClone(change),
-        });
-        recordsByProject.set(projectId, list);
-      },
-    ),
-    spyOn(dbModule, "readEvents").mockImplementation(
-      async <T>(projectId: string) =>
-        structuredClone(eventsByProject.get(projectId) ?? []) as T[],
-    ),
-    spyOn(dbModule, "appendEvent").mockImplementation(
-      async (projectId: string, _seq: number, event: unknown) => {
-        const list = eventsByProject.get(projectId) ?? [];
-        list.push(structuredClone(event) as Stamped<ProjectEvent>);
-        eventsByProject.set(projectId, list);
-      },
-    ),
   ];
   return () => {
     for (const spy of spies) spy.mockRestore();
@@ -125,12 +97,7 @@ function makeRouter(session: Session, record: ProjectRecord): Router {
 function waitForRunEnd(session: Session): Promise<void> {
   return new Promise((resolve) => {
     const unsubscribe = session.project.subscribe((heard) => {
-      if (
-        "run" in heard &&
-        typeof heard.run === "object" &&
-        heard.run !== null &&
-        (heard.run as { type?: unknown }).type === "message.run.ended"
-      ) {
+      if ("run" in heard && heard.run.type === "message.run.ended") {
         unsubscribe();
         resolve();
       }
@@ -157,11 +124,12 @@ describe("Core-backed project routes and conversation cutover", () => {
       close: async () => {},
     });
     inferenceSpy = spyOn(aiModule, "createModelInference").mockImplementation(
-      () => ({
-        complete: async (input) => {
+      (_model, options) => ({
+        complete: async (input, context) => {
           const last = input.turns.at(-1);
           const text = JSON.stringify(last?.content ?? "");
           inferenceCalls.push(text);
+          options?.onDelta?.({ type: "text", text: "Acknowledged." }, context);
           return {
             ok: true as const,
             output: {
@@ -328,7 +296,8 @@ describe("Core-backed project routes and conversation cutover", () => {
     const buildPlan = await session.project.file({
       kind: "build_plan",
       title: "Build Plan",
-      content: "# Build Plan\nSteps",
+      content:
+        "# Build Plan\n\n## In short\n\n- **Stack**: Bun server with SQLite.\n- **First slice**: Live order board with pickup status.",
     });
 
     // Filing a newer ungated document must never hide an older gated build_plan.
@@ -352,6 +321,8 @@ describe("Core-backed project routes and conversation cutover", () => {
       title: "Build Plan",
       version: 1,
       gated: true,
+      summary:
+        "- **Stack**: Bun server with SQLite.\n- **First slice**: Live order board with pickup status.",
     });
 
     const approveUrl = `http://localhost/api/tenants/ws-cutover/projects/proj-cutover/artifacts/${buildPlan.artifactId}/approval`;
@@ -516,21 +487,166 @@ describe("Core-backed project routes and conversation cutover", () => {
     ]);
   });
 
+  test("POST /materials keeps every distinct file once when names repeat", async () => {
+    const url =
+      "http://localhost/api/tenants/ws-cutover/projects/proj-cutover/materials";
+    const inputs = join(session.coordinatorWorkspace, "inputs");
+    const upload = async (...files: File[]) => {
+      const form = new FormData();
+      for (const file of files) form.append("file", file);
+      const res = await router.handle(
+        new Request(url, { method: "POST", body: form }),
+      );
+      const { materials } = MaterialReceipt.assert(await res?.json());
+      return materials.map(({ artifactId }) => artifactId);
+    };
+    const titles = () =>
+      session.project.data.artifacts.map(({ title }) => title).sort();
+    const served = async (artifactId: string) => {
+      const res = await router.handle(new Request(`${url}/${artifactId}`));
+      if (!res) throw new Error("expected the attached file");
+      const bytes = await res.arrayBuffer();
+      return Buffer.from(bytes).toString("latin1");
+    };
+
+    const [one, two, three, ...repeats] = await upload(
+      new File(["one"], "images.jpeg"),
+      new File(["two"], "images.jpeg"),
+      new File(["three"], "IMAGES.jpeg"),
+      new File(["two"], "images.jpeg"),
+    );
+    if (!one || !two || !three) throw new Error("expected three receipts");
+    expect(repeats).toEqual([]);
+    const names = ["IMAGES-3.jpeg", "images-2.jpeg", "images.jpeg"];
+    expect(titles()).toEqual(names);
+    const onDisk = await readdir(inputs);
+    expect(onDisk.sort()).toEqual(names);
+    expect(await served(two)).toBe("two");
+
+    // The first name is free again, and the same bytes are still held under the second.
+    await router.handle(new Request(`${url}/${one}`, { method: "DELETE" }));
+    expect(await upload(new File(["two"], "images.jpeg"))).toEqual([two]);
+    expect(titles()).toEqual(["IMAGES-3.jpeg", "images-2.jpeg"]);
+
+    // The person's own numbered name is no copy, whichever file comes first.
+    const numbered = await upload(
+      new File(["same"], "page-2.txt"),
+      new File(["same"], "page.txt"),
+    );
+    expect(numbered).toHaveLength(2);
+
+    // One decoded text with two byte forms, then one binary under two media types.
+    const [plain, marked] = await upload(
+      new File(["A"], "a.txt"),
+      new File([new Uint8Array([0xef, 0xbb, 0xbf, 0x41])], "a.txt"),
+    );
+    if (!plain || !marked) throw new Error("expected two receipts");
+    expect(await served(plain)).toBe("A");
+    expect(await served(marked)).toBe("\xef\xbb\xbfA");
+    const binary = new Uint8Array([0xff, 0x00]);
+    const same = await upload(
+      new File([binary], "b.bin", { type: "image/png" }),
+      new File([binary], "b.bin", { type: "application/pdf" }),
+    );
+    expect(same).toHaveLength(1);
+
+    // A numbered name still fits on disk, and uploads at once never share one.
+    const long = `${"é".repeat(125)}.txt`;
+    await Promise.all([
+      upload(new File(["1"], long)),
+      upload(new File(["2"], long)),
+    ]);
+    const longNames = titles().filter((title) => title.startsWith("é"));
+    expect(longNames).toHaveLength(2);
+    for (const name of longNames)
+      expect(Buffer.byteLength(name)).toBeLessThanOrEqual(255);
+
+    await mkdir(join(inputs, "blocked.txt"));
+    const before = titles();
+    const blocked = await Promise.allSettled([
+      upload(new File(["x"], "blocked.txt")),
+    ]);
+    expect(blocked[0]?.status).toBe("rejected");
+    expect(titles()).toEqual(before);
+  });
+
+  test("GET /materials/:artifactId shows real images inline, downloads the rest, and stays inside its project", async () => {
+    const at = (path: string) =>
+      router.handle(
+        new Request(
+          `http://localhost/api/tenants/ws-cutover/projects/proj-cutover/materials/${path}`,
+        ),
+      );
+    const asPng = (bytes: string) =>
+      `data:image/png;base64,${Buffer.from(bytes, "latin1").toString("base64")}`;
+    const attach = (title: string, bytes: string) =>
+      session.project.attach(
+        { title, bytes: Buffer.from(bytes, "latin1"), content: asPng(bytes) },
+        async () => {},
+      );
+    const png = "\x89PNG\r\n\x1a\n";
+    const image = await attach("logo.png", png);
+
+    const versioned = await at(`${image.artifactId}?v=1`);
+    if (!versioned) throw new Error("expected versioned material response");
+    expect(versioned.headers.get("content-type")).toBe("image/png");
+    expect(versioned.headers.get("content-disposition")).toBe("inline");
+    expect(versioned.headers.get("cache-control")).toBe(
+      "private, max-age=31536000, immutable",
+    );
+    expect(Buffer.from(await versioned.arrayBuffer()).toString("latin1")).toBe(
+      png,
+    );
+    const latest = await at(image.artifactId);
+    expect(latest?.headers.get("cache-control")).toBe("private, no-store");
+    expect((await at(`${image.artifactId}?v=2`))?.status).toBe(404);
+
+    // Both claim to be image/png.
+    for (const [title, body] of [
+      ["x.svg", "<svg onload='alert(1)'/>"],
+      ["x.html", "<script>alert(1)</script>"],
+    ] as const) {
+      const { artifactId } = await attach(title, body);
+      const res = await at(`${artifactId}?v=1`);
+      expect(res?.headers.get("content-type")).toBe("application/octet-stream");
+      expect(res?.headers.get("content-disposition")).toStartWith("attachment");
+      expect(res?.headers.get("x-content-type-options")).toBe("nosniff");
+    }
+
+    const document = await session.project.file({
+      kind: "problem_brief",
+      title: "Brief",
+      content: asPng(png),
+    });
+    expect((await at(document.artifactId))?.status).toBe(404);
+    expect((await at("accepted"))?.status).toBe(200);
+
+    const other = await Session.open("proj-other", {
+      ...session.options,
+      dataDirectory: join(tempDir, "other"),
+    });
+    try {
+      const foreign = await other.project.attach(
+        { title: "secret.png", bytes: "secret", content: "secret" },
+        async () => {},
+      );
+      expect((await at(foreign.artifactId))?.status).toBe(404);
+    } finally {
+      await other.close();
+    }
+  });
+
   test("GET /stream sends an immediate initial status chunk and replays missed events via Last-Event-ID", async () => {
-    const first = await session.project.emit({
-      type: "message",
-      from: "person",
-      text: "First message",
-    });
-    await session.project.emit({
-      type: "handled",
-      of: first.seq,
-    });
-    const second = await session.project.emit({
-      type: "message",
-      from: "builder",
-      text: "Second message",
-    });
+    const ended = waitForRunEnd(session);
+    const first = await session.tell("First message");
+    if (!first) throw new Error("Expected first message to be recorded");
+    await ended;
+    const second = session.project
+      .history()
+      .findLast(
+        (event) => event.type === "message" && event.from === "builder",
+      );
+    if (!second) throw new Error("Expected assistant reply to be recorded");
 
     const controller = new AbortController();
     const streamRes = await router.handle(
@@ -549,7 +665,10 @@ describe("Core-backed project routes and conversation cutover", () => {
     let text = "";
     const decoder = new TextDecoder();
     const deadline = Date.now() + 500;
-    while (Date.now() < deadline && !text.includes("Second message")) {
+    while (
+      Date.now() < deadline &&
+      !(text.includes("Acknowledged.") && text.includes("event: status"))
+    ) {
       const chunk = await reader.read();
       if (chunk.done) break;
       text += decoder.decode(chunk.value);
@@ -558,8 +677,124 @@ describe("Core-backed project routes and conversation cutover", () => {
     expect(text).toContain("event: status");
     expect(text).toContain(`id: ${String(second.seq)}`);
     expect(text).toContain("event: message.created");
-    expect(text).toContain("Second message");
+    expect(text).toContain("Acknowledged.");
     expect(text).not.toContain("First message");
+    // Replay events must arrive before the trailing status advances seq.
+    expect(text.indexOf("event: message.created")).toBeLessThan(
+      text.indexOf("event: status"),
+    );
+  });
+
+  test("GET /stream clamps stale high Last-Event-ID cursor so subsequent live events are delivered", async () => {
+    const controller = new AbortController();
+    const streamRes = await router.handle(
+      new Request(
+        "http://localhost/api/tenants/ws-cutover/projects/proj-cutover/stream?lastEventId=9999",
+        { signal: controller.signal },
+      ),
+    );
+    expect(streamRes?.status).toBe(200);
+    const reader = streamRes?.body?.getReader();
+    if (!reader) throw new Error("Expected readable SSE body");
+
+    const decoder = new TextDecoder();
+    const firstChunk = await reader.read();
+    expect(decoder.decode(firstChunk.value)).toContain("event: status");
+
+    const liveTurn = waitForRunEnd(session);
+    await session.tell("Live after stale cursor");
+    await liveTurn;
+    // The turn has ended, so closing the stream leaves every event of the turn buffered to drain.
+    controller.abort();
+
+    let text = "";
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      text += decoder.decode(chunk.value);
+    }
+    const lastFrame = text.trimEnd().split("\n\n").at(-1) ?? "";
+    expect(lastFrame).toStartWith("event: status\n");
+    expect(lastFrame).toContain('"status":"idle"');
+    expect(text.indexOf('"role":"assistant"')).toBeGreaterThan(-1);
+    expect(text.indexOf('"role":"assistant"')).toBeLessThan(
+      text.lastIndexOf("event: status\n"),
+    );
+    expect(text).toContain("Live after stale cursor");
+    expect(text).toContain(
+      'event: message.delta\ndata: {"text":"Acknowledged."}\n\n',
+    );
+    expect(text).not.toContain("event: run\n");
+  });
+
+  test("approvalDocumentSummary preserves In short Markdown, falls back cleanly, clips safely, and runs linearly", () => {
+    const inShortBullets = [
+      "- **Order board** tracks [pickup times](https://example.com) for `build_plan`.",
+      "- **Alerts** fire before Saturday rushes.",
+      "- **Fallback** exports printable paper slips.",
+    ].join("\n");
+    expect(
+      approvalDocumentSummary(
+        `# Requirements\n\n## In short\n\n${inShortBullets}\n\n## Scope\n\nDetails.`,
+      ),
+    ).toBe(inShortBullets);
+
+    // A document with > 10 KB of prose before `## In short` still extracts `## In short`.
+    const longLead = `${"Background context about the bakery workflow. ".repeat(300)}\n\n`;
+    expect(
+      approvalDocumentSummary(
+        `# Requirements\n\n${longLead}## In short\n\n- **One board** for counter and kitchen.\n- **Zero paper** on Saturday mornings.`,
+      ),
+    ).toBe(
+      "- **One board** for counter and kitchen.\n- **Zero paper** on Saturday mornings.",
+    );
+
+    expect(
+      approvalDocumentSummary(
+        "# Brief\n\n## Summary\n\nLatency < 200ms and uptime > 99.9% with **zero** dropped orders.",
+      ),
+    ).toBe("Latency < 200ms and uptime > 99.9% with **zero** dropped orders.");
+
+    expect(
+      approvalDocumentSummary(
+        "---\ntitle: Spec\nowner: product\n---\n\n# Spec\n\nCounter staff track weekend cake orders from phone call to pickup.\n\n## Details\n\nMore.",
+      ),
+    ).toBe(
+      "Counter staff track weekend cake orders from phone call to pickup.",
+    );
+
+    expect(
+      approvalDocumentSummary(
+        "# Build Plan\n\n## Goal\n\nTurn the approved design into a working release notes app.\n\n## Stack\n\nHono and React.",
+      ),
+    ).toBe("Turn the approved design into a working release notes app.");
+
+    expect(
+      approvalDocumentSummary("---\ntitle: Empty\n---\n\n# Only Title\n"),
+    ).toBeUndefined();
+
+    const emojiDoc = `## In short\n\n${"a".repeat(1198)}🚀 extra words beyond limit.`;
+    const clipped = approvalDocumentSummary(emojiDoc);
+    expect(clipped).toBeDefined();
+    expect(Array.from(clipped ?? "").length).toBeLessThanOrEqual(1200);
+    expect(clipped?.endsWith("…")).toBe(true);
+    expect(/[\uD800-\uDFFF]/.test(clipped!.replace(/🚀/g, ""))).toBe(false);
+
+    const pathologicalInputs = [
+      "[".repeat(200_000),
+      "![".repeat(100_000),
+      "<a".repeat(100_000),
+      "```\n".repeat(20_000),
+      `## In short${" ".repeat(100_000)}x\n\nBody text.`,
+    ];
+    for (const input of pathologicalInputs) {
+      const started = performance.now();
+      const result = approvalDocumentSummary(input);
+      expect(performance.now() - started).toBeLessThan(50);
+      expect(result === undefined || Array.from(result).length <= 1200).toBe(
+        true,
+      );
+    }
   });
 
   test("POST /answers accepts { questionId, answer } and closes the open question", async () => {
@@ -596,5 +831,94 @@ describe("Core-backed project routes and conversation cutover", () => {
     expect(
       type({ questionId: "string > 0" }).allows({ questionId: q.id }),
     ).toBe(true);
+  });
+
+  test("POST /answers with details projects as answered (not withdrawn) and delivers details to the coordinator", async () => {
+    const q = await session.project.ask({
+      asked: {
+        questions: [
+          {
+            id: "q1",
+            header: "Platform",
+            question: "What kind of app?",
+            options: [{ label: "Phone app", description: "Mobile" }],
+            multiple: false,
+            custom: true,
+          },
+          {
+            id: "q2",
+            header: "Main use",
+            question: "What moment is this for?",
+            options: [{ label: "Quick check", description: "At a glance" }],
+            multiple: false,
+            custom: true,
+          },
+        ],
+      },
+    });
+    const runEnded = waitForRunEnd(session);
+    const res = await router.handle(
+      new Request(
+        "http://localhost/api/tenants/ws-cutover/projects/proj-cutover/answers",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            questionId: q.id,
+            answer: {
+              answers: { q1: ["Phone app"], q2: ["Quick check"] },
+              details: { q2: "Drop dead gorgeous animated UI" },
+            },
+          }),
+        },
+      ),
+    );
+    expect(res?.status).toBe(200);
+    await runEnded;
+
+    const convRes = await router.handle(
+      new Request(
+        "http://localhost/api/tenants/ws-cutover/projects/proj-cutover/conversation",
+      ),
+    );
+    expect(convRes?.status).toBe(200);
+    const conv = ProjectConversation(await convRes?.json());
+    if (conv instanceof type.errors) throw new Error(conv.summary);
+    const recorded = conv.questions.find((item) => item.questionId === q.id);
+    expect(recorded?.status).toBe("answered");
+    if (recorded?.status !== "answered")
+      throw new Error("expected answered question");
+    expect(
+      "answers" in recorded.answer ? recorded.answer.answers["q2"] : undefined,
+    ).toEqual(["Quick check", "Drop dead gorgeous animated UI"]);
+    expect(
+      inferenceCalls.some((call) =>
+        call.includes("Drop dead gorgeous animated UI"),
+      ),
+    ).toBe(true);
+  });
+
+  test("GET /acceptance and /manual answer 200 null when absent and keep 404 for projects out of reach", async () => {
+    await dbModule.migrate();
+    const store = await Store.open();
+    store.state.projects.push({ ...record, status: "archived" });
+    const projects = new Projects(store, {} as never, tempDir, forwarder);
+    const appRouter = new Router();
+    projects.mount(appRouter);
+    const read = (path: string) =>
+      appRouter.fetch(new Request(`http://localhost/api/tenants/${path}`));
+    try {
+      for (const route of ["acceptance", "manual"]) {
+        const absent = await read(`ws-cutover/projects/proj-cutover/${route}`);
+        expect(absent.status).toBe(200);
+        expect(await absent.json()).toBeNull();
+        const missing = await read(`ws-cutover/projects/proj-none/${route}`);
+        expect(missing.status).toBe(404);
+        const foreign = await read(`ws-other/projects/proj-cutover/${route}`);
+        expect(foreign.status).toBe(404);
+      }
+    } finally {
+      await projects.stop();
+    }
   });
 });

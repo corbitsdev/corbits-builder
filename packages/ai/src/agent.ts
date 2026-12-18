@@ -19,7 +19,6 @@ import {
 } from "@corbits-experimental/core-local";
 import {
   bytes,
-  failure,
   imageBlock,
   type CancelRequest,
   type ContentBlock,
@@ -75,7 +74,7 @@ export type Deadline = () => number | undefined;
 const GRACE_MS = 2 * 60_000;
 const TIME_UP =
   "Your minutes are up. Stop and reply with what is done and what is left.";
-const DEFAULT_MAX_TURNS = 100;
+export const DEFAULT_MAX_TURNS = 500;
 
 const pastDeadline = (deadline: Deadline, by = 0): boolean => {
   const at = deadline();
@@ -305,14 +304,23 @@ export function defineBuilderDirector(
     compactor,
     maxTurns: options.maxTurns ?? DEFAULT_MAX_TURNS,
     before(ctx) {
+      if (ctx.answer !== undefined) {
+        const { content } = ctx.answer;
+        if (
+          (typeof content === "string" && content !== "") ||
+          (Array.isArray(content) && content.length > 0)
+        ) {
+          return { show: content };
+        }
+        return undefined;
+      }
       if (pastDeadline(deadline, GRACE_MS)) {
         onOutOfTime?.();
         return {
-          fail: failure({
-            code: "deadline-exceeded",
+          ask: {
+            reason: "minutes_expired",
             message: TIME_UP,
-            retryable: false,
-          }),
+          },
         };
       }
       const thrash = detectThrash(ctx.state);
@@ -326,6 +334,7 @@ export function defineBuilderDirector(
 export type BuilderSendResult = {
   reply: string;
   outOfTime: boolean;
+  paused?: boolean;
   error?: string;
   report: RunReport;
 };
@@ -336,6 +345,8 @@ export type BuilderAgentOptions = {
   director?: Director;
   /** Existing Core runId to resume on a shared LocalRuntime. */
   runId?: string;
+  /** Called immediately after a fresh Core run is started, before driving inference. */
+  onRunStarted?: (runId: string) => void | Promise<void>;
   /** Authenticated actor id passed to Core `runtime.run(..., { principal })`. */
   principal?: string;
   /** Labels (such as `{ tenantId, projectId }`) attached to the Core run. */
@@ -383,9 +394,24 @@ export type BuilderAgent = {
   close(): Promise<void>;
 };
 
+function errorCodeOf(cause: unknown): string | undefined {
+  if (typeof cause !== "object" || cause === null) return undefined;
+  if (
+    "failure" in cause &&
+    typeof cause.failure === "object" &&
+    cause.failure !== null &&
+    "code" in cause.failure &&
+    typeof cause.failure.code === "string"
+  ) {
+    return cause.failure.code;
+  }
+  return "code" in cause && typeof cause.code === "string"
+    ? cause.code
+    : undefined;
+}
+
 function isMissingRunError(cause: unknown): boolean {
-  if (typeof cause !== "object" || cause === null) return false;
-  const code = "code" in cause ? cause.code : undefined;
+  const code = errorCodeOf(cause);
   return (
     code === "no-such-run" ||
     code === "run-not-found" ||
@@ -396,9 +422,9 @@ function isMissingRunError(cause: unknown): boolean {
 
 function isRecoverableResumeError(cause: unknown): boolean {
   if (isMissingRunError(cause)) return true;
-  if (typeof cause !== "object" || cause === null) return false;
-  const code = "code" in cause ? cause.code : undefined;
+  const code = errorCodeOf(cause);
   return (
+    code === "not-found" ||
     code === "unresolved" ||
     code === "ended-records-only" ||
     code === "run-ended" ||
@@ -513,6 +539,9 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
           ...(options.labels !== undefined ? { labels: options.labels } : {}),
         });
         activeRunId = runId;
+        if (closed) throw new AgentClosedError();
+        await options.onRunStarted?.(runId);
+        if (closed) throw new AgentClosedError();
         if (pendingCancel !== undefined) {
           const request = pendingCancel;
           pendingCancel = undefined;
@@ -539,7 +568,19 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
           priorConversationLength = existing.conversation.length;
           priorLastSeq = existing.conversation.at(-1)?.seq ?? 0;
           try {
-            await runtime.send(activeRunId, text);
+            const pauseGate = existing.gates.find(
+              (gate) =>
+                gate.type === "answer" && gate.gateId.startsWith("before-"),
+            );
+            if (pauseGate) {
+              await runtime.answer(
+                { runId: activeRunId, gateId: pauseGate.gateId },
+                { content: text },
+              );
+            } else {
+              await runtime.send(activeRunId, text);
+            }
+            if (closed) throw new AgentClosedError();
             report = await runtime.run(activeRunId);
             if (!cancelledThisTurn && isRecoverableResumeReport(report)) {
               activeRunId = undefined;
@@ -570,11 +611,27 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         hasNewAssistantText
           ? (report.reply ?? "")
           : "";
+      const pauseGates = report.gates.filter(
+        (gate) =>
+          gate.runId === report.runId &&
+          gate.type === "answer" &&
+          gate.gateId.startsWith("before-"),
+      );
+      const paused = pauseGates.length > 0;
+      const minutesExpired = pauseGates.some(
+        (gate) =>
+          typeof gate.request === "object" &&
+          gate.request !== null &&
+          "reason" in gate.request &&
+          gate.request.reason === "minutes_expired",
+      );
       if (reply.trim() !== "") await hooks.said?.(reply);
       if (report.error) await hooks.error?.(report.error.message);
       return {
         reply,
-        outOfTime: outOfTime || (options.isOutOfTime?.() ?? false),
+        outOfTime:
+          outOfTime || (options.isOutOfTime?.() ?? false) || minutesExpired,
+        paused,
         ...(report.error ? { error: report.error.message } : {}),
         report,
       };

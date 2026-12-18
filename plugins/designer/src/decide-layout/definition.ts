@@ -32,6 +32,12 @@ const DETAILS = "layout.details";
 // Keeps the refusal readable when a runaway outline fails at many paths at once.
 const MAX_SUMMARY_LENGTH = 600;
 
+const OUTLINE_EXAMPLE: Outline = {
+  mostlyOn: "computer",
+  sections: [{ name: "Tasks", pages: ["Board", "Archive"] }],
+  lists: [{ name: "Tasks", fields: ["Title", "Status"], compared: true }],
+};
+
 const NOTHING_ASKED = advise({ mostlyOn: "computer", sections: [], lists: [] });
 
 /** How a draft saves a pick the person removed. */
@@ -81,35 +87,24 @@ export const text = {
   } satisfies Record<NavigationReason | RecordsReason, string>,
   recommended: "Recommended",
   enlarge: (title: string) => `Enlarge ${title}`,
-  commentOn: (title: string) => `Comment on ${title}`,
-  pin: (number: number, title: string) =>
-    `Comment ${String(number)} on ${title}`,
-  comment: "Comment",
-  cancel: "Cancel",
-  remove: "Remove",
-  comments: (count: number) => {
-    if (count === 1) return "1 comment";
-    return `${String(count)} comments`;
-  },
   // The designer reads this line in the answer's details, without the diagram.
   commentLine: (title: string, words: string) =>
     `On the ${title} diagram: ${words}`,
   back: "Back",
-  placeholder: "Add more details…",
+  next: "Next",
+  confirm: "Use this layout",
   asked: "App layout",
   added: "You added",
   refused: {
     noOutline: {
       problem:
         "The product requirements hold no outline of the app, so there is nothing to base the layout questions on.",
-      otherwise:
-        "Start the mockups without decide-layout, or save the product requirements again with their outline as requirements.outline.",
+      otherwise: `Start the mockups without decide-layout, or save the product requirements again with their outline as requirements.outline, in this shape: ${JSON.stringify(OUTLINE_EXAMPLE)}`,
     },
     unfit: {
       problem: (summary: string) =>
         `The outline saved with the product requirements does not fit: ${summary}`,
-      otherwise:
-        "Start the mockups without decide-layout, or save the product requirements again with an outline as requirements.outline that fits.",
+      otherwise: `Start the mockups without decide-layout, or save the product requirements again with an outline as requirements.outline in this shape: ${JSON.stringify(OUTLINE_EXAMPLE)}`,
     },
     nothingToAsk: {
       problem:
@@ -183,22 +178,18 @@ function notedOn(
   question: Question,
   words: string,
 ): Partial<Answer> {
-  const lines: string[] = [];
   const typed = words.trim();
+  // Leaving the prompt box blank on Back -> Next keeps any note already saved for this pick.
+  if (typed === "" && draft.notes?.[question] !== undefined) return {};
+  const lines: string[] = [];
   if (typed !== "") lines.push(typed);
+  // Only drafts saved when diagrams took comments hold any.
   const saved = draft.comments?.[question];
-  // Words still in an open comment box go too, so a Send while it is open loses nothing.
   if (saved !== undefined)
     for (const comment of withWriting(saved))
       lines.push(text.commentLine(comment.label, comment.text));
-  const note = lines.join(NOTE_SEPARATOR);
-  if (note === "") {
-    if (draft.notes?.[question] === undefined) return {};
-    const notes = { ...draft.notes };
-    delete notes[question];
-    return { notes };
-  }
-  return { notes: { ...draft.notes, [question]: note } };
+  if (lines.length === 0) return {};
+  return { notes: { ...draft.notes, [question]: lines.join(NOTE_SEPARATOR) } };
 }
 
 function answeredBy(pick: Partial<Answer>): Question {
@@ -207,8 +198,8 @@ function answeredBy(pick: Partial<Answer>): Question {
 }
 
 /**
- * Words written about an earlier pick no longer apply to a new one. A comment names the diagram it
- * is on, so the comments on the new pick stay.
+ * Words written about an earlier pick no longer apply to a new one. A saved comment names the
+ * diagram it is on, so the comments on the new pick stay.
  */
 export function pickedOn(
   draft: Partial<Answer>,
@@ -218,21 +209,19 @@ export function pickedOn(
   if (draft[question] === pick[question]) return pick;
   const change: Partial<Answer> = { ...pick };
   if (draft.notes !== undefined) {
-    const notes = { ...draft.notes };
-    delete notes[question];
-    change.notes = notes;
+    change.notes = { ...draft.notes };
+    delete change.notes[question];
   }
   const saved = draft.comments?.[question];
-  if (saved !== undefined)
+  if (saved !== undefined) {
+    const comments = saved.comments.filter(
+      (comment) => comment.target === pick[question],
+    );
     change.comments = {
       ...draft.comments,
-      [question]: {
-        comments: saved.comments.filter(
-          (comment) => comment.target === pick[question],
-        ),
-        writing: null,
-      },
+      [question]: { comments, writing: null },
     };
+  }
   return change;
 }
 

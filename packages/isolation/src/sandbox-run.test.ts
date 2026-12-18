@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { EventEmitter } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
@@ -195,7 +196,7 @@ describeMacSeatbelt(
           const server = createServer((socket) => {
             socket.end(message);
           });
-          server.on("error", reject);
+          if (server instanceof EventEmitter) server.on("error", reject);
           server.listen(path, () => resolve(server));
         });
 

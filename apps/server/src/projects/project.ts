@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { join, parse } from "node:path";
 import { MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
 import {
   AskedQuestion,
@@ -6,57 +6,61 @@ import {
 } from "@corbits-builder/schemas/conversation";
 import { type } from "arktype";
 import {
-  appendEvent,
-  appendRecord,
-  readBlob,
-  readEvents,
-  readRecords,
-  writeBlob,
-} from "../db/db.ts";
+  builderModule,
+  emptyBuilderModuleState,
+  type BuilderModuleState,
+  type Core,
+  type EnsureProjectRunOptions,
+  type ProjectCoreWatchEvent,
+} from "../core/runtime.ts";
+import type { ChildMeta } from "../core/project-module.ts";
+import { readBlob, writeBlob } from "../db/db.ts";
 import { createSerialQueue } from "../db/serial-queue.ts";
 import {
   ArtifactVersion,
-  Change,
   type Artifact,
+  type Change,
+  type Heard,
+  type Input,
+  type LiveEvent,
   type ProjectData,
-  type RecordEntry,
+  type ProjectEvent,
+  type Question,
   type RunRecord,
+  type Stamped,
 } from "./project-types.ts";
 
-/** A question in front of the person. An execute call that opened a screen says how it resumes. */
-export type Question = {
-  id: string;
-  asked: AskedQuestion;
-  /** result: the answer is the call's result; rerun: the call runs again once answered. */
-  resume?: { mode: "result" | "rerun"; call: Record<string, unknown> };
+type RunLifecycleChange = Extract<
+  Change,
+  { type: "run.started" | "run.paused" | "run.continued" | "run.ended" }
+>;
+
+type FiledArtifact = {
+  artifactId: string;
+  kind: string;
+  version: number;
+  sha256: string;
 };
 
-/**
- * The conversation as it happened. The log of these is what the interface's chat reads. The
- * coordinator's inbox is in it too: each person's message and Builder note, and handled once its turn
- * ends, so the coordinator is working exactly while one is not handled.
- */
-export type ProjectEvent =
-  | { type: "message"; from: "person" | "builder"; text: string }
-  | { type: "note"; text: string; wakes?: boolean }
-  // `of` is the input's seq; every stored event carries its own seq.
-  | { type: "handled"; of: number }
-  | { type: "shell"; id: string; command: string }
-  | { type: "shell-done"; id: string; output: string; code: number }
-  | { type: "question"; question: Question }
-  | { type: "question-withdrawn"; id: string }
-  | { type: "answer"; id: string; answer: QuestionAnswer }
-  | { type: "error"; text: string };
-
-export type Stamped<E> = E & { seq: number; at: string };
-export type Input = Stamped<
-  | { type: "message"; from: "person"; text: string }
-  | { type: "note"; text: string; wakes?: boolean }
->;
-export type Heard = { kept: Stamped<ProjectEvent> } | { run: unknown };
+export type AttachedFile = FiledArtifact & { title: string };
 
 /** The kind of a file the coordinator saves without naming one. */
 export const FILE_KIND = "file";
+
+const PROJECT_GATE_PREFIX = "project__";
+// The longest file name macOS and Linux disks take.
+const MAX_NAME_BYTES = 255;
+
+/** The project's folder on the host, which holds only its agents' workspaces. */
+export const projectRoot = (dataDirectory: string, id: string) =>
+  join(dataDirectory, "projects", id);
+
+const sha256 = (content: string | Uint8Array) =>
+  new Bun.CryptoHasher("sha256").update(content).digest("hex");
+const contentKey = (artifactId: string, version: number) =>
+  `artifact:${artifactId}:${String(version)}`;
+const inputId = (prefix: string) =>
+  `${prefix}:${crypto.randomUUID().slice(0, 12)}`;
 
 /** What the coordinator was handed and has not finished with, oldest first. */
 export function unhandled(log: readonly Stamped<ProjectEvent>[]): Input[] {
@@ -80,213 +84,358 @@ export function wakingUnhandled(
   );
 }
 
-const empty = (): ProjectData => ({
-  artifacts: [],
-  values: {},
-  plan: null,
-  following: [],
-  runs: [],
-  rules: [],
-});
-
-function withRun(
-  data: ProjectData,
-  runId: string,
-  change: (run: RunRecord) => RunRecord,
+/** Projects Core's durable BuilderModuleState into Builder's ProjectData shape. */
+export function projectDataFromModuleState(
+  state: BuilderModuleState,
 ): ProjectData {
   return {
-    ...data,
-    runs: data.runs.map((run) => (run.runId === runId ? change(run) : run)),
+    artifacts: state.artifacts.map((artifact) => ({
+      ...artifact,
+      versions: [...artifact.versions],
+    })),
+    values: { ...state.values },
+    plan: state.plan,
+    following: [...state.following],
+    runs: state.children.map((child) => ({ ...child })),
+    rules: [...state.rules],
   };
 }
 
-/** The records after one more change. Pure: the same log always folds to the same records. */
-export function apply(
+/** Reads a project's durable data from Core without creating a run if none exists. */
+export async function readExistingProjectData(
+  projectId: string,
+  core: Core,
+): Promise<ProjectData> {
+  return projectDataFromModuleState(
+    (await core.readSnapshotByProject(projectId)).state,
+  );
+}
+
+/** Finds an artifact by id, or the latest artifact of a given kind. */
+export function findArtifact(
   data: ProjectData,
-  { change, at }: RecordEntry,
-): ProjectData {
+  idOrKind: string,
+): Artifact | undefined {
+  return (
+    data.artifacts.find((artifact) => artifact.artifactId === idOrKind) ??
+    data.artifacts.findLast((artifact) => artifact.kind === idOrKind)
+  );
+}
+
+function clipBytes(text: string, bytes: number): string {
+  const { read } = new TextEncoder().encodeInto(text, new Uint8Array(bytes));
+  return text.slice(0, read);
+}
+
+/** The title an attached file's nth copy is kept under, its stem cut so the name fits on disk. */
+function copyTitle(title: string, copy: number): string {
+  const suffix = copy === 1 ? "" : `-${String(copy)}`;
+  const { name, ext } = parse(title);
+  const tail = `${suffix}${ext}`;
+  if (Buffer.byteLength(tail) >= MAX_NAME_BYTES)
+    return `${clipBytes(title, MAX_NAME_BYTES - suffix.length)}${suffix}`;
+  return `${clipBytes(name, MAX_NAME_BYTES - Buffer.byteLength(tail))}${tail}`;
+}
+
+// Names are compared without case, as on a macOS disk.
+function freeTitle(materials: readonly Artifact[], title: string): string {
+  const taken = new Set(materials.map((held) => held.title.toLowerCase()));
+  let copy = 1;
+  while (taken.has(copyTitle(title, copy).toLowerCase())) copy++;
+  return copyTitle(title, copy);
+}
+
+/** Reads one version's stored content for an artifact from the blob store. */
+export async function readArtifactContent(
+  artifact: Artifact,
+  version?: number,
+): Promise<{ version: ArtifactVersion; content: string } | undefined> {
+  const entry =
+    version === undefined
+      ? artifact.versions.at(-1)
+      : artifact.versions.find((each) => each.version === version);
+  if (!entry) return undefined;
+  const bytes = await readBlob(contentKey(artifact.artifactId, entry.version));
+  if (!bytes) return undefined;
+  // Keeps a leading byte-order mark, so an attached text file reads back as its own bytes.
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+  return { version: entry, content: decoder.decode(bytes) };
+}
+
+function addWorkedStretch(entry: RunRecord, at: string): number {
+  const prior = entry.workedMs ?? 0;
+  if (entry.status !== "running") return prior;
+  const delta = Date.parse(at) - Date.parse(entry.stretchAt);
+  return prior + (Number.isFinite(delta) && delta > 0 ? delta : 0);
+}
+
+function persistedChild(entry: RunRecord): ChildMeta {
+  const { lastActivity: _a, lastActivityAt: _b, ...persisted } = entry;
+  return persisted;
+}
+
+function nextChildForChange(
+  runs: readonly RunRecord[],
+  change: RunLifecycleChange,
+  at: string,
+): ChildMeta | undefined {
+  if (change.type === "run.started") {
+    if (runs.some((r) => r.runId === change.run.runId)) return undefined;
+    return {
+      ...change.run,
+      status: "running",
+      state: "working",
+      startedAt: at,
+      stretchAt: at,
+      workedMs: 0,
+    };
+  }
+  const entry = runs.find((r) => r.runId === change.runId);
+  if (!entry) return undefined;
+  if (change.type === "run.paused") {
+    if (entry.status !== "running") return undefined;
+    return {
+      ...persistedChild(entry),
+      status: "paused",
+      state: "waiting",
+      workedMs: addWorkedStretch(entry, at),
+      pausedReason: change.reason,
+    };
+  }
+  if (change.type === "run.continued") {
+    if (entry.status !== "paused") return undefined;
+    const { pausedReason: _pausedReason, ...rest } = persistedChild(entry);
+    return {
+      ...rest,
+      status: "running",
+      state: "working",
+      minutes: change.minutes,
+      stretchAt: at,
+    };
+  }
+  if (entry.status !== "running" && entry.status !== "paused") return undefined;
+  return {
+    ...persistedChild(entry),
+    status: change.status,
+    state: "waiting",
+    workedMs: addWorkedStretch(entry, at),
+    endedAt: at,
+    ...(change.error !== undefined ? { error: change.error } : {}),
+  };
+}
+
+function toCoreInput(
+  change: Exclude<Change, RunLifecycleChange | { type: "run.activity" }>,
+  at: string,
+) {
   switch (change.type) {
-    case "run.started":
-      return {
-        ...data,
-        runs: [
-          ...data.runs,
-          {
-            ...change.run,
-            status: "running",
-            state: "working",
-            startedAt: at,
-            stretchAt: at,
-          },
-        ],
-      };
-    case "run.paused":
-      return withRun(data, change.runId, (run) =>
-        run.status === "running"
-          ? {
-              ...run,
-              status: "paused",
-              state: "waiting",
-              pausedReason: change.reason,
-            }
-          : run,
+    case "artifact.filed":
+      return builderModule.inputs.artifactFiled(
+        {
+          artifactId: change.artifactId,
+          kind: change.kind,
+          title: change.title,
+          version: change.version,
+        },
+        { id: inputId("artifact-filed") },
       );
-    case "run.continued":
-      return withRun(data, change.runId, (run) => {
-        if (run.status !== "paused") return run;
-        const { pausedReason: _reason, ...rest } = run;
-        return {
-          ...rest,
-          status: "running",
-          state: "working",
-          minutes: change.minutes,
-          stretchAt: at,
-        };
-      });
-    case "run.activity":
-      return withRun(data, change.runId, (run) => ({
-        ...run,
-        lastActivity: change.text,
-        lastActivityAt: at,
-      }));
-    case "run.ended":
-      return withRun(data, change.runId, (run) =>
-        run.status !== "running" && run.status !== "paused"
-          ? run
-          : {
-              ...run,
-              status: change.status,
-              state: "waiting",
-              endedAt: at,
-              ...(change.error ? { error: change.error } : {}),
-            },
-      );
-    case "artifact.filed": {
-      const known = data.artifacts.some(
-        (artifact) => artifact.artifactId === change.artifactId,
-      );
-      const artifacts = known
-        ? data.artifacts.map((artifact) =>
-            artifact.artifactId === change.artifactId
-              ? {
-                  ...artifact,
-                  title: change.title,
-                  versions: [...artifact.versions, change.version],
-                }
-              : artifact,
-          )
-        : [
-            ...data.artifacts,
-            {
-              artifactId: change.artifactId,
-              kind: change.kind,
-              title: change.title,
-              versions: [change.version],
-            },
-          ];
-      return { ...data, artifacts };
-    }
     case "artifact.approved":
-      return {
-        ...data,
-        artifacts: data.artifacts.map((artifact) =>
-          artifact.artifactId === change.artifactId
-            ? { ...artifact, approvedVersion: change.version, approvedAt: at }
-            : artifact,
-        ),
-      };
+      return builderModule.inputs.artifactApproved(
+        {
+          artifactId: change.artifactId,
+          version: change.version,
+          approvedAt: at,
+          ...(change.from ? { from: change.from } : {}),
+        },
+        { id: inputId("artifact-approved") },
+      );
     case "artifact.removed":
-      return {
-        ...data,
-        artifacts: data.artifacts.filter(
-          (artifact) => artifact.artifactId !== change.artifactId,
-        ),
-      };
-    case "values.saved":
-      return { ...data, values: { ...data.values, ...change.values } };
+      return builderModule.inputs.artifactRemoved(
+        { artifactId: change.artifactId },
+        { id: inputId("artifact-removed") },
+      );
     case "plan.saved":
-      return { ...data, plan: change.plan };
+      return builderModule.inputs.planSaved(
+        { plan: change.plan },
+        { id: inputId("plan-saved") },
+      );
     case "following.set":
-      return { ...data, following: change.handles };
+      return builderModule.inputs.followingSet(
+        { handles: change.handles },
+        { id: inputId("following-set") },
+      );
+    case "values.saved":
+      return builderModule.inputs.valuesSaved(
+        { values: change.values },
+        { id: inputId("values-saved") },
+      );
     case "rule.added":
-      return { ...data, rules: [...data.rules, change.rule] };
+      return builderModule.inputs.ruleAdded(
+        { rule: change.rule },
+        { id: inputId("rule-added") },
+      );
     case "rule.removed":
-      return {
-        ...data,
-        rules: data.rules.filter((rule) => rule.id !== change.id),
-      };
+      return builderModule.inputs.ruleRemoved(
+        { id: change.id },
+        { id: inputId("rule-removed") },
+      );
   }
 }
 
-export const fold = (entries: readonly RecordEntry[], data = empty()) =>
-  entries.reduce(apply, data);
-
-/** A project's change log as stored, each change checked against its shape. */
-export async function readChanges(projectId: string): Promise<RecordEntry[]> {
-  return (await readRecords(projectId)).map(({ seq, at, change }) => ({
-    seq,
-    at,
-    change: Change.assert(change),
-  }));
-}
-
-/** The project's folder on the host, which holds only its agents' workspaces. */
-export const projectRoot = (dataDirectory: string, id: string) =>
-  join(dataDirectory, "projects", id);
-
-const sha256 = (content: string) =>
-  new Bun.CryptoHasher("sha256").update(content).digest("hex");
-const contentKey = (artifactId: string, version: number) =>
-  `artifact:${artifactId}:${String(version)}`;
-
-/** One project: its conversation log, its records, and its filed artifacts in SQLite. */
+/** One project: its Core-backed state, conversation log, gates, and filed artifact blobs. */
 export class Project {
+  private folded: ProjectData = projectDataFromModuleState(
+    emptyBuilderModuleState(),
+  );
+  private currentOpenQuestions: readonly Question[] = [];
   private events: Stamped<ProjectEvent>[] = [];
-  private changes: RecordEntry[] = [];
-  private folded = empty();
+  private coreHead = 0;
+  private notifiedCount = 0;
+  private turnActive = false;
   private listeners = new Set<(heard: Heard) => void>();
+  private readonly childActivity = new Map<
+    string,
+    { lastActivity: string; lastActivityAt: string }
+  >();
   private readonly enqueueWrite = createSerialQueue();
-  private readonly enqueueEmit = createSerialQueue();
+  private readonly enqueueSync = createSerialQueue();
 
   private constructor(
     readonly id: string,
     readonly root: string,
+    readonly coreRunId: string,
+    private readonly core: Core,
   ) {}
 
-  static async open(id: string, root: string): Promise<Project> {
-    const project = new Project(id, root);
-    project.events = await readLog(id);
-    project.changes = await readChanges(id);
-    project.folded = fold(project.changes);
+  static async open(
+    id: string,
+    root: string,
+    core: Core,
+    options: EnsureProjectRunOptions,
+  ): Promise<Project> {
+    const coreRunId = await core.ensureProjectRun(id, options);
+    const project = new Project(id, root, coreRunId, core);
+    await project.sync(false);
+    project.notifiedCount = project.events.length;
+    project.turnActive = wakingUnhandled(project.events).length > 0;
     return project;
   }
 
-  /** The records now: every change so far, folded. Read it; change it only through record. */
+  private applyChildActivity(): void {
+    if (this.childActivity.size === 0) return;
+    this.folded = {
+      ...this.folded,
+      runs: this.folded.runs.map((run) => {
+        const activity = this.childActivity.get(run.runId);
+        return activity ? { ...run, ...activity } : run;
+      }),
+    };
+  }
+
+  /** Refreshes cached module state and projected conversation log from one hydrated Core snapshot. */
+  sync(notify = true): Promise<void> {
+    return this.enqueueSync(async () => {
+      const { state, log, openQuestions, head } = await this.core.readSnapshot(
+        this.coreRunId,
+      );
+      this.folded = projectDataFromModuleState(state);
+      this.applyChildActivity();
+      this.currentOpenQuestions = openQuestions;
+      this.events = log;
+      this.coreHead = head;
+      if (notify) this.notifyNewEvents();
+    });
+  }
+
+  private notifyNewEvents(): void {
+    if (this.notifiedCount > this.events.length) {
+      this.notifiedCount = this.events.length;
+      return;
+    }
+    while (this.notifiedCount < this.events.length) {
+      const event = this.events[this.notifiedCount];
+      this.notifiedCount += 1;
+      if (!event) continue;
+      for (const listener of this.listeners) listener({ kept: event });
+    }
+  }
+
+  /** Subscribes to Core's live event stream for this project run. */
+  startWatching(
+    onWatchEvent?: (event: ProjectCoreWatchEvent) => void,
+  ): () => void {
+    return this.core.watch(this.coreRunId, this.coreHead, (watchEvent) => {
+      void (async () => {
+        try {
+          await this.sync(true);
+          onWatchEvent?.(watchEvent);
+          if (watchEvent.kind === "records") {
+            this.live({ type: "records.changed" });
+          } else if (watchEvent.kind === "waking") {
+            if (!this.turnActive) {
+              this.turnActive = true;
+              this.live({ type: "message.run.started" });
+            }
+          } else if (watchEvent.kind === "settling") {
+            if (this.turnActive) {
+              this.turnActive = false;
+              this.live({ type: "message.run.ended" });
+            }
+          }
+        } catch {
+          // Ignore sync failures after close/delete.
+        }
+      })();
+    });
+  }
+
+  /** The records now: every change so far, projected from Core builderModule. */
   get data(): ProjectData {
     return this.folded;
   }
 
-  /** Every change to the records, in order, so any earlier state can be rebuilt. */
-  changeLog(): readonly RecordEntry[] {
-    return this.changes;
+  private async commitAndSync(
+    input: Parameters<Core["commitInput"]>[1],
+  ): Promise<void> {
+    await this.core.commitInput(this.coreRunId, input);
+    await this.sync(true);
   }
 
-  private async appendChange(change: Change): Promise<void> {
-    const entry = {
-      seq: this.changes.length + 1,
-      at: new Date().toISOString(),
-      change,
-    };
-    await appendRecord(this.id, entry.seq, change);
-    this.changes.push(entry);
-    this.folded = apply(this.folded, entry);
-    for (const listener of this.listeners)
-      listener({ run: { type: "records.changed" } });
+  private async commitChange(change: Change): Promise<void> {
+    const at = new Date().toISOString();
+    if (change.type === "run.activity") {
+      this.childActivity.set(change.runId, {
+        lastActivity: change.text,
+        lastActivityAt: at,
+      });
+      this.applyChildActivity();
+      this.live({ type: "records.changed" });
+      return;
+    }
+    if (
+      change.type === "run.started" ||
+      change.type === "run.paused" ||
+      change.type === "run.continued" ||
+      change.type === "run.ended"
+    ) {
+      const child = nextChildForChange(this.folded.runs, change, at);
+      if (!child) return;
+      await this.commitAndSync(
+        builderModule.inputs.childSaved(
+          { child },
+          { id: inputId(`child-${change.type.slice(4)}-${child.runId}`) },
+        ),
+      );
+      this.live({ type: "records.changed" });
+      return;
+    }
+    await this.commitAndSync(toCoreInput(change, at));
+    this.live({ type: "records.changed" });
   }
 
-  /** Keeps one change, applies it, and tells watchers something moved. */
+  /** Keeps one change in Core, syncs state, and tells watchers something moved. */
   record(change: Change): Promise<void> {
-    return this.enqueueWrite(() => this.appendChange(change));
+    return this.enqueueWrite(() => this.commitChange(change));
   }
 
   history(): readonly Stamped<ProjectEvent>[] {
@@ -298,31 +447,13 @@ export class Project {
     return () => this.listeners.delete(listener);
   }
 
-  private async appendEventLocked(
-    event: ProjectEvent,
-  ): Promise<Stamped<ProjectEvent>> {
-    const stamped = {
-      ...event,
-      seq: this.events.length + 1,
-      at: new Date().toISOString(),
-    };
-    await appendEvent(this.id, stamped.seq, stamped);
-    this.events.push(stamped);
-    for (const listener of this.listeners) listener({ kept: stamped });
-    return stamped;
-  }
-
-  emit(event: ProjectEvent): Promise<Stamped<ProjectEvent>> {
-    return this.enqueueEmit(() => this.appendEventLocked(event));
-  }
-
   /** Whether the coordinator has a waking message it has not finished with. */
   busy(): boolean {
     return wakingUnhandled(this.events).length > 0;
   }
 
-  /** Passes a native inference event to whoever watches, without keeping it. */
-  live(event: unknown): void {
+  /** Passes a live event to whoever watches, without keeping it. */
+  live(event: LiveEvent): void {
     for (const listener of this.listeners) listener({ run: event });
   }
 
@@ -330,36 +461,119 @@ export class Project {
     const parsed = AskedQuestion(question.asked);
     if (parsed instanceof type.errors)
       throw new Error(`Invalid question: ${parsed.summary}`);
+    const id = `q-${crypto.randomUUID().slice(0, 8)}`;
     const asked: Question = {
       ...question,
       asked: parsed,
-      id: `q-${crypto.randomUUID().slice(0, 8)}`,
+      id,
     };
-    await this.enqueueEmit(async () => {
-      for (const open of this.openQuestions()) {
-        await this.appendEventLocked({
-          type: "question-withdrawn",
-          id: open.id,
-        });
-      }
-      await this.appendEventLocked({ type: "question", question: asked });
-    });
+    await this.commitAndSync(
+      builderModule.inputs.openQuestion(
+        {
+          questionId: id,
+          asked: parsed,
+          ...(question.resume ? { resume: question.resume } : {}),
+          at: new Date().toISOString(),
+        },
+        { id: inputId(`open-question-${id}`) },
+      ),
+    );
     return asked;
   }
 
-  openQuestions(): Question[] {
-    const closed = new Set(
-      this.events.flatMap((event) =>
-        event.type === "answer" || event.type === "question-withdrawn"
-          ? [event.id]
-          : [],
+  async answer(id: string, given: QuestionAnswer): Promise<void> {
+    await this.core.answerGate(
+      { runId: this.coreRunId, gateId: `${PROJECT_GATE_PREFIX}${id}` },
+      { content: given },
+    );
+    await this.sync(true);
+  }
+
+  async note(
+    text: string,
+    wakes = true,
+    contextPrefix?: string,
+  ): Promise<Stamped<ProjectEvent> | undefined> {
+    await this.commitAndSync(
+      builderModule.inputs.noteRecorded(
+        {
+          text,
+          wakes,
+          at: new Date().toISOString(),
+          ...(contextPrefix !== undefined && contextPrefix !== ""
+            ? { contextPrefix }
+            : {}),
+        },
+        { id: inputId("note") },
       ),
     );
-    return this.events.flatMap((event) =>
-      event.type === "question" && !closed.has(event.question.id)
-        ? [event.question]
-        : [],
+    return this.events.findLast(
+      (event) => event.type === "note" && event.text === text,
     );
+  }
+
+  async message(
+    text: string,
+    contextPrefix?: string,
+  ): Promise<{ seq: number; at: string }> {
+    const committed = await this.core.pushMessage(
+      this.coreRunId,
+      text,
+      contextPrefix,
+    );
+    await this.sync(true);
+    const recorded = this.events.findLast(
+      (event) =>
+        event.type === "message" &&
+        event.from === "person" &&
+        event.text === text,
+    );
+    return recorded
+      ? { seq: recorded.seq, at: recorded.at }
+      : { seq: committed.seq, at: committed.at };
+  }
+
+  recordShell(id: string, command: string): Promise<void> {
+    return this.commitAndSync(
+      builderModule.inputs.shellRecorded(
+        { id, command, status: "running", at: new Date().toISOString() },
+        { id: inputId(`shell-start-${id}`) },
+      ),
+    );
+  }
+
+  recordShellDone(
+    id: string,
+    command: string,
+    output: string,
+    code: number,
+  ): Promise<void> {
+    return this.commitAndSync(
+      builderModule.inputs.shellRecorded(
+        {
+          id,
+          command,
+          status: "done",
+          output,
+          code,
+          at: new Date().toISOString(),
+        },
+        { id: inputId(`shell-done-${id}`) },
+      ),
+    );
+  }
+
+  recordError(text: string): Promise<void> {
+    return this.commitAndSync(
+      builderModule.inputs.errorReported(
+        { text, at: new Date().toISOString() },
+        { id: inputId("error-reported") },
+      ),
+    );
+  }
+
+  openQuestions(): Question[] {
+    return [...this.currentOpenQuestions];
   }
 
   /**
@@ -377,15 +591,9 @@ export class Project {
       approaches?: unknown;
     },
     writtenFor?: { step: string },
-  ): Promise<{
-    artifactId: string;
-    kind: string;
-    version: number;
-    sha256: string;
-  }> {
+  ): Promise<FiledArtifact> {
     return this.enqueueWrite(async () => {
-      const byTitle =
-        entry.kind === "design_option" || entry.kind === MATERIAL_KIND;
+      const byTitle = entry.kind === "design_option";
       let artifact: (typeof this.data.artifacts)[number] | undefined;
       if (entry.artifactId !== undefined) {
         artifact = this.data.artifacts.find(
@@ -421,7 +629,7 @@ export class Project {
         contentKey(artifactId, version),
         new TextEncoder().encode(entry.content),
       );
-      await this.appendChange({
+      await this.commitChange({
         type: "artifact.filed",
         artifactId,
         kind: entry.kind,
@@ -446,29 +654,83 @@ export class Project {
     });
   }
 
-  artifact(idOrKind: string): Artifact | undefined {
-    return (
-      this.data.artifacts.find(
-        (artifact) => artifact.artifactId === idOrKind,
-      ) ??
-      this.data.artifacts.findLast((artifact) => artifact.kind === idOrKind)
-    );
+  /**
+   * Keeps a file the person attached. It never replaces another: a taken name gets a number, and the
+   * same bytes under the same name stay one file. `write` puts it in the project's folder before the
+   * artifact is published, so a failed write leaves no artifact.
+   */
+  attach(
+    file: { title: string; bytes: string | Uint8Array; content: string },
+    write: (title: string) => Promise<void>,
+  ): Promise<AttachedFile> {
+    return this.enqueueWrite(async () => {
+      const kind = MATERIAL_KIND;
+      const hash = sha256(file.bytes);
+      const materials = this.data.artifacts.filter(
+        (artifact) => artifact.kind === kind,
+      );
+      const wanted = file.title.toLowerCase();
+      const same = materials.find((held) => {
+        const latest = held.versions.at(-1);
+        const name = latest?.attachedAs ?? held.title;
+        return latest?.sha256 === hash && name.toLowerCase() === wanted;
+      });
+      const last = same?.versions.at(-1);
+      if (same && last) {
+        const { artifactId, title } = same;
+        await write(title);
+        return { artifactId, kind, title, version: last.version, sha256: hash };
+      }
+      const title = freeTitle(materials, file.title);
+      await write(title);
+      const artifactId = `a-${crypto.randomUUID().slice(0, 12)}`;
+      const version = 1;
+      await writeBlob(
+        contentKey(artifactId, version),
+        new TextEncoder().encode(file.content),
+      );
+      await this.commitChange({
+        type: "artifact.filed",
+        artifactId,
+        kind,
+        title,
+        version: {
+          version,
+          sha256: hash,
+          filedAt: new Date().toISOString(),
+          attachedAs: file.title,
+        },
+      });
+      return { artifactId, kind, title, version, sha256: hash };
+    });
   }
 
-  async content(
+  /** Takes an attached file back, its copies on disk first, so its name is free only once they are gone. */
+  detach(
+    artifactId: string,
+    remove: (title: string) => Promise<void>,
+  ): Promise<Artifact | undefined> {
+    return this.enqueueWrite(async () => {
+      const material = this.data.artifacts.find(
+        (artifact) =>
+          artifact.artifactId === artifactId && artifact.kind === MATERIAL_KIND,
+      );
+      if (!material) return undefined;
+      await remove(material.title);
+      await this.commitChange({ type: "artifact.removed", artifactId });
+      return material;
+    });
+  }
+
+  artifact(idOrKind: string): Artifact | undefined {
+    return findArtifact(this.data, idOrKind);
+  }
+
+  content(
     artifact: Artifact,
     version?: number,
   ): Promise<{ version: ArtifactVersion; content: string } | undefined> {
-    const entry =
-      version === undefined
-        ? artifact.versions.at(-1)
-        : artifact.versions.find((each) => each.version === version);
-    if (!entry) return undefined;
-    const bytes = await readBlob(
-      contentKey(artifact.artifactId, entry.version),
-    );
-    if (!bytes) return undefined;
-    return { version: entry, content: new TextDecoder().decode(bytes) };
+    return readArtifactContent(artifact, version);
   }
 
   approve(
@@ -490,7 +752,7 @@ export class Project {
       ) {
         return false;
       }
-      await this.appendChange({
+      await this.commitChange({
         type: "artifact.approved",
         artifactId,
         version,
@@ -501,14 +763,15 @@ export class Project {
   }
 }
 
-export const readLog = (projectId: string) =>
-  readEvents<Stamped<ProjectEvent>>(projectId);
-
 export {
   ArtifactVersion,
-  Change,
   type Artifact,
+  type Change,
+  type Heard,
+  type Input,
   type ProjectData,
-  type RecordEntry,
+  type ProjectEvent,
+  type Question,
   type RunRecord,
+  type Stamped,
 };

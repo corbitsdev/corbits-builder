@@ -11,6 +11,12 @@ import { type } from "arktype";
 import { DEFAULT_MAX_OUTPUT_TOKENS } from "../catalog.ts";
 import type { Model, ModelCapabilities } from "../models.ts";
 
+export type AnthropicInferenceOptions = {
+  fetch?: Fetch;
+  onDelta?: OnDelta;
+  capabilities?: Required<ModelCapabilities>;
+};
+
 // The 2025 hosted tool versions: later ones emit server code execution blocks.
 const WEB_SEARCH_TOOL = {
   type: "web_search_20250305",
@@ -21,19 +27,20 @@ const WEB_FETCH_TOOL = {
   name: "web_fetch",
 } as const;
 
-const RequestBody = type({ "tools?": "unknown[]" });
+// Compaction edits history, which would otherwise make the API reject replayed thinking.
+const BINDING_BETA = "thinking-binding-controls-2026-08-01";
+const BLOCK_BINDING = { prefix_mismatch_behavior: "drop_block" };
+
+const RequestBody = type({
+  "tools?": "unknown[]",
+  "thinking?": { type: "string" },
+});
 
 /** A custom provider may speak Anthropic's API without running its tools, so only Anthropic's host counts. */
 export const anthropicApi = (model: Model): boolean =>
   model.provider === "anthropic" &&
   URL.canParse(model.baseURL) &&
   new URL(model.baseURL).hostname === "api.anthropic.com";
-
-export type AnthropicInferenceOptions = {
-  fetch?: Fetch;
-  onDelta?: OnDelta;
-  capabilities?: Required<ModelCapabilities>;
-};
 
 function resolveKey(model: Model): string {
   return typeof model.key === "function" ? model.key() : model.key;
@@ -48,11 +55,24 @@ function hasToolNamed(tools: readonly unknown[], name: string): boolean {
   );
 }
 
-function withAnthropicWebTools(
+/** Adds the thinking binding beta to a request's headers, keeping any beta already set. */
+function withBindingBeta(
+  init: ConstructorParameters<typeof Headers>[0],
+): Headers {
+  const headers = new Headers(init);
+  const betas = headers.get("anthropic-beta")?.split(/\s*,\s*/u);
+  if (!betas?.includes(BINDING_BETA))
+    headers.append("anthropic-beta", BINDING_BETA);
+  return headers;
+}
+
+function withAnthropicFeatures(
   baseFetch: Fetch,
   capabilities: Required<ModelCapabilities>,
+  native: boolean,
 ): Fetch {
-  if (!capabilities.webSearch && !capabilities.webFetch) return baseFetch;
+  if (!native && !capabilities.webSearch && !capabilities.webFetch)
+    return baseFetch;
   return (input, init) => {
     if (typeof init?.body !== "string") return baseFetch(input, init);
     let parsed: unknown;
@@ -62,14 +82,29 @@ function withAnthropicWebTools(
       return baseFetch(input, init);
     }
     if (!RequestBody.allows(parsed)) return baseFetch(input, init);
-    const tools = [...(parsed.tools ?? [])];
+    const initialTools = parsed.tools ?? [];
+    const tools = [...initialTools];
     if (capabilities.webSearch && !hasToolNamed(tools, WEB_SEARCH_TOOL.name))
       tools.push(WEB_SEARCH_TOOL);
     if (capabilities.webFetch && !hasToolNamed(tools, WEB_FETCH_TOOL.name))
       tools.push(WEB_FETCH_TOOL);
+    const toolsChanged = tools.length !== initialTools.length;
+    const adaptiveThinking =
+      native && parsed.thinking?.type === "adaptive"
+        ? parsed.thinking
+        : undefined;
+    if (!toolsChanged && !adaptiveThinking) return baseFetch(input, init);
+    const body = {
+      ...parsed,
+      ...(toolsChanged ? { tools } : {}),
+      ...(adaptiveThinking
+        ? { thinking: { ...adaptiveThinking, block_binding: BLOCK_BINDING } }
+        : {}),
+    };
     return baseFetch(input, {
       ...init,
-      body: JSON.stringify({ ...parsed, tools }),
+      ...(adaptiveThinking ? { headers: withBindingBeta(init.headers) } : {}),
+      body: JSON.stringify(body),
     });
   };
 }
@@ -95,18 +130,19 @@ async function normalizeTextDocument(
 
 /**
  * Normalizes text/* document blocks into plain text blocks for Anthropic Messages and strips
- * stored citation blocks from replay history.
+ * stored citation blocks, unsigned thinking, and the assistant turns this empties from replay history.
  */
 export async function normalizeAnthropicTurns(
   turns: readonly Turn[],
   bytes: BytesReader,
   signal?: AbortSignal,
 ): Promise<Turn[]> {
-  return Promise.all(
+  const normalized = await Promise.all(
     turns.map(async (turn): Promise<Turn> => {
       const content: ContentBlock[] = [];
       for (const block of turn.content) {
         if (block.type === "citation") continue;
+        if (block.type === "thinking" && !block.signature) continue;
         if (block.type === "document") {
           content.push(await normalizeTextDocument(block, bytes, signal));
           continue;
@@ -134,6 +170,9 @@ export async function normalizeAnthropicTurns(
       return { ...turn, content };
     }),
   );
+  return normalized.filter(
+    (turn) => turn.role !== "assistant" || turn.content.length > 0,
+  );
 }
 
 /**
@@ -151,7 +190,7 @@ export function createAnthropicInference(
   };
   const baseFetch =
     options.fetch ?? ((url, init) => globalThis.fetch(url, init));
-  const wrappedFetch = withAnthropicWebTools(baseFetch, capabilities);
+  const wrappedFetch = withAnthropicFeatures(baseFetch, capabilities, native);
 
   return {
     async complete(input, context, signal) {

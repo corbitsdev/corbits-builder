@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { LiveApp } from "@corbits-builder/schemas/artifact";
+import { isApproved, type LiveApp } from "@corbits-builder/schemas/artifact";
 import type {
   PlanViewChild,
   PlanViewStep,
@@ -175,10 +175,11 @@ function renderArtifacts(data: ProjectData, compact: boolean): string[] {
     ...visible.filter((a) => a.kind === "file"),
   ];
   const rows = ordered.map((artifact) => {
-    const latest = artifact.versions.at(-1);
-    const approval =
-      artifact.approvedVersion === latest?.version ? "approved" : "pending";
-    return `- ${artifact.artifactId} v${String(latest?.version ?? 0)} (${approval}) ${artifact.kind} "${clipChars(artifact.title, 48)}" -> ${artifactPath(artifact)}`;
+    const version = artifact.versions.at(-1)?.version ?? 0;
+    const approval = isApproved({ ...artifact, version })
+      ? `approved v${String(artifact.approvedVersion)}`
+      : "pending";
+    return `- ${artifact.artifactId} v${String(version)} (${approval}) ${artifact.kind} "${clipChars(artifact.title, 48)}" -> ${artifactPath(artifact)}`;
   });
   if (!compact) return ["## Filed Artifacts", ...rows];
   const capped =

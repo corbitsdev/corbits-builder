@@ -5,14 +5,10 @@ description: Estimates how long work will take and what it will cost, in agent t
 
 # Estimating
 
-The person knows roughly how long the work takes and what it costs before it starts, and what would change that.
+Give a practical range in plain American English, in three lines:
 
-An estimate is in agent time, minutes or hours of agents working with how much runs in parallel, and in token cost on the active model. It is a range with the main thing that would move it, and it shows its arithmetic.
+- **Time**: low to high agent minutes, scaled from the most similar runs in `builder usage`.
+- **Tokens and cost**: a rough token range from the same runs, and dollars at the model's current published prices, looked up on the provider's pricing page. On a subscription sign-in such as ChatGPT, say the plan covers tokens and give the token range alone.
+- **Main driver**: the one unknown most likely to push the work to the high end.
 
-## Facts
-
-- `builder usage` prints the active provider and model, and the tokens and wall time each coordinator and agent run has used in this project so far. That history is the best guide: scale from the runs most like the new work.
-- Price comes from the provider's own pricing page, found by web search: its current price per million input and output tokens for that model.
-- On a ChatGPT or other subscription sign-in, the plan covers tokens: say so and give the token count alone.
-
-Check: someone could redo the arithmetic from what you wrote and reach the same range.
+Round the numbers. With no similar runs yet, say the range is a first guess.

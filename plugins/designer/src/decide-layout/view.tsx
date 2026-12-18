@@ -1,15 +1,17 @@
+import { useContext } from "react";
 import type { ScreenViewProps } from "@corbits-builder/plugin-ui/screen";
 import { Button } from "@corbits/react-ui";
 import { ArrowLeft } from "lucide-react";
 import {
+  ComposerBridgeProvider,
   useComposerBridge,
-  type PromptToken,
+  type ComposerBridgeConfig,
 } from "@corbits-builder/plugin-ui/composer-bridge";
-import { SettledAnswers } from "@corbits-builder/plugin-ui/screen-card";
 import {
-  NO_COMMENTS,
-  type Comments,
-} from "@corbits-builder/plugin-ui/comments";
+  ComposerWords,
+  ScreenActions,
+} from "@corbits-builder/plugin-ui/screen-actions";
+import { SettledAnswers } from "@corbits-builder/plugin-ui/screen-card";
 import type { Recommendation } from "../choice-cards.tsx";
 import type { Advice, Recommended } from "./advise.ts";
 import {
@@ -35,19 +37,17 @@ import styles from "./view.module.css";
 
 type Answer = typeof Output.infer;
 type Props = ScreenViewProps<typeof Input.infer, Answer, Advice>;
-type Question = keyof NonNullable<Answer["comments"]>;
 
 type AskProps<Id extends string> = {
   ask: string;
   options: readonly LayoutOption<Id>[];
   recommended: Recommendation<Id>;
   picked: Id | null;
+  actionLabel: string;
   submitting: boolean;
   onPick: (pick: Id) => void;
   onRemove: () => void;
   onSend: (pick: Id, words: string) => boolean | Promise<boolean>;
-  comments: Comments;
-  onComment: (comments: Comments) => void;
 };
 
 const NAVIGATION_OPTIONS: readonly LayoutOption<LofiNavigation>[] = [
@@ -68,11 +68,6 @@ const wordsFor = (ask: string) => ({
   recommended: text.recommended,
   enlarge: text.enlarge,
   back: text.back,
-  commentOn: text.commentOn,
-  pin: text.pin,
-  comment: text.comment,
-  cancel: text.cancel,
-  remove: text.remove,
 });
 
 function recordsOptions(
@@ -99,7 +94,25 @@ function recommendation<Id extends string>({
   return { id, reason: text.reasons[reason] };
 }
 
-/** The picks, then the person's own words and comments, so the record shows nothing was lost. */
+export function layoutComposerConfig<Id extends string>({
+  options,
+  picked,
+  submitting,
+  onRemove,
+}: {
+  options: readonly LayoutOption<Id>[];
+  picked: Id | null;
+  submitting: boolean;
+  onRemove: () => void;
+}): ComposerBridgeConfig {
+  const shown = options.find((option) => option.id === picked);
+  if (shown === undefined) return {};
+  return {
+    tokens: [{ label: shown.title, disabled: submitting, onRemove }],
+  };
+}
+
+/** The picks, then the person's own words, so the record shows nothing was lost. */
 function Settled({ answer }: { answer: Answer }) {
   const answers = [{ asked: text.asked, answer: chosen(answer) }];
   if (answer.details !== undefined)
@@ -137,22 +150,6 @@ function DecideLayout(props: Props) {
     props.setDraft(sent.draft);
     return true;
   };
-  const commenting = (question: Question, shown: Partial<Answer>) => ({
-    comments: draft.comments?.[question] ?? NO_COMMENTS,
-    onComment: (next: Comments) =>
-      props.setDraft((current) => {
-        // The host keeps no draft without a pick, so a comment made before any pick keeps the
-        // recommended one the cards show.
-        let pick: Partial<Answer> = {};
-        if (current[question] === undefined) pick = shown;
-        // The layer hands back read-only lists; the saved draft is plain arrays.
-        const saved = { comments: [...next.comments], writing: next.writing };
-        return {
-          ...pick,
-          comments: { ...current.comments, [question]: saved },
-        };
-      }),
-  });
   let question = null;
   if (questionOf(asked, draft) === "navigation" && asked.navigation !== null)
     question = (
@@ -162,11 +159,11 @@ function DecideLayout(props: Props) {
         options={NAVIGATION_OPTIONS}
         recommended={recommendation(asked.navigation)}
         picked={shownPick(draft.navigation, asked.navigation.id)}
+        actionLabel={asked.records !== null ? text.next : text.confirm}
         submitting={submitting}
         onPick={(navigation) => props.setDraft(pickedOn(draft, { navigation }))}
         onRemove={() => props.setDraft({ navigation: REMOVED })}
         onSend={(navigation, words) => send({ navigation }, words)}
-        {...commenting("navigation", { navigation: asked.navigation.id })}
       />
     );
   else if (asked.records !== null)
@@ -181,11 +178,11 @@ function DecideLayout(props: Props) {
           options={recordsOptions(recordsNavigation(asked, draft))}
           recommended={recommendation(asked.records)}
           picked={shownPick(draft.records, asked.records.id)}
+          actionLabel={text.confirm}
           submitting={submitting}
           onPick={(records) => props.setDraft(pickedOn(draft, { records }))}
           onRemove={() => props.setDraft({ records: REMOVED })}
           onSend={(records, words) => send({ records }, words)}
-          {...commenting("records", { records: asked.records.id })}
         />
       </>
     );
@@ -205,35 +202,45 @@ function Ask<Id extends string>({
   options,
   recommended,
   picked,
+  actionLabel,
   submitting,
   onPick,
   onRemove,
   onSend,
-  comments,
-  onComment,
 }: AskProps<Id>) {
-  const shown = options.find((option) => option.id === picked);
-  const chips: PromptToken[] = [];
-  if (shown !== undefined)
-    chips.push({
-      label: shown.title,
-      disabled: submitting,
-      onRemove,
-    });
-  if (comments.comments.length > 0)
-    chips.push({
-      label: text.comments(comments.comments.length),
-      disabled: submitting,
-      onRemove: () => onComment(NO_COMMENTS),
-    });
-  useComposerBridge({
-    tokens: chips,
-    placeholder: text.placeholder,
-    send: (words) => {
-      if (picked === null) return false;
-      return onSend(picked, words);
-    },
-  });
+  const bridge = useComposerBridge(
+    layoutComposerConfig({ options, picked, submitting, onRemove }),
+  );
+  const composer = useContext(ComposerWords);
+  const words = composer?.typed ?? "";
+  const send = async (pick: Id) => {
+    if (await onSend(pick, words)) composer?.clear(words);
+  };
+  const renderAction =
+    bridge?.renderPrimaryAction ?? bridge?.renderActions ?? null;
+  const action = (
+    <Button
+      type="button"
+      size="sm"
+      variant="primary"
+      disabled={submitting}
+      onClick={() => {
+        if (picked !== null) void send(picked);
+      }}
+    >
+      {actionLabel}
+    </Button>
+  );
+  let footer = null;
+  if (renderAction !== null && words.trim() === "")
+    footer = renderAction(picked === null ? null : action);
+  else if (picked !== null)
+    // The box hides its action row while it holds words, so the action stays in the page.
+    footer = (
+      <ComposerBridgeProvider value={null}>
+        <ScreenActions>{action}</ScreenActions>
+      </ComposerBridgeProvider>
+    );
   return (
     <>
       <header className={styles.header}>
@@ -247,9 +254,8 @@ function Ask<Id extends string>({
         selectedId={picked}
         recommended={recommended}
         onSelect={onPick}
-        comments={comments}
-        onComment={onComment}
       />
+      {footer}
     </>
   );
 }

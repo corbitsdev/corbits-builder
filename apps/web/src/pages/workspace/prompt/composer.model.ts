@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { queryOptions, useQuery } from "@tanstack/react-query";
+import type { ConversationStatus } from "@corbits-builder/schemas/conversation";
 import {
   type AttachmentItem,
   type AttachmentRejection,
@@ -7,6 +8,7 @@ import {
 } from "@corbits/react-ui";
 import { toast } from "sonner";
 import { wording } from "../../../config.ts";
+import { distinctlyNamed } from "../../../lib/distinct-names.ts";
 import { composerKey, useUnsent } from "../../../lib/unsent.ts";
 import { sendMessage } from "../../../api/conversation.ts";
 import { acceptedMaterials, attachMaterials } from "../../../api/artifacts.ts";
@@ -24,8 +26,51 @@ export type OptimisticSend = {
   at: number;
   seq?: number;
   sending: boolean;
-  files?: { kind: "file"; name: string; mediaType: string }[];
+  /** `file` redraws the picture once the composer revokes `url`. */
+  files?: {
+    kind: "file";
+    name: string;
+    mediaType: string;
+    url?: string;
+    file?: File;
+  }[];
 };
+
+export type SendState =
+  | { kind: "idle" }
+  | { kind: "sending" }
+  | { kind: "failed"; message: string; atSeq: number };
+
+type ComposerActionsParams = {
+  projectId: string;
+  text: string;
+  setText: React.Dispatch<React.SetStateAction<string>>;
+  sending: boolean;
+  setSendState: React.Dispatch<React.SetStateAction<SendState>>;
+  conversationSeq: number;
+  setSent: React.Dispatch<React.SetStateAction<OptimisticSend[]>>;
+  att: ReturnType<typeof useComposerAttachments>;
+  settleQuestionId: string | undefined;
+  onChanged: () => void;
+  reload: () => void;
+};
+
+const IDLE_SEND_STATE: SendState = { kind: "idle" };
+const SENDING_STATE: SendState = { kind: "sending" };
+const notSent = wording.message.notSent;
+
+/** Clears a failed send state once the server confirms work or advances past `atSeq`. */
+export function resolveSendState(
+  state: SendState,
+  conversationSeq: number,
+  conversationStatus: ConversationStatus,
+): SendState {
+  if (state.kind !== "failed") return state;
+  if (conversationStatus === "working" || conversationSeq > state.atSeq) {
+    return IDLE_SEND_STATE;
+  }
+  return state;
+}
 
 export function acceptedMaterialsQuery(projectId: string) {
   return queryOptions({
@@ -71,8 +116,6 @@ async function attachFaultText(cause: unknown): Promise<string> {
   );
 }
 
-const notSent = wording.message.notSent;
-
 function useComposerAttachments(projectId: string) {
   const limits = useQuery(acceptedMaterialsQuery(projectId)).data;
   const [files, setFiles] = useState<readonly AttachmentItem[]>([]);
@@ -84,9 +127,10 @@ function useComposerAttachments(projectId: string) {
       : { maxFiles: limits.maxFiles, maxFileBytes: limits.maxFileBytes }),
   });
 
-  const addFiles = (picked: ArrayLike<File>) => {
+  const addFiles = async (picked: ArrayLike<File>) => {
     if (limits === undefined || picked.length === 0) return;
-    const { accepted: taken, rejected } = intake.add(picked);
+    const named = await distinctlyNamed(files, Array.from(picked));
+    const { accepted: taken, rejected } = intake.add(named);
     let total = files.reduce((sum, item) => sum + item.size, 0);
     const fitting = taken.filter((item) => {
       if (total + item.size > limits.maxTotalBytes) return false;
@@ -144,27 +188,16 @@ function useOpeningFocus(
   }, [projectId, openingMessage, inputRef]);
 }
 
-type ComposerActionsParams = {
-  projectId: string;
-  text: string;
-  setText: React.Dispatch<React.SetStateAction<string>>;
-  sending: boolean;
-  setSending: (sending: boolean) => void;
-  setFailed: (failed: boolean) => void;
-  setFault: (fault: string | null) => void;
-  setSent: React.Dispatch<React.SetStateAction<OptimisticSend[]>>;
-  att: ReturnType<typeof useComposerAttachments>;
-  settleQuestionId: string | undefined;
-  onChanged: () => void;
-  reload: () => void;
-};
-
 function useComposerActions(params: ComposerActionsParams) {
   const startSend = () => {
-    params.setSending(true);
-    params.setFailed(false);
-    params.setFault(null);
+    params.setSendState(SENDING_STATE);
     params.att.setAttachFault(null);
+  };
+
+  const finishSend = () => {
+    params.setSendState((current) =>
+      current.kind === "sending" ? IDLE_SEND_STATE : current,
+    );
   };
 
   const mail = async (body: string, clearBox = false): Promise<boolean> => {
@@ -201,12 +234,15 @@ function useComposerActions(params: ComposerActionsParams) {
       if (clearBox)
         params.setText((current) => (current === "" ? words : current));
       const message = await humanFaultWithCode(cause, notSent);
-      params.setFailed(true);
-      params.setFault(message);
+      params.setSendState({
+        kind: "failed",
+        message,
+        atSeq: params.conversationSeq,
+      });
       toast.error(message);
       return false;
     } finally {
-      params.setSending(false);
+      finishSend();
     }
   };
 
@@ -215,16 +251,21 @@ function useComposerActions(params: ComposerActionsParams) {
     const words = params.text.trim();
     const attached = params.att.files;
     startSend();
+    const pendingFiles: NonNullable<OptimisticSend["files"]> = attached.map(
+      (item) => ({
+        kind: "file",
+        name: item.name,
+        mediaType: item.mediaType,
+        ...(item.url === undefined ? {} : { url: item.url }),
+        ...(item.file === undefined ? {} : { file: item.file }),
+      }),
+    );
     const pending: OptimisticSend = {
       id: `sending:${String(Date.now())}`,
       text: words,
       at: Date.now(),
       sending: true,
-      files: attached.map((item) => ({
-        kind: "file" as const,
-        name: item.name,
-        mediaType: item.mediaType,
-      })),
+      files: pendingFiles,
     };
     params.setSent((previous) => [...previous, pending]);
     params.setText("");
@@ -251,7 +292,7 @@ function useComposerActions(params: ComposerActionsParams) {
       params.att.setAttachFault(await attachFaultText(cause));
       return false;
     } finally {
-      params.setSending(false);
+      finishSend();
     }
   };
 
@@ -262,6 +303,8 @@ export function useComposer({
   projectId,
   openingMessage,
   settleQuestionId,
+  conversationSeq,
+  conversationStatus,
   onChanged,
   reload,
 }: {
@@ -270,6 +313,10 @@ export function useComposer({
   openingMessage: string | undefined;
   /** Open non-modal picker question to settle when attaching inspiration materials. */
   settleQuestionId: string | undefined;
+  /** Latest durable conversation sequence, used to clear stale local send failures. */
+  conversationSeq: number;
+  /** Latest durable conversation status, used to clear stale local send failures. */
+  conversationStatus: ConversationStatus;
   onChanged: () => void;
   reload: () => void;
 }) {
@@ -277,9 +324,27 @@ export function useComposer({
     openingDraft(projectId, openingMessage),
   );
   const [text, setText] = useUnsent(composerKey(projectId));
-  const [sending, setSending] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [fault, setFault] = useState<string | null>(null);
+  const [rawSendState, setSendState] = useState<SendState>(IDLE_SEND_STATE);
+  const sendState = resolveSendState(
+    rawSendState,
+    conversationSeq,
+    conversationStatus,
+  );
+  const sending = sendState.kind === "sending";
+  const failed = sendState.kind === "failed";
+  const fault = sendState.kind === "failed" ? sendState.message : null;
+  const setSending = useCallback((active: boolean) => {
+    setSendState((current) => {
+      if (active) return SENDING_STATE;
+      return current.kind === "sending" ? IDLE_SEND_STATE : current;
+    });
+  }, []);
+  const onTextChange = (next: string) => {
+    setText(next);
+    setSendState((current) =>
+      current.kind === "failed" ? IDLE_SEND_STATE : current,
+    );
+  };
   const att = useComposerAttachments(projectId);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   useOpeningFocus(projectId, openingMessage, inputRef);
@@ -288,9 +353,8 @@ export function useComposer({
     text,
     setText,
     sending,
-    setSending,
-    setFailed,
-    setFault,
+    setSendState,
+    conversationSeq,
     setSent,
     att,
     settleQuestionId,
@@ -303,6 +367,7 @@ export function useComposer({
     setText,
     inputRef,
     sent,
+    sendState,
     sending,
     setSending,
     failed,
@@ -311,17 +376,19 @@ export function useComposer({
     sendFiles,
     box: {
       text,
-      onTextChange: setText,
+      onTextChange,
       inputRef,
       attachments: {
         files: att.files,
         accept: att.accept,
         fault: att.attachFault,
-        onAdd: att.addFiles,
+        onAdd: (picked) => {
+          void att.addFiles(picked);
+        },
         onRemove: att.removeFile,
         onClear: att.clearFiles,
       },
-      sendFault: failed && fault !== null ? fault : null,
+      sendFault: fault,
     } satisfies Pick<
       RoomComposer,
       "text" | "onTextChange" | "inputRef" | "attachments" | "sendFault"

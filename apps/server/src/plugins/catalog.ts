@@ -10,6 +10,7 @@ import {
   validateInput,
   validateOutput,
   type DirectorActionBuilder,
+  type DirectorPlugin,
   type Fact,
   type FiledVersion,
   type Intent,
@@ -22,7 +23,6 @@ import {
   type Removes,
   type ScreenStatus,
   type Shown,
-  type SpecialistBuilder,
   type Starter,
   type SurfaceActionBuilder,
   type ValueDeclaration,
@@ -108,6 +108,8 @@ export type SurfaceAction = ActionBase & {
     names: readonly string[];
     message: string;
   }) => unknown;
+  /** True when the surface declares its own on-screen decline/skip outcome. */
+  canDecline: boolean;
 };
 
 export type Action = DirectorAction | SurfaceAction;
@@ -123,9 +125,9 @@ export type ShownAction = SurfaceAction & {
   state: NonNullable<SurfaceAction["state"]>;
 };
 
-export type SpecialistPlugin = Base & {
+export type InstalledDirectorPlugin = Base & {
   label: string;
-  builder: SpecialistBuilder;
+  builder: DirectorPlugin;
   actions: readonly Action[];
   intents: readonly IntentAction[];
   shown: readonly ShownAction[];
@@ -135,7 +137,7 @@ export type ReadyPlanPlugin = Base & {
   label: string;
   builder: ReadyPlanBuilder;
 };
-export type Plugin = SpecialistPlugin | ReadyPlanPlugin;
+export type Plugin = InstalledDirectorPlugin | ReadyPlanPlugin;
 export type Start = DirectorActionBuilder["start"];
 
 export type Catalog = {
@@ -161,8 +163,9 @@ export type Catalog = {
 export const startsAgent = (
   start: Start,
 ): start is Exclude<Start, { workflow: string }> => !("workflow" in start);
-export const isSpecialist = (plugin: Plugin): plugin is SpecialistPlugin =>
-  plugin.builder.runs === "specialist";
+export const isDirectorPlugin = (
+  plugin: Plugin,
+): plugin is InstalledDirectorPlugin => plugin.builder.runs === "director";
 export const isReadyPlan = (plugin: Plugin): plugin is ReadyPlanPlugin =>
   plugin.builder.runs === "plan";
 export const isDirectorAction = (action: Action): action is DirectorAction =>
@@ -324,6 +327,7 @@ function installSurface(
         declines: screen.declines?.(validated.output) ?? false,
       };
     },
+    canDecline: screen.declines !== undefined,
   };
   if (screen.state) installed.state = screen.state;
   if (screen.changesAt) installed.changesAt = screen.changesAt;
@@ -419,12 +423,12 @@ function installIntent(
 }
 
 function installDirector(
-  specialist: SpecialistBuilder,
+  director: DirectorPlugin,
   action: string,
   declared: Extract<Declared, { kind: "director" }>,
   installing: Installing,
 ): DirectorAction {
-  const { handle } = specialist;
+  const { handle } = director;
   const { builder, definition: workflow } = declared;
   const name = `${handle} ${action}`;
   const { summary, when, unless, fields } = workflow.describe;
@@ -435,7 +439,7 @@ function installDirector(
     (field) => Object.hasOwn(fields, field),
   );
   const { start } = builder;
-  if (startsAgent(start) && !Object.hasOwn(specialist.agents, start.agent)) {
+  if (startsAgent(start) && !Object.hasOwn(director.agents, start.agent)) {
     throw new Error(
       `${name} starts the agent ${start.agent}, which ${handle} does not declare`,
     );
@@ -478,12 +482,12 @@ function installDirector(
   };
 }
 
-function specialistPlugin(
-  builder: SpecialistBuilder,
+function directorPlugin(
+  builder: DirectorPlugin,
   declared: Manifested["actions"],
   about: Manifested["about"],
   installing: Installing,
-): SpecialistPlugin {
+): InstalledDirectorPlugin {
   const { handle } = builder;
   const installed: Action[] = [];
   const intents: IntentAction[] = [];
@@ -701,8 +705,8 @@ export async function loadCatalog(found: readonly Found[]): Promise<Catalog> {
   const factText = factWords(manifests, FACTS);
   const { starters, packages, appStarters, skills } =
     await loadAssets(manifests);
-  const specialists = manifests.map(({ builder, about, actions }) =>
-    specialistPlugin(builder, actions, about, {
+  const directors = manifests.map(({ builder, about, actions }) =>
+    directorPlugin(builder, actions, about, {
       known: FACTS,
       factText,
       values,
@@ -711,10 +715,10 @@ export async function loadCatalog(found: readonly Found[]): Promise<Catalog> {
     }),
   );
   const plugins: Plugin[] = [
-    ...specialists,
+    ...directors,
     ...readyPlanPlugins(manifests, FACTS),
   ];
-  const actions = specialists.flatMap(({ actions }) => actions);
+  const actions = directors.flatMap(({ actions }) => actions);
   const actionsByKey = indexActions(actions);
   checkReadyPlans(plugins, actions, actionsByKey);
   const pluginsByHandle = new Map<string, Plugin>();
@@ -730,8 +734,8 @@ export async function loadCatalog(found: readonly Found[]): Promise<Catalog> {
   return {
     plugins,
     surfaces: actions.filter(isSurfaceAction),
-    intents: specialists.flatMap(({ intents }) => intents),
-    shown: specialists.flatMap(({ shown }) => shown),
+    intents: directors.flatMap(({ intents }) => intents),
+    shown: directors.flatMap(({ shown }) => shown),
     actions,
     action: (plugin, name) =>
       name === undefined

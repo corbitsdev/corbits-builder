@@ -10,10 +10,10 @@ import {
   ComposerAttachButton,
   ComposerAttachmentStrip,
 } from "../../../components/composer/composer-attachments.tsx";
+import { pastedFiles } from "../../../components/composer/pasted-files.ts";
 import { Dictated } from "../../../components/dictation/dictation.jsx";
 import { useBoxPorts, type BoxPorts } from "./box-ports.tsx";
-import { stops, submit, type SendTo } from "./box-submit.ts";
-import { pastedFiles } from "./pasted-files.ts";
+import { composerAction, submit, type SendTo } from "./box-submit.ts";
 import { ChatSheet, type ChatSheetProps } from "./chat-sheet.tsx";
 import {
   ComposerNotes,
@@ -28,7 +28,12 @@ export type { RoomComposer } from "./room-composer-parts.tsx";
 
 export type ChatStart = Pick<
   ChatSheetProps,
-  "defaultState" | "defaultPull" | "onFullScreen" | "saysWork" | "onUpChange"
+  | "defaultState"
+  | "defaultPull"
+  | "onFullScreen"
+  | "saysWork"
+  | "onUpChange"
+  | "sessionKey"
 >;
 
 export type RoomComposerViewProps = RoomComposer & {
@@ -106,11 +111,14 @@ function useComposerSubmission(props: RoomComposerViewProps, ports: BoxPorts) {
       message: props.onSend,
     });
   };
-  const stopping = stops({
+  const action = composerAction({
+    needsProvider: props.needsProvider,
+    typed,
+    commentsReady,
+    label,
     working: props.working === true,
     stoppable: props.onStop !== undefined,
-    typed,
-    screen,
+    screenAlone: screen?.alone === true,
   });
   return {
     busy,
@@ -124,7 +132,7 @@ function useComposerSubmission(props: RoomComposerViewProps, ports: BoxPorts) {
     commentsReady,
     label,
     picked,
-    stopping,
+    action,
     toScreen,
     send,
   };
@@ -195,7 +203,7 @@ function ComposerInputArea({
               sub.send();
             }}
             canSubmit={canSubmit}
-            status={sub.stopping ? "streaming" : "ready"}
+            status={sub.action.stops ? "streaming" : "ready"}
             disabled={props.disabled || props.needsProvider}
           >
             <ComposerAttachButton
@@ -217,14 +225,12 @@ function ComposerInputArea({
             />
             <ComposerToolbar
               needsProvider={props.needsProvider}
+              action={sub.action}
               mic={mic}
               onEnableAi={props.onEnableAi}
               setActionsAt={ports.setActionsAt}
-              typed={sub.typed}
-              commentsReady={sub.commentsReady}
               label={sub.label}
               busy={sub.busy}
-              stopping={sub.stopping}
               onStop={props.onStop}
             />
           </PromptInput>

@@ -12,6 +12,8 @@ A Bun workspace:
 - `QueryState` (`client/src/components/query-state.tsx`) renders a query's loading, error and empty states. Failed mutations already show a toast.
 - `serveClient(app)` in `server/src/index.ts` stays after every `/api` route: it serves the built client and a JSON 404 for unknown `/api` paths.
 - `createStore(name, schema, initial)` (`server/src/store.ts`) keeps a collection as validated JSON under `server/data`. Data the app ships with goes in `server/src/data/`.
+- Server routes validate inputs with `packages/shared/src/index.ts` `zod` schemas and return `{ error }` on 4xx responses.
+- Parse every route output through its shared `zod` schema, and coerce SQLite `0`/`1` integers to booleans first.
 
 ## The UI kit
 
@@ -19,11 +21,11 @@ Build screens from the kit. `client/react-ui.d.ts` gives each component's props,
 
 - `ui/toast`, `ui/dialog`, `ui/menu`, `ui/tooltip`, `ui/command-palette` and `ui/sidebar-search` import from `@corbits/react-ui/ui/<name>`. Dialog, menu and tooltip first need `@radix-ui/react-dialog`, `@radix-ui/react-dropdown-menu` and `@radix-ui/react-tooltip` in the client.
 - Style with token utilities such as `bg-background`. A link styled as a button is `<Button asChild>` around `Link`.
-- Theme overrides go in `client/src/styles.css` after the theme import: light on `:root, .light`; dark on both `.dark` and `@media (prefers-color-scheme: dark) { :root:not(.dark):not(.light) }`; `--font-sans` and `--font-mono` in `@theme inline`. A design's Google Fonts `@import` lines from `.builder/tokens.css` go at the very top.
+- Theme overrides go in `client/src/styles.css` after the theme import: apps default to light mode on `:root, .light`, with dark mode toggled via `.dark`; `--font-sans` and `--font-mono` in `@theme inline`. A design's Google Fonts `@import` lines from `.builder/tokens.css` go at the very top.
 
 ## Sign-in
 
-An app with sign-in calls `seedDemoAccount({ has, create })` from `server/src/demo-account.ts` once it has an account store, seeding the login in `server/src/data/demo-account.json`, which README.md gives. It skips production (`bun run start` sets `NODE_ENV=production`), so the published app needs its own way to make a first account. Without sign-in, delete both demo-account files.
+An app with sign-in calls `seedDemoAccount({ has, create })` from `server/src/demo-account.ts` once it has an account store, and offers a one-click "Try demo account" button on the sign-in screen when `isDemoEnabled()` is true (outside production). Both disable automatically when `NODE_ENV=production` (`bun run start`), so the published app needs its own way to make a first account. Without sign-in, delete `server/src/demo-account.ts`.
 
 ## Commands, from the root
 

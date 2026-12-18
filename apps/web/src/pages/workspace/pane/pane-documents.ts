@@ -1,5 +1,9 @@
 import type { ProjectArtifact } from "../../../api/types.ts";
-import { isApproved, isDocumentKind } from "@corbits-builder/schemas/artifact";
+import {
+  isApproved,
+  isApprovedOnce,
+  isDocumentKind,
+} from "@corbits-builder/schemas/artifact";
 import { inShort } from "@corbits-builder/schemas/in-short";
 import { wording } from "../../../config.ts";
 import type { DeliverableState } from "./deliverable-block.tsx";
@@ -21,6 +25,7 @@ export type PaneDocument = {
   approval?: {
     approvedVersion: number | undefined;
     approvedAt: string | undefined;
+    once: boolean;
   };
 };
 
@@ -38,15 +43,33 @@ export const documentLabel = (item: PaneDocument) =>
 export function paneArtifacts(
   artifacts: readonly ProjectArtifact[],
 ): ProjectArtifact[] {
+  let approvedDesignAt: number | undefined;
+  for (const item of artifacts) {
+    if (item.kind !== "design" || !isApproved(item)) continue;
+    const at = Date.parse(item.filedAt);
+    if (Number.isNaN(at)) continue;
+    if (approvedDesignAt === undefined || at > approvedDesignAt) {
+      approvedDesignAt = at;
+    }
+  }
+  // The coder's filed app source is the resume point for a later coder, not a document to read.
+  // An approved design supersedes design options filed at or before it; newer options stay visible for redesigns.
+  const visible = artifacts.filter((item) => {
+    if (item.kind === "app") return false;
+    if (item.kind === "design_option" && approvedDesignAt !== undefined) {
+      const optionAt = Date.parse(item.filedAt);
+      if (!Number.isNaN(optionAt) && approvedDesignAt >= optionAt) {
+        return false;
+      }
+    }
+    return true;
+  });
   const shared = (kind: string) =>
     kind === MATERIAL ||
-    artifacts.filter((item) => item.kind === kind).length > 1;
-  // The coder's filed app source is the resume point for a later coder, not a document to read.
-  return artifacts
-    .filter((item) => item.kind !== "app")
-    .map((item) =>
-      shared(item.kind) ? { ...item, kind: ownTab(item) } : item,
-    );
+    visible.filter((item) => item.kind === kind).length > 1;
+  return visible.map((item) =>
+    shared(item.kind) ? { ...item, kind: ownTab(item) } : item,
+  );
 }
 
 /** A pane artifact as it was filed, so it reads the document loaded under its own kind. */
@@ -65,20 +88,23 @@ export function paneDocument(
   item: ProjectArtifact,
   seen: SeenVersions,
 ): PaneDocument {
-  const approved = isApproved(item);
+  const filed = filedArtifact(item);
+  const approved = isApproved(filed);
   const doc: PaneDocument = {
     id: item.kind,
     title: item.title,
-    status: approved
-      ? wording.documentStatus.approved(item.version)
-      : wording.documentStatus.drafted(item.version),
+    status:
+      approved && item.approvedVersion !== undefined
+        ? wording.documentStatus.approved(item.approvedVersion)
+        : wording.documentStatus.drafted(item.version),
     approved,
     unread: seen[item.artifactId] !== item.version,
   };
-  if (isDocumentKind(filedArtifact(item).kind)) {
+  if (isDocumentKind(filed.kind)) {
     doc.approval = {
       approvedVersion: item.approvedVersion,
       approvedAt: item.approvedAt,
+      once: isApprovedOnce(filed.kind),
     };
   }
   return doc;

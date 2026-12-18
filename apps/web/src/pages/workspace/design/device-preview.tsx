@@ -1,4 +1,3 @@
-import { clsx } from "clsx";
 import { Button } from "@corbits/react-ui";
 import {
   Dialog,
@@ -8,35 +7,32 @@ import {
   DialogTitle,
 } from "@corbits/react-ui/ui/dialog";
 import {
+  Layers,
   Maximize2,
   MessageSquarePlus,
   Monitor,
   Shield,
   Smartphone,
 } from "lucide-react";
-import {
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-  type Ref,
-} from "react";
+import { useState, type ReactNode, type Ref } from "react";
 import type { FilesAddress } from "@corbits-builder/schemas/artifact";
+import {
+  ScreenshotPins,
+  type ScreenshotPinsProps,
+} from "@corbits-builder/plugin-ui/comment-layer";
+import type { Comments } from "@corbits-builder/plugin-ui/comments";
 import { PageFrame } from "@corbits-builder/plugin-ui/page-frame";
-import { WorkingText } from "../../../components/primitives.tsx";
 import { wording } from "../../../config.ts";
-import { CommentCard } from "../comment-card.tsx";
 import { PaneBar, type PaneBarGroup } from "../pane-bar.tsx";
-import type { DesignCommentLayer } from "./design-comments.model.ts";
 import styles from "./device-preview.module.css";
 
 export type PreviewDevice = "desktop" | "phone";
 
-/** The running app at its own origin, or a filed folder's page. */
+/** The running app at its own origin, a filed folder's page, or a standalone HTML document. */
 export type PreviewPage =
-  | { app: string; title: string }
-  | { files: FilesAddress; title: string };
+  | { app: string; title: string; revision?: number | undefined }
+  | { files: FilesAddress; title: string }
+  | { html: string; title: string };
 
 type PreviewPermissions = {
   media: boolean;
@@ -49,6 +45,28 @@ const DEFAULT_PERMISSIONS: PreviewPermissions = {
   location: false,
   clipboard: false,
 };
+
+const EMPTY_FAILED: ReadonlySet<string> = new Set();
+
+export function shotRoute(shot: string): string {
+  if (shot.startsWith(".shots/") && shot.endsWith(".png"))
+    return shot.slice(".shots/".length, -".png".length);
+  return shot;
+}
+
+function shotLabel(shot: string): string {
+  return shotRoute(shot).replaceAll("/", " · ");
+}
+
+export function didSavePin(before: Comments, after: Comments): boolean {
+  if (after.writing !== null) return false;
+  if (after.comments.length > before.comments.length) return true;
+  if (before.writing?.kind !== "open") return false;
+  return after.comments.some((item) => {
+    const previous = before.comments.find((pin) => pin.id === item.id);
+    return previous !== undefined && previous.text !== item.text;
+  });
+}
 
 function allowPolicyFor(permissions: PreviewPermissions): string {
   const allowed = ["fullscreen"];
@@ -66,14 +84,16 @@ function AppFrame({
   src,
   title,
   allow,
+  revision,
 }: {
   src: string;
   title: string;
   allow: string;
+  revision?: number | undefined;
 }) {
   return (
     <iframe
-      key={allow}
+      key={`${allow}:${String(revision ?? 0)}`}
       className={styles.frame}
       data-slot="app-frame"
       title={title}
@@ -86,190 +106,91 @@ function AppFrame({
 
 function Page({ page, allow }: { page: PreviewPage; allow: string }) {
   if ("app" in page)
-    return <AppFrame src={page.app} title={page.title} allow={allow} />;
-  return <PageFrame files={page.files} title={page.title} />;
-}
-
-const POPOVER_EDGE_PX = 12;
-const POPOVER_PIN_GAP_PX = 12;
-const POPOVER_DOCK_THRESHOLD_PX = 440;
-
-type PopoverPlacement =
-  | { docked: "bottom" | "top" }
-  | { docked: null; left: number; top: number };
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(Math.max(min, max), value));
-}
-
-function computePopoverPlacement(args: {
-  device: PreviewDevice;
-  stageWidth: number;
-  stageHeight: number;
-  cardWidth: number;
-  cardHeight: number;
-  xPct: number;
-  yPct: number;
-}): PopoverPlacement {
-  const { device, stageWidth, stageHeight, cardWidth, cardHeight, xPct, yPct } =
-    args;
-  if (
-    device === "phone" ||
-    stageWidth <
-      Math.max(POPOVER_DOCK_THRESHOLD_PX, cardWidth + 2 * POPOVER_EDGE_PX)
-  ) {
-    return { docked: yPct > 70 ? "top" : "bottom" };
-  }
-  const pinX = (xPct / 100) * stageWidth;
-  const pinY = (yPct / 100) * stageHeight;
-  const rightX = pinX + POPOVER_PIN_GAP_PX;
-  const leftX = pinX - POPOVER_PIN_GAP_PX - cardWidth;
-  const preferredX =
-    rightX + cardWidth <= stageWidth - POPOVER_EDGE_PX
-      ? rightX
-      : leftX >= POPOVER_EDGE_PX
-        ? leftX
-        : pinX - cardWidth / 2;
-  const belowY = pinY + POPOVER_PIN_GAP_PX;
-  const aboveY = pinY - POPOVER_PIN_GAP_PX - cardHeight;
-  const preferredY =
-    belowY + cardHeight <= stageHeight - POPOVER_EDGE_PX
-      ? belowY
-      : aboveY >= POPOVER_EDGE_PX
-        ? aboveY
-        : pinY - cardHeight / 2;
-  return {
-    docked: null,
-    left: clamp(
-      preferredX,
-      POPOVER_EDGE_PX,
-      stageWidth - cardWidth - POPOVER_EDGE_PX,
-    ),
-    top: clamp(
-      preferredY,
-      POPOVER_EDGE_PX,
-      stageHeight - cardHeight - POPOVER_EDGE_PX,
-    ),
-  };
-}
-
-function PendingCommentPopover({
-  device,
-  pending,
-  onSave,
-  onCancel,
-}: {
-  device: PreviewDevice;
-  pending: NonNullable<DesignCommentLayer["pending"]>;
-  onSave: (comment: string) => void;
-  onCancel: () => void;
-}) {
-  const popoverRef = useRef<HTMLDivElement>(null);
-  const [placement, setPlacement] = useState<PopoverPlacement>({
-    docked: device === "phone" ? (pending.yPct > 70 ? "top" : "bottom") : null,
-    left: POPOVER_EDGE_PX,
-    top: POPOVER_EDGE_PX,
-  });
-
-  useLayoutEffect(() => {
-    const popover = popoverRef.current;
-    const stage = popover?.parentElement;
-    if (!popover || !stage) return;
-    const measure = () => {
-      setPlacement(
-        computePopoverPlacement({
-          device,
-          stageWidth: stage.clientWidth,
-          stageHeight: stage.clientHeight,
-          cardWidth: popover.offsetWidth,
-          cardHeight: popover.offsetHeight,
-          xPct: pending.xPct,
-          yPct: pending.yPct,
-        }),
-      );
-    };
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(stage);
-    observer.observe(popover);
-    return () => observer.disconnect();
-  }, [device, pending.xPct, pending.yPct]);
-
-  const style: CSSProperties | undefined =
-    placement.docked === null
-      ? {
-          left: `${String(placement.left)}px`,
-          top: `${String(placement.top)}px`,
-        }
-      : undefined;
-
-  return (
-    <div
-      ref={popoverRef}
-      className={clsx(
-        styles.commentPopover,
-        placement.docked === "bottom" && styles.commentDockedBottom,
-        placement.docked === "top" && styles.commentDockedTop,
-      )}
-      data-slot="design-comment-popover"
-      style={style}
-    >
-      <CommentCard
-        state="writing"
-        comment=""
-        onSave={onSave}
-        onCancel={onCancel}
+    return (
+      <AppFrame
+        src={page.app}
+        title={page.title}
+        allow={allow}
+        revision={page.revision}
       />
-    </div>
-  );
+    );
+  if ("files" in page)
+    return <PageFrame files={page.files} title={page.title} />;
+  return <PageFrame html={page.html} title={page.title} />;
 }
 
-function DesignCommentOverlay({
-  device,
-  designComments,
+function Stage({
+  page,
+  allow,
+  pins,
+  placing,
+  shot,
+  onShotError,
+  slot,
 }: {
-  device: PreviewDevice;
-  designComments: DesignCommentLayer | undefined;
+  page: PreviewPage;
+  allow: string;
+  pins: ScreenshotPinsProps | undefined;
+  placing: boolean;
+  shot: string | null;
+  onShotError: (shot: string) => void;
+  slot?: string;
 }) {
-  if (designComments === undefined) return null;
-  const pending = designComments.pending;
-  return (
-    <>
-      {designComments.commenting ? (
-        <div
-          className={styles.commentOverlay}
-          data-slot="design-comment-overlay"
-          aria-label={wording.preview.commentHint}
-          onClick={designComments.onPickPoint}
+  if (shot !== null && "files" in page) {
+    const img = (
+      <div className={styles.shotStage} data-slot="preview-shot-stage">
+        <img
+          src={page.files.url + shot}
+          alt={shotLabel(shot)}
+          onError={() => onShotError(shot)}
         />
-      ) : null}
-      {pending !== null ? (
-        <>
-          <span
-            className={styles.pin}
-            aria-hidden="true"
-            style={{
-              left: `${String(pending.xPct)}%`,
-              top: `${String(pending.yPct)}%`,
-            }}
-          />
-          <PendingCommentPopover
-            device={device}
-            pending={pending}
-            onSave={designComments.onSavePending}
-            onCancel={designComments.onCancelPending}
-          />
-        </>
-      ) : null}
-    </>
+      </div>
+    );
+    return (
+      <div className={styles.stage} data-slot={slot}>
+        <div
+          className={styles.shotScroll}
+          data-placing={placing ? "" : undefined}
+          role={placing ? "group" : undefined}
+          aria-label={placing ? wording.preview.commentHint : undefined}
+        >
+          {pins === undefined ? (
+            img
+          ) : (
+            <ScreenshotPins {...pins} disabled={!placing}>
+              {img}
+            </ScreenshotPins>
+          )}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className={styles.stage} data-slot={slot}>
+      <Page page={page} allow={allow} />
+      {/* Beside the page, not around it, so placing a pin never reloads the frame. */}
+      {pins !== undefined && (
+        <div
+          className={styles.pins}
+          data-placing={placing ? "" : undefined}
+          role={placing ? "group" : undefined}
+          aria-label={placing ? wording.preview.commentHint : undefined}
+        >
+          <ScreenshotPins {...pins} disabled={!placing} />
+        </div>
+      )}
+    </div>
   );
 }
 
 function previewBarGroups(params: {
   device: PreviewDevice;
   onDevice: (device: PreviewDevice) => void;
-  designComments: DesignCommentLayer | undefined;
+  shots: readonly string[];
+  shownShot: string | null;
+  onSelectShot: (shot: string | null) => void;
+  placing: boolean;
+  onPlacing: (() => void) | undefined;
   onPermissions: (() => void) | undefined;
   hasGrantedPermissions: boolean;
   onExpand: () => void;
@@ -278,22 +199,55 @@ function previewBarGroups(params: {
   const {
     device,
     onDevice,
-    designComments,
+    shots,
+    shownShot,
+    onSelectShot,
+    placing,
+    onPlacing,
     onPermissions,
     hasGrantedPermissions,
     onExpand,
     trailing,
   } = params;
+  const routeGroup: PaneBarGroup =
+    shots.length === 0
+      ? []
+      : [
+          {
+            id: "screens",
+            label: wording.preview.screens,
+            icon: <Layers size={16} aria-hidden="true" />,
+            row: [
+              {
+                id: "live",
+                label: wording.preview.live,
+                text: wording.preview.live,
+                active: shownShot === null,
+                onSelect: () => onSelectShot(null),
+              },
+              ...shots.map((shot) => {
+                const label = shotLabel(shot);
+                return {
+                  id: shot,
+                  label,
+                  text: label,
+                  active: shownShot === shot,
+                  onSelect: () => onSelectShot(shot),
+                };
+              }),
+            ],
+          },
+        ];
   const commentGroup: PaneBarGroup =
-    designComments === undefined
+    onPlacing === undefined
       ? []
       : [
           {
             id: "comment-preview",
             label: wording.preview.comment,
             icon: <MessageSquarePlus size={16} aria-hidden="true" />,
-            active: designComments.commenting,
-            onSelect: designComments.onToggleCommenting,
+            active: placing,
+            onSelect: onPlacing,
           },
         ];
   const permissionGroup: PaneBarGroup =
@@ -325,6 +279,7 @@ function previewBarGroups(params: {
         onSelect: () => onDevice("phone"),
       },
     ],
+    routeGroup,
     commentGroup,
     permissionGroup,
     [
@@ -348,9 +303,9 @@ export function DevicePreview({
   popoverRef,
   onFold,
   fill = false,
-  stageRef,
-  designComments,
-  updating = false,
+  pins,
+  shot = null,
+  onShotChange,
 }: {
   page: PreviewPage;
   device: PreviewDevice;
@@ -364,14 +319,16 @@ export function DevicePreview({
   onFold?: (() => void) | undefined;
   /** Fills its container edge to edge, without the bezel's border, as a pane's whole page. */
   fill?: boolean;
-  /** Stage element ref used for background hit-testing when dropping design comments. */
-  stageRef?: Ref<HTMLDivElement> | undefined;
-  /** Optional click-anywhere comment layer for design previews. */
-  designComments?: DesignCommentLayer | undefined;
-  /** Shows an in-progress banner while a submitted design change is running. */
-  updating?: boolean;
+  /** Comment pins on the page; comment mode places and edits them. */
+  pins?: ScreenshotPinsProps | undefined;
+  /** Selected `.shots/` path when viewing a route screenshot; null shows the live frame. */
+  shot?: string | null | undefined;
+  onShotChange?: ((shot: string | null) => void) | undefined;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [placing, setPlacing] = useState(false);
+  const [failedShots, setFailedShots] =
+    useState<ReadonlySet<string>>(EMPTY_FAILED);
   const [permissionsOpen, setPermissionsOpen] = useState(false);
   const [permissions, setPermissions] =
     useState<PreviewPermissions>(DEFAULT_PERMISSIONS);
@@ -379,6 +336,51 @@ export function DevicePreview({
   const allow = allowPolicyFor(permissions);
   const hasGrantedPermissions =
     permissions.media || permissions.location || permissions.clipboard;
+  const fileUrl = "files" in page ? page.files.url : "";
+  const availableShots =
+    "files" in page && page.files.shots?.length
+      ? page.files.shots.filter((item) => !failedShots.has(fileUrl + item))
+      : [];
+  const [firstShot = null] = availableShots;
+  const pickedShot =
+    shot !== null && availableShots.includes(shot) ? shot : null;
+  const shownShot = pickedShot ?? (placing ? firstShot : null);
+  // A screenshot has nothing to click through to, so it always takes comments.
+  const commenting = pins !== undefined && (placing || shownShot !== null);
+
+  const handleSelectShot = (next: string | null) => {
+    if (next === null) setPlacing(false);
+    onShotChange?.(next);
+  };
+
+  const handleShotError = (failed: string) => {
+    const key = fileUrl + failed;
+    setFailedShots((current) =>
+      current.has(key) ? current : new Set(current).add(key),
+    );
+    if (shownShot === failed) handleSelectShot(null);
+  };
+
+  const togglePlacing = () => {
+    if (commenting) {
+      handleSelectShot(null);
+      return;
+    }
+    if (firstShot !== null) onShotChange?.(firstShot);
+    setPlacing(true);
+  };
+
+  const wrappedPins: ScreenshotPinsProps | undefined =
+    pins === undefined
+      ? undefined
+      : {
+          ...pins,
+          onChange: (next) => {
+            pins.onChange?.(next);
+            if (didSavePin(pins.value, next)) setPlacing(false);
+          },
+        };
+
   return (
     <figure
       className={styles.preview}
@@ -389,22 +391,15 @@ export function DevicePreview({
       aria-label={wording.preview.device}
     >
       <div className={styles.bezel}>
-        <div ref={stageRef} className={styles.stage} data-slot="preview-stage">
-          <Page page={page} allow={allow} />
-          <DesignCommentOverlay
-            device={device}
-            designComments={designComments}
-          />
-          {updating ? (
-            <div
-              className={styles.updatingBanner}
-              data-slot="design-updating"
-              role="status"
-            >
-              <WorkingText>{wording.preview.updating}</WorkingText>
-            </div>
-          ) : null}
-        </div>
+        <Stage
+          page={page}
+          allow={allow}
+          pins={wrappedPins}
+          placing={commenting && !expanded}
+          shot={shownShot}
+          onShotError={handleShotError}
+          slot="preview-stage"
+        />
       </div>
       <PaneBar
         label={wording.preview.actions}
@@ -415,7 +410,11 @@ export function DevicePreview({
         groups={previewBarGroups({
           device,
           onDevice,
-          designComments,
+          shots: availableShots,
+          shownShot,
+          onSelectShot: handleSelectShot,
+          placing: commenting,
+          onPlacing: pins === undefined ? undefined : togglePlacing,
           onPermissions: isLiveApp ? () => setPermissionsOpen(true) : undefined,
           hasGrantedPermissions,
           onExpand: () => setExpanded(true),
@@ -467,9 +466,14 @@ export function DevicePreview({
             <DialogTitle>{wording.preview.expandedTitle}</DialogTitle>
           </DialogHeader>
           <div className={styles.bezel} data-device={device}>
-            <div className={styles.stage}>
-              <Page page={page} allow={allow} />
-            </div>
+            <Stage
+              page={page}
+              allow={allow}
+              pins={wrappedPins}
+              placing={commenting}
+              shot={shownShot}
+              onShotError={handleShotError}
+            />
           </div>
         </DialogContent>
       </Dialog>

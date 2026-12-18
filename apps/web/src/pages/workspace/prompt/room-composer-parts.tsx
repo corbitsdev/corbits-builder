@@ -7,8 +7,10 @@ import {
   type AttachmentItem,
 } from "@corbits/react-ui";
 import { wording } from "../../../config.ts";
+import { navigate } from "../../../lib/routes.ts";
 import { Fault } from "../../../components/primitives.tsx";
 import { InBox, type BoxPorts } from "./box-ports.tsx";
+import type { ComposerAction } from "./box-submit.ts";
 import type { ScreenSend } from "../screens/question-outcome.tsx";
 import { ScreenAsk } from "../screens/questions-card.tsx";
 import type { StatusPillContent } from "./status-pill.tsx";
@@ -49,6 +51,14 @@ export type RoomComposer = {
   working?: boolean;
   onStop?: () => void;
 };
+
+const SETTINGS_MODELS_PATH = "/?view=settings&tab=providers";
+const SETTINGS_FAULT_PATTERN =
+  /\b(?:api[\s-]*key|unauthorized|expired|401|403|settings)\b/iu;
+
+function needsSettingsLink(fault: string): boolean {
+  return SETTINGS_FAULT_PATTERN.test(fault);
+}
 
 function BoxToken({
   show,
@@ -198,7 +208,32 @@ export function ComposerNotes({
       {sendFault === null &&
       conversationFault !== undefined &&
       conversationFault !== null ? (
-        <Fault onRetry={onRetryConversation}>{conversationFault}</Fault>
+        <Fault onRetry={onRetryConversation}>
+          {conversationFault}
+          {needsSettingsLink(conversationFault) ? (
+            <>
+              {" "}
+              <a
+                href={SETTINGS_MODELS_PATH}
+                className="underline underline-offset-2 text-muted-foreground hover:text-foreground"
+                onClick={(event) => {
+                  if (
+                    event.metaKey ||
+                    event.ctrlKey ||
+                    event.shiftKey ||
+                    event.altKey ||
+                    event.button !== 0
+                  )
+                    return;
+                  event.preventDefault();
+                  navigate(SETTINGS_MODELS_PATH);
+                }}
+              >
+                {wording.action.openSettings}
+              </a>
+            </>
+          ) : null}
+        </Fault>
       ) : null}
       {suggestedReplies.length > 0 && !needsProvider ? (
         <div
@@ -268,25 +303,21 @@ export function ComposerPanelContent({
 
 export function ComposerToolbar({
   needsProvider,
+  action,
   mic,
   onEnableAi,
   setActionsAt,
-  typed,
-  commentsReady,
   label,
   busy,
-  stopping,
   onStop,
 }: {
   needsProvider: boolean;
+  action: ComposerAction;
   mic: ReactNode;
   onEnableAi: () => void;
   setActionsAt: BoxPorts["setActionsAt"];
-  typed: boolean;
-  commentsReady: boolean;
   label: string | null;
   busy: boolean;
-  stopping: boolean;
   onStop: (() => void) | undefined;
 }) {
   return (
@@ -307,10 +338,10 @@ export function ComposerToolbar({
           <div
             ref={setActionsAt}
             data-slot="composer-actions"
-            hidden={typed || (commentsReady && label !== null)}
+            hidden={!action.showCardActions}
           />
           <PromptInputSubmit
-            {...(stopping && onStop !== undefined ? { onStop } : {})}
+            {...(action.stops && onStop !== undefined ? { onStop } : {})}
             aria-label={label ?? undefined}
             data-label={label ?? undefined}
             aria-busy={busy || undefined}

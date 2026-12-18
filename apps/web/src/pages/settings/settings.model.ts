@@ -36,12 +36,6 @@ function tabInUrl(): SettingsTab {
   return normalizeTab(requested) ?? "providers";
 }
 
-function focusInUrl(): string | undefined {
-  if (typeof window === "undefined") return undefined;
-  const requested = new URLSearchParams(window.location.search).get("focus");
-  return requested !== null && requested.length > 0 ? requested : undefined;
-}
-
 /** Replaces rather than pushes, so switching tabs never adds a Back step. */
 function writeSearch(edit: (search: URLSearchParams) => void): void {
   if (typeof window === "undefined") return;
@@ -84,7 +78,6 @@ function useTabInUrl(
     return () =>
       writeSearch((search) => {
         search.delete("tab");
-        search.delete("focus");
         if (addedView && search.get("view") === "settings")
           search.delete("view");
       });
@@ -93,9 +86,6 @@ function useTabInUrl(
     writeSearch((search) => {
       search.set("view", "settings");
       search.set("tab", activeTab);
-      if (focusPreference !== undefined && activeTab === "preferences") {
-        search.set("focus", focusPreference);
-      }
     });
   }, [activeTab, focusPreference, focusSeq]);
   return [activeTab, setActiveTab];
@@ -111,7 +101,7 @@ export function useSettings({
 }: SettingsProps): Omit<SettingsViewProps, keyof SettingsSlots> {
   const [activeTab, setActiveTab] = useTabInUrl(
     requestedTab,
-    focusPreference ?? focusInUrl(),
+    focusPreference,
     focusSeq,
   );
   const { mode, setMode } = useTheme();

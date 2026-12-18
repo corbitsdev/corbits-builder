@@ -27,15 +27,10 @@ import {
   stepRunStatus,
   type RouteContext,
 } from "../../apps/server/src/projects/project-routes-helpers.ts";
-import {
-  wakingUnhandled,
-  type ProjectEvent,
-  type Stamped,
-} from "../../apps/server/src/projects/project.ts";
+import { wakingUnhandled } from "../../apps/server/src/projects/project.ts";
 import { makeStubTarget } from "../../apps/server/src/projects/session-mbt-harness.ts";
 import { Session } from "../../apps/server/src/projects/session.ts";
 import {
-  choiceOnGone,
   choiceOnTab,
   choiceOnWait,
   coverOf,
@@ -106,8 +101,10 @@ type RoomAction =
 type DocRecord = {
   readonly artifactId: string;
   readonly kind: "build_plan" | "problem_brief";
+  readonly firstFiledAt: string;
   readonly latestVersion: number;
   readonly approvedVersion: number | null;
+  readonly approvedAt: string | null;
   readonly gated: boolean;
 };
 
@@ -177,11 +174,6 @@ type RoomApp = {
 
 function setupMemoryDb() {
   const blobs = new Map<string, Uint8Array>();
-  const recordsByProject = new Map<
-    string,
-    Array<{ seq: number; at: string; change: unknown }>
-  >();
-  const eventsByProject = new Map<string, Array<Stamped<ProjectEvent>>>();
   const spies = [
     spyOn(dbModule, "writeBlob").mockImplementation(
       async (key: string, data: Uint8Array) => {
@@ -192,32 +184,6 @@ function setupMemoryDb() {
       const value = blobs.get(key);
       return value ? new Uint8Array(value) : undefined;
     }),
-    spyOn(dbModule, "readRecords").mockImplementation(
-      async (projectId: string) =>
-        structuredClone(recordsByProject.get(projectId) ?? []),
-    ),
-    spyOn(dbModule, "appendRecord").mockImplementation(
-      async (projectId: string, seq: number, change: unknown) => {
-        const list = recordsByProject.get(projectId) ?? [];
-        list.push({
-          seq,
-          at: new Date().toISOString(),
-          change: structuredClone(change),
-        });
-        recordsByProject.set(projectId, list);
-      },
-    ),
-    spyOn(dbModule, "readEvents").mockImplementation(
-      async <T>(projectId: string) =>
-        structuredClone(eventsByProject.get(projectId) ?? []) as T[],
-    ),
-    spyOn(dbModule, "appendEvent").mockImplementation(
-      async (projectId: string, _seq: number, event: unknown) => {
-        const list = eventsByProject.get(projectId) ?? [];
-        list.push(structuredClone(event) as Stamped<ProjectEvent>);
-        eventsByProject.set(projectId, list);
-      },
-    ),
   ];
   return () => {
     for (const spy of spies) spy.mockRestore();
@@ -339,7 +305,7 @@ async function askQuestion(
     app.openKind = "prompt-custom";
     app.openQuestionId = asked.id;
     app.activeSpace = null;
-    app.choice = choiceOnGone(app.choice);
+    app.choice = NO_CHOICE;
     return;
   }
   if (kind === "prompt-modal") {
@@ -363,7 +329,7 @@ async function askQuestion(
     app.openKind = "prompt-modal";
     app.openQuestionId = asked.id;
     app.activeSpace = null;
-    app.choice = choiceOnGone(app.choice);
+    app.choice = NO_CHOICE;
     return;
   }
   const actionName =
@@ -402,7 +368,7 @@ async function runAnswerOpenQuestion(app: RoomApp): Promise<void> {
   app.openKind = "none";
   app.openQuestionId = null;
   app.activeSpace = null;
-  app.choice = choiceOnGone(app.choice);
+  app.choice = NO_CHOICE;
   await waitForCoordinatorIdle(app.session);
 }
 
@@ -430,7 +396,7 @@ async function runUploadMaterials(app: RoomApp): Promise<string | null> {
     app.openKind = "none";
     app.openQuestionId = null;
     app.activeSpace = null;
-    app.choice = choiceOnGone(app.choice);
+    app.choice = NO_CHOICE;
   }
   await waitForCoordinatorIdle(app.session);
   return settledId;
@@ -482,8 +448,10 @@ async function runCheckSseReplay(app: RoomApp): Promise<boolean> {
   const decoder = new TextDecoder();
   let text = "";
   try {
-    const chunk = await reader.read();
-    if (!chunk.done && chunk.value !== undefined) {
+    const maxChunks = history.length + 2;
+    for (let i = 0; i < maxChunks && !text.includes("event: status"); i += 1) {
+      const chunk = await reader.read();
+      if (chunk.done || chunk.value === undefined) break;
       text += decoder.decode(chunk.value);
     }
   } finally {
@@ -758,24 +726,27 @@ const roomHost = host<RoomApp, RoomAction, { ok: true }, RoomSnapshot>({
         ) {
           return [];
         }
+        const first = artifact.versions.at(0);
         const latest = artifact.versions.at(-1);
-        if (!latest) return [];
+        if (!first || !latest) return [];
         return [
           {
             artifactId: artifact.artifactId,
             kind: artifact.kind,
+            firstFiledAt: first.filedAt,
             latestVersion: latest.version,
             approvedVersion: artifact.approvedVersion ?? null,
+            approvedAt: artifact.approvedAt ?? null,
             gated: artifact.kind === "build_plan",
           },
         ];
       },
     );
     const hasUnapprovedGatedDoc = docs.some(
-      (doc) => doc.gated && doc.approvedVersion !== doc.latestVersion,
+      (doc) => doc.gated && doc.approvedVersion === null,
     );
     const hasUnapprovedUngatedDoc = docs.some(
-      (doc) => !doc.gated && doc.approvedVersion !== doc.latestVersion,
+      (doc) => !doc.gated && doc.approvedVersion === null,
     );
     const cover = coverOf({
       projectOpen: app.projectOpen,
@@ -884,6 +855,26 @@ function checkApprovalAndNoteInvariants(snap: RoomSnapshot): void {
       "gated-doc-precedence-over-ungated",
       `When both gated and ungated unapproved docs exist, pendingDocumentApproval must be gated:true, got ${JSON.stringify(snap.pendingApprovalDirect)}`,
     );
+  }
+
+  for (const doc of snap.docs) {
+    if (doc.approvedVersion !== null) {
+      assert(
+        snap.pendingApprovalDirect?.artifactId !== doc.artifactId,
+        "approved-doc-revision-never-regates",
+        `Previously approved doc ${doc.artifactId} (v${String(doc.approvedVersion)}, latest v${String(doc.latestVersion)}) re-triggered pendingDocumentApproval`,
+      );
+    }
+    const predatesApproval = snap.docs.some(
+      ({ approvedAt }) => approvedAt !== null && doc.firstFiledAt < approvedAt,
+    );
+    if (!doc.gated && predatesApproval) {
+      assert(
+        snap.pendingApprovalDirect?.artifactId !== doc.artifactId,
+        "ungated-doc-never-resurfaces",
+        `Ungated doc ${doc.artifactId} (latest v${String(doc.latestVersion)}, first filed ${doc.firstFiledAt}) resurfaced as pendingDocumentApproval`,
+      );
+    }
   }
 
   for (const [key, wakes] of snap.approvalWakeEntries) {

@@ -2,28 +2,13 @@ import type { ProjectArtifact } from "../../../api/types.ts";
 import { packageZipUrl, readArtifact } from "../../../api/artifacts.ts";
 import { wording } from "../../../config.ts";
 import type { RoomThreadContent } from "../chat/transcript.tsx";
+import { withMaterialImages } from "../chat/visible-chat.ts";
 import type { ArtifactPaneContent } from "../pane/artifact-pane.tsx";
 import type { PaneDocument } from "../pane/pane-documents.ts";
+import { screenShowsTab } from "./overlay.ts";
 import type { TabStatus } from "./room.view.tsx";
 
-/** Resolves the project pane tab a plugin screen corresponds to, including design options. */
-export function screenShowsTab(
-  shows: string | undefined,
-  documents: readonly PaneDocument[],
-): string | null {
-  if (shows === undefined) return null;
-  if (documents.some((item) => item.id === shows)) return shows;
-  if (shows === "design") {
-    const option = [...documents]
-      .reverse()
-      .find(
-        (item) =>
-          item.id === "design_option" || item.id.startsWith("design_option:"),
-      );
-    if (option !== undefined) return option.id;
-  }
-  return null;
-}
+export { screenShowsTab };
 
 export function resolveEmptyConversation(
   archived: boolean,
@@ -57,7 +42,7 @@ export function buildRoomThread(args: {
     screenSupplies,
   } = args;
   return {
-    turns: shownTurns,
+    turns: withMaterialImages(shownTurns, paneDeliverables),
     thinking,
     documents: paneDeliverables.map((item) => ({
       id: item.kind,
@@ -87,7 +72,6 @@ export function buildDocumentPane(args: {
   markDocumentSeen: (id: string) => void;
   comments: ArtifactPaneContent["comments"];
   approveRead: ArtifactPaneContent["onApprove"];
-  updating: boolean;
   plugins: ArtifactPaneContent["plugins"];
 }): ArtifactPaneContent {
   const {
@@ -105,7 +89,6 @@ export function buildDocumentPane(args: {
     markDocumentSeen,
     comments,
     approveRead,
-    updating,
     plugins,
   } = args;
   return {
@@ -143,7 +126,6 @@ export function buildDocumentPane(args: {
       return { content, filedAt };
     },
     ...(archived ? {} : { comments, onApprove: approveRead }),
-    updating,
     plugins,
   };
 }
@@ -178,6 +160,7 @@ export function buildRoomLayout(args: {
       args.projectShown &&
       args.waitsOn !== null &&
       args.shownTab === args.waitsOn,
+    shownTab: args.shownTab,
     onCloseProject: args.onCloseProject,
   };
 }

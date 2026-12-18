@@ -88,10 +88,3 @@
   height: 14px;
   color: var(--wb-muted-foreground);
 }
-
-/* The name gives way first, so the word that tells two rows apart stays whole. */
-.detail {
-  flex: none;
-  color: var(--wb-muted-foreground);
-  font-size: var(--text-xs);
-}

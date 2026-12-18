@@ -45,20 +45,31 @@
   text-wrap: pretty;
 }
 
+.boxHeader > .boxQuestion {
+  flex: 1;
+  margin: 0;
+}
+
 /* A question with nothing to pick reads at the size of the words, ruled off from the typing row. */
-.inBox:has(> .lone) {
+.inBox:has(.lone) {
   padding-bottom: var(--space-1);
   border-bottom: 1px solid var(--wb-divider);
 }
 
 .lone {
-  margin: 0;
   font-size: var(--text-sm);
   line-height: 20px;
   letter-spacing: normal;
 }
 
 .step {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.headerControls {
   display: flex;
   flex: none;
   align-items: center;

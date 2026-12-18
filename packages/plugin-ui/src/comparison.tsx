@@ -48,10 +48,7 @@ export function Comparison({
       disabled={disabled}
     >
       <legend className={styles.legend}>{label}</legend>
-      <ul
-        className={styles.items}
-        data-layout={items.length <= 3 ? String(items.length) : "grid"}
-      >
+      <ul className={styles.items}>
         {items.map((item) => (
           <li key={item.id}>
             <Card

@@ -41,6 +41,13 @@ export type DecisionControls = {
   drafted: boolean;
 };
 
+/** The prompt box's unsent words, for a screen whose own action sends them with its answer. */
+export type ComposerWords = {
+  typed: string;
+  /** Empties the box, unless it no longer holds the words sent. */
+  clear: (sent: string) => void;
+};
+
 /** Where the confirmation stands: closed, open, or closed again by keep reviewing. */
 type Asking = "closed" | "open" | "kept";
 
@@ -49,6 +56,8 @@ export const ScreenRow = createContext<ScreenRow | null>(null);
 
 /** What the host puts around a screen that declares a decision. */
 export const ScreenDecision = createContext<DecisionControls | null>(null);
+
+export const ComposerWords = createContext<ComposerWords | null>(null);
 
 const decisionText = text.screenActions;
 
@@ -108,6 +117,32 @@ function ConfirmButtons({
   );
 }
 
+function hasRenderableNode(node: ReactNode): boolean {
+  if (
+    node === null ||
+    node === undefined ||
+    node === false ||
+    node === true ||
+    node === ""
+  )
+    return false;
+  if (Array.isArray(node)) return node.some(hasRenderableNode);
+  return true;
+}
+
+function hasActionButtons(
+  row: ScreenRow | null,
+  decision: DecisionControls | null,
+  declines: boolean,
+  children: ReactNode,
+): boolean {
+  return (
+    hasRenderableNode(children) ||
+    decision !== null ||
+    Boolean(row?.cancel && !declines)
+  );
+}
+
 function ActionButtons({
   row,
   decision,
@@ -125,6 +160,7 @@ function ActionButtons({
   onPress: (what: "accept" | "confirm" | "keep") => void;
   children: ReactNode;
 }) {
+  if (!hasActionButtons(row, decision, declines, children)) return null;
   return (
     <div key="row" className={styles.buttons} data-slot="screen-buttons">
       {children}
@@ -154,31 +190,25 @@ function ActionButtons({
   );
 }
 
-export function ScreenActions({
+function ScreenActionsBody({
+  row,
+  decision,
+  pending,
   note,
-  declines = false,
+  declines,
   children,
 }: {
-  /** A quiet line beneath the buttons, such as why the main one is disabled. */
-  note?: ReactNode;
-  /** One of the view's own buttons already says no, so Cancel is left out. */
-  declines?: boolean;
-  /** The view's own small buttons, its main action first. */
-  children?: ReactNode;
+  row: ScreenRow | null;
+  decision: DecisionControls | null;
+  pending: boolean;
+  note: ReactNode;
+  declines: boolean;
+  children: ReactNode;
 }) {
-  const row = useContext(ScreenRow);
-  const decision = useContext(ScreenDecision);
   const slot = useContext(ComposerBridgeContext)?.renderActions ?? null;
   const place = (buttons: ReactNode) =>
     slot === null ? buttons : slot(buttons);
-  const pending = decision !== null && decision.drafted;
   const [asking, setAsking] = useState<Asking>("closed");
-  const [wasPending, setWasPending] = useState(pending);
-  // Once nothing is pending there is nothing to lose, so reset confirmation state cleanly.
-  if (wasPending !== pending) {
-    setWasPending(pending);
-    if (!pending && asking !== "closed") setAsking("closed");
-  }
   const press = (what: "accept" | "confirm" | "keep") => {
     const next = pressed(what, pending);
     setAsking(next.asking);
@@ -202,24 +232,57 @@ export function ScreenActions({
         )}
       </div>
     );
+  const hasButtons = hasActionButtons(row, decision, declines, children);
   return (
     <div className={styles.actions} data-slot="screen-actions">
       {row?.fault}
-      {place(
-        <ActionButtons
-          row={row}
-          decision={decision}
-          pending={pending}
-          declines={declines}
-          acceptRef={accept}
-          onPress={press}
-        >
-          {children}
-        </ActionButtons>,
-      )}
+      {hasButtons
+        ? place(
+            <ActionButtons
+              row={row}
+              decision={decision}
+              pending={pending}
+              declines={declines}
+              acceptRef={accept}
+              onPress={press}
+            >
+              {children}
+            </ActionButtons>,
+          )
+        : null}
       {shownNote === undefined || shownNote === null ? null : (
         <div className={styles.note}>{shownNote}</div>
       )}
     </div>
+  );
+}
+
+export function ScreenActions({
+  note,
+  declines = false,
+  children,
+}: {
+  /** A quiet line beneath the buttons, such as why the main one is disabled. */
+  note?: ReactNode;
+  /** One of the view's own buttons already says no, so Cancel is left out. */
+  declines?: boolean;
+  /** The view's own small buttons, its main action first. */
+  children?: ReactNode;
+}) {
+  const row = useContext(ScreenRow);
+  const decision = useContext(ScreenDecision);
+  const pending = decision !== null && decision.drafted;
+  // Reset confirmation state via key whenever pending clears or returns.
+  return (
+    <ScreenActionsBody
+      key={pending ? "pending" : "clear"}
+      row={row}
+      decision={decision}
+      pending={pending}
+      note={note}
+      declines={declines}
+    >
+      {children}
+    </ScreenActionsBody>
   );
 }

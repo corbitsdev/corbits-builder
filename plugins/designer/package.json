@@ -2,7 +2,7 @@
   "name": "@corbits-builder/designer",
   "version": "0.2.0",
   "private": true,
-  "description": "Designs how an interface could look, such as a web app, a phone app, a dashboard or a marketing page, as clickable mockups the person tries, compares and approves, and lets the person choose its look, layout, fonts and colors.",
+  "description": "Designs how an interface could look, such as a web app, a phone app, a dashboard or a marketing page, for the person to review, compare and approve, and lets them choose its look, layout, fonts and colors.",
   "license": "SEE LICENSE IN ../../LICENSE.md",
   "type": "module",
   "exports": {

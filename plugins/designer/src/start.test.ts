@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Concept, Filed, StarterProject } from "@corbits-builder/plugin";
 import {
   designNotesOf,
@@ -19,10 +22,6 @@ import {
 } from "./design-application/quick-designs.ts";
 import starter from "./start.ts";
 
-const unused = () => {
-  throw new Error("the designer's start does not call this");
-};
-
 const filed: Filed = {
   versions: new Map(),
   approved: () => undefined,
@@ -32,11 +31,6 @@ const filed: Filed = {
 };
 
 const FILED = ["filed:product_requirements"];
-const requireDesign = (id: string) => {
-  const found = quickDesignById(id);
-  if (found === undefined) throw new Error(`missing quick design ${id}`);
-  return found;
-};
 const QUIET = requireDesign("quiet");
 const EDITORIAL = requireDesign("editorial");
 const COMPOSED = composeSet(
@@ -44,19 +38,7 @@ const COMPOSED = composeSet(
   pairingById("console"),
   slidersOf({}).values,
 );
-const setOf = ({ id, tokens }: { id: string; tokens: unknown }) => ({
-  "design.theme": id,
-  "design.tokens": { [id]: tokens },
-});
-
 const STOP: Position = 4;
-const cardAtStop = (kind: string) => {
-  const card = SLIDERS[0].cards.find(
-    ({ stops }) => stops[0].look.kind === kind,
-  );
-  if (card === undefined) throw new Error(`no ${kind} card`);
-  return atStop(card.stops, STOP).title;
-};
 const ANSWERS = {
   sliderWords: "Calm for tired staff",
   cardWords: "Fewer buttons on each screen",
@@ -111,6 +93,38 @@ const GUIDED = {
   },
 };
 
+const LOOK = { label: "Workbench", direction: "Tables for takings and bills." };
+const OWN = { label: "Quiet ledger", direction: "Warm paper and ink text." };
+const task = {
+  instruction: "Design a café bookkeeping app.",
+  lookIdeas: "Left to us.",
+};
+
+// The constants above call these helpers, so they are hoisted declarations.
+function unused(): never {
+  throw new Error("the designer's start does not call this");
+}
+
+function requireDesign(id: string) {
+  const found = quickDesignById(id);
+  if (found === undefined) throw new Error(`missing quick design ${id}`);
+  return found;
+}
+
+function setOf({ id, tokens }: { id: string; tokens: unknown }) {
+  return { "design.theme": id, "design.tokens": { [id]: tokens } };
+}
+
+function cardAtStop(kind: string) {
+  const firstSlider = SLIDERS[0];
+  if (firstSlider === undefined) throw new Error("expected slider");
+  const card = firstSlider.cards.find(
+    ({ stops }) => stops[0].look.kind === kind,
+  );
+  if (card === undefined) throw new Error(`no ${kind} card`);
+  return atStop(card.stops, STOP).title;
+}
+
 function projectWith(
   facts: readonly string[],
   values: Readonly<Record<string, unknown>> = {},
@@ -144,18 +158,11 @@ function projectWith(
         assignments.set(concept.label, options.assignment(filed, concept));
         return { concept: concept.label, runId: `run-${index}` };
       }),
-    startAlone: unused,
     deploy: unused,
   };
   return { project, assignments };
 }
 
-const LOOK = { label: "Workbench", direction: "Tables for takings and bills." };
-const OWN = { label: "Quiet ledger", direction: "Warm paper and ink text." };
-const task = {
-  instruction: "Design a café bookkeeping app.",
-  lookIdeas: "Left to us.",
-};
 const start = (input: Record<string, unknown>, project: StarterProject) =>
   starter.run({ workflow: "designer" }, input, project, "");
 
@@ -291,6 +298,11 @@ describe("design on file and start gate", () => {
       running.project,
     );
     expect(running.assignments.size).toBe(1);
+
+    const again = { concepts: [LOOK], anotherDesign: true, idea: true };
+    expect(
+      await refusal(start({ ...task, ...again }, running.project)),
+    ).toContain("active-0");
   });
 
   test("starts with valid guidance or allowed labels and refuses missing guidance or theme", async () => {
@@ -339,6 +351,41 @@ describe("design on file and start gate", () => {
       const { project, assignments } = projectWith(facts, values);
       await refusal(start({ ...task, ...input }, project));
       expect(assignments.size).toBe(0);
+    }
+  });
+});
+
+describe("the mockup's static checks", () => {
+  test("pass an illustrated mockup and name each missing target and unreachable screen", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "builder-links-"));
+    const page = join(folder, "index.html");
+    const script = join(import.meta.dir, "links.ts");
+    const cases: readonly [string, number, string][] = [
+      [
+        '<svg><path d="M0 0h9" /></svg><a href="#/orders/empty">Orders</a><button data-open="new" data-toast="note">New</button>',
+        0,
+        "has its target",
+      ],
+      ['<a href="#/gone">Gone</a>', 1, "#/gone"],
+      ['<a href="#/home/empty">None</a>', 1, "#/home/empty"],
+      ['<button data-open="note">Note</button>', 1, 'data-open="note"'],
+      ['<button data-toast="gone">Toast</button>', 1, 'data-toast="gone"'],
+      ['<a href="#/home">Home</a>', 1, 'data-screen="orders"'],
+    ];
+    try {
+      for (const [controls, exitCode, said] of cases) {
+        await Bun.write(
+          page,
+          `<section data-screen="home">${controls}</section>
+<section data-screen="orders"><div data-state="empty"></div></section>
+<dialog id="new"></dialog><p id="note"></p>`,
+        );
+        const run = Bun.spawnSync([process.execPath, script, page]);
+        expect(run.exitCode).toBe(exitCode);
+        expect(run.stdout.toString()).toContain(said);
+      }
+    } finally {
+      await rm(folder, { recursive: true });
     }
   });
 });

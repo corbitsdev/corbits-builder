@@ -20,6 +20,15 @@ services:
     volumes:
       - builder-data:/data
     restart: unless-stopped
+    # Agents run their commands under bubblewrap, which gives each one its own
+    # user, pid, network and mount namespaces with a fresh /proc. Docker's
+    # default seccomp profile refuses the namespaces without CAP_SYS_ADMIN, its
+    # AppArmor profile refuses the mount propagation, and its masked /proc paths
+    # refuse the fresh /proc, so the server runs without those three.
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
+      - systempaths=unconfined
 
 volumes:
   builder-data:

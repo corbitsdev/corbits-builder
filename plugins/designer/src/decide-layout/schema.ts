@@ -50,15 +50,14 @@ export const NOTE_SEPARATOR = "\n";
 export const Words = type.string
   .atLeastLength(1)
   .atMostLength(MAX_WORDS_LENGTH);
-// A question takes any number of comments, so no length holds every one whole. The mockups read
-// the details as a text value, which has no limit either.
+// The mockups read the details as a text value, which has no limit, so a note has none either.
 const Note = type.string.atLeastLength(1);
 
 // Builder reads the outline from the project, so the coordinator passes nothing.
 export const Input = type({ "+": "reject" });
 
-// The host reads a draft back through this schema, so it admits `step`, `notes` and `comments`. No
-// answer carries them: a comment reaches the answer as a line of its question's note.
+// The host reads a draft back through this schema, so it admits `step` and `notes`, which no answer
+// carries. No screen adds `comments` now; a draft saved with them sends each as a line of its note.
 // A removed pick saves as "" so a reload keeps it removed. An answer refuses "" as too short, and
 // the host still keeps it as a draft.
 export const Output = type({

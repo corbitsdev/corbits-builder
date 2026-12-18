@@ -19,6 +19,7 @@ const PageTelemetrySchema = type({
   overflow: "boolean",
   scrollWidth: "number",
   innerWidth: "number",
+  widest: "string[]",
   brokenImages: "number",
 });
 
@@ -46,6 +47,8 @@ export const LookStep = type({
 
 export type LookStep = typeof LookStep.infer;
 
+const LookShot = type({ hash: "/^#\\//", out: "/\\S/" });
+
 export const LookCall = type({
   url: "string > 0",
   "out?": "string",
@@ -53,6 +56,7 @@ export const LookCall = type({
   "height?": "number > 0",
   "scheme?": "'dark' | 'light'",
   "steps?": LookStep.array(),
+  "shots?": LookShot.array().atLeastLength(1).atMostLength(32),
 });
 
 /** Translates a validated interaction step into agent-browser CLI arguments. */
@@ -74,8 +78,39 @@ export function stepArgs(step: LookStep): readonly string[] {
 const BROWSER = "agent-browser";
 // .scratch is left out of saved code, so a default shot never lands in the person's app.
 const DEFAULT_OUT = ".scratch/look.png";
-const TELEMETRY_JS =
-  "({overflow:document.documentElement.scrollWidth>window.innerWidth,scrollWidth:document.documentElement.scrollWidth,innerWidth:window.innerWidth,brokenImages:Array.from(document.images).filter(i=>!i.complete||i.naturalWidth===0).length})";
+// A scroller holds its wide content in, except an absolute child whose offsetParent is outside it.
+const TELEMETRY_JS = `(() => {
+  const { scrollWidth } = document.documentElement;
+  const overflow = scrollWidth > window.innerWidth;
+  const right = (el) => Math.round(el.getBoundingClientRect().right + window.scrollX);
+  const widensPage = (el) => {
+    let at = el;
+    while (at && at !== document.body) {
+      const { position, overflowX } = getComputedStyle(at);
+      if (position === "fixed" || (at !== el && overflowX !== "visible")) return false;
+      at = position === "absolute" ? at.offsetParent : at.parentElement;
+    }
+    return true;
+  };
+  const name = (el) => [el.localName, ...[...el.classList].slice(0, 2)].join(".");
+  const wide = overflow
+    ? [...document.body.querySelectorAll("*")].filter((el) => right(el) > window.innerWidth && widensPage(el))
+    : [];
+  const widest = wide
+    .filter((el) => !wide.some((other) => other !== el && el.contains(other) && right(other) >= right(el)))
+    .sort((a, b) => right(b) - right(a))
+    .map((el) => {
+      const owner = name(el) === el.localName && el.parentElement.closest("[class]");
+      return (owner ? name(owner) + " " : "") + name(el) + "(right=" + right(el) + "px)";
+    });
+  return {
+    overflow,
+    scrollWidth,
+    innerWidth: window.innerWidth,
+    widest: [...new Set(widest)].slice(0, 3),
+    brokenImages: [...document.images].filter((i) => !i.complete || i.naturalWidth === 0).length,
+  };
+})()`;
 const LOOPBACK_HOSTS: readonly string[] = ["127.0.0.1", "localhost", "::1"];
 const LOOPBACK_HOST_SET: ReadonlySet<string> = new Set(LOOPBACK_HOSTS);
 const ALLOWED_BROWSER_DOMAINS = LOOPBACK_HOSTS.join(",");
@@ -124,7 +159,7 @@ function validateLookUrl(url: URL): string | undefined {
 
 type ResolvedLookPage =
   | { ok: true; href: string }
-  | { ok: true; root: string; page: string }
+  | { ok: true; root: string; page: string; hash: string }
   | { ok: false; error: string };
 
 async function resolveLookPage(
@@ -146,14 +181,22 @@ async function resolveLookPage(
     }
     return { ok: false, error: LOOK_PAGE_HINT };
   }
-  const host = currentTarget.hostPath(input, cwd);
+  const [path = ""] = input.split("#/", 1);
+  const hash = input.slice(path.length);
+  const host = currentTarget.hostPath(path, cwd);
   const root = await realpath(currentTarget.paths.workspace);
   let resolved: string;
   try {
     resolved = await realpath(host);
   } catch (cause) {
     if (isErrnoCode(cause, "ENOENT") || isErrnoCode(cause, "ENOTDIR")) {
-      return { ok: false, error: `${raw} does not exist in your workspace.` };
+      const routeHint = path.startsWith("/")
+        ? ` For a running app route, pass the full preview URL (for example http://127.0.0.1:5173${path}).`
+        : "";
+      return {
+        ok: false,
+        error: `${raw} does not exist in your workspace.${routeHint}`,
+      };
     }
     throw cause;
   }
@@ -184,7 +227,7 @@ async function resolveLookPage(
       error: `${raw} is not an HTML file. Give an .html or .htm file in your workspace.`,
     };
   }
-  return { ok: true, root, page: relative(root, resolved) };
+  return { ok: true, root, page: relative(root, resolved), hash };
 }
 
 function isNotFoundErrno(cause: unknown): boolean {
@@ -310,7 +353,11 @@ function parseTelemetry(raw: string): PageTelemetry | undefined {
   }
 }
 
-async function browser(session: string, args: readonly string[]) {
+async function browser(
+  session: string,
+  args: readonly string[],
+  stdin?: string,
+) {
   const child = Bun.spawn(
     [
       BROWSER,
@@ -321,7 +368,7 @@ async function browser(session: string, args: readonly string[]) {
       ...args,
     ],
     {
-      stdin: "ignore",
+      stdin: stdin === undefined ? "ignore" : new Blob([stdin]),
       stdout: "pipe",
       stderr: "pipe",
     },
@@ -353,14 +400,18 @@ async function runSteps(
 }
 
 function formatLookResult(
-  saved: string,
+  paths: readonly string[],
   stepCount: number,
   logged: string,
   errors: string,
   telemetry: PageTelemetry | undefined,
 ): ToolResult {
+  const saved = paths.join(", ");
+  const widest = telemetry?.widest.length
+    ? `; widest: ${telemetry.widest.join(", ")}`
+    : "";
   const summary = telemetry
-    ? `Page: overflow=${telemetry.overflow ? `yes (${String(telemetry.scrollWidth)}>${String(telemetry.innerWidth)}px)` : "no"}, brokenImages=${String(telemetry.brokenImages)}`
+    ? `Page: overflow=${telemetry.overflow ? `yes (${String(telemetry.scrollWidth)}>${String(telemetry.innerWidth)}px${widest})` : "no"}, brokenImages=${String(telemetry.brokenImages)}`
     : undefined;
   const content = [
     `Saved ${saved}`,
@@ -368,12 +419,12 @@ function formatLookResult(
     ...(summary ? [summary] : []),
     `Console:\n${logged || "(nothing)"}`,
     `Errors:\n${errors || "(none)"}`,
-    `To see the picture, pass ${saved} in the show input of your next shell call.`,
+    `To see the ${paths.length > 1 ? "pictures" : "picture"}, pass ${paths.length > 1 ? JSON.stringify(paths) : saved} in shell's show input, in the same or next call. No empty command is needed.`,
   ].join("\n\n");
   return {
     content,
     data: {
-      path: saved,
+      ...(paths.length > 1 ? { paths } : { path: saved }),
       console: logged,
       errors,
       ...(stepCount > 0 ? { steps: stepCount } : {}),
@@ -382,10 +433,10 @@ function formatLookResult(
   };
 }
 
-/** Opens the page in a browser of its own, runs optional interaction steps, saves a screenshot at `saved` and reads what the page logged. */
+/** Opens the page in a browser of its own, runs optional interaction steps, saves every capture in one batch and reads what the page logged. */
 async function look(
   url: string,
-  saved: string,
+  captures: readonly { hash: string; saved: string }[],
   size: readonly [number, number] | undefined,
   scheme: "dark" | "light" | undefined,
   steps: readonly LookStep[],
@@ -421,7 +472,15 @@ async function look(
       };
     const stepFailure = await runSteps(session, steps);
     if (stepFailure) return stepFailure;
-    const shot = await browser(session, ["screenshot", saved]);
+    const commands = captures.flatMap(({ hash, saved }) => [
+      ...(hash ? [["open", new URL(hash, url).href]] : []),
+      ["screenshot", saved],
+    ]);
+    const shot = await browser(
+      session,
+      ["batch", "--bail"],
+      JSON.stringify(commands),
+    );
     if (shot.code !== 0)
       return {
         content: `Could not take the screenshot:\n${shot.err || shot.out}`,
@@ -435,7 +494,7 @@ async function look(
     const telemetry =
       evaluated.code === 0 ? parseTelemetry(evaluated.out) : undefined;
     return formatLookResult(
-      saved,
+      captures.map((capture) => capture.saved),
       steps.length,
       logged.out,
       errors.out,
@@ -451,24 +510,31 @@ async function resolveLookOutput(
   rawOut: string | undefined,
   cwd: string,
 ): Promise<{ ok: true; saved: string } | { ok: false; error: string }> {
-  const given =
-    rawOut !== undefined && rawOut.trim() !== "" ? rawOut : undefined;
-  const out = given ?? DEFAULT_OUT;
+  const out = rawOut?.trim() ? rawOut : DEFAULT_OUT;
   if (out.startsWith("-"))
     return { ok: false, error: "The output path must not start with '-'." };
   const saved = currentTarget.hostPath(out, cwd);
   if (saved.startsWith("-"))
     return { ok: false, error: "The output path must not start with '-'." };
-  if (!given) await mkdir(dirname(saved), { recursive: true });
   // The browser writes as the host, so a link the model made must not lead it out of the workspace.
   const root = await realpath(currentTarget.paths.workspace);
-  const folder = await realpath(dirname(saved));
+  let folder = "";
+  try {
+    let dir = dirname(saved);
+    while (dirname(dir) !== dir && !lstatSync(dir, { throwIfNoEntry: false }))
+      dir = dirname(dir);
+    folder = await realpath(dir);
+  } catch (cause) {
+    if (!isNotFoundErrno(cause)) throw cause;
+  }
   if (
-    (folder !== root && !folder.startsWith(`${root}/`)) ||
+    !isInsideRoot(folder, root) ||
+    !(await stat(folder)).isDirectory() ||
     lstatSync(saved, { throwIfNoEntry: false })?.isSymbolicLink()
   ) {
     return { ok: false, error: `${out} is not a file in your own workspace.` };
   }
+  await mkdir(dirname(saved), { recursive: true });
   return { ok: true, saved };
 }
 
@@ -477,7 +543,7 @@ export function lookCommand(target: () => Target): HostTool {
   return {
     name: "look",
     description:
-      "Your way to see a web page, a running preview or an HTML file you wrote: a browser cannot start inside your sandbox, so look opens the page in one on the host, saves a screenshot into your workspace and prints the page's console messages and errors. Pass the saved file in shell's show input to see the picture.",
+      "Your way to see a web page, a running preview or an HTML file you wrote: a browser cannot start inside your sandbox, so look opens the page in one on the host, saves a screenshot into your workspace and prints the page's console messages and errors. To see the picture, pass the saved file in shell's show input, in the same or next call. No empty command is needed.",
     inputSchema: {
       type: "object",
       properties: {
@@ -523,6 +589,12 @@ export function lookCommand(target: () => Target): HostTool {
             required: ["action"],
           },
         },
+        shots: {
+          type: "array",
+          description:
+            'Up to 32 hash routes of the page to save in one call, in place of out, as a JSON array of {"hash":"#/settings","out":"settings.png"}. Steps run once, before the first shot.',
+          items: { type: "object" },
+        },
       },
       required: ["url"],
     },
@@ -542,12 +614,17 @@ export function lookCommand(target: () => Target): HostTool {
       const stepFlagError = validateStepFlags(steps);
       if (stepFlagError !== undefined)
         return { content: stepFlagError, isError: true };
-      const resolved = await resolveLookOutput(
-        currentTarget,
-        parsed.out,
-        call.cwd,
-      );
-      if (!resolved.ok) return { content: resolved.error, isError: true };
+      if (parsed.shots && parsed.out !== undefined)
+        return { content: "Give either --out or --shots.", isError: true };
+      const captures: { hash: string; saved: string }[] = [];
+      const shots = parsed.shots ?? [{ hash: "", out: parsed.out }];
+      for (const { hash, out } of shots) {
+        const resolved = await resolveLookOutput(currentTarget, out, call.cwd);
+        if (!resolved.ok) return { content: resolved.error, isError: true };
+        if (captures.some(({ saved }) => saved === resolved.saved))
+          return { content: `Two shots save to ${out}.`, isError: true };
+        captures.push({ hash, saved: resolved.saved });
+      }
       if ((parsed.width === undefined) !== (parsed.height === undefined))
         return {
           content: "Give both --width and --height together.",
@@ -558,7 +635,7 @@ export function lookCommand(target: () => Target): HostTool {
           ? ([parsed.width, parsed.height] as const)
           : undefined;
       if ("href" in page) {
-        return look(page.href, resolved.saved, size, parsed.scheme, steps);
+        return look(page.href, captures, size, parsed.scheme, steps);
       }
       const server = serveWorkspace(page.root);
       try {
@@ -566,8 +643,8 @@ export function lookCommand(target: () => Target): HostTool {
           .split("/")
           .map(encodeURIComponent)
           .join("/");
-        const href = `http://127.0.0.1:${String(server.port)}/${encodedPath}`;
-        return await look(href, resolved.saved, size, parsed.scheme, steps);
+        const href = `http://127.0.0.1:${String(server.port)}/${encodedPath}${page.hash}`;
+        return await look(href, captures, size, parsed.scheme, steps);
       } finally {
         await server.stop(true);
       }

@@ -10,6 +10,7 @@ import {
   listProjectArtifacts,
   readProjectPlan,
 } from "../../../api/artifacts.ts";
+import { mePrincipals } from "../../../api/auth.ts";
 import { readProjectConversation } from "../../../api/conversation.ts";
 import { getProject } from "../../../api/projects.ts";
 import type { ProjectArtifact } from "../../../api/types.ts";
@@ -37,15 +38,6 @@ export type StageWorkspaceProps = {
   openingMessage?: string;
 };
 
-const EMPTY_PLAN: PlanView = {
-  steps: [],
-  updatedAt: null,
-  screens: [],
-  asked: [],
-};
-
-const EMPTY_ARTIFACTS: readonly ProjectArtifact[] = [];
-
 /** The decoupled Core-native room state once project and conversation are loaded. */
 export type LoadedRoom = {
   status: string;
@@ -58,6 +50,15 @@ export type LoadedRoom = {
 };
 
 export type ReadyRoomProps = StageWorkspaceProps & LoadedRoom;
+
+const EMPTY_PLAN: PlanView = {
+  steps: [],
+  updatedAt: null,
+  screens: [],
+  asked: [],
+};
+
+const EMPTY_ARTIFACTS: readonly ProjectArtifact[] = [];
 
 /**
  * Reads the project and its decoupled conversation, plan, and artifact queries.
@@ -122,8 +123,32 @@ export function useRoomGate({
     catalog.data !== undefined &&
     needsModelSetup(catalog.data.providers);
 
+  const principalsRead = useQuery({
+    queryKey: ["mePrincipals"] as const,
+    enabled: status === "active" && project?.tenantId !== undefined,
+    retry: false,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    queryFn: ({ signal }) => mePrincipals(undefined, signal),
+    meta: { persist: false },
+  });
+  const mine = principalsRead.data?.data.find(
+    (principal) => principal.tenantId === project?.tenantId,
+  );
+  const canWrite =
+    principalsRead.data !== undefined &&
+    (mine === undefined ||
+      mine.roles.length === 0 ||
+      mine.roles.some((role) => role.name !== "member"));
+  const keepLiveAppEnabled =
+    status === "active" &&
+    catalog.data !== undefined &&
+    !providerMissing &&
+    conversationRead.data !== undefined &&
+    canWrite;
+
   usePrefetchQuery(acceptedMaterialsQuery(projectId));
-  useLiveAppPresence(projectId);
+  useLiveAppPresence(projectId, keepLiveAppEnabled);
 
   if (status === undefined) {
     if (projectRead.isError)

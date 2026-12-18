@@ -1,6 +1,6 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
-import { toPosix, type Rule } from "../rule.ts";
+import { toPosix, type Node, type Rule } from "../rule.ts";
 
 const ALLOWED_ENTRIES = new Set([
   "package.json",
@@ -39,7 +39,7 @@ const pluginDirFor = (
 
 // Enforces the uniform top-level directory layout for every plugin under plugins/<name>/.
 const rule: Rule = {
-  create: (context) => {
+  create: (context): Record<string, (node: Node) => void> => {
     const location = pluginDirFor(context.filename, context.cwd);
     if (!location) return {};
     return {

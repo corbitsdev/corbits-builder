@@ -17,8 +17,14 @@ const at = (position: Position): SliderValues => ({
 
 describe("scorecard", () => {
   test("the left side leads at the first two stops and the right at the last two", () => {
-    const { left, right } = SLIDERS[0];
-    const friendly = STOPS.map((position) => scorecard(at(position))[0]);
+    const firstSlider = SLIDERS[0];
+    if (firstSlider === undefined) throw new Error("expected slider");
+    const { left, right } = firstSlider;
+    const friendly = STOPS.map((position) => {
+      const section = scorecard(at(position))[0];
+      if (section === undefined) throw new Error("expected scorecard section");
+      return section;
+    });
     expect(
       friendly.map(({ lead, other, strength }) => ({ lead, other, strength })),
     ).toEqual([
@@ -36,7 +42,9 @@ describe("scorecard", () => {
       ),
     );
     expect(new Set(keys.map((list) => list.join())).size).toBe(1);
-    expect(new Set(keys[0]).size).toBe(keys[0].length);
+    const firstKeys = keys[0];
+    if (firstKeys === undefined) throw new Error("expected keys");
+    expect(new Set(firstKeys).size).toBe(firstKeys.length);
   });
 });
 

@@ -10,7 +10,6 @@ import {
 import { Button as UiButton, ConversationEmptyState } from "@corbits/react-ui";
 import type { ScreenStatus } from "@corbits-builder/plugin";
 import { wording } from "../../../config.ts";
-import type { ProjectSidebarViewProps } from "../sidebar/project-sidebar.view.tsx";
 import styles from "./index.module.css";
 
 export type TabStatus = ScreenStatus & { tab: string; onOpen: () => void };
@@ -22,6 +21,13 @@ const STATUS_ICONS: Record<NonNullable<TabStatus["icon"]>, LucideIcon> = {
   "cloud-alert": CloudAlert,
   "cloud-off": CloudOff,
 };
+
+const isDesignTab = (tab: string | null | undefined) =>
+  tab !== null &&
+  tab !== undefined &&
+  (tab === "design" ||
+    tab === "design_option" ||
+    tab.startsWith("design_option:"));
 
 export function EmptyConversation({
   empty,
@@ -45,19 +51,38 @@ export function EmptyConversation({
   return null;
 }
 
-/** Shuts the view over the conversation like a full-screen modal, in the corner people look for. */
-export function BackToChat({ onClose }: { onClose: () => void }) {
+export function overlayCloseLabel(args: {
+  coverKind: "space" | "project";
+  sideShows: string | null | undefined;
+  paneShown: string | null | undefined;
+}): string {
+  const tab = args.coverKind === "space" ? args.sideShows : args.paneShown;
+  return isDesignTab(tab)
+    ? wording.conversation.closeDesign
+    : wording.conversation.closeOverlay;
+}
+
+/** Shuts the view over the conversation, aligned with the room's top navigation row. */
+export function BackToChat({
+  label = wording.conversation.closeOverlay,
+  onClose,
+}: {
+  label?: string | undefined;
+  onClose: () => void;
+}) {
   return (
     <UiButton
       type="button"
-      size="icon"
+      size="sm"
       variant="ghost"
       className={styles.close}
-      aria-label={wording.conversation.backToChat}
-      title={wording.conversation.backToChatHint}
+      data-slot="room-overlay-close"
+      aria-label={label}
+      title={wording.conversation.closeOverlayHint(label)}
       onClick={onClose}
     >
-      <X size={18} aria-hidden="true" />
+      <span>{label}</span>
+      <X size={16} aria-hidden="true" />
     </UiButton>
   );
 }
@@ -97,42 +122,4 @@ export function TabStatusControls({
       })}
     </div>
   );
-}
-
-/** The sidebar, telling the room which tab each of its steps, files and rows opens before it opens it. */
-export function openingFrom(
-  sidebar: ProjectSidebarViewProps,
-  opening: (tab: string) => void,
-): ProjectSidebarViewProps {
-  const { files, plan, sections } = sidebar;
-  return {
-    ...sidebar,
-    sections:
-      sections === undefined
-        ? undefined
-        : {
-            ...sections,
-            onOpen: (tab) => {
-              opening(tab);
-              sections.onOpen(tab);
-            },
-          },
-    plan: {
-      ...plan,
-      onOpenStep: (id, tab) => {
-        opening(tab);
-        plan.onOpenStep(id, tab);
-      },
-    },
-    files:
-      files === undefined
-        ? undefined
-        : {
-            ...files,
-            onOpen: (tab) => {
-              opening(tab);
-              files.onOpen(tab);
-            },
-          },
-  };
 }

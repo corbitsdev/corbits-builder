@@ -161,9 +161,9 @@ test("presenter plugin requires filed:{kinds} and starter builds manifest or ref
     versions: new Map([["problem_brief", briefVersion]]),
     approved: () => undefined,
     document: () => ({
+      kind: "problem_brief",
       path: ".inputs/problem_brief.md",
       title: "Problem Brief",
-      content: "# Brief",
     }),
     design: () => {
       throw new Error("unused");
@@ -182,9 +182,8 @@ test("presenter plugin requires filed:{kinds} and starter builds manifest or ref
     values: unused,
     working: unused,
     startConcepts: unused,
-    startAlone: unused,
     deploy: async (options) => {
-      capturedAssignment = options.assignment(filed);
+      capturedAssignment = await options.assignment(filed);
       return { runId: "run-1" };
     },
   };
@@ -230,7 +229,7 @@ test("deckHtml escapes closing style tags inside embedded tokensCss", () => {
   if (!validated.ok) return;
   const maliciousCss =
     ":root{--a:1}</style><script>alert(1)</script></STYLE><img src=x>";
-  const html = deckHtml(validated.deck, {}, maliciousCss);
+  const html = deckHtml(validated.deck, new Map(), maliciousCss);
   expect(html).not.toContain("</style><script>");
   expect(html).not.toContain("</STYLE>");
   expect(html).toContain("<\\/style><script>alert(1)</script><\\/style>");

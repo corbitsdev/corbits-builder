@@ -1,7 +1,14 @@
 import { promptTokens, type Model, type TokenUsage } from "@corbits-builder/ai";
 import { canDrop } from "@corbits-builder/plan";
-import { AskedQuestion } from "@corbits-builder/schemas/conversation";
-import type { PlanViewStep } from "@corbits-builder/schemas/plan";
+import { isDocumentKind } from "@corbits-builder/schemas/artifact";
+import {
+  AskedQuestion,
+  type GivenQuestionAnswer,
+} from "@corbits-builder/schemas/conversation";
+import type {
+  PlanViewChild,
+  PlanViewStep,
+} from "@corbits-builder/schemas/plan";
 import { type } from "arktype";
 import {
   findUserSecret,
@@ -12,13 +19,14 @@ import {
 } from "../credentials/user-secrets.ts";
 import { currentVault, type Vault } from "../credentials/vault.ts";
 import type { ToolResult } from "@corbits-builder/isolation/tools";
+import { DOCUMENT_KINDS } from "../plugins/facts.ts";
 import {
   PlanStep,
   planText,
   preservedStepMeta,
   readyPlanSteps,
 } from "../projects/plan.ts";
-import type { RecordEntry } from "../projects/project.ts";
+import type { RunRecord } from "../projects/project.ts";
 import {
   newId,
   now,
@@ -34,9 +42,24 @@ type Tokens = {
   output: number;
 };
 
+type PlanChangeSummary = {
+  skipped: { title: string; why: string }[];
+  dropped: { title: string }[];
+  replaced: { prevTitle: string; nextTitle: string }[];
+};
+
+type PlanSession = {
+  readonly catalog: SessionContext["catalog"];
+  readonly project: Pick<SessionContext["project"], "data" | "ask" | "record">;
+  planSteps(): ReturnType<SessionContext["planSteps"]>;
+};
+
 export const ENDED = "Asked. Their answer comes as your next message.";
 export const FEEDBACK_APPROVE_LABEL = "Submit report (Recommended)";
 export const FEEDBACK_CANCEL_LABEL = "Do not submit";
+export const PLAN_CHANGE_APPROVE_LABEL = "Apply plan change";
+export const PLAN_CHANGE_KEEP_LABEL = "Keep current plan";
+const VALID_DOCUMENT_KINDS = DOCUMENT_KINDS.join(", ");
 
 const RulesCall = type({
   operation: "'add' | 'list' | 'remove'",
@@ -70,9 +93,15 @@ const SetPlanStep = type({
 });
 
 const SetPlanCall = type({
+  "+": "reject",
   "plan?": "string",
   "steps?": SetPlanStep.array(),
-  "approveReplace?": "boolean",
+});
+
+const SetPlanResumeCall = type({
+  command: "'set_plan'",
+  steps: PlanStep.array(),
+  baseUpdatedAt: "string | null",
 });
 
 const QuestionOption = type({
@@ -213,25 +242,12 @@ const addTokens = (a: Tokens, b: Tokens): Tokens => ({
   output: a.output + b.output,
 });
 
-/** Milliseconds an agent has worked: from each start or continue to the pause or end after it, the current one until now. */
-function workedMs(changes: readonly RecordEntry[], runId: string): number {
-  let since: number | undefined;
-  let worked = 0;
-  for (const { at, change } of changes) {
-    let id = "runId" in change ? change.runId : undefined;
-    if (change.type === "run.started") id = change.run.runId;
-    if (id !== runId) continue;
-    if (change.type === "run.started" || change.type === "run.continued")
-      since ??= Date.parse(at);
-    else if (
-      (change.type === "run.paused" || change.type === "run.ended") &&
-      since !== undefined
-    ) {
-      worked += Date.parse(at) - since;
-      since = undefined;
-    }
-  }
-  return since === undefined ? worked : worked + Date.now() - since;
+/** Milliseconds an agent has worked: sum of active stretches, excluding paused time. */
+function workedMs(run: RunRecord): number {
+  const prior = run.workedMs ?? 0;
+  if (run.status !== "running") return prior;
+  const current = Date.now() - Date.parse(run.stretchAt);
+  return prior + (Number.isFinite(current) && current > 0 ? current : 0);
 }
 
 const count = (value: number) => value.toLocaleString("en-US");
@@ -251,7 +267,6 @@ export async function usageCommand(
     return refused(`builder usage takes no fields: ${call.summary}`);
   const { model } = session.options;
   const coordinator = tokensOf(model, await session.usageOf("coordinator"));
-  const changes = session.project.changeLog();
   const agents = await Promise.all(
     session.project.data.runs.map(async (run) => ({
       id: run.runId,
@@ -259,7 +274,7 @@ export async function usageCommand(
       status: STATUS_WORD[run.status],
       startedAt: run.startedAt,
       ...(run.endedAt ? { endedAt: run.endedAt } : {}),
-      seconds: Math.round(workedMs(changes, run.runId) / 1000),
+      seconds: Math.round(workedMs(run) / 1000),
       ...tokensOf(model, await session.usageOf(run.runId)),
     })),
   );
@@ -291,13 +306,22 @@ export async function usageCommand(
   return { content, data };
 }
 
+function nextPlanUpdatedAt(previous: string | undefined): string {
+  const current = now();
+  if (previous === undefined || current > previous) return current;
+  const previousMs = Date.parse(previous);
+  if (!Number.isFinite(previousMs)) return current;
+  return new Date(previousMs + 1).toISOString();
+}
+
 export async function savePlan(
-  session: SessionContext,
+  session: PlanSession,
   steps: readonly PlanStep[],
 ) {
+  const updatedAt = nextPlanUpdatedAt(session.project.data.plan?.updatedAt);
   await session.project.record({
     type: "plan.saved",
-    plan: { steps: [...steps], updatedAt: now() },
+    plan: { steps: [...steps], updatedAt },
   });
   const following = [
     ...new Set(steps.flatMap((step) => (step.plan ? [step.plan] : []))),
@@ -328,13 +352,202 @@ function planData(steps: readonly PlanViewStep[]) {
 }
 
 /** The plan as the coordinator reads it, and the same as data. */
-function planAnswer(session: SessionContext, guidance = ""): ToolResult {
+function planAnswer(session: PlanSession, guidance = ""): ToolResult {
   const steps = session.planSteps();
   return { content: `${planText(steps)}${guidance}`, data: planData(steps) };
 }
 
+function sameStepTarget(prev: PlanStep, next: PlanStep): boolean {
+  return "kind" in prev
+    ? "kind" in next && next.kind === prev.kind
+    : !("kind" in next) &&
+        next.plugin === prev.plugin &&
+        next.action === prev.action;
+}
+
+function stepTargetLabel(step: PlanStep): string {
+  return "kind" in step
+    ? `kind "${step.kind}"`
+    : `${step.plugin} ${step.action}`;
+}
+
+function protectedStepViolation(
+  existing: readonly PlanStep[],
+  viewById: ReadonlyMap<string, PlanViewChild>,
+  incomingById: ReadonlyMap<string, PlanStep>,
+): string | undefined {
+  for (const prev of existing) {
+    const state = viewById.get(prev.id)?.state;
+    if (state === undefined || (canDrop(state) && state !== "running")) {
+      continue;
+    }
+    const next = incomingById.get(prev.id);
+    if (!next) {
+      return `Cannot drop step ${prev.id} ("${prev.title}") because it is ${state}. Keep it in steps.`;
+    }
+    if (!prev.skipped && next.skipped !== undefined) {
+      return `Cannot skip step ${prev.id} ("${prev.title}") because it is ${state}.`;
+    }
+    if (!sameStepTarget(prev, next)) {
+      return `Cannot change step ${prev.id} ("${prev.title}") while it is ${state}. Keep ${stepTargetLabel(prev)}.`;
+    }
+  }
+  return undefined;
+}
+
+function unfinishedPlanChanges(
+  existing: readonly PlanStep[],
+  viewById: ReadonlyMap<string, PlanViewChild>,
+  incomingById: ReadonlyMap<string, PlanStep>,
+): PlanChangeSummary {
+  const skipped: PlanChangeSummary["skipped"] = [];
+  const dropped: PlanChangeSummary["dropped"] = [];
+  const replaced: PlanChangeSummary["replaced"] = [];
+  for (const prev of existing) {
+    const view = viewById.get(prev.id);
+    if (!view || view.finished) continue;
+    const next = incomingById.get(prev.id);
+    if (!next) {
+      dropped.push({ title: prev.title });
+      continue;
+    }
+    if (!sameStepTarget(prev, next)) {
+      replaced.push({
+        prevTitle: prev.title,
+        nextTitle: next.title,
+      });
+    }
+    // surfaceSkipRefusal already sent optional screens with their own Skip control back to the screen.
+    if (!view.optional && !prev.skipped && next.skipped !== undefined) {
+      skipped.push({ title: prev.title, why: next.skipped.why });
+    }
+  }
+  return { skipped, dropped, replaced };
+}
+
+function surfaceSkipRefusal(
+  catalog: SessionContext["catalog"],
+  existing: readonly PlanStep[],
+  viewById: ReadonlyMap<string, PlanViewChild>,
+  incomingById: ReadonlyMap<string, PlanStep>,
+): string | undefined {
+  for (const prev of existing) {
+    if ("kind" in prev || prev.skipped) continue;
+    const view = viewById.get(prev.id);
+    if (!view || !view.optional || view.finished || view.kind !== "surface")
+      continue;
+    const surface = catalog.surfaces.find(
+      (each) => each.plugin === prev.plugin && each.action === prev.action,
+    );
+    if (!surface?.canDecline) continue;
+    const next = incomingById.get(prev.id);
+    if (next?.skipped !== undefined) {
+      return `Do not skip "${prev.title}" with set_plan. Run builder execute ${prev.plugin} ${prev.action} --step ${prev.id} so the person can use its on-screen Skip or choice controls.`;
+    }
+  }
+  return undefined;
+}
+
+function planChangeQuestion(changes: PlanChangeSummary): string {
+  const parts = [
+    ...changes.skipped.map(({ title }) => `skip "${title}"`),
+    ...changes.dropped.map(({ title }) => `remove "${title}"`),
+    ...changes.replaced.map(
+      ({ prevTitle, nextTitle }) =>
+        `replace "${prevTitle}" with "${nextTitle}"`,
+    ),
+  ];
+  if (parts.length === 1 && parts[0] !== undefined) {
+    return `${parts[0].charAt(0).toUpperCase()}${parts[0].slice(1)}?`;
+  }
+  if (parts.length <= 2) {
+    return `Update the active plan: ${parts.join(" and ")}?`;
+  }
+  return `Update the active plan (${String(parts.length)} step changes)?`;
+}
+
+function customNoteOf(given: GivenQuestionAnswer): string {
+  const notes: string[] = [];
+  if ("reply" in given) {
+    const reply = given.reply.trim();
+    if (reply) notes.push(reply);
+  }
+  if ("answers" in given && Array.isArray(given.answers["confirm"])) {
+    for (const answer of given.answers["confirm"]) {
+      const trimmed = answer.trim();
+      if (
+        trimmed &&
+        trimmed !== PLAN_CHANGE_APPROVE_LABEL &&
+        trimmed !== PLAN_CHANGE_KEEP_LABEL
+      ) {
+        notes.push(trimmed);
+      }
+    }
+  }
+  if ("details" in given) {
+    const detail = given.details["confirm"]?.trim();
+    if (detail) notes.push(detail);
+  }
+  return notes.join(" ");
+}
+
+export async function handleSetPlanAnswer(
+  session: PlanSession,
+  call: Record<string, unknown>,
+  given: GivenQuestionAnswer,
+): Promise<ToolResult> {
+  const parsed = SetPlanResumeCall(call);
+  if (parsed instanceof type.errors) {
+    throw new Error(`invalid set_plan call: ${parsed.summary}`);
+  }
+  const picked =
+    "answers" in given && Array.isArray(given.answers["confirm"])
+      ? given.answers["confirm"]
+      : [];
+  const approved =
+    picked.includes(PLAN_CHANGE_APPROVE_LABEL) &&
+    !picked.includes(PLAN_CHANGE_KEEP_LABEL);
+  if (!approved) {
+    const note = customNoteOf(given);
+    const content = note
+      ? `The person kept the current plan. Note: ${note}`
+      : "The person kept the current plan. No plan changes were applied.";
+    return {
+      content,
+      data: { kept: true, ...(note ? { note } : {}) },
+    };
+  }
+  const currentUpdatedAt = session.project.data.plan?.updatedAt ?? null;
+  if (currentUpdatedAt !== parsed.baseUpdatedAt) {
+    const plan = planAnswer(session);
+    return {
+      ...plan,
+      isError: true,
+      content: `The plan changed after this confirmation card was opened, so those changes were not applied. Re-propose any needed changes against the current plan.\n\n${plan.content}`,
+    };
+  }
+  const existing = session.project.data.plan?.steps ?? [];
+  const currentViews = session
+    .planSteps()
+    .flatMap((step) => ("steps" in step ? step.steps : [step]));
+  const viewById = new Map(currentViews.map((view) => [view.id, view]));
+  const incomingById = new Map(parsed.steps.map((step) => [step.id, step]));
+  const violation = protectedStepViolation(existing, viewById, incomingById);
+  if (violation !== undefined) return refused(violation);
+
+  const surfaceSkip = surfaceSkipRefusal(
+    session.catalog,
+    existing,
+    viewById,
+    incomingById,
+  );
+  if (surfaceSkip !== undefined) return refused(surfaceSkip);
+  await savePlan(session, parsed.steps);
+  return planAnswer(session);
+}
+
 export async function setPlanCommand(
-  session: SessionContext,
+  session: PlanSession,
   raw: Record<string, unknown>,
 ): Promise<ToolResult> {
   const call = SetPlanCall(raw);
@@ -372,6 +585,14 @@ export async function setPlanCommand(
   for (const step of call.steps) {
     if (step.skipped !== undefined && step.skipped.why.trim() === "") {
       return refused("Say why in skipped.why; the person reads it.");
+    }
+    if (
+      "kind" in step &&
+      (!isDocumentKind(step.kind) || step.kind === "document")
+    ) {
+      return refused(
+        `Invalid document kind "${step.kind}" on step "${step.title}". Use a concrete document kind such as ${VALID_DOCUMENT_KINDS} (or a specific lowercase_slug for a custom document).`,
+      );
     }
   }
 
@@ -414,6 +635,16 @@ export async function setPlanCommand(
     };
   });
 
+  const seenIds = new Set<string>();
+  for (const step of given) {
+    if (seenIds.has(step.id)) {
+      return refused(
+        `Duplicate step id "${step.id}". Each step must have a unique id.`,
+      );
+    }
+    seenIds.add(step.id);
+  }
+
   const missing = given.flatMap((step) =>
     "plugin" in step && !session.catalog.action(step.plugin, step.action)
       ? [`${step.plugin} ${step.action}`]
@@ -428,32 +659,60 @@ export async function setPlanCommand(
     .planSteps()
     .flatMap((step) => ("steps" in step ? step.steps : [step]));
   const viewById = new Map(currentViews.map((view) => [view.id, view]));
-  const incomingIds = new Set(given.map((step) => step.id));
+  const incomingById = new Map(given.map((step) => [step.id, step]));
 
-  for (const prev of existing) {
-    if (incomingIds.has(prev.id)) continue;
-    const state = viewById.get(prev.id)?.state;
-    if (state !== undefined && (!canDrop(state) || state === "running")) {
-      return refused(
-        `Cannot drop step ${prev.id} ("${prev.title}") because it is ${state}. Keep it in steps.`,
-      );
-    }
-  }
+  const violation = protectedStepViolation(existing, viewById, incomingById);
+  if (violation !== undefined) return refused(violation);
 
-  const unfinished = currentViews.filter((view) => !view.finished);
-  if (unfinished.length > 0 && !call.approveReplace) {
-    const keepsUnfinished = unfinished.some((view) => incomingIds.has(view.id));
-    if (!keepsUnfinished) {
-      return {
-        content:
-          "Refused: cannot wipe an active unfinished plan without marking steps skipped (with { why }) or approval. Keep unfinished steps with skipped: { why } or pass approveReplace: true after the person confirms.",
-        data: {
-          status: "pending",
-          unfinishedIds: unfinished.map((view) => view.id),
+  const surfaceSkip = surfaceSkipRefusal(
+    session.catalog,
+    existing,
+    viewById,
+    incomingById,
+  );
+  if (surfaceSkip !== undefined) return refused(surfaceSkip);
+
+  const changes = unfinishedPlanChanges(existing, viewById, incomingById);
+  if (
+    changes.skipped.length > 0 ||
+    changes.dropped.length > 0 ||
+    changes.replaced.length > 0
+  ) {
+    const asked = await session.project.ask({
+      asked: {
+        questions: [
+          {
+            id: "confirm",
+            header: "Change the plan",
+            question: planChangeQuestion(changes),
+            options: [
+              {
+                label: PLAN_CHANGE_APPROVE_LABEL,
+                description: "Apply this change to the active plan.",
+              },
+              {
+                label: PLAN_CHANGE_KEEP_LABEL,
+                description: "Keep the current plan as it is.",
+              },
+            ],
+            multiple: false,
+            custom: true,
+          },
+        ],
+      },
+      resume: {
+        mode: "result",
+        call: {
+          command: "set_plan",
+          steps: given,
+          baseUpdatedAt: session.project.data.plan?.updatedAt ?? null,
         },
-        isError: true,
-      };
-    }
+      },
+    });
+    return {
+      content: `Opened a confirmation card for the person to approve the plan change. ${ENDED}`,
+      data: { card: asked.id, status: "pending_approval" },
+    };
   }
 
   await savePlan(session, given);
@@ -529,6 +788,7 @@ async function proxySecretCall(
     session.project.id,
     name,
     vault,
+    session.core,
   );
   const response = await forward(url, {
     method,

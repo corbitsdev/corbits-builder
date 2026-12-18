@@ -17,7 +17,11 @@
   "rules": {
     "corbits-builder/core-by-name": "error",
     "corbits-builder/core-only-through-seam": "error",
+    "corbits-builder/no-custom-composer-approve": "error",
+    "corbits-builder/no-dual-turn-emit": "error",
     "corbits-builder/no-plan-state-check": "error",
+    "corbits-builder/no-render-state-latch": "error",
+    "corbits-builder/no-sync-effect-set-state": "error",
     "corbits-builder/no-tool-replay": "error",
     "eslint/array-callback-return": "error",
     "eslint/complexity": [
@@ -46,15 +50,14 @@
     "eslint/no-lonely-if": "error",
     "eslint/no-new-wrappers": "error",
     // Any `.env` read: process.env, Bun.env, import.meta.env (Bun's alias), through globalThis or
-    // destructured. `key.env` names a variable in config/install-root.ts and install-root.ts, and a
-    // Hono handler's `c.env` is its server, not the environment. This one entry stands in for a
-    // custom lint plugin or ast-grep rule; an object named `key` or `c`, or an alias, gets past it,
-    // and that is accepted.
+    // destructured. A Hono handler's `c.env` is its server, not the environment. This one entry
+    // stands in for a custom lint plugin or ast-grep rule; an object named `c`, or an alias, gets
+    // past it, and that is accepted.
     "eslint/no-restricted-properties": [
       "error",
       {
         "property": "env",
-        "allowObjects": ["key", "c"],
+        "allowObjects": ["c"],
         "message": "Read the environment through the server's environment.ts, which validates it."
       }
     ],

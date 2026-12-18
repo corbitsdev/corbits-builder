@@ -1,6 +1,6 @@
 import { readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import {
   addBundleFile,
   bundleContent,
@@ -12,8 +12,10 @@ import type { LiveApp } from "@corbits-builder/schemas/artifact";
 import { AppRun } from "@corbits-builder/schemas/installed-workflows";
 import { type } from "arktype";
 import type { Server, ServerWebSocket, Subprocess } from "bun";
+import { serveLoopback } from "./host.ts";
 import {
   createTarget,
+  isErrnoCode,
   targetSocketPath,
   type Target,
   type TargetFactory,
@@ -22,11 +24,22 @@ import {
 type Running = {
   child: Subprocess<"ignore", "pipe", "pipe">;
   port: number;
+  portName: string;
+  command: string;
   declared: string;
   log: string[];
+  logsDrained: Promise<[void, void]>;
   answers: boolean;
+  startedAt: number;
+  baselineChangeAt: number;
+  startupTimer: Timer | undefined;
 };
-type Ended = { error: string; log: string[]; at: number };
+type Ended = {
+  error: string;
+  log: string[];
+  at: number;
+  declared: string;
+};
 type Socket = ServerWebSocket<{
   url: string;
   protocol: string | undefined;
@@ -48,43 +61,48 @@ export type PreviewOptions = {
   cacheDir?: string;
   /** Optional custom target factory; defaults to the local sandbox target. */
   createTarget?: TargetFactory;
+  /** How long a started preview has to bind its port before failing. Defaults to 45_000 ms. */
+  startupTimeoutMs?: number;
 };
 
 // An agent's skills sit beside its inputs; neither is part of the app.
 const SKILLS = ".skills";
 // The page keeps the app alive every 15 seconds; a minute without that means no one is looking.
 const IDLE_MS = 60_000;
+// A started app that never binds its port is wedged; fail and stop it instead of spinning forever.
+const STARTUP_TIMEOUT_MS = 45_000;
+const LOG_DRAIN_MS = 200;
 const LOG_LINES = 40;
 const BUILDER_FOLDERS: ReadonlySet<string> = new Set([
   INPUTS_DIRECTORY,
   SKILLS,
   ".builder",
 ]);
+const COOKIE_PREFIX_START = "__cb_";
+// Previews are served on localhost, the workspace's own site, so browsers keep an app's session cookies in its iframe.
+// Browsers share cookies across every port of localhost or 127.0.0.1, so each preview namespaces app cookies and drops Builder auth cookies.
+const BUILDER_COOKIE =
+  /^(?:builder_local_session$|(?:__(?:secure|host)-)?better-auth\.)/i;
 const DEFAULT_BLOCKED_PORTS: readonly number[] = [8100, 8101];
 // Where an agent reports project values; Builder reads it when the work is filed.
 export const VALUES_FILE = "out/values.json";
 // An address the app already runs at, which Builder serves without starting anything.
 export const ADDRESS_VALUE = "app.preview";
 
-const ErrnoError = type({ code: "string" });
 const PreviewUrl = type("string.url.parse");
+const RETRY_PREVIEW_HTML =
+  '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="1"><title>Starting app preview</title><p>Starting app preview…</p>';
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set([
+  "127.0.0.1",
+  "localhost",
+  "[::1]",
+]);
 
 function declaredRun(values: Readonly<Record<string, unknown>> | undefined) {
   const run = values?.["stack.run"];
   if (run === undefined || run === null) return undefined;
   return AppRun(run);
 }
-
-const isErrnoCode = (cause: unknown, code: string) => {
-  const parsed = ErrnoError(cause);
-  return !(parsed instanceof type.errors) && parsed.code === code;
-};
-
-const LOOPBACK_HOSTS: ReadonlySet<string> = new Set([
-  "127.0.0.1",
-  "localhost",
-  "[::1]",
-]);
 
 /** Only loopback addresses outside Builder's own server and files ports may be proxied as previews. */
 export function isAllowedPreviewUrl(
@@ -107,8 +125,9 @@ function declaredAddress(
   return isAllowedPreviewUrl(url, blockedPorts) ? url : undefined;
 }
 
-const hidden = (name: string) =>
-  EXCLUDED_DIRECTORIES.has(name) || name === SKILLS;
+function hidden(name: string) {
+  return EXCLUDED_DIRECTORIES.has(name) || name === SKILLS;
+}
 
 /** The app's files, with when each last changed, leaving out installs, builds, Builder's folders and secrets. */
 export async function appFiles(
@@ -166,12 +185,17 @@ export async function appBundle(
 export class Preview {
   private app: Running | undefined;
   private ended: Ended | undefined;
-  private proxy: Server<Socket["data"]> | undefined;
+  private proxy: ReturnType<typeof serveLoopback> | undefined;
   private target: Target | undefined;
   private idle: Timer | undefined;
+  private closed = false;
+  private revision = 0;
   private lock: Promise<void> = Promise.resolve();
+  private readonly cookiePrefix: string;
 
-  constructor(private readonly options: PreviewOptions) {}
+  constructor(private readonly options: PreviewOptions) {
+    this.cookiePrefix = previewCookiePrefix(options.root, options.folder);
+  }
 
   private async serialized<T>(work: () => Promise<T>): Promise<T> {
     const previous = this.lock;
@@ -189,10 +213,15 @@ export class Preview {
 
   /** How the app stands. A starting app is asked once whether it answers yet. */
   state(): Promise<LiveApp> {
-    return this.serialized(() => this.readState());
+    if (this.closed) return Promise.resolve({ state: "stopped" });
+    return this.serialized(() => {
+      if (this.closed) return Promise.resolve({ state: "stopped" });
+      return this.readState();
+    });
   }
 
   private async readState(): Promise<LiveApp> {
+    if (this.closed) return { state: "stopped" };
     const address = declaredAddress(
       this.options.values(),
       this.options.blockedPorts,
@@ -200,25 +229,40 @@ export class Preview {
     if (address) {
       this.proxy ??= this.serve();
       if (!(await answers(address)))
-        return {
-          state: "failed",
-          error: `Nothing answers at ${address.href}.`,
-          log: [],
-        };
+        return this.closed
+          ? { state: "stopped" }
+          : {
+              state: "failed",
+              error: `Nothing answers at ${address.href}.`,
+              log: [],
+            };
+      if (this.closed || !this.proxy) return { state: "stopped" };
       return {
         state: "running",
-        url: `http://127.0.0.1:${String(this.proxy.port)}${address.pathname}${address.search}`,
+        url: `http://localhost:${String(this.proxy.port)}${address.pathname}${address.search}`,
       };
     }
     const app = this.app;
     if (app) {
-      app.answers ||= await answers(localAddress(app.port));
-      return app.answers && this.proxy
-        ? {
+      if (!app.answers && (await answers(localAddress(app.port)))) {
+        if (!this.closed && this.app === app) this.markAnswering(app);
+      }
+      if (this.closed) return { state: "stopped" };
+      if (this.app === app) {
+        if (app.answers && this.proxy) {
+          return {
             state: "running",
-            url: `http://127.0.0.1:${String(this.proxy.port)}`,
-          }
-        : { state: "starting", phase: "starting", log: app.log };
+            url: `http://localhost:${String(this.proxy.port)}`,
+            revision: this.revision,
+          };
+        }
+        if (Date.now() - app.startedAt >= this.startupTimeoutMs()) {
+          await this.failStartup(app);
+          if (this.closed) return { state: "stopped" };
+        } else {
+          return { state: "starting", phase: "starting", log: app.log };
+        }
+      }
     }
     if (this.ended)
       return { state: "failed", error: this.ended.error, log: this.ended.log };
@@ -230,13 +274,15 @@ export class Preview {
         log: [],
       };
     if (run === undefined || (await appFiles(this.options.folder)).length === 0)
-      return { state: "not_built" };
+      return this.closed ? { state: "stopped" } : { state: "not_built" };
     return { state: "stopped" };
   }
 
   /** Someone is looking: run the app as declared, and keep it running another minute. */
   keepAlive(): Promise<LiveApp> {
+    if (this.closed) return Promise.resolve({ state: "stopped" });
     return this.serialized(async () => {
+      if (this.closed) return { state: "stopped" };
       clearTimeout(this.idle);
       this.idle = setTimeout(() => void this.stopLocked(), IDLE_MS);
       const values = this.options.values();
@@ -247,21 +293,37 @@ export class Preview {
         run instanceof type.errors
       )
         await this.stop();
-      else if (
-        this.app
-          ? this.app.declared !== JSON.stringify(run)
-          : await this.changedSinceEnd()
-      ) {
-        await this.stop();
-        await this.start(run);
+      else {
+        const declared = JSON.stringify(run);
+        if (
+          this.app
+            ? this.app.declared !== declared
+            : await this.changedSinceEnd(declared)
+        ) {
+          if (this.closed) return { state: "stopped" };
+          await this.stop();
+          if (this.closed) return { state: "stopped" };
+          await this.start(run);
+        }
       }
+      if (this.closed) return { state: "stopped" };
       return this.readState();
     });
   }
 
+  /** Advances the live preview revision when app files are saved while the same process keeps running. */
+  bumpRevision(): void {
+    if (this.closed || this.app === undefined || !this.app.answers) return;
+    this.revision += 1;
+  }
+
   close(): Promise<void> {
+    this.closed = true;
+    clearTimeout(this.idle);
+    this.idle = undefined;
     return this.serialized(async () => {
       clearTimeout(this.idle);
+      this.idle = undefined;
       await this.stop();
       const socketDir = this.target
         ? dirname(this.target.paths.socket)
@@ -276,20 +338,73 @@ export class Preview {
     });
   }
 
+  private startupTimeoutMs(): number {
+    const value = this.options.startupTimeoutMs;
+    return value !== undefined && Number.isFinite(value) && value > 0
+      ? value
+      : STARTUP_TIMEOUT_MS;
+  }
+
+  private markAnswering(app: Running) {
+    if (app.answers) return;
+    app.answers = true;
+    this.revision += 1;
+    clearTimeout(app.startupTimer);
+    app.startupTimer = undefined;
+  }
+
+  private timeoutStartup(app: Running): Promise<void> {
+    return this.serialized(async () => {
+      if (this.closed || this.app !== app || app.answers) return;
+      if (await answers(localAddress(app.port))) {
+        if (!this.closed && this.app === app) this.markAnswering(app);
+        return;
+      }
+      if (this.closed) return;
+      await this.failStartup(app);
+    });
+  }
+
+  private async failStartup(app: Running): Promise<void> {
+    if (this.closed || this.app !== app || app.answers) return;
+    clearTimeout(app.startupTimer);
+    app.startupTimer = undefined;
+    this.app = undefined;
+    if (this.target) await this.target.stop(app.child);
+    await Promise.race([app.logsDrained, Bun.sleep(LOG_DRAIN_MS)]);
+    if (this.closed) return;
+    this.ended = {
+      error: startupTimeoutMessage(
+        app.command,
+        app.portName,
+        this.startupTimeoutMs(),
+      ),
+      log: app.log,
+      at: app.baselineChangeAt,
+      declared: app.declared,
+    };
+  }
+
   private stopLocked(): Promise<void> {
     return this.serialized(() => this.stop());
   }
 
-  private async changedSinceEnd() {
+  private async changedSinceEnd(declared: string) {
     const files = await appFiles(this.options.folder);
     if (files.length === 0) return false;
     return (
       this.ended === undefined ||
+      this.ended.declared !== declared ||
       files.some((file) => file.changedAt > (this.ended?.at ?? 0))
     );
   }
 
   private async start(run: AppRun) {
+    if (this.closed) return;
+    const baselineChangeAt = latestChangeAt(
+      await appFiles(this.options.folder),
+    );
+    if (this.closed) return;
     const ports: Record<string, string> = {};
     for (const name of [run.port, ...run.extraPorts])
       ports[name] = String(freePort());
@@ -311,32 +426,58 @@ export class Preview {
       allowLocalBinding: true,
       ...(this.options.cacheDir ? { cacheDir: this.options.cacheDir } : {}),
     });
+    if (this.closed) return;
+    const child = this.target.start(run.command, ports);
+    const log: string[] = [];
+    const logsDrained = Promise.all([
+      keepLog(child.stdout, log),
+      keepLog(child.stderr, log),
+    ]);
     const app: Running = {
-      child: this.target.start(run.command, ports),
+      child,
       port: Number(ports[run.port]),
+      portName: run.port,
+      command: run.command,
       declared: JSON.stringify(run),
-      log: [],
+      log,
+      logsDrained,
       answers: false,
+      startedAt: Date.now(),
+      baselineChangeAt,
+      startupTimer: undefined,
     };
+    app.startupTimer = setTimeout(
+      () => void this.timeoutStartup(app),
+      this.startupTimeoutMs(),
+    );
     this.app = app;
     this.ended = undefined;
-    void keepLog(app.child.stdout, app.log);
-    void keepLog(app.child.stderr, app.log);
     void (async () => {
       const code = await app.child.exited;
-      if (this.app !== app) return;
-      this.app = undefined;
-      this.ended = {
-        error: `${run.command} exited with code ${String(code)}.`,
-        log: app.log,
-        at: Date.now(),
-      };
+      await this.serialized(async () => {
+        if (this.closed || this.app !== app) return;
+        clearTimeout(app.startupTimer);
+        app.startupTimer = undefined;
+        this.app = undefined;
+        await Promise.race([app.logsDrained, Bun.sleep(LOG_DRAIN_MS)]);
+        if (this.closed) return;
+        this.ended = {
+          error: `${run.command} exited with code ${String(code)}.`,
+          log: app.log,
+          at: app.baselineChangeAt,
+          declared: app.declared,
+        };
+      });
     })();
     this.proxy ??= this.serve();
   }
 
   private async stop() {
     const app = this.app;
+    if (app) {
+      clearTimeout(app.startupTimer);
+      app.startupTimer = undefined;
+    }
     this.app = undefined;
     this.ended = undefined;
     if (app && this.target) await this.target.stop(app.child);
@@ -351,111 +492,193 @@ export class Preview {
   }
 
   private serve() {
-    return Bun.serve<Socket["data"]>({
-      hostname: "127.0.0.1",
+    return serveLoopback<Socket["data"]>({
       port: 0,
-      fetch: async (request, server) => {
-        const url = new URL(request.url);
-        let parts: string[];
-        try {
-          parts = url.pathname
-            .split("/")
-            .map((part) => decodeURIComponent(part));
-        } catch {
-          return new Response("Bad Request", { status: 400 });
-        }
-        // Builder's folders in the workspace (inputs, skills, the design) are never served.
-        if (parts.some((part) => BUILDER_FOLDERS.has(part)))
-          return new Response("Not found", { status: 404 });
-        const upstream = this.upstream();
-        if (!upstream)
-          return new Response("The app is not running.", { status: 502 });
-        const target = new URL(upstream.href);
-        target.pathname = url.pathname;
-        target.search = url.search;
-        if (target.origin !== upstream.origin)
-          return new Response("Bad Request", { status: 400 });
-        if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
-          const protocol = request.headers
-            .get("sec-websocket-protocol")
-            ?.split(",")[0]
-            ?.trim();
-          const wsTarget = new URL(target.href);
-          wsTarget.protocol = wsTarget.protocol === "https:" ? "wss:" : "ws:";
-          const data = { url: wsTarget.href, protocol, queue: [] };
-          const upgraded = server.upgrade(request, {
-            data,
-            ...(protocol
-              ? { headers: { "sec-websocket-protocol": protocol } }
-              : {}),
-          });
-          return upgraded
-            ? undefined
-            : new Response("WebSocket upgrade failed.", { status: 400 });
-        }
-        const headers = new Headers(request.headers);
-        // Strip Builder's session credentials so generated previews on loopback cannot read them.
-        headers.delete("cookie");
-        headers.delete("authorization");
-        headers.set("host", target.host);
-        try {
-          const upstream = await fetch(target, {
-            method: request.method,
-            headers,
-            body: request.body,
-            redirect: "manual",
-            decompress: false,
-          });
-          // Strip Set-Cookie so a generated preview on localhost cannot overwrite Builder's session cookie.
-          const responseHeaders = new Headers(upstream.headers);
-          responseHeaders.delete("set-cookie");
-          return new Response(upstream.body, {
-            status: upstream.status,
-            statusText: upstream.statusText,
-            headers: responseHeaders,
-          });
-        } catch (cause) {
-          return new Response(
-            `The app did not answer: ${cause instanceof Error ? cause.message : String(cause)}`,
-            { status: 502 },
-          );
-        }
-      },
-      websocket: {
-        open(socket) {
-          const upstream = new WebSocket(
-            socket.data.url,
-            socket.data.protocol ? [socket.data.protocol] : [],
-          );
-          upstream.binaryType = "arraybuffer";
-          upstream.onopen = () => {
-            for (const message of socket.data.queue.splice(0))
-              upstream.send(message);
-          };
-          upstream.onmessage = (event: MessageEvent<string | ArrayBuffer>) =>
-            socket.send(event.data);
-          upstream.onclose = (event) =>
-            socket.close(event.code === 1005 ? 1000 : event.code, event.reason);
-          upstream.onerror = () =>
-            socket.close(1011, "The app's socket failed.");
-          socket.data.upstream = upstream;
-        },
-        message(socket, message) {
-          const data =
-            typeof message === "string" ? message : new Uint8Array(message);
-          const upstream = socket.data.upstream;
-          if (upstream?.readyState === WebSocket.OPEN) upstream.send(data);
-          else socket.data.queue.push(data);
-        },
-        close(socket) {
-          socket.data.upstream?.close();
-        },
-      },
+      fetch: this.serveHandler.bind(this),
+      websocket: this.websocketHandlers(),
     });
+  }
+
+  private websocketHandlers(): NonNullable<
+    Parameters<typeof Bun.serve<Socket["data"]>>[0]["websocket"]
+  > {
+    return {
+      open(socket) {
+        const upstream = new WebSocket(
+          socket.data.url,
+          socket.data.protocol ? [socket.data.protocol] : [],
+        );
+        upstream.binaryType = "arraybuffer";
+        upstream.onopen = () => {
+          for (const message of socket.data.queue.splice(0))
+            upstream.send(message);
+        };
+        upstream.onmessage = (event: MessageEvent<string | ArrayBuffer>) =>
+          socket.send(event.data);
+        upstream.onclose = (event) =>
+          socket.close(event.code === 1005 ? 1000 : event.code, event.reason);
+        upstream.onerror = () => socket.close(1011, "The app's socket failed.");
+        socket.data.upstream = upstream;
+      },
+      message(socket, message) {
+        const data =
+          typeof message === "string" ? message : new Uint8Array(message);
+        const upstream = socket.data.upstream;
+        if (upstream?.readyState === WebSocket.OPEN) upstream.send(data);
+        else socket.data.queue.push(data);
+      },
+      close(socket) {
+        socket.data.upstream?.close();
+      },
+    };
+  }
+
+  private async serveHandler(
+    request: Request,
+    server: Server<Socket["data"]>,
+  ): Promise<Response | undefined> {
+    const url = new URL(request.url);
+    let parts: string[];
+    try {
+      parts = url.pathname.split("/").map((part) => decodeURIComponent(part));
+    } catch {
+      return new Response("Bad Request", { status: 400 });
+    }
+    // Builder's workspace folders hold agent inputs and skills outside the app's public files.
+    if (parts.some((part) => BUILDER_FOLDERS.has(part)))
+      return new Response("Not found", { status: 404 });
+    const upstream = this.upstream();
+    if (!upstream)
+      return new Response("The app is not running.", { status: 502 });
+    const target = new URL(upstream.href);
+    target.pathname = url.pathname;
+    target.search = url.search;
+    if (target.origin !== upstream.origin)
+      return new Response("Bad Request", { status: 400 });
+    if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
+      const protocol = request.headers
+        .get("sec-websocket-protocol")
+        ?.split(",")[0]
+        ?.trim();
+      const wsTarget = new URL(target.href);
+      wsTarget.protocol = wsTarget.protocol === "https:" ? "wss:" : "ws:";
+      const queue: (string | Uint8Array<ArrayBuffer>)[] = [];
+      const data = { url: wsTarget.href, protocol, queue };
+      const upgraded = server.upgrade(request, {
+        data,
+        ...(protocol
+          ? { headers: { "sec-websocket-protocol": protocol } }
+          : {}),
+      });
+      return upgraded
+        ? undefined
+        : new Response("WebSocket upgrade failed.", { status: 400 });
+    }
+    const headers = new Headers(request.headers);
+    const cookie = forwardCookies(headers.get("cookie"), this.cookiePrefix);
+    if (cookie !== undefined) headers.set("cookie", cookie);
+    else headers.delete("cookie");
+    headers.set("host", target.host);
+    try {
+      const upstream = await fetch(target, {
+        method: request.method,
+        headers,
+        body: request.body,
+        redirect: "manual",
+        decompress: false,
+      });
+      const responseHeaders = new Headers(upstream.headers);
+      responseHeaders.delete("set-cookie");
+      for (const setCookie of upstream.headers.getSetCookie()) {
+        const namespaced = namespaceSetCookie(setCookie, this.cookiePrefix);
+        if (namespaced !== undefined)
+          responseHeaders.append("set-cookie", namespaced);
+      }
+      return new Response(upstream.body, {
+        status: upstream.status,
+        statusText: upstream.statusText,
+        headers: responseHeaders,
+      });
+    } catch (cause) {
+      if (this.app !== undefined && isHtmlNavigation(request))
+        return retryPreviewResponse();
+      return new Response(
+        `The app did not answer: ${cause instanceof Error ? cause.message : String(cause)}`,
+        { status: 502 },
+      );
+    }
   }
 }
 
-const localAddress = (port: number) => `http://127.0.0.1:${String(port)}/`;
+function localAddress(port: number) {
+  return `http://127.0.0.1:${String(port)}/`;
+}
+
+function previewCookiePrefix(root: string, folder: string): string {
+  const hash = new Bun.CryptoHasher("sha256")
+    .update(`${resolve(root)}\0${resolve(folder)}`)
+    .digest("hex")
+    .slice(0, 8);
+  return `${COOKIE_PREFIX_START}${hash}_`;
+}
+
+function forwardCookies(
+  header: string | null,
+  prefix: string,
+): string | undefined {
+  if (!header) return undefined;
+  const kept: string[] = [];
+  for (const raw of header.split(";")) {
+    const pair = raw.trim();
+    const eq = pair.indexOf("=");
+    if (eq <= 0) continue;
+    const name = pair.slice(0, eq).trim();
+    if (!name.startsWith(prefix)) continue;
+    const original = name.slice(prefix.length);
+    if (original === "" || BUILDER_COOKIE.test(original)) continue;
+    kept.push(`${original}=${pair.slice(eq + 1)}`);
+  }
+  return kept.length > 0 ? kept.join("; ") : undefined;
+}
+
+function namespaceSetCookie(
+  setCookie: string,
+  prefix: string,
+): string | undefined {
+  const semi = setCookie.indexOf(";");
+  const pair = semi === -1 ? setCookie : setCookie.slice(0, semi);
+  const eq = pair.indexOf("=");
+  const name = eq === -1 ? "" : pair.slice(0, eq).trim();
+  // Browsers resend a nameless cookie (=name=value) without the leading equals sign, so drop empty names.
+  if (name === "" || BUILDER_COOKIE.test(name)) return undefined;
+  const attrs =
+    semi === -1
+      ? ""
+      : setCookie.slice(semi).replace(/;\s*domain\s*=[^;]*/gi, "");
+  return `${prefix}${name}=${pair.slice(eq + 1)}${attrs}`;
+}
+
+function isHtmlNavigation(request: Request): boolean {
+  return (
+    request.method === "GET" &&
+    (request.headers.get("accept")?.includes("text/html") ?? false)
+  );
+}
+
+function retryPreviewResponse(): Response {
+  return new Response(RETRY_PREVIEW_HTML, {
+    status: 503,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      refresh: "1",
+    },
+  });
+}
+
+function latestChangeAt(files: readonly { changedAt: number }[]): number {
+  return files.reduce((latest, file) => Math.max(latest, file.changedAt), 0);
+}
 
 /** Whether anything answers HTTP at the address, as Builder's host reaches it. */
 export async function answers(address: string | URL) {
@@ -482,15 +705,36 @@ function freePort() {
   return port;
 }
 
+function startupTimeoutMessage(
+  command: string,
+  portName: string,
+  timeoutMs: number,
+): string {
+  const duration =
+    timeoutMs >= 1_000 && timeoutMs % 1_000 === 0
+      ? `${String(timeoutMs / 1_000)}s`
+      : `${String(timeoutMs)}ms`;
+  return `${command} did not listen on $${portName} within ${duration}.`;
+}
+
 async function keepLog(stream: ReadableStream<Uint8Array>, log: string[]) {
   const decoder = new TextDecoder();
   let partial = "";
-  for await (const bytes of stream) {
-    const lines = (partial + decoder.decode(bytes, { stream: true })).split(
-      "\n",
-    );
-    partial = lines.pop() ?? "";
-    log.push(...lines.filter((line) => line.trim() !== ""));
-    if (log.length > LOG_LINES) log.splice(0, log.length - LOG_LINES);
+  try {
+    for await (const bytes of stream) {
+      const lines = (partial + decoder.decode(bytes, { stream: true })).split(
+        "\n",
+      );
+      partial = lines.pop() ?? "";
+      log.push(...lines.filter((line) => line.trim() !== ""));
+      if (log.length > LOG_LINES) log.splice(0, log.length - LOG_LINES);
+    }
+    const tail = (partial + decoder.decode()).trim();
+    if (tail !== "") {
+      log.push(tail);
+      if (log.length > LOG_LINES) log.splice(0, log.length - LOG_LINES);
+    }
+  } catch {
+    // Stream closed while stopping the process; keep whatever was buffered.
   }
 }

@@ -64,18 +64,23 @@ test("stepsForAction and readyPlanGroups filter by action and ready-made plan", 
 });
 
 test("step state predicates reflect declined, go-ahead, skipped, and droppable rules", () => {
-  expect(isDeclined({ declined: "2026-01-01T00:00:00Z" })).toBe(true);
+  expect(
+    isDeclined({ declined: { by: "person", at: "2026-01-01T00:00:00Z" } }),
+  ).toBe(true);
   expect(
     isDeclined({
-      declined: "2026-01-01T00:00:00Z",
-      cancelled: "2026-01-01T00:01:00Z",
+      declined: { by: "person", at: "2026-01-01T00:00:00Z" },
+      cancelled: { by: "person", at: "2026-01-01T00:01:00Z" },
     }),
   ).toBe(false);
   expect(isDeclined({})).toBe(false);
 
   expect(awaitsGoAhead({ askFirst: true })).toBe(true);
   expect(
-    awaitsGoAhead({ askFirst: true, goAhead: "2026-01-01T00:00:00Z" }),
+    awaitsGoAhead({
+      askFirst: true,
+      goAhead: { by: "person", at: "2026-01-01T00:00:00Z" },
+    }),
   ).toBe(false);
   expect(awaitsGoAhead({ askFirst: false })).toBe(false);
 
