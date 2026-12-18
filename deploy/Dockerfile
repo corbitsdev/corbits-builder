@@ -65,7 +65,10 @@ ENV PORT=8100
 ENV FILES_PORT=8101
 ENV BUILDER_DATA=/data
 
-EXPOSE 8100 8101
+EXPOSE 8100 8101 1455
 VOLUME ["/data"]
 
-CMD ["bun", "run", "start"]
+# ChatGPT (1455) sends a subscription login back to a fixed localhost port, where the
+# server listens on loopback only. When the container has a non-loopback IPv4 address,
+# socat carries the published port from it to loopback; under --network=host, skip socat.
+CMD ["sh", "-c", "ip=''; for a in $(hostname -i 2>/dev/null); do case \"$a\" in 127.*|*:*|'') ;; [0-9]*.[0-9]*.[0-9]*.[0-9]*) ip=$a; break ;; esac; done; if [ -n \"$ip\" ]; then socat TCP-LISTEN:1455,bind=\"$ip\",fork,reuseaddr TCP:127.0.0.1:1455 & fi; exec bun run start"]
