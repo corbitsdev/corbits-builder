@@ -1,0 +1,103 @@
+:root {
+  --background: #fff6ec;
+  --foreground: #2b1d16;
+  --card: #ffffff;
+  --card-foreground: #2b1d16;
+  --popover: #ffffff;
+  --popover-foreground: #2b1d16;
+  --primary: #c94322;
+  --primary-foreground: #ffffff;
+  --primary-active: #a9381c;
+  --secondary: #ffe9d9;
+  --secondary-foreground: #6b2c14;
+  --muted: #fbeee2;
+  --muted-foreground: #806b5f;
+  --accent: #ffe4d6;
+  --accent-foreground: #b13d1c;
+  --destructive: #d93a3a;
+  --destructive-foreground: #ffffff;
+  --success: #def5e4;
+  --success-foreground: #23703f;
+  --warning: #fff0c2;
+  --warning-foreground: #8a5a00;
+  --border: #f1e2d4;
+  --input: #ead6c5;
+  --ring: #c94322;
+  --shadow-card:
+    0 1px 0 rgb(120 70 40 / 0.06), 0 10px 30px -14px rgb(120 70 40 / 0.22);
+  --shadow-popover: 0 16px 40px -12px rgb(120 70 40 / 0.3);
+  --radius: 1.25rem;
+  --radius-sm: 0.875rem;
+  --radius-lg: 1.75rem;
+  --font-sans:
+    Seravek, "Avenir Next", "Segoe UI Variable Text", "Segoe UI", Roboto,
+    system-ui, sans-serif;
+  --font-mono:
+    ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --duration-micro: 150ms;
+  --duration-standard: 200ms;
+  --duration-large: 300ms;
+  color-scheme: light;
+}
+.dark {
+  --background: #1c1410;
+  --foreground: #fbeee4;
+  --card: #261c17;
+  --card-foreground: #fbeee4;
+  --popover: #2e231d;
+  --popover-foreground: #fbeee4;
+  --primary: #ff7a52;
+  --primary-foreground: #1c1410;
+  --primary-active: #ff9473;
+  --secondary: #3a271d;
+  --secondary-foreground: #ffd9c4;
+  --muted: #2e231d;
+  --muted-foreground: #c4ad9f;
+  --accent: #3d2418;
+  --accent-foreground: #ffb397;
+  --destructive: #ff8a80;
+  --destructive-foreground: #1c1410;
+  --success: #173322;
+  --success-foreground: #8fe0a8;
+  --warning: #3a2c0a;
+  --warning-foreground: #ffd166;
+  --border: #3a2c24;
+  --input: #4d3a2f;
+  --ring: #ff7a52;
+  --shadow-card: 0 1px 0 rgb(0 0 0 / 0.3), 0 10px 30px -14px rgb(0 0 0 / 0.6);
+  --shadow-popover: 0 16px 40px -12px rgb(0 0 0 / 0.7);
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not(.dark):not(.light) {
+    --background: #1c1410;
+    --foreground: #fbeee4;
+    --card: #261c17;
+    --card-foreground: #fbeee4;
+    --popover: #2e231d;
+    --popover-foreground: #fbeee4;
+    --primary: #ff7a52;
+    --primary-foreground: #1c1410;
+    --primary-active: #ff9473;
+    --secondary: #3a271d;
+    --secondary-foreground: #ffd9c4;
+    --muted: #2e231d;
+    --muted-foreground: #c4ad9f;
+    --accent: #3d2418;
+    --accent-foreground: #ffb397;
+    --destructive: #ff8a80;
+    --destructive-foreground: #1c1410;
+    --success: #173322;
+    --success-foreground: #8fe0a8;
+    --warning: #3a2c0a;
+    --warning-foreground: #ffd166;
+    --border: #3a2c24;
+    --input: #4d3a2f;
+    --ring: #ff7a52;
+    --shadow-card: 0 1px 0 rgb(0 0 0 / 0.3), 0 10px 30px -14px rgb(0 0 0 / 0.6);
+    --shadow-popover: 0 16px 40px -12px rgb(0 0 0 / 0.7);
+    color-scheme: dark;
+  }
+}

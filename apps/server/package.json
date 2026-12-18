@@ -1,0 +1,33 @@
+{
+  "name": "@corbits-builder/server-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun src/main.ts"
+  },
+  "dependencies": {
+    "@corbits-builder/ai": "workspace:*",
+    "@corbits-builder/isolation": "workspace:*",
+    "@corbits-builder/plan": "workspace:*",
+    "@corbits-builder/plugin": "workspace:*",
+    "@corbits-builder/publish-contract": "workspace:*",
+    "@corbits-builder/schemas": "workspace:*",
+    "@corbits-experimental/core": "catalog:",
+    "@corbits-experimental/core-adapter-blobs-sqlite": "catalog:",
+    "@corbits-experimental/core-adapter-crypto-webcrypto": "catalog:",
+    "@corbits-experimental/core-adapter-inbox-sqlite": "catalog:",
+    "@corbits-experimental/core-adapter-inference-scripted": "catalog:",
+    "@corbits-experimental/core-adapter-lease-sqlite": "catalog:",
+    "@corbits-experimental/core-adapter-log-store-sqlite": "catalog:",
+    "@corbits-experimental/core-local": "catalog:",
+    "@corbits-experimental/core-protocol": "catalog:",
+    "@corbits/codex-provider": "0.1.5",
+    "@corbits/oauth-core": "0.3.4",
+    "@corbits/zip": "workspace:*",
+    "@hono/bun": "^1.0.1",
+    "arktype": "catalog:",
+    "better-auth": "1.7.14",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^5.0.2"
+  }
+}

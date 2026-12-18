@@ -1,46 +1,46 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { DevicePreview, type PreviewDevice } from "./device-preview.tsx";
-import { GuiFrame } from "./gui-frame.tsx";
 
-const PAGE = `<!doctype html>
+const ORDERS_PAGE = `data:text/html,${encodeURIComponent(`<!doctype html>
 <html><body style="font-family: system-ui; margin: 0; padding: 24px">
 <h1>Orders</h1>
 <p>Saturday, 66 orders.</p>
 <ul><li>Lemon cake, 2pm</li><li>Sourdough x4, 9am</li></ul>
-</body></html>`;
+</body></html>`)}`;
 
-const meta = {
-  title: "Components/Workspace/DevicePreview",
-  parameters: { layout: "fullscreen" },
-} satisfies Meta;
-
-export default meta;
-
-function Preview({ html }: { html: string }) {
-  const [device, setDevice] = useState<PreviewDevice>("desktop");
+function Preview({
+  initialDevice,
+  updating = false,
+}: {
+  initialDevice: PreviewDevice;
+  updating?: boolean;
+}) {
+  const [device, setDevice] = useState(initialDevice);
   return (
     <div style={{ height: 640 }}>
-      <DevicePreview html={html} device={device} onDevice={setDevice} />
+      <DevicePreview
+        page={{ app: ORDERS_PAGE, title: "Bakery orders" }}
+        device={device}
+        onDevice={setDevice}
+        updating={updating}
+      />
     </div>
   );
 }
 
-/** A mockup in a desktop or phone frame; the frame is a size cue, not a running app. */
-export const Mockup: StoryObj = {
-  render: () => <Preview html={PAGE} />,
-};
+const meta = {
+  title: "Components/Workspace/DevicePreview",
+  component: Preview,
+  args: { initialDevice: "desktop" },
+  parameters: { layout: "fullscreen" },
+} satisfies Meta<typeof Preview>;
 
-/** Nothing to show yet. */
-export const Empty: StoryObj = {
-  render: () => <Preview html="" />,
-};
+export default meta;
+type Story = StoryObj<typeof meta>;
 
-/** The sandboxed frame on its own. */
-export const Frame: StoryObj = {
-  render: () => (
-    <div style={{ height: 400 }}>
-      <GuiFrame html={PAGE} />
-    </div>
-  ),
-};
+export const Desktop: Story = {};
+
+export const Phone: Story = { args: { initialDevice: "phone" } };
+
+export const Updating: Story = { args: { updating: true } };

@@ -1,6 +1,3 @@
-/* The frame's main pane, beside the sidebar: the conversation, the project view over it, the
-   plugin sheet over both and the prompt box at its foot over them all. What each holds is centered
-   in it. Its own stacking context, so what covers it stays under the sidebar's drawer. */
 .main {
   /* The prompt box's width: the turns' text measure inside their 48rem column, so the box's edges
      line up with the words above it, and a document's page runs a little wider either side. */
@@ -89,6 +86,7 @@
    scrolling screens pad their own foot by --box-height inherited from .main. */
 .page > [data-slot="plugin-space"] {
   flex: 1 1 auto;
+  min-height: 0;
 }
 
 /* A full-bleed interactive device preview cannot scroll past the prompt box, so it stops above the
@@ -116,6 +114,33 @@
   width: 100%;
   max-width: calc(var(--box-measure) + 2 * var(--space-4));
   margin-inline: auto;
+}
+
+/* Over an open document or screen modal, the prompt dock floats at the bottom edge without
+   shifting modal layout or intercepting scroll events in its transparent outer padding. */
+.dock[data-covered] {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline: 0;
+  pointer-events: none;
+}
+
+.dock[data-covered] > * {
+  pointer-events: auto;
+}
+
+.dock[data-covered] > [data-slot="composer"] {
+  pointer-events: none;
+}
+
+.dock[data-covered]
+  :is(
+    [data-slot="composer-box"],
+    [data-slot="chat-grip"] > *,
+    [data-slot="chat-sheet"]:not([data-state="closed"]),
+    [data-slot="composer-notes"] > *
+  ) {
+  pointer-events: auto;
 }
 
 /* The project view, or the plugin sheet on a narrow room, fills the canvas edge to edge, the prompt

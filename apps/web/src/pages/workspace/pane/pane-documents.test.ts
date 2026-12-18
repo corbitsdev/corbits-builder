@@ -1,12 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { ProjectArtifact } from "@corbits-builder/client";
+import type { ProjectArtifact } from "../../../api/types.ts";
 import { wording } from "../../../config.ts";
-import { paneDocumentKey, roomDocumentKey } from "./load-room.ts";
 import {
+  filedArtifact,
   paneArtifacts,
   paneDocument,
   shownDocument,
-  tabbedArtifacts,
 } from "./pane-documents.ts";
 
 const filed = (kind: string, artifactId = kind): ProjectArtifact => ({
@@ -33,25 +32,29 @@ describe("the pane's documents", () => {
     ]);
   });
 
-  test("a material's tab reads the document loaded for the material it was filed as", () => {
+  test("a material's tab resolves back to the material it was filed as", () => {
     const material = filed("material", "sketch");
     const [tab] = paneArtifacts([material]);
     if (tab === undefined) throw new Error("no tab");
-    expect(paneDocumentKey("project-1", tab)).toBe(
-      roomDocumentKey("project-1", material),
-    );
+    expect(filedArtifact(tab)).toEqual(material);
   });
 
-  test("a concept's option is never an ordinary document tab", () => {
-    const kinds = tabbedArtifacts([
-      filed("design"),
-      filed("design_option", "option-1"),
-    ]).map((item) => item.kind);
-    expect(kinds).toEqual(["design"]);
+  test("two plain files keep document approval enabled", () => {
+    const panes = paneArtifacts([
+      filed("file", "notes-a"),
+      filed("file", "notes-b"),
+    ]);
+    expect(panes.map((item) => item.kind)).toEqual([
+      "file:notes-a",
+      "file:notes-b",
+    ]);
+    for (const item of panes) {
+      expect(paneDocument(item, {}).approval).toBeDefined();
+    }
   });
 });
 
-test("a document revised after the person approved it is shown at its newest version, with no approval of an older one named", () => {
+test("a document revised after the person approved it shows as drafted until the new version is approved", () => {
   const revised = paneDocument(
     {
       artifactId: "44444444-4444-4444-8444-444444444444",
@@ -64,10 +67,28 @@ test("a document revised after the person approved it is shown at its newest ver
     },
     { "44444444-4444-4444-8444-444444444444": 1 },
   );
-  expect(revised.status).toBe(wording.documentStatus.approved(2));
+  expect(revised.approved).toBe(false);
+  expect(revised.status).toBe(wording.documentStatus.drafted(2));
   expect(revised.status).not.toContain("v1");
   // The viewer read v1; v2 is new to them, so the tab opens on it unread.
   expect(revised.unread).toBe(true);
+
+  // Approving v2 marks the current version approved.
+  const reapproved = paneDocument(
+    {
+      artifactId: "44444444-4444-4444-8444-444444444444",
+      kind: "product_requirements",
+      title: "Product requirements",
+      version: 2,
+      sha256: "0".repeat(64),
+      filedAt: new Date(20).toISOString(),
+      approvedVersion: 2,
+    },
+    { "44444444-4444-4444-8444-444444444444": 2 },
+  );
+  expect(reapproved.approved).toBe(true);
+  expect(reapproved.status).toBe(wording.documentStatus.approved(2));
+  expect(reapproved.unread).toBe(false);
 
   // A document rewritten by a plan step after v1 was approved shows as drafted until v2 is approved.
   const plannedRewrite = paneDocument(
@@ -87,6 +108,7 @@ test("a document revised after the person approved it is shown at its newest ver
     },
     { "44444444-4444-4444-8444-444444444444": 1 },
   );
+  expect(plannedRewrite.approved).toBe(false);
   expect(plannedRewrite.status).toBe(wording.documentStatus.drafted(2));
 });
 

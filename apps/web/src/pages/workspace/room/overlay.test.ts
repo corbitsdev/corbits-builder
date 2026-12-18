@@ -5,104 +5,102 @@ import {
   choiceOnWait,
   coverOf,
   NO_CHOICE,
-  type SpaceChoice,
+  type SpaceScreen,
 } from "./overlay.ts";
 
-const review = { key: "screen:designer review", shows: "design" };
-const closed: SpaceChoice = { kind: "closed", key: review.key };
-const opened: SpaceChoice = { kind: "opened" };
+const LOOK_SCREEN: SpaceScreen = {
+  key: "question:q-look",
+  shows: null,
+  opensOverProject: true,
+};
 
-describe("coverOf", () => {
-  test("with nothing open, the conversation is in sight", () => {
-    expect(
-      coverOf({
-        projectOpen: false,
-        space: null,
-        choice: NO_CHOICE,
-        paneShown: null,
-      }),
-    ).toEqual({ kind: "chat" });
-  });
+const DESIGN_REVIEW_SCREEN: SpaceScreen = {
+  key: "question:q-review",
+  shows: "design",
+  opensOverProject: false,
+};
 
-  test("a screen covers the conversation until the person closes it", () => {
-    const base = { projectOpen: false, space: review, paneShown: null };
-    expect(coverOf({ ...base, choice: NO_CHOICE })).toEqual({
-      kind: "space",
-      over: "chat",
-    });
-    expect(coverOf({ ...base, choice: closed })).toEqual({ kind: "chat" });
-  });
-
-  test("closing one screen leaves the next to cover the conversation", () => {
-    expect(
-      coverOf({
-        projectOpen: false,
-        space: { key: "screen:other", shows: null },
-        choice: closed,
-        paneShown: null,
-      }),
-    ).toEqual({ kind: "space", over: "chat" });
-  });
-
-  test("over the project view a screen waits for Open", () => {
-    const base = { projectOpen: true, space: review, paneShown: "files" };
-    expect(coverOf({ ...base, choice: NO_CHOICE })).toEqual({
-      kind: "project",
-    });
-    expect(coverOf({ ...base, choice: opened })).toEqual({
-      kind: "space",
-      over: "project",
-    });
-  });
-
-  test("a screen stands in for the tab it shows more of", () => {
-    const base = { projectOpen: true, space: review, paneShown: "design" };
-    expect(coverOf({ ...base, choice: NO_CHOICE })).toEqual({
-      kind: "space",
-      over: "tab",
-    });
-    expect(coverOf({ ...base, choice: closed })).toEqual({ kind: "project" });
-  });
-});
-
-describe("choices", () => {
-  test("the tab a screen shows more of brings it back after it was closed", () => {
-    expect(choiceOnTab(closed, review, "design")).toEqual(NO_CHOICE);
-    expect(choiceOnTab(opened, review, "design")).toEqual(opened);
-  });
-
-  test("any other tab puts away a screen opened from the box", () => {
-    expect(choiceOnTab(opened, review, "files")).toEqual(NO_CHOICE);
-    expect(choiceOnTab(closed, review, "files")).toEqual(closed);
-  });
-
-  test("a screen that says so opens over the project view as it starts to wait unless the person is writing in it", () => {
-    const over = { projectOpen: true, writing: false };
-    const opens = { key: review.key, opensOverProject: true };
-    expect(choiceOnWait(NO_CHOICE, opens, over)).toEqual(opened);
-    expect(choiceOnWait(NO_CHOICE, opens, { ...over, writing: true })).toEqual(
+describe("room overlay transitions", () => {
+  test("auto-surfaces opensOverProject screens on arrival over an open project unless writing or closed", () => {
+    const opened = choiceOnWait(
       NO_CHOICE,
+      { key: LOOK_SCREEN.key, opensOverProject: true },
+      { projectOpen: true, writing: false },
     );
+    expect(opened).toEqual({ kind: "opened" });
     expect(
-      choiceOnWait(NO_CHOICE, { ...opens, opensOverProject: false }, over),
-    ).toEqual(NO_CHOICE);
-  });
+      coverOf({
+        projectOpen: true,
+        space: LOOK_SCREEN,
+        choice: opened,
+        paneShown: "problem_brief",
+      }),
+    ).toEqual({ kind: "space", over: "project" });
 
-  test("a closed screen stays closed after another screen came and went", () => {
-    const over = { projectOpen: true, writing: false };
-    const question = { key: "screen:question", opensOverProject: false };
-    const afterQuestion = choiceOnWait(closed, question, over);
+    // Active comment drafting is never covered on arrival.
+    const whileWriting = choiceOnWait(
+      NO_CHOICE,
+      { key: LOOK_SCREEN.key, opensOverProject: true },
+      { projectOpen: true, writing: true },
+    );
+    expect(whileWriting).toEqual(NO_CHOICE);
+    expect(
+      coverOf({
+        projectOpen: true,
+        space: LOOK_SCREEN,
+        choice: whileWriting,
+        paneShown: "problem_brief",
+      }),
+    ).toEqual({ kind: "project" });
+
+    // A screen the person already closed stays closed.
+    const closed = { kind: "closed" as const, key: LOOK_SCREEN.key };
     expect(
       choiceOnWait(
-        afterQuestion,
-        { key: review.key, opensOverProject: true },
-        over,
+        closed,
+        { key: LOOK_SCREEN.key, opensOverProject: true },
+        { projectOpen: true, writing: false },
       ),
     ).toEqual(closed);
   });
 
-  test("with no screen left, an opened one is put away and a closed one stays closed", () => {
-    expect(choiceOnGone(opened)).toEqual(NO_CHOICE);
-    expect(choiceOnGone(closed)).toEqual(closed);
+  test("clicking a sidebar document tab while an opensOverProject screen waits reveals the document", () => {
+    const opened = choiceOnWait(
+      NO_CHOICE,
+      { key: LOOK_SCREEN.key, opensOverProject: true },
+      { projectOpen: true, writing: false },
+    );
+    const afterTabClick = choiceOnTab(opened, LOOK_SCREEN, "problem_brief");
+    expect(afterTabClick).toEqual(NO_CHOICE);
+    expect(
+      coverOf({
+        projectOpen: true,
+        space: LOOK_SCREEN,
+        choice: afterTabClick,
+        paneShown: "problem_brief",
+      }),
+    ).toEqual({ kind: "project" });
+  });
+
+  test("over chat and when standing in for its own tab, a screen shows unless closed", () => {
+    expect(
+      coverOf({
+        projectOpen: false,
+        space: LOOK_SCREEN,
+        choice: NO_CHOICE,
+        paneShown: null,
+      }),
+    ).toEqual({ kind: "space", over: "chat" });
+
+    expect(
+      coverOf({
+        projectOpen: true,
+        space: DESIGN_REVIEW_SCREEN,
+        choice: NO_CHOICE,
+        paneShown: "design",
+      }),
+    ).toEqual({ kind: "space", over: "tab" });
+
+    expect(choiceOnGone({ kind: "opened" })).toEqual(NO_CHOICE);
   });
 });

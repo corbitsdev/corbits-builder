@@ -3,6 +3,7 @@ import type { ConversationPart } from "@corbits/react-ui";
 import {
   sentItemId,
   turnItemId,
+  visibleChatText,
   withLiveTurn,
   withSteps,
   type TranscriptTurn,
@@ -103,5 +104,48 @@ describe("the send the conversation pins", () => {
 
   test("nothing while every turn was loaded from the mirror", () => {
     expect(sentItemId([asked, replied], false)).toBeUndefined();
+  });
+});
+
+describe("visibleChatText", () => {
+  test("preserves harmless JSON inside fenced code blocks while stripping bare JSON blobs", () => {
+    const input = [
+      "Here is the sample configuration:",
+      "",
+      "```json",
+      '{"theme": "dark", "port": 3000}',
+      "```",
+      "",
+      '{"status": "ok", "count": 2}',
+      "",
+      "Let me know if you want to adjust it.",
+    ].join("\n");
+    const output = visibleChatText(input);
+    expect(output).toContain('{"theme": "dark", "port": 3000}');
+    expect(output).not.toContain('"status": "ok"');
+    expect(output).toContain("Let me know if you want to adjust it.");
+  });
+
+  test("handles unmatched brace bombs in linear time", () => {
+    const bomb = `${"{".repeat(50_000)} ${"[".repeat(50_000)} Done.`;
+    const started = performance.now();
+    const output = visibleChatText(bomb);
+    const elapsed = performance.now() - started;
+    expect(output).toContain("Done.");
+    expect(elapsed).toBeLessThan(250);
+  });
+
+  test("handles deeply nested invalid brackets in linear time while still stripping following JSON", () => {
+    const nested = `${"[".repeat(20_000)}x${"]".repeat(20_000)}`;
+    const started = performance.now();
+    const output = visibleChatText(nested);
+    const elapsed = performance.now() - started;
+    expect(output).toBe(nested);
+    expect(elapsed).toBeLessThan(200);
+
+    expect(visibleChatText('prose [not json] {"ok":1}')).toBe(
+      "prose [not json]",
+    );
+    expect(visibleChatText('note {"ok":1}')).toBe("note");
   });
 });

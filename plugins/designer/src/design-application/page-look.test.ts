@@ -39,14 +39,26 @@ test("the six cards load every face their token files lead with but Apple's", ()
   ]);
 });
 
-test("every quick design card opens in its declared home scheme", () => {
+test("every quick design card opens in its declared home scheme on <html> without scripts", () => {
   for (const design of quickDesigns) {
     if (design.home === undefined)
       throw new Error(`${design.id} states no home`);
-    expect(pageInQuickDesign(LOOK_SAMPLE, design)).toContain(
-      `classList.add("${design.home}")</script></head>`,
-    );
+    const html = pageInQuickDesign(LOOK_SAMPLE, design);
+    expect(html).toContain(`<html lang="en" class="${design.home}">`);
+    expect(html).not.toContain("<script");
   }
+});
+
+test("pageInQuickDesign merges the home class with an existing class attribute on <html>", () => {
+  const glass = quickDesigns.find((design) => design.id === "glass");
+  if (glass === undefined) throw new Error("glass quick design not found");
+  const sample = LOOK_SAMPLE.replace(
+    '<html lang="en">',
+    '<html lang="en" class="preview">',
+  );
+  const html = pageInQuickDesign(sample, glass);
+  expect(html).toContain('<html lang="en" class="preview light">');
+  expect(html).not.toContain("<script");
 });
 
 test("preview samples use no CSS gradients", () => {

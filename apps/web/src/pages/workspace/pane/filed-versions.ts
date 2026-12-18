@@ -1,8 +1,3 @@
-/**
- * Document versions filed while the room is open, read from the artifact list
- * the room already polls, never from the model's prose. The newest one is
- * what the reading pane follows.
- */
 import { useEffect, useRef, useState } from "react";
 
 export type FiledVersion = {

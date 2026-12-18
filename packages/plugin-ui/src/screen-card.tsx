@@ -1,14 +1,18 @@
-/**
- * The states every question the person answers in the conversation takes, so screens and question
- * cards read as one family. Open, the ask heads a framed card over the view's own body and its row
- * of actions; settled, a quieter frame of the same width says how it ended, then what was asked and
- * what was answered.
- */
-import { useEffect, useRef, type ReactNode } from "react";
-import { CircleHelp, CirclePause } from "lucide-react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  type ReactNode,
+} from "react";
+import { CheckCircle2, CircleHelp, CirclePause } from "lucide-react";
 import { GateBlock } from "@corbits/react-ui";
 import form from "./form.module.css";
 import styles from "./screen-card.module.css";
+
+const SettledEnded = createContext<"answered" | "closed" | "waiting" | null>(
+  null,
+);
 
 export function ScreenCard({
   title,
@@ -30,7 +34,9 @@ export function ScreenCard({
   return (
     <GateBlock
       className={
-        className === undefined ? styles.card : `${styles.card} ${className}`
+        className === undefined
+          ? (styles.card ?? "")
+          : `${styles.card ?? ""} ${className}`
       }
       gate={
         hint === undefined
@@ -166,7 +172,9 @@ export function SettledFrame({
           {title}
         </p>
       )}
-      <div className={styles.settledBody}>{children}</div>
+      <div className={styles.settledBody}>
+        <SettledEnded.Provider value={ended}>{children}</SettledEnded.Provider>
+      </div>
     </section>
   );
 }
@@ -177,15 +185,29 @@ export function SettledAnswers({
 }: {
   answers: readonly { asked: string; answer: string; absent?: boolean }[];
 }) {
+  const ended = useContext(SettledEnded);
+  const showHeader = ended === null || ended === "answered";
   return (
-    <dl className={styles.answers}>
-      {answers.map(({ asked, answer, absent }, index) => (
-        <div key={index}>
-          <dt>{asked}</dt>
-          <dd data-absent={absent === true ? "" : undefined}>{answer}</dd>
+    <>
+      {showHeader ? (
+        <div className={styles.answersHeader}>
+          <CheckCircle2 className={styles.answersMark} aria-hidden />
+          <span>
+            {answers.length > 1
+              ? `Answered · ${String(answers.length)} choices`
+              : "Answered"}
+          </span>
         </div>
-      ))}
-    </dl>
+      ) : null}
+      <dl className={styles.answers}>
+        {answers.map(({ asked, answer, absent }, index) => (
+          <div key={index}>
+            <dt>{asked}</dt>
+            <dd data-absent={absent === true ? "" : undefined}>{answer}</dd>
+          </div>
+        ))}
+      </dl>
+    </>
   );
 }
 

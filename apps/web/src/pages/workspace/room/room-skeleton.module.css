@@ -1,6 +1,3 @@
-/* The room while it loads stands in the loaded room's frame: the sidebar in its column, the
-   conversation in the middle of the page beside it, and the prompt box on the turns' measure at
-   the window's foot, so nothing moves or changes width when the room arrives, at any window width. */
 .room {
   display: flex;
   flex: 1 1 auto;

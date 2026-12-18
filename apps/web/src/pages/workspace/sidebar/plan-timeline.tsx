@@ -1,9 +1,3 @@
-/**
- * The project's plan as the coordinator saved it: each step a stop on a timeline, one waiting on the
- * person opening what it made. It is a tree of one level with a single tab stop, after the WAI-ARIA
- * tree view pattern: the arrows move between steps, Home and End jump, a letter finds the next step
- * starting with it, and Enter or Space opens what a waiting step made.
- */
 import {
   Fragment,
   useEffect,
@@ -13,10 +7,10 @@ import {
   type ComponentProps,
   type KeyboardEvent,
 } from "react";
-import { WorkingText } from "../../../components.tsx";
+import { WorkingText } from "../../../components/primitives.tsx";
 import { wording } from "../../../config.ts";
 import { useElapsedMs } from "../elapsed.ts";
-import { SidebarScroll } from "../../../sidebar-shell.tsx";
+import { SidebarScroll } from "../../../components/sidebar-shell/sidebar-shell.tsx";
 import { SidebarHeading } from "./sidebar-heading.tsx";
 import rowStyles from "./sidebar-row.module.css";
 import styles from "./plan-timeline.module.css";
@@ -79,6 +73,7 @@ type StepLineProps = {
   /** Names the line of the step at work, which describes its row. */
   id: string;
   state: SidebarStepState;
+  failedWhileWaiting: boolean;
   startedAt: string | null;
 };
 
@@ -91,58 +86,31 @@ type RowDisplay = {
   onOpen: (() => void) | null;
 };
 
-export function PlanTimeline({
-  plan,
-  selected,
-  waitsOn,
-  onOpenStep,
-}: PlanTimelineProps) {
-  const headingId = `plan-${useId()}`;
-  const displayOf = (row: SidebarRow): RowDisplay => {
-    if (row.state === "running") {
-      return { state: "running", failedWhileWaiting: false, onOpen: null };
-    }
-    // A stopped or finished step waits on the person while what it made waits in the prompt box.
-    const waits =
-      row.state === "needs_you" ||
-      (row.opens !== null && row.opens === waitsOn);
-    if (waits) {
-      let onOpen: (() => void) | null = null;
-      if (row.opens !== null) {
-        const target = row.opens;
-        onOpen = () => onOpenStep(row.id, target);
-      }
-      return {
-        state: "needs_you",
-        failedWhileWaiting: row.state === "failed",
-        onOpen,
-      };
-    }
-    return { state: row.state, failedWhileWaiting: false, onOpen: null };
-  };
-  const rows = plan.map((row) => ({ row, display: displayOf(row) }));
-  const items = useRef(new Map<string, HTMLElement>());
-  const [focused, setFocused] = useState<string | null>(null);
-  // Tab enters at the step last focused, else the first.
-  let tabStop = plan[0]?.id;
-  if (focused !== null && plan.some((row) => row.id === focused)) {
-    tabStop = focused;
+function rowDisplayOf(
+  row: SidebarRow,
+  waitsOn: string | null,
+  onOpenStep: (step: string, tab: string) => void,
+): RowDisplay {
+  if (row.state === "running") {
+    return { state: "running", failedWhileWaiting: false, onOpen: null };
   }
-  const focus = (id: string) => {
-    setFocused(id);
-    items.current.get(id)?.focus();
+  // A stopped or finished step waits on the person while what it made waits in the prompt box.
+  const waits =
+    row.state === "needs_you" || (row.opens !== null && row.opens === waitsOn);
+  if (!waits)
+    return { state: row.state, failedWhileWaiting: false, onOpen: null };
+  const target = row.opens;
+  return {
+    state: "needs_you",
+    failedWhileWaiting: row.state === "failed",
+    onOpen: target === null ? null : () => onOpenStep(row.id, target),
   };
-  // Where the project is: the step at work, stopped or waiting on the person, else the last one
-  // done. When the plan is taller than the room it has, that step stays in sight as it changes and
-  // as the room grows or shrinks, rather than the first steps.
-  const here =
-    rows.find(
-      ({ display }) =>
-        display.state === "running" ||
-        display.state === "failed" ||
-        display.state === "needs_you",
-    ) ?? rows.findLast(({ display }) => display.state === "done");
-  const hereId = here?.row.id ?? null;
+}
+
+function useKeepStepInView(
+  hereId: string | null,
+  items: React.RefObject<Map<string, HTMLElement>>,
+) {
   useEffect(() => {
     const step = hereId === null ? undefined : items.current.get(hereId);
     const scroller = step === undefined ? null : scrollerOf(step);
@@ -158,49 +126,89 @@ export function PlanTimeline({
     const resized = new ResizeObserver(show);
     resized.observe(scroller);
     return () => resized.disconnect();
-  }, [hereId]);
-  const onKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
-    // The step the key was pressed on, which is the tab stop unless focus got there unannounced.
-    const on =
-      [...items.current].find(([, element]) => element === event.target)?.[0] ??
-      tabStop;
-    const index = rows.findIndex(({ row }) => row.id === on);
-    const entry = rows[index];
-    if (entry === undefined || event.altKey || event.metaKey || event.ctrlKey)
-      return;
-    const move = (to: SidebarRow | undefined) => {
-      if (to !== undefined) focus(to.id);
-    };
-    switch (event.key) {
-      case "ArrowDown":
-        move(plan[index + 1]);
-        break;
-      case "ArrowUp":
-        move(plan[index - 1]);
-        break;
-      case "Home":
-        move(plan[0]);
-        break;
-      case "End":
-        move(plan.at(-1));
-        break;
-      case "Enter":
-      case " ":
-        entry.display.onOpen?.();
-        break;
-      default: {
-        if (event.key.length !== 1) return;
-        const letter = event.key.toLowerCase();
-        const after = [...plan.slice(index + 1), ...plan.slice(0, index + 1)];
-        const found = after.find((each) =>
-          each.name.toLowerCase().startsWith(letter),
-        );
-        if (found === undefined) return;
-        focus(found.id);
-      }
-    }
-    event.preventDefault();
+  }, [hereId, items]);
+}
+
+function handlePlanTreeKey(params: {
+  event: KeyboardEvent<HTMLUListElement>;
+  plan: readonly SidebarRow[];
+  rows: readonly { row: SidebarRow; display: RowDisplay }[];
+  items: ReadonlyMap<string, HTMLElement>;
+  tabStop: string | undefined;
+  focus: (id: string) => void;
+}) {
+  const { event, plan, rows, items, tabStop, focus } = params;
+  const on =
+    [...items].find(([, element]) => element === event.target)?.[0] ?? tabStop;
+  const index = rows.findIndex(({ row }) => row.id === on);
+  const entry = rows[index];
+  if (entry === undefined || event.altKey || event.metaKey || event.ctrlKey)
+    return;
+  const move = (to: SidebarRow | undefined) => {
+    if (to !== undefined) focus(to.id);
   };
+  switch (event.key) {
+    case "ArrowDown":
+      move(plan[index + 1]);
+      break;
+    case "ArrowUp":
+      move(plan[index - 1]);
+      break;
+    case "Home":
+      move(plan[0]);
+      break;
+    case "End":
+      move(plan.at(-1));
+      break;
+    case "Enter":
+    case " ":
+      entry.display.onOpen?.();
+      break;
+    default: {
+      if (event.key.length !== 1) return;
+      const letter = event.key.toLowerCase();
+      const after = [...plan.slice(index + 1), ...plan.slice(0, index + 1)];
+      const found = after.find((each) =>
+        each.name.toLowerCase().startsWith(letter),
+      );
+      if (found === undefined) return;
+      focus(found.id);
+    }
+  }
+  event.preventDefault();
+}
+
+export function PlanTimeline({
+  plan,
+  selected,
+  waitsOn,
+  onOpenStep,
+}: PlanTimelineProps) {
+  const headingId = `plan-${useId()}`;
+  const rows = plan.map((row) => ({
+    row,
+    display: rowDisplayOf(row, waitsOn, onOpenStep),
+  }));
+  const items = useRef(new Map<string, HTMLElement>());
+  const [focused, setFocused] = useState<string | null>(null);
+  // Tab enters at the step last focused, else the first.
+  const tabStop =
+    focused !== null && plan.some((row) => row.id === focused)
+      ? focused
+      : plan[0]?.id;
+  const focus = (id: string) => {
+    setFocused(id);
+    items.current.get(id)?.focus();
+  };
+  const here =
+    rows.find(
+      ({ display }) =>
+        display.state === "running" ||
+        display.state === "failed" ||
+        display.state === "needs_you",
+    ) ?? rows.findLast(({ display }) => display.state === "done");
+  useKeepStepInView(here?.row.id ?? null, items);
+
   const itemProps = (id: string): StepItemProps => ({
     ref: (element) => {
       if (element === null) items.current.delete(id);
@@ -219,7 +227,16 @@ export function PlanTimeline({
           role="tree"
           aria-labelledby={headingId}
           className={styles.tree}
-          onKeyDown={onKeyDown}
+          onKeyDown={(event) =>
+            handlePlanTreeKey({
+              event,
+              plan,
+              rows,
+              items: items.current,
+              tabStop,
+              focus,
+            })
+          }
         >
           {rows.map(({ row, display }) => (
             <PlanRow
@@ -291,14 +308,19 @@ function PlanRow({
       <span className={styles.circle} />
       <span className={styles.text}>
         <span className={rowStyles.name}>{row.name}</span>
-        <StepLine id={lineId} state={state} startedAt={row.startedAt} />
+        <StepLine
+          id={lineId}
+          state={state}
+          failedWhileWaiting={failedWhileWaiting}
+          startedAt={row.startedAt}
+        />
       </span>
     </li>
   );
 }
 
 /** The line under a step's name that says where it stands; none for a step done or still to do. */
-function StepLine({ id, state, startedAt }: StepLineProps) {
+function StepLine({ id, state, failedWhileWaiting, startedAt }: StepLineProps) {
   switch (state) {
     case "running":
       return (
@@ -312,7 +334,9 @@ function StepLine({ id, state, startedAt }: StepLineProps) {
     case "needs_you":
       return (
         <span className={styles.doing} data-tone="you">
-          {words.stepNow.needsYou}
+          {failedWhileWaiting
+            ? words.stepNow.stoppedNeedsReview
+            : words.stepNow.needsYou}
         </span>
       );
     case "failed":

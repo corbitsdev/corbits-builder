@@ -27,8 +27,7 @@
   align-self: center;
 }
 
-.groupHead > p,
-.lead {
+.groupHead > p {
   margin: 0;
   font-size: 13px;
   line-height: 1.4;

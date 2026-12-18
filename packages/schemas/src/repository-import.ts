@@ -12,23 +12,22 @@ import {
   utf8Length,
 } from "./app-files.ts";
 
-// A person's own directory, usually a git repository, read as the project file the import takes,
-// as if Builder had made the project: the code becomes the app document, and the planning
-// documents and the design are taken from wherever the directory keeps them. The report names
-// each document Builder expects that the directory lacks, for the coordinator to write with the
-// person once the project exists, or for whoever runs the import to draft first.
-
-export const REPOSITORY_DOCUMENT_KINDS = [
+export const NON_APP_DOCUMENT_KINDS = [
   "problem_brief",
   "constraints",
   "approaches",
   "product_requirements",
   "design",
   "build_plan",
+] as const;
+export type NonAppDocumentKind = (typeof NON_APP_DOCUMENT_KINDS)[number];
+
+export const REPOSITORY_DOCUMENT_KINDS = [
+  ...NON_APP_DOCUMENT_KINDS,
   "app",
 ] as const;
 export type RepositoryDocumentKind = (typeof REPOSITORY_DOCUMENT_KINDS)[number];
-type TextKind = Exclude<RepositoryDocumentKind, "design" | "app">;
+type TextKind = Exclude<NonAppDocumentKind, "design">;
 
 export const DOCUMENT_LABELS: Record<RepositoryDocumentKind, string> = {
   problem_brief: "Problem brief",
@@ -151,13 +150,17 @@ const under = (directory: string, path: string) =>
 const within = (directory: string, path: string) =>
   directory ? path.slice(directory.length + 1) : path;
 
+const nonEmpty = (value: string | undefined): string | undefined =>
+  value !== undefined && value.length > 0 ? value : undefined;
+
 /** The first Markdown heading, or the YAML front matter's name, names a document. */
 export function documentTitle(content: string, fallback: string): string {
   const name = /^---\n(?:.*\n)*?name:\s*"?([^"\n]+?)"?\s*\n(?:.*\n)*?---/.exec(
     content,
   );
   const heading = /^#\s+(.+?)\s*#*\s*$/m.exec(content);
-  const title = name?.[1]?.trim() || heading?.[1]?.trim() || fallback;
+  const title =
+    nonEmpty(name?.[1]?.trim()) ?? nonEmpty(heading?.[1]?.trim()) ?? fallback;
   return title.slice(0, TITLE_MAX);
 }
 
@@ -167,7 +170,9 @@ export function humanize(name: string): string {
     .replace(/^@[^/]+\//, "")
     .replace(/[-_.]+/g, " ")
     .trim();
-  return words ? words[0]!.toUpperCase() + words.slice(1) : name;
+  return words.length > 0
+    ? words.charAt(0).toUpperCase() + words.slice(1)
+    : name;
 }
 
 const parseJson = (text: string | undefined): unknown => {
@@ -260,6 +265,35 @@ const excludedPath = (path: string) =>
   path.split("/").some((segment) => EXCLUDED_DIRECTORIES.has(segment)) ||
   excludedFile(basename(path));
 
+/** The report as lines a person or an agent reads. */
+export function describeRepositoryImport(
+  report: RepositoryImportReport,
+): string {
+  const number = (value: number) => value.toLocaleString("en-US");
+  const lines = [`Title: ${report.title}`];
+  for (const kind of REPOSITORY_DOCUMENT_KINDS) {
+    if (kind === "app" && report.app)
+      lines.push(
+        `${kind}: ${report.app.files} files, ${number(report.app.bytes)} bytes, from ${report.app.root}`,
+      );
+    else lines.push(`${kind}: ${report.found[kind] ?? "missing"}`);
+  }
+  const why: Record<SuggestedReason, string> = {
+    secret: "looks like a secret",
+    lockfile: "a lockfile the sandbox does not use",
+  };
+  for (const { path, reason } of report.suggested)
+    lines.push(`consider leaving out ${path}: ${why[reason]}`);
+  for (const warning of report.warnings) lines.push(`warning: ${warning}`);
+  return lines.join("\n");
+}
+
+// A person's own directory, usually a git repository, read as the project file the import takes,
+// as if Builder had made the project: the code becomes the app document, and the planning
+// documents and the design are taken from wherever the directory keeps them. The report names
+// each document Builder expects that the directory lacks, for the coordinator to write with the
+// person once the project exists, or for whoever runs the import to draft first.
+
 // A root project.json in Builder's own format, as a Builder export unpacked into a repository has.
 async function readProjectFile(
   files: Files,
@@ -309,7 +343,10 @@ async function designDocument(
   return {
     document: {
       kind: "design",
-      title: documentTitle(bundle.files["DESIGN.md"]!, DOCUMENT_LABELS.design),
+      title: documentTitle(
+        bundle.files["DESIGN.md"] ?? "",
+        DOCUMENT_LABELS.design,
+      ),
       content: JSON.stringify(bundle),
       approved: false,
     },
@@ -481,7 +518,10 @@ function readTitle({ projectFile, options }: Context): string {
   const given = options.title?.trim();
   if (given) return given.slice(0, TITLE_MAX);
   if (projectFile) return projectFile.title;
-  return humanize(options.name?.trim() || "Project").slice(0, TITLE_MAX);
+  return humanize(nonEmpty(options.name?.trim()) ?? "Project").slice(
+    0,
+    TITLE_MAX,
+  );
 }
 
 /** Reads a directory's files as a Builder project file and reports what it holds and lacks. */
@@ -532,27 +572,4 @@ export async function readRepository(
       warnings,
     },
   };
-}
-
-/** The report as lines a person or an agent reads. */
-export function describeRepositoryImport(
-  report: RepositoryImportReport,
-): string {
-  const number = (value: number) => value.toLocaleString("en-US");
-  const lines = [`Title: ${report.title}`];
-  for (const kind of REPOSITORY_DOCUMENT_KINDS) {
-    if (kind === "app" && report.app)
-      lines.push(
-        `${kind}: ${report.app.files} files, ${number(report.app.bytes)} bytes, from ${report.app.root}`,
-      );
-    else lines.push(`${kind}: ${report.found[kind] ?? "missing"}`);
-  }
-  const why: Record<SuggestedReason, string> = {
-    secret: "looks like a secret",
-    lockfile: "a lockfile the sandbox does not use",
-  };
-  for (const { path, reason } of report.suggested)
-    lines.push(`consider leaving out ${path}: ${why[reason]}`);
-  for (const warning of report.warnings) lines.push(`warning: ${warning}`);
-  return lines.join("\n");
 }

@@ -1,5 +1,3 @@
-/* Folded, the list closes up into the row above it; open, it eases down beneath it. Only the list
-   moves: it stands beside the page, so nothing else does. */
 .contents {
   display: grid;
   grid-template-rows: 1fr;

@@ -5,7 +5,7 @@ import {
   ThemeTokenFile,
 } from "@corbits-builder/schemas/theme-tokens";
 import { atStop, startingValue, type Position } from "./aesthetic/schema.ts";
-import { AXES, SLIDERS } from "./aesthetic/traits.ts";
+import { SLIDERS } from "./aesthetic/traits.ts";
 import { conceptAssignment, fullTheme } from "./contract.ts";
 import { slidersOf } from "./design-application/guided.ts";
 import {
@@ -32,8 +32,13 @@ const filed: Filed = {
 };
 
 const FILED = ["filed:product_requirements"];
-const QUIET = quickDesignById("quiet")!;
-const EDITORIAL = quickDesignById("editorial")!;
+const requireDesign = (id: string) => {
+  const found = quickDesignById(id);
+  if (found === undefined) throw new Error(`missing quick design ${id}`);
+  return found;
+};
+const QUIET = requireDesign("quiet");
+const EDITORIAL = requireDesign("editorial");
 const COMPOSED = composeSet(
   paletteById("glass"),
   pairingById("console"),
@@ -46,7 +51,7 @@ const setOf = ({ id, tokens }: { id: string; tokens: unknown }) => ({
 
 const STOP: Position = 4;
 const cardAtStop = (kind: string) => {
-  const card = SLIDERS[0]!.cards.find(
+  const card = SLIDERS[0].cards.find(
     ({ stops }) => stops[0].look.kind === kind,
   );
   if (card === undefined) throw new Error(`no ${kind} card`);
@@ -63,7 +68,7 @@ const ANSWERS = {
 const GUIDED = {
   ...setOf({ id: "custom", tokens: COMPOSED }),
   "design.sliders": {
-    values: { ...startingValue(AXES), "friendly-authority": STOP },
+    values: { ...startingValue(SLIDERS), "friendly-authority": STOP },
     notes: ANSWERS.sliderWords,
   },
   "design.overrides": {
@@ -134,13 +139,13 @@ function projectWith(
         state: "working",
         concept,
       })),
-    startConcepts: async ({ concepts, assignment }) =>
-      concepts.map((concept: Concept, index) => {
-        assignments.set(concept.label, assignment(filed, concept));
+    startConcepts: async (options) =>
+      options.concepts.map((concept: Concept, index) => {
+        assignments.set(concept.label, options.assignment(filed, concept));
         return { concept: concept.label, runId: `run-${index}` };
       }),
     startAlone: unused,
-    startConcurrent: unused,
+    deploy: unused,
   };
   return { project, assignments };
 }
@@ -152,7 +157,7 @@ const task = {
   lookIdeas: "Left to us.",
 };
 const start = (input: Record<string, unknown>, project: StarterProject) =>
-  starter.run({ agent: "designer" }, input, project, "");
+  starter.run({ workflow: "designer" }, input, project, "");
 
 async function refusal(promise: Promise<unknown>) {
   try {
@@ -198,12 +203,14 @@ describe("the person's chosen design", () => {
         { ...task, concepts: [{ ...OWN, label: "Editorial" }] },
         project,
       );
-      expect(assignments.get("Editorial")?.includes(theme.foundations)).toBe(
-        themed,
-      );
+      const assignment = assignments.get("Editorial");
+      expect(assignment?.includes(".inputs/theme/DESIGN.md")).toBe(themed);
+      expect(assignment?.includes(".inputs/theme/example.html")).toBe(themed);
     }
   });
+});
 
+describe("the person's chosen design (guided & validation)", () => {
   test("hands guided prose answers to designer and omits token-carried or invalid answers", async () => {
     const guided = projectWith(FILED, GUIDED);
     await start({ ...task, concepts: [OWN] }, guided.project);

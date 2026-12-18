@@ -8,8 +8,7 @@ on:
       - main
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
@@ -26,17 +25,7 @@ jobs:
       typecheck: ${{ steps.filter.outputs.typecheck }}
       test: ${{ steps.filter.outputs.test }}
       e2e: ${{ steps.filter.outputs.e2e }}
-      e2e-builds: ${{ steps.filter.outputs.e2e_builds }}
-      pins: ${{ steps.filter.outputs.pins }}
-      environment: ${{ steps.filter.outputs.environment }}
-      build-tests: ${{ steps.build-tests.outputs.files }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: test/e2e/builds
-      - id: build-tests
-        run: echo "files=$(cd test/e2e/builds && ls *.test.ts | grep -vxE "new-app.test.ts|font-change.test.ts" | jq -Rcs 'split("\n")[:-1]')" >> "$GITHUB_OUTPUT"
       - id: filter
         if: github.event_name == 'pull_request'
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -44,83 +33,60 @@ jobs:
           filters: |
             shared: &shared
               - "bun.lock"
+              - "bunfig.toml"
               - "patches/**"
               - "package.json"
               - "tsconfig.json"
+              - "test/preload.ts"
               - ".github/**"
             lint:
               - *shared
               - "apps/**"
               - "packages/**"
               - "plugins/**"
-              - "workflows/**"
               - "test/**"
-              - "scripts/**"
               - "lint/**"
               - ".oxlintrc.json"
+              - ".oxfmtrc.json"
+              - ".dependency-cruiser.cjs"
+              - "knip.json"
+              - "README.md"
+              - "USER_MANUAL.md"
             typecheck:
               - *shared
               - "apps/**"
               - "packages/**"
               - "plugins/**"
-              - "workflows/**"
               - "test/**"
-              - "scripts/**"
               - "lint/**"
             test:
               - *shared
               - "apps/**"
               - "packages/**"
               - "plugins/**"
-              - "workflows/**"
-              - "test/integration/**"
-              - "test/e2e/support/**"
-              - "test/seed/**"
-              - "scripts/**"
               - "lint/**"
             e2e:
               - *shared
-              - "apps/hub/**"
+              - "apps/server/**"
               - "apps/web/**"
               - "packages/**"
               - "plugins/**"
-              - "workflows/**"
               - "test/e2e/**"
-              - "test/fixtures/**"
-              - "test/seed/**"
-              - "scripts/**"
-            e2e_builds:
-              - *shared
-              - "apps/hub/**"
-              - "packages/**"
-              - "plugins/**"
-              - "workflows/**"
-              - "test/e2e/**"
-              - "test/fixtures/**"
-              - "test/seed/**"
-              - "scripts/**"
-            pins:
-              - *shared
-              - "**/package.json"
-              - "scripts/verify-pins.ts"
-            environment:
-              - *shared
-              - ".env.*.example"
-              - "**/environment.ts"
-              - "packages/environment/**"
-              - "scripts/verify-environment.ts"
 
   checks:
     needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.lint == 'true' || needs.changes.outputs.typecheck == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      # Each check runs even when an earlier one failed, so every check reports its own result.
-      - name: format:check
+      - name: format
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.lint == 'true') }}
         run: bun run format:check
       - name: lint
         if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.lint == 'true') }}
@@ -130,142 +96,34 @@ jobs:
       - name: typecheck
         if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.typecheck == 'true') }}
         run: bun run typecheck
-      - name: pins:verify
-        if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.pins == 'true') }}
-        run: bun run pins:verify
-      - name: environment:verify
-        if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.environment == 'true') }}
-        run: bun run environment:verify
 
   test:
     needs: changes
     if: github.event_name != 'pull_request' || needs.changes.outputs.test == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/postgres
       - uses: ./.github/actions/setup
-      # The tests on Postgres skip without PG_TEST_URL; each makes and drops its own database.
       - run: bun run test
-        env:
-          PG_TEST_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
 
   e2e:
-    name: e2e (${{ matrix.shard }}/8)
     needs: changes
     if: github.event_name != 'pull_request' || needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
-    env:
-      PG_TEST_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/postgres
       - uses: ./.github/actions/setup
-      - id: playwright
-        run: echo "version=$(bunx playwright --version)" >> "$GITHUB_OUTPUT"
-      - id: browser
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-      - if: steps.browser.outputs.cache-hit != 'true'
-        run: bunx playwright install chromium
-      # The wire contract's tool-approvals scenario runs the coder's tools in the sandbox.
       - run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap socat
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      # test/e2e/builds runs in the e2e-builds job.
-      # The tests that install a plugin copy it into the shared plugins folder, and the hub reads that
-      # folder once per module load, so files run one at a time, each in a fresh module registry.
-      # Each shard records how long its files took, and the next run splits files by those durations:
-      # https://bun.com/docs/test#large-codebases
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .bun-test-timings
-          key: bun-test-timings-${{ github.run_id }}
-          restore-keys: bun-test-timings-
-      - run: >-
-          bun test ./test/e2e
-          --path-ignore-patterns='test/e2e/builds/**'
-          --shard=${{ matrix.shard }}/8 --isolate --update-timings
-          --timings=.bun-test-timings/next/${{ matrix.shard }}.json
-          $(ls .bun-test-timings/*.json 2>/dev/null | sed 's/^/--timings=/')
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: timings-${{ matrix.shard }}
-          path: .bun-test-timings/next/${{ matrix.shard }}.json
-
-  e2e-timings:
-    needs: e2e
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: timings-*
-          path: .bun-test-timings
-          merge-multiple: true
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .bun-test-timings
-          key: bun-test-timings-${{ github.run_id }}
-
-  e2e-builds:
-    name: e2e-builds (${{ matrix.test || matrix.file }})
-    needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.e2e-builds == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        file: ${{ fromJSON(needs.changes.outputs.build-tests) }}
-        # Its two full pipelines each get a job of their own.
-        include:
-          - file: new-app.test.ts
-            test: the long way
-          - file: new-app.test.ts
-            test: just build it
-    env:
-      FILE: ${{ matrix.file }}
-      TEST: ${{ matrix.test }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/postgres
-      - uses: ./.github/actions/setup
-      - run: bun test "./test/e2e/builds/$FILE" -t "${TEST:-.}"
-        env:
-          PG_TEST_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
-
-  # One build with real tools instead of recordings, on each push to main once the repository
-  # variable E2E_REAL_BUILD is set to true.
-  e2e-real-build:
-    if: vars.E2E_REAL_BUILD == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      E2E_REAL_TOOLS: "1"
-      PG_TEST_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/postgres
-      - uses: ./.github/actions/setup
-      - run: |
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends \
-            bubblewrap socat unzip
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: bun test ./test/e2e/builds/non-web-build.test.ts
+      - run: bun run test:e2e

@@ -5,7 +5,7 @@ import rule from "./core-by-name.ts";
 const reports = (specifier: string) => {
   const messages: string[] = [];
   const context: Context = {
-    filename: "/repo/packages/run-control/src/node.ts",
+    filename: "/repo/packages/ai/src/agent.ts",
     cwd: "/repo",
     report: ({ message }) => {
       messages.push(message);
@@ -18,9 +18,7 @@ const reports = (specifier: string) => {
 
 test("Core is imported by its package name, never by its path in node_modules", () => {
   expect(
-    reports(
-      "../../../node_modules/@corbits-experimental/core-hub/src/index.ts",
-    ),
+    reports("../../../node_modules/@corbits-experimental/core/src/index.ts"),
   ).toBe(1);
-  expect(reports("@corbits-experimental/core-hub")).toBe(0);
+  expect(reports("@corbits-experimental/core")).toBe(0);
 });

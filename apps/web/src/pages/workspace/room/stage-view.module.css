@@ -1,4 +1,3 @@
-/* The stage's one view at a time. Fills the region and settles in on change. */
 .stageView {
   flex: 1;
   min-height: 0;

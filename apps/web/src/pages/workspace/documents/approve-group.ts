@@ -1,0 +1,56 @@
+import { useRef, useState } from "react";
+import { wording } from "../../../config.ts";
+import type { PaneBarGroup } from "../pane-bar.tsx";
+
+/**
+ * The person's approval of the document they read, with no question asking for it: the version
+ * approved and when, if any, and how to approve the version on show.
+ */
+export type DocumentApprovalControl = {
+  approvedVersion: number | undefined;
+  approvedAt: string | undefined;
+  approve: (version: number) => Promise<void>;
+};
+
+export function useApproveGroup(
+  approval: DocumentApprovalControl | undefined,
+  viewing: number,
+  newest: number,
+): PaneBarGroup {
+  const [approving, setApproving] = useState(false);
+  const approvingRef = useRef(false);
+  if (approval === undefined) return [];
+  const words = wording.documentApproval;
+  if (approval.approvedVersion === viewing)
+    return [
+      {
+        id: "approved",
+        label: words.approvedLabel(viewing, approval.approvedAt),
+        text: words.approved(viewing),
+        note: true,
+      },
+    ];
+  if (viewing !== newest) return [];
+  const approve = async () => {
+    if (approvingRef.current) return;
+    approvingRef.current = true;
+    setApproving(true);
+    try {
+      await approval.approve(viewing);
+    } finally {
+      approvingRef.current = false;
+      setApproving(false);
+    }
+  };
+  return [
+    {
+      id: "approve",
+      label: approving
+        ? words.approvingLabel(viewing)
+        : words.approveLabel(viewing),
+      text: approving ? words.approving(viewing) : words.approve(viewing),
+      disabled: approving,
+      onSelect: () => void approve(),
+    },
+  ];
+}

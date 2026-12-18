@@ -1,12 +1,14 @@
-/* The archived line sits where the composer would, on the same measure and padding. Unlike the box
-   it has no card of its own, so it covers what a page scrolls beneath it. */
 .archived {
+  box-sizing: border-box;
+  width: 100%;
   padding: var(--space-2) var(--space-4) var(--space-4);
   background: var(--wb-background);
 }
 
 /* Why there is no box yet, or none at all: the box's measure, clear of the window's foot. */
 .notice {
+  box-sizing: border-box;
+  width: 100%;
   padding: var(--space-2) var(--space-4) var(--space-4);
   background: var(--wb-background);
 }

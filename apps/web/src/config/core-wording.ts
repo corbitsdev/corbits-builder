@@ -1,0 +1,417 @@
+import { productName, withSubject } from "./shared.ts";
+
+/** Tab labels by document kind; the document's own title is the tab's tooltip and heading. */
+const DOCUMENT_TABS: Record<string, string> & { user_manual: string } = {
+  problem_brief: "Brief",
+  constraints: "Constraints",
+  approaches: "Approaches",
+  product_requirements: "Requirements",
+  build_plan: "Build plan",
+  design: "Design plan",
+  approval_package: "Approval",
+  app: "App",
+  user_manual: "User manual",
+};
+
+// Refusals of the app's code a person reads in plain words instead of by status and code.
+const CODE_REFUSALS: Record<string, string | undefined> = {
+  app_repository_unreadable: `${productName} cannot read this project's saved code right now.`,
+};
+
+const PROJECT_REFUSALS: Record<string, string | undefined> = {
+  forbidden: "You can see this project but not change it.",
+  project_archived: "This project is archived. Restore it to make changes.",
+  project_not_found: "This project is no longer in this workspace.",
+};
+
+export const coreWording = {
+  builtBy: { label: "Built by Corbits.dev", href: "https://corbits.dev" },
+  auth: {
+    signUpHeading: "Create your account",
+    signInHeading: "Welcome back",
+    haveAccount: "Already have an account?",
+    noAccount: "No account yet?",
+    createAccount: "Create account",
+    nameLabel: "Name",
+    namePlaceholder: "Ada Lovelace",
+    emailLabel: "Email",
+    emailPlaceholder: "you@example.com",
+    passwordLabel: "Password",
+    passwordHint: (min: number) => `At least ${String(min)} characters.`,
+    signInAction: "Sign in",
+    signingIn: "Signing in…",
+    signUpAction: "Create account",
+    signingUp: "Creating account…",
+    passwordTooShort: (min: number) =>
+      `Use at least ${String(min)} characters for the password.`,
+    unreachable: "Connection failed. Try again.",
+    signIn: {
+      failed:
+        "We could not sign you in just now—double-check your details and try again, or report this issue.",
+      noUser:
+        "We could not sign you in just now—double-check your details and try again, or report this issue.",
+    },
+    signUp: {
+      failed: "Could not create the account.",
+      noUser: "Could not create the account. Try again.",
+    },
+    signOutFailed: "Could not sign out.",
+    noWorkspace: "You are not a member of any workspace yet.",
+    accountUnreadable:
+      "We could not load your account right now. Try again, or report this issue.",
+  },
+  server: {
+    notAnswering: "Connection lost. Reconnecting…",
+  },
+  /** What a person reads when a request fails, in place of its status and code. */
+  fault: {
+    /** A refusal by its code. */
+    refused: {
+      artifact_ask_target_changed:
+        "This document changed while you were reviewing it. Reopen it to see the latest version.",
+      artifact_review_mismatch:
+        "This request no longer matches the document. Reopen it to see the latest version.",
+      invalid_artifact_ask:
+        "Could not read that request—ask for a fresh one in chat.",
+      artifact_ask_coordinator_unavailable:
+        "Still starting up—wait a moment and submit your decision again.",
+      artifact_ask_bytes_unavailable:
+        "That document is not available to review yet.",
+      artifact_decision_invalid: "That decision could not be read.",
+      artifact_decision_native_proof_unavailable:
+        "That decision cannot be confirmed right now.",
+      project_archived: "This project is archived. Restore it to make changes.",
+      stale_revision:
+        "The project changed while you were working. Reopen it and try again.",
+      artifact_ref_stale:
+        "A newer version of this document is ready. Read that one, then approve it.",
+      project_busy: "The project is busy right now. Try again in a moment.",
+      coordinator_capacity_full:
+        "This machine has reached its active project limit. Archive an older project to free up space, then try again.",
+    } as Record<string, string>,
+    /** A failure by its HTTP status, where no code says more. */
+    status: {
+      signIn: "You need to sign in again.",
+      notFound: "That is not available.",
+      slow: "That is taking too long. Try again.",
+      busy: "That is still being updated. Try again.",
+      unreachable: "The project could not be reached. Try again.",
+    },
+  },
+  boot: {
+    starting: "Starting…",
+    slow: "Still starting. This takes longer the first time.",
+  },
+  /** While the server cannot be reached: the app waits on its loading screen and retries. */
+  loading: `${productName} is loading…`,
+  /** The tick on the menu item already on show, as a screen reader names it. */
+  shownMark: "Shown",
+  /** Between keys a tooltip offers, any one of which does it: "Enter or →". */
+  keyHint: { or: "or" },
+  action: {
+    archive: "Archive",
+    confirmArchive: "Yes, archive it",
+    cancel: "Cancel",
+    skipForNow: "Skip for now",
+    retry: "Retry",
+    save: "Save",
+    saving: "Saving…",
+    signIn: "Sign in",
+    signOut: "Sign out",
+    tryAgain: "Try again",
+    openSettings: "Open Settings",
+    enableAi: "Enable AI",
+    unarchive: "Restore",
+    markShipped: "Mark as shipped",
+    reopen: "Reopen",
+  },
+  documentTab: DOCUMENT_TABS,
+  /** Clean sidebar labels for standard deliverable kinds. */
+  deliverableFileLabels: {
+    problem_brief: "Problem brief",
+    product_requirements: "Product requirements",
+    build_plan: "Build plan",
+    user_manual: "User manual",
+  } as Record<string, string>,
+  documentRetryFailed: "The project could not be read. Try again.",
+  liveApp: {
+    frameTitle: "The running preview",
+    loading: "Loading preview…",
+    readFailed: "Could not load the preview. Try again.",
+    notBuiltTitle: "Anything that runs appears here",
+    notBuilt:
+      "Your app preview will appear here as soon as the first build is ready.",
+    phase: {
+      installing: "Installing the packages it needs",
+      starting: "Starting it",
+    },
+    filedVersion: (version: number) => `App v${String(version)}`,
+    savedWork: (commit: string) => `Latest saved work (${commit.slice(0, 7)})`,
+    stopped: "It is stopped.",
+    stoppedNote: "Nothing is running it right now.",
+    failed:
+      "Your app could not start right now. Check the output below, ask in chat to fix it, or report this issue.",
+    restarts: "It starts again when its files next change.",
+    lastOutput: "Its last output",
+    unavailableTitle: "No preview here",
+    unavailable: "Preview of your app is not available right now.",
+    openInNewTab: "Open in a new tab",
+    download: "Download the code",
+    share: "Share the code",
+    demoLogin: (email: string, password: string) =>
+      `Demo login: ${email} · ${password}`,
+    checklistShow: "Show the acceptance checklist",
+    checklistHide: "Hide the acceptance checklist",
+    controls: "Preview controls",
+    checklistTitle: "Acceptance checklist",
+    checklistProgress: (done: number, total: number) =>
+      `${String(done)} of ${String(total)} checked so far.`,
+    checklistDone: "Checked",
+    checklistOpen: "Not checked yet",
+  },
+  paneBar: {
+    hide: "Hide the controls",
+    show: "Show the controls",
+  },
+  paneFile: {
+    /** The short words beside the icons, where there is room for them. */
+    download: "Download",
+    share: "Share",
+    downloadDocument: "Download as Markdown",
+    shareDocument: "Share as Markdown",
+    downloadDesign: "Download the design",
+    /** A filed folder, such as a design or a deck, as a zip of its files. */
+    downloadFolder: "Download as a zip",
+    downloadSheet: "Download as CSV",
+    shareSheet: "Share as CSV",
+    downloaded: (name: string, version: number) =>
+      `Downloaded ${name}, version ${String(version)}.`,
+    shareReady: (name: string) => `${name} is ready to share.`,
+    shareNow: "Share now",
+  },
+  /** The pane beside the conversation where documents open. */
+  documentPane: {
+    label: "Documents",
+    emptyTitle: "What you make appears here",
+    emptyLead:
+      "Chat on the left to get started. Your documents, designs, and previews will appear here as they are ready.",
+    /** Before a document is there to read. */
+    nothing: "Nothing to read yet.",
+    reading: "Reading the document…",
+    readFailed: "The document could not be read. Try again.",
+    unavailable: "This document is not available.",
+  },
+  documentStatus: {
+    /** An approved document at the version on show, its newest, whichever version the approval named. */
+    approved: (version: number) => `Approved · v${String(version)}`,
+    drafted: (version: number) => `Drafted v${String(version)}`,
+  },
+  /** The document bar's approval of the version being read, with no question asking for it. */
+  documentApproval: {
+    approve: (version: number) => `Approve v${String(version)}`,
+    approveLabel: (version: number) => `Approve version ${String(version)}`,
+    approving: (version: number) => `Approving v${String(version)}…`,
+    approvingLabel: (version: number) => `Approving version ${String(version)}`,
+    approved: (version: number) => `Approved v${String(version)}`,
+    approvedLabel: (version: number, at: string | undefined) =>
+      withSubject(
+        at,
+        `Version ${String(version)} is approved`,
+        (approvedAt) =>
+          `Version ${String(version)} was approved on ${new Date(approvedAt).toLocaleString()}`,
+      ),
+    failed:
+      "Could not save your changes just now—your draft is still intact. Try again, or report this issue if it keeps happening.",
+  },
+  newProject: {
+    title: "What do you want to make today?",
+    lead: "Plan, design, build, and publish software from one conversation.",
+    placeholder: "Describe your idea, or attach a file…",
+    starting: "Starting your project…",
+    titleRequired: "A project needs a title.",
+    createFailed: "The project could not be created.",
+  },
+  appVersion: {
+    current: (version: number) => `Downloaded version ${String(version)}.`,
+    saved: "Downloaded the saved code.",
+    forbidden:
+      "Downloaded the saved code. You can view this project but not save a new version of its code.",
+    elsewhere:
+      "Downloaded the saved code. The working copy cannot be read from here, so its current code is not in it.",
+    failed:
+      "Downloaded the saved code. The latest changes could not be included.",
+    refused: "Request failed. Try again.",
+    refusals: CODE_REFUSALS,
+    unreadable: "The saved code could not be read. Reload the page.",
+  },
+  renameProject: {
+    action: "Rename",
+    name: "Name",
+    nameLabel: "Project name",
+  },
+  exportProject: {
+    title: "Export the project",
+    loading: "Checking what this project has to export…",
+    sectionsFailed: (reason: string) =>
+      `Only the documents can be offered: ${reason}`,
+    sections: {
+      planning: "Documents",
+      design: "Designs and mockups",
+      build: "Code",
+    },
+    action: "Export",
+  },
+  importProject: {
+    action: "Import project",
+    source: `A project ${productName} or the original Solution Builder exported`,
+    invalid: `This file is not a project ${productName} or the original Solution Builder exported.`,
+    omitted: (kinds: string[]) => `Not carried over: ${kinds.join(", ")}.`,
+    /** A file that carries approvals: the person picks whether they become their own. */
+    marksApproved: (fileName: string, documents: readonly string[]) =>
+      `${fileName} marks ${documents.join(", ")} as approved.`,
+    approvalsLead:
+      "Importing with approvals records your own approval of exactly these versions.",
+    withApprovals: "Import and approve",
+    withoutApprovals: "Import without approvals",
+    importing: (name: string) => `Importing ${name}…`,
+    imported: (name: string) => `Imported ${name}.`,
+    folderAction: "Import a folder",
+    folderSource:
+      "A folder of code, usually a git repository, to make a project from",
+    folderTitle: (title: string, folder: string) =>
+      `Import ${title} from ${folder}?`,
+    folderCode: (files: number, size: string) =>
+      `Code: ${files} files, ${size}. It is filed as the project's code, and work on the project starts from it.`,
+    folderNoCode:
+      "No package.json was found, so no code is filed; only the documents found are.",
+    folderNothing: "Nothing to import: no code and no documents were found.",
+    folderFound: (names: string) => `Found in the folder: ${names}.`,
+    folderToWrite: (names: string) =>
+      `${productName} writes with you, for your approval: ${names}.`,
+    folderLeaveOut: "Leave out:",
+    folderReasons: {
+      secret: "looks like a secret",
+      lockfile: `a lockfile ${productName} does not use`,
+    },
+    folderImport: "Import",
+  },
+  shell: {
+    back: "Back",
+    newProject: "New project",
+    projectOptions: (title: string) => `Options for ${title}`,
+    projects: "Projects",
+    settings: "Settings",
+    untitledProject: "Project",
+    noProjectTitle: "No project open",
+    noProjectLead:
+      "Pick a project from the list. Its outputs open from the conversation.",
+    sidebar: "Workspace",
+    connectModel: "Connect a model",
+    recent: "Recent",
+    recentProjects: "Recent projects",
+    allProjects: "All projects",
+    home: `${productName} home`,
+    corner: "Workspace and account",
+  },
+  projectShell: {
+    openSidebar: "Open the sidebar",
+    closeSidebar: "Close the sidebar",
+    sidebarMore: "More",
+    sidebarLess: "Less",
+    shortcut: { mac: "⌘\\", other: "Ctrl+\\" },
+    sidebar: "Project",
+    stepState: {
+      to_do: "to do",
+      running: "running",
+      needs_you: "needs you",
+      done: "done",
+      failed: "stopped",
+      declined: "declined",
+    },
+    plan: "Plan",
+    stepNow: {
+      working: "Working",
+      needsYou: "Waiting on you",
+      stoppedNeedsReview: "Stopped · Review needed",
+      stopped: "Stopped",
+      skipped: "Skipped",
+    },
+    pausesFirst: "pauses for you before it starts",
+    skipped: "skipped",
+    preview: "Preview",
+    userManual: "User manual",
+    files: "Files",
+    menu: "Menu",
+    backToProjects: "Back to projects",
+    settings: "Settings",
+  },
+  projectLoadFailure: {
+    title: "This project could not be opened",
+    lead: "We could not open this project right now. Try again, head back to your projects, or report this issue so we can take a look.",
+    back: "Back to projects",
+    details: "Technical details",
+    copy: "Copy",
+    copied: "Copied",
+    notListed:
+      "This project is not in this workspace, or it could not be read.",
+  },
+  library: {
+    title: "Projects",
+    subtitle:
+      "All projects in this workspace. Archived projects stay under Archived until you restore them.",
+    filterLabel: "Show projects by status",
+    all: "All",
+    filter: {
+      idea: "Idea",
+      building: "Building",
+      shipped: "Shipped",
+      archived: "Archived",
+    },
+    lastActivity: (relative: string) => `Active ${relative}`,
+    view: {
+      label: "Show projects as",
+      grid: "Tiles",
+      rows: "List",
+    },
+    loading: "Reading your projects…",
+    emptyTitle: "No projects yet",
+    emptyLead: "Describe what you want to build to start your first project.",
+    allArchivedTitle: "Every project is archived",
+    allArchivedLead: "Restore one from Archived, or start a new project.",
+    emptyFilter: {
+      idea: {
+        title: "No ideas waiting",
+        lead: "Every new project starts here as an idea, until work on it begins.",
+      },
+      building: {
+        title: "Nothing being built",
+        lead: "An idea moves here once its first build starts.",
+      },
+      shipped: {
+        title: "Nothing shipped yet",
+        lead: "When a project is done, choose Mark as shipped from its menu and it moves here.",
+      },
+      archived: {
+        title: "Nothing archived",
+        lead: "Archive a project from its menu to put it away. It waits here until you restore it.",
+      },
+    } satisfies Record<
+      "idea" | "building" | "shipped" | "archived",
+      { title: string; lead: string }
+    >,
+    show: {
+      all: "Show all projects",
+      idea: "Show ideas",
+      building: "Show projects being built",
+      archived: "Show archived",
+    },
+    failed: "Your projects could not be read.",
+    actionFailed: "That change to the project did not go through.",
+    nameRequired: "A project needs a name.",
+    refused: PROJECT_REFUSALS,
+  },
+  workspace: {
+    setupFailed: "The workspace could not be set up.",
+    setupIncomplete: "Setup did not finish",
+  },
+} as const;

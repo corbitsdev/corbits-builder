@@ -1,0 +1,76 @@
+/* Tokens: names match @corbits/react-ui. Values are the kit defaults. */
+:root {
+  --background: #ffffff;
+  --foreground: #2b2627;
+  --card: #f2f4f5;
+  --card-foreground: #2b2627;
+  --popover: #ffffff;
+  --popover-foreground: #2b2627;
+  --primary: #e98428;
+  --primary-foreground: #2b2627;
+  --primary-active: #d4791f;
+  --secondary: #c5d2de;
+  --secondary-foreground: #2b2627;
+  --muted: #eceff1;
+  --muted-foreground: #5c5555;
+  --accent: #c5d2de;
+  --accent-foreground: #2b2627;
+  --destructive: #9e2b25;
+  --destructive-foreground: #ffffff;
+  --success: #c1d1be;
+  --success-foreground: #2b2627;
+  --border: #dfe3e6;
+  --input: #8a8080;
+  --ring: #9a5416;
+  --radius: 0.5rem;
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-lg: calc(var(--radius) + 2px);
+  --shadow-popover: 0 4px 16px rgb(0 0 0 / 0.12), 0 1px 3px rgb(0 0 0 / 0.08);
+  --font-sans: "Red Hat Display", "Open Sans", Roboto, Arial, sans-serif;
+  --font-mono: "Space Mono", "Fira Code", Monaco, Consolas, monospace;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --duration-micro: 150ms;
+  --duration-standard: 200ms;
+  --duration-large: 300ms;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
+  color-scheme: light;
+}
+.dark {
+  --background: #000000;
+  --foreground: #e4d5bc;
+  --card: #2b2627;
+  --card-foreground: #e4d5bc;
+  --popover: #332c2d;
+  --popover-foreground: #e4d5bc;
+  --primary: #bf6b20;
+  --primary-foreground: #000000;
+  --primary-active: #d4791f;
+  --secondary: #2d455c;
+  --secondary-foreground: #e4d5bc;
+  --muted: #1a1718;
+  --muted-foreground: #a99c86;
+  --accent: #2d455c;
+  --accent-foreground: #e4d5bc;
+  --destructive: #e6796f;
+  --destructive-foreground: #000000;
+  --success: #425a3d;
+  --success-foreground: #e4d5bc;
+  --border: #423a3b;
+  --input: #8a8080;
+  --ring: #e98428;
+  --shadow-popover: 0 4px 16px rgb(0 0 0 / 0.5);
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not(.dark):not(.light) {
+    /* paste the same declarations as .dark */
+  }
+}

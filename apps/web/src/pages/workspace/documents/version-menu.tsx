@@ -1,10 +1,6 @@
-/**
- * Retained versions of one artifact, as the pane bar's version menu. Viewing and comparing do not
- * invent a stage, and a version is not shown as open until its text has been read.
- */
 import { MenuItem, MenuSeparator } from "@corbits/react-ui/ui/menu";
 import { Check, ChevronDown } from "lucide-react";
-import { MenuItemLabel } from "../../../components.jsx";
+import { MenuItemLabel } from "../../../components/primitives.tsx";
 import { wording } from "../../../config.ts";
 import type { PaneBarGroup } from "../pane-bar.tsx";
 

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Button } from "../../components.tsx";
+import { Button } from "../../components/primitives.tsx";
 import {
   SettingsInput,
   SettingsRow,
@@ -22,10 +22,10 @@ type Story = StoryObj<typeof meta>;
 
 export const Row: Story = {};
 
-/** A row the person was sent to, marked until the highlight fades. */
 export const Highlighted: Story = { args: { highlighted: true } };
 
-/** A section's rows with a subhead, a lead, a value column and a bare action row. */
+export const Columns: Story = { args: { layout: "columns" } };
+
 export const Section: Story = {
   render: () => (
     <SettingsSectionBody>

@@ -171,5 +171,5 @@ export function applyRoundDecisions(
 
 /** Narrows rounds to a Json value for project value storage. */
 export function roundsToJson(rounds: readonly Round[]): Json {
-  return rounds as unknown as Json;
+  return rounds;
 }

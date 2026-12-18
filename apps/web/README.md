@@ -1,42 +1,20 @@
 # Interface
 
-The Builder interface: a Vite and React single-page app where a person signs
-in, talks with a project's coordinator, reads and approves documents, picks a
-design and watches the app being built.
+The Builder web interface built with Vite, React, TanStack Query, and CSS Modules. Users sign in, talk with the coordinator, review documents, pick designs, and preview apps.
 
-## Where it fits
+## Connection
 
-The interface reaches the hub only through its HTTP API, using the typed
-client in [`packages/client`][client] and the shared types in
-[`packages/schemas`][schemas]. It never imports the hub, Postgres or
-Drizzle; `test/integration/architecture.test.ts` fails on that. In
-development Vite proxies `/api` to the hub at `UI_HUB_ORIGIN`; a deployed hub
-serves the built `dist/` on its own origin.
+The app calls `apps/server` over HTTP using `src/api/` and shared contracts in `packages/schemas`. It never imports server or database code. In development, Vite proxies `/api` to `UI_SERVER_ORIGIN` (configured in `environment.ts` with `UI_PORT`).
 
 ## Layout
 
-- `src/main.tsx`, `src/App.tsx`: the entry and the top-level screens.
-- `src/config.ts`: the product name and every piece of user-visible wording.
-- `src/pages/`: sign-in, the project library, settings and providers;
-  `pages/workspace/` is the open project (conversation, documents, design
-  concepts, live app).
-- `src/api/`: the calls the screens make, built on the typed client and the
-  hub's routes.
-- `src/queries/`: TanStack Query keys and the shared query client.
-- `public/mockup-frame.html`: the sandboxed page design mockups render in.
-- [`DESIGN.md`][design]: the workspace layout and styling contract.
+- `src/main.tsx`, `src/App.tsx`: entry point and top-level routing.
+- `src/config.ts`: product name and user-visible wording outside plugin screens.
+- `src/pages/`: sign-in, library, settings, providers, and `workspace/`.
+- `src/api/`: typed HTTP calls to server routes.
+- `src/queries/`: TanStack Query keys and shared client.
+- `DESIGN.md`: workspace layout and styling contract.
 
-## Working on it
+## Commands
 
-`bun run dev` starts the hub and this interface with live reload. The dev
-server reads `UI_PORT` and `UI_HUB_ORIGIN` from `.env.web`, copied from
-`.env.web.example`. Put new user-visible wording in `src/config.ts`. The
-exception is a plugin's screen, whose view keeps its wording in its plugin
-folder.
-`bun run lint`, `bun run format:check`, `bun run typecheck` and `bun run test`
-check it with the rest of the repo. Setup is in [CONTRIBUTING.md][setup].
-
-[client]: https://github.com/corbitsdev/corbits-builder/tree/main/packages/client
-[schemas]: https://github.com/corbitsdev/corbits-builder/tree/main/packages/schemas
-[design]: https://github.com/corbitsdev/corbits-builder/blob/main/apps/web/DESIGN.md
-[setup]: https://github.com/corbitsdev/corbits-builder/blob/main/CONTRIBUTING.md#setup
+Run `bun run dev` here for live reload and CSS Module types. Run `bun run web` at the root to serve without CSS type watching. Run `bun run check` at the root to type-check and lint.

@@ -3,41 +3,48 @@
   "ignorePatterns": [
     "**/dist/**",
     "**/generated/**",
-    "tmp/**",
+    ".claude/worktrees/**",
     ".worktrees/**",
-    ".claude/worktrees/**"
+    "plugins/*/assets/**",
+    "tmp/**"
   ],
   "options": {
-    "denyWarnings": true
+    "denyWarnings": true,
+    "reportUnusedDisableDirectives": "error"
   },
-  "plugins": ["typescript", "unicorn", "oxc", "import", "promise", "react"],
-  "jsPlugins": ["./lint/plugin.ts"],
+  "plugins": ["import", "oxc", "promise", "react", "typescript", "unicorn"],
+  "jsPlugins": ["./lint/plugin.ts", "eslint-plugin-storybook"],
   "rules": {
-    "corbits-builder/no-tool-replay": "error",
-    "corbits-builder/no-plan-state-check": "error",
     "corbits-builder/core-by-name": "error",
     "corbits-builder/core-only-through-seam": "error",
+    "corbits-builder/no-plan-state-check": "error",
+    "corbits-builder/no-tool-replay": "error",
+    "eslint/array-callback-return": "error",
+    "eslint/complexity": [
+      "error",
+      {
+        "max": 40
+      }
+    ],
     "eslint/eqeqeq": "error",
-    "eslint/no-empty": "error",
-    "eslint/prefer-const": "error",
-    "eslint/no-var": "error",
+    "eslint/guard-for-in": "error",
+    "eslint/max-nested-callbacks": [
+      "error",
+      {
+        "max": 5
+      }
+    ],
+    "eslint/max-params": [
+      "error",
+      {
+        "max": 6
+      }
+    ],
+    "eslint/no-array-constructor": "error",
     "eslint/no-else-return": "error",
-    "promise/prefer-await-to-then": "error",
-    "promise/no-callback-in-promise": "off",
-    "typescript/no-explicit-any": "error",
-    "typescript/no-unnecessary-type-assertion": "error",
-    "typescript/no-confusing-non-null-assertion": "error",
-    "typescript/prefer-nullish-coalescing": "error",
-    "typescript/no-import-type-side-effects": "error",
-    "unicorn/require-module-specifiers": "error",
-    "import/no-cycle": "error",
-    "import/no-duplicates": "error",
-    "react/rules-of-hooks": "error",
-    "react/exhaustive-deps": "error",
-    "react/set-state-in-render": "error",
-    "react/jsx-key": "error",
-    "react/jsx-no-duplicate-props": "error",
-    "react/no-unstable-nested-components": ["error", { "allowAsProps": true }],
+    "eslint/no-empty": "error",
+    "eslint/no-lonely-if": "error",
+    "eslint/no-new-wrappers": "error",
     // Any `.env` read: process.env, Bun.env, import.meta.env (Bun's alias), through globalThis or
     // destructured. `key.env` names a variable in config/install-root.ts and install-root.ts, and a
     // Hono handler's `c.env` is its server, not the environment. This one entry stands in for a
@@ -48,36 +55,73 @@
       {
         "property": "env",
         "allowObjects": ["key", "c"],
-        "message": "Read the environment through the hub's environment.ts, which validates it."
+        "message": "Read the environment through the server's environment.ts, which validates it."
       }
     ],
-    "eslint/complexity": [
-      "error",
-      {
-        "max": 40
-      }
-    ],
-    "eslint/max-params": [
-      "error",
-      {
-        "max": 6
-      }
-    ],
-    "eslint/max-nested-callbacks": [
-      "error",
-      {
-        "max": 5
-      }
-    ]
+    "eslint/no-unneeded-ternary": "error",
+    "eslint/no-useless-return": "error",
+    "eslint/no-var": "error",
+    "eslint/prefer-const": "error",
+    "import/no-cycle": "error",
+    "import/no-duplicates": "error",
+    "import/no-self-import": "error",
+    "oxc/no-const-enum": "error",
+    "promise/no-callback-in-promise": "off",
+    "promise/no-multiple-resolved": "error",
+    "promise/prefer-await-to-then": "error",
+    "react/button-has-type": "error",
+    "react/capitalized-calls": "error",
+    "react/checked-requires-onchange-or-readonly": "error",
+    "react/exhaustive-deps": "error",
+    "react/jsx-boolean-value": "error",
+    "react/jsx-fragments": "error",
+    "react/jsx-key": "error",
+    "react/jsx-no-comment-textnodes": "error",
+    "react/jsx-no-duplicate-props": "error",
+    "react/jsx-no-script-url": "error",
+    "react/jsx-no-target-blank": "error",
+    "react/jsx-pascal-case": "error",
+    "react/no-clone-element": "error",
+    "react/no-danger": "error",
+    "react/no-deriving-state-in-effects": "error",
+    "react/no-namespace": "error",
+    "react/no-react-children": "error",
+    "react/no-unknown-property": "error",
+    "react/no-unstable-nested-components": ["error", { "allowAsProps": true }],
+    "react/prefer-function-component": "error",
+    "react/rules-of-hooks": "error",
+    "react/self-closing-comp": "error",
+    "react/set-state-in-render": "error",
+    "react/style-prop-object": "error",
+    "typescript/ban-ts-comment": "error",
+    "typescript/no-confusing-non-null-assertion": "error",
+    "typescript/no-empty-object-type": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-import-type-side-effects": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/no-namespace": "error",
+    "typescript/no-unnecessary-template-expression": "error",
+    "typescript/no-unnecessary-type-arguments": "error",
+    "typescript/no-unnecessary-type-assertion": "error",
+    "typescript/no-unsafe-function-type": "error",
+    "typescript/only-throw-error": "error",
+    "typescript/prefer-nullish-coalescing": "error",
+    "typescript/return-await": "error",
+    "unicorn/no-abusive-eslint-disable": "error",
+    "unicorn/prefer-optional-catch-binding": "error",
+    "unicorn/prefer-structured-clone": "error",
+    "unicorn/require-module-specifiers": "error"
   },
   "overrides": [
     // The environment package, the only code that reads the environment, and tests, which set and
     // restore it.
     {
       "files": [
-        "packages/environment/src/**",
         "**/*.test.ts",
         "**/*.test.tsx",
+        "apps/server/src/db/environment.ts",
+        "apps/web/environment.ts",
+        "packages/isolation/src/shim.ts",
         "test/**"
       ],
       "rules": {
@@ -92,26 +136,9 @@
     },
     // The plan package defines the rule this check guards, and the check names the states it looks for.
     {
-      "files": ["packages/plan/src/**", "lint/rules/no-plan-state-check.ts"],
+      "files": ["lint/rules/no-plan-state-check.ts", "packages/plan/src/**"],
       "rules": {
         "corbits-builder/no-plan-state-check": "off"
-      }
-    },
-    // Not Builder's processes. The starter is the template a generated app grows from. The app
-    // checks are compiled alone from their source text in a project's sandbox, where no workspace
-    // package resolves. Both run with the project's environment.
-    {
-      "files": ["plugins/coder/starter/**", "packages/app-checks/check/**"],
-      "rules": {
-        "eslint/no-restricted-properties": "off"
-      }
-    },
-    // The interface's only reader of Vite's build mode, which browser code cannot get from the
-    // environment package.
-    {
-      "files": ["apps/web/src/build-mode.ts"],
-      "rules": {
-        "eslint/no-restricted-properties": "off"
       }
     },
     {
@@ -125,8 +152,8 @@
     },
     {
       "files": [
-        "apps/hub/src/artifacts/service.ts",
-        "apps/hub/src/projects/routes.ts"
+        "apps/server/src/projects/artifact-routes.ts",
+        "apps/server/src/projects/projects.ts"
       ],
       "rules": {
         "eslint/max-params": "off"
@@ -139,11 +166,11 @@
           "error",
           {
             "name": "EventSource",
-            "message": "Use openSharedEventSource from shared-event-source.ts instead of opening a new EventSource."
+            "message": "Use useProjectStream from api/project-stream.ts instead of opening a new EventSource."
           },
           {
             "name": "WebSocket",
-            "message": "Use openSharedEventSource from shared-event-source.ts instead of opening a new WebSocket."
+            "message": "Use useProjectStream from api/project-stream.ts instead of opening a new WebSocket."
           }
         ]
       }
@@ -155,34 +182,34 @@
           "error",
           {
             "name": "fetch",
-            "message": "A plugin's view and the plugin UI kit never reach the hub or the browser's storage themselves; the host supplies what they need, such as credentials."
+            "message": "A plugin's view and the plugin UI kit never reach the server or the browser's storage themselves; the host supplies what they need, such as credentials."
           },
           {
             "name": "XMLHttpRequest",
-            "message": "A plugin's view and the plugin UI kit never reach the hub or the browser's storage themselves; the host supplies what they need, such as credentials."
+            "message": "A plugin's view and the plugin UI kit never reach the server or the browser's storage themselves; the host supplies what they need, such as credentials."
           },
           {
             "name": "EventSource",
-            "message": "A plugin's view and the plugin UI kit never reach the hub or the browser's storage themselves; the host supplies what they need, such as credentials."
+            "message": "A plugin's view and the plugin UI kit never reach the server or the browser's storage themselves; the host supplies what they need, such as credentials."
           },
           {
             "name": "WebSocket",
-            "message": "A plugin's view and the plugin UI kit never reach the hub or the browser's storage themselves; the host supplies what they need, such as credentials."
+            "message": "A plugin's view and the plugin UI kit never reach the server or the browser's storage themselves; the host supplies what they need, such as credentials."
           },
           {
             "name": "localStorage",
-            "message": "A plugin's view and the plugin UI kit never reach the hub or the browser's storage themselves; the host supplies what they need, such as credentials."
+            "message": "A plugin's view and the plugin UI kit never reach the server or the browser's storage themselves; the host supplies what they need, such as credentials."
           },
           {
             "name": "sessionStorage",
-            "message": "A plugin's view and the plugin UI kit never reach the hub or the browser's storage themselves; the host supplies what they need, such as credentials."
+            "message": "A plugin's view and the plugin UI kit never reach the server or the browser's storage themselves; the host supplies what they need, such as credentials."
           }
         ]
       }
     },
     {
       "files": [
-        "apps/web/src/shared-event-source.ts",
+        "apps/web/src/api/project-stream.ts",
         "apps/web/**/*.test.ts",
         "apps/web/**/*.test.tsx",
         "packages/plugin-ui/src/**/*.test.ts",
@@ -199,7 +226,13 @@
       }
     },
     {
-      "files": ["apps/web/src/**/*.view.tsx", "apps/web/src/**/*.stories.tsx"],
+      "files": ["plugins/*/plugin.ts"],
+      "rules": {
+        "corbits-builder/plugin-structure": "error"
+      }
+    },
+    {
+      "files": ["apps/web/src/**/*.stories.tsx", "apps/web/src/**/*.view.tsx"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",
@@ -207,18 +240,13 @@
             "paths": [
               {
                 "name": "@tanstack/react-query",
-                "message": "A view or a story never reads the hub. The page's model does."
-              },
-              {
-                "name": "@corbits-builder/client",
-                "allowTypeImports": true,
-                "message": "A view or a story never calls the hub. The page's model does."
+                "message": "A view or a story never reads the server. The page's model does."
               }
             ],
             "patterns": [
               {
                 "group": ["**/api/*", "**/queries/*"],
-                "message": "A view or a story never reaches the hub. Take what it shows as props; the page's model reads it."
+                "message": "A view or a story never reaches the server. Take what it shows as props; the page's model reads it."
               },
               {
                 "group": ["**/*.model", "**/*.model.ts", "**/*.model.js"],
@@ -229,19 +257,44 @@
         ]
       }
     },
+    // Plugin views join this list once Storybook collects plugin stories.
     {
-      "files": ["apps/hub/src/**", "apps/web/src/**"],
+      "files": ["apps/web/src/**/*.view.tsx"],
+      "rules": {
+        "corbits-builder/require-view-story": "error"
+      }
+    },
+    {
+      "files": ["**/*.test.ts", "**/*.test.tsx"],
+      "rules": {
+        "corbits-builder/no-bare-mock-module": "error",
+        "corbits-builder/test-quality": "error"
+      }
+    },
+    {
+      "files": [
+        "apps/server/src/**",
+        "apps/web/src/**",
+        "packages/**",
+        "plugins/**"
+      ],
+      "rules": {
+        "corbits-builder/shell-only-tools": "error"
+      }
+    },
+    {
+      "files": ["apps/server/src/**", "apps/web/src/**"],
       "rules": {
         "corbits-builder/no-host-capability-probe": "error"
       }
     },
     {
       "files": [
-        "apps/web/src/pages/workspace/screens/screen-question.tsx",
+        "**/*.stories.tsx",
         "**/*.test.ts",
         "**/*.test.tsx",
-        "**/*.stories.tsx",
-        "**/*.testing.ts"
+        "**/*.testing.ts",
+        "apps/web/src/pages/workspace/screens/screen-question.tsx"
       ],
       "rules": {
         "corbits-builder/no-host-capability-probe": "off"
@@ -251,6 +304,18 @@
       "files": ["apps/web/src/pages/workspace/screens/screen-question.tsx"],
       "rules": {
         "corbits-builder/supplied-host-allowlist": "error"
+      }
+    },
+    {
+      "files": ["**/*.stories.ts", "**/*.stories.tsx"],
+      "rules": {
+        "storybook/await-interactions": "error",
+        "storybook/context-in-play-function": "error",
+        "storybook/csf-component": "error",
+        "storybook/default-exports": "error",
+        "storybook/no-redundant-story-name": "error",
+        "storybook/use-storybook-expect": "error",
+        "storybook/use-storybook-testing-library": "error"
       }
     },
     {

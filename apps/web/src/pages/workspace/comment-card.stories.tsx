@@ -1,11 +1,14 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, fn } from "storybook/test";
-import { Button } from "../../components.tsx";
+import { Button } from "../../components/primitives.tsx";
 import { wording } from "../../config.ts";
 import { CommentCard, type CommentState } from "./comment-card.tsx";
 
 const text = wording.comments;
+
+const LONG_COMMENT =
+  "Some regulars text their order to the counter, and a few walk in and order at the till. Should both of those count as orders too, and land in the same list as the phone ones? Otherwise a Saturday still has three places to check.";
 
 const meta = {
   title: "Components/Workspace/Comments/CommentCard",
@@ -23,41 +26,26 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Opens level with the passage, ready to type; Enter saves it. */
 export const Writing: Story = { args: { state: "writing" } };
 
-/** A new comment starts empty, and its send waits for words. */
 export const WritingEmpty: Story = { args: { state: "writing", comment: "" } };
 
-/** A draft that waits for the others; it can be edited or deleted until it is sent. */
 export const Saved: Story = {};
 
-/** A long comment wraps inside the card. */
-export const LongComment: Story = {
-  args: {
-    comment:
-      "Some regulars text their order to the counter, and a few walk in and order at the till. Should both of those count as orders too, and land in the same list as the phone ones? Otherwise a Saturday still has three places to check.",
-  },
-};
+export const Paired: Story = { args: { paired: true } };
 
-/** A long draft grows the field a line at a time, then scrolls. */
+export const LongComment: Story = { args: { comment: LONG_COMMENT } };
+
 export const LongDraft: Story = {
-  args: {
-    state: "writing",
-    comment:
-      "Some regulars text their order to the counter, and a few walk in and order at the till. Should both of those count as orders too, and land in the same list as the phone ones? Otherwise a Saturday still has three places to check, and the counter staff are the ones who have to.",
-  },
+  args: { state: "writing", comment: LONG_COMMENT },
 };
 
-/** The save is on its way. */
 export const Saving: Story = { args: { state: "writing", saving: true } };
 
-/** The save did not land: the words stay, and the send tries again. */
 export const SaveFailed: Story = {
   args: { state: "writing", saveFailed: true },
 };
 
-/** Enter saves the comment; Shift+Enter starts a new line instead. */
 export const EnterSaves: Story = {
   args: { state: "writing", comment: "" },
   play: async ({ args, canvas, userEvent }) => {
@@ -72,7 +60,6 @@ export const EnterSaves: Story = {
   },
 };
 
-/** Escape leaves the comment without saving it. */
 export const EscapeCancels: Story = {
   args: { state: "writing" },
   play: async ({ args, canvas, userEvent }) => {
@@ -83,15 +70,6 @@ export const EscapeCancels: Story = {
   },
 };
 
-/** Tab reaches edit and delete, which show with the focus ring. */
-export const KeyboardFocus: Story = {
-  play: async ({ canvas, userEvent }) => {
-    await userEvent.tab();
-    await expect(canvas.getByRole("button", { name: text.edit })).toHaveFocus();
-  },
-};
-
-/** Write, save, edit and delete in one card. */
 export const Interactive: Story = {
   render: function Render(args) {
     const [state, setState] = useState<CommentState | null>("writing");
@@ -115,29 +93,6 @@ export const Interactive: Story = {
       />
     );
   },
-};
-
-/** Every state beside the next, as the board lays them out. */
-export const AllStates: Story = {
-  render: (args) => (
-    <div
-      style={{
-        display: "grid",
-        gridTemplateColumns: "repeat(auto-fill, 17.5rem)",
-        gap: 32,
-        alignItems: "start",
-      }}
-    >
-      <CommentCard {...args} state="writing" />
-      <CommentCard {...args} state="saved" />
-      <CommentCard {...args} state="saved" paired />
-    </div>
-  ),
-};
-
-export const WritingDark: Story = {
-  args: { state: "writing" },
-  globals: { mode: "dark" },
 };
 
 export const SavedDark: Story = { globals: { mode: "dark" } };

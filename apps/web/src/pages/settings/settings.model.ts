@@ -1,22 +1,17 @@
-/**
- * What Settings does: keeps the open tab in `?tab=` beside `?view=settings`, so each one can be
- * linked, reads and writes the look this browser keeps, and signs the person out.
- */
 import { wording, type SettingsTab } from "../../config.ts";
 import { useTheme } from "@corbits/react-ui";
-import { useCallback, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { preferencesQuery } from "../../queries/preferences.ts";
-import type { HubUser } from "../../api/auth.ts";
-import type { SettingsSlots, SettingsViewProps } from "./settings.view.tsx";
+import { useEffect, useState } from "react";
+import { getServerFeatures, type ServerUser } from "../../api/auth.ts";
+import type { SettingsSlots, SettingsViewProps } from "./settings.types.ts";
 
 export type SettingsProps = {
   onChanged: () => void;
   /** Who is signed in; the Account section names them. */
-  user?: HubUser | null;
-  onUserChanged?: (user: HubUser) => void;
+  user?: ServerUser | null;
+  onUserChanged?: (user: ServerUser) => void;
   onSignOut?: () => Promise<void>;
-  requestedTab?: SettingsTab;
+  requestedTab?: SettingsTab | "profiles";
   focusPreference?: string;
   focusSeq?: number;
   /** Where Settings was opened, to return to. */
@@ -27,10 +22,18 @@ function isSettingsTab(value: string | null): value is SettingsTab {
   return value !== null && Object.hasOwn(wording.settings.tab, value);
 }
 
+function normalizeTab(
+  value: string | null | undefined,
+): SettingsTab | undefined {
+  if (value === "profiles") return "providers";
+  if (value === undefined) return undefined;
+  return isSettingsTab(value) ? value : undefined;
+}
+
 function tabInUrl(): SettingsTab {
   if (typeof window === "undefined") return "providers";
   const requested = new URLSearchParams(window.location.search).get("tab");
-  return isSettingsTab(requested) ? requested : "providers";
+  return normalizeTab(requested) ?? "providers";
 }
 
 function focusInUrl(): string | undefined {
@@ -50,13 +53,14 @@ function writeSearch(edit: (search: URLSearchParams) => void): void {
 /** Keeps the open tab in the address bar while Settings is shown, and takes
  * back on leaving only the parameters it added. */
 function useTabInUrl(
-  requestedTab?: SettingsTab,
+  requestedTab?: SettingsTab | "profiles",
   focusPreference?: string,
   focusSeq?: number,
 ): [SettingsTab, (tab: SettingsTab) => void] {
-  const requestKey = `${requestedTab ?? ""}:${focusPreference ?? ""}:${focusSeq ?? 0}`;
+  const normalizedRequested = normalizeTab(requestedTab);
+  const requestKey = `${normalizedRequested ?? ""}:${focusPreference ?? ""}:${focusSeq ?? 0}`;
   let defaultTab: SettingsTab;
-  if (requestedTab !== undefined) defaultTab = requestedTab;
+  if (normalizedRequested !== undefined) defaultTab = normalizedRequested;
   else if (focusPreference !== undefined) defaultTab = "preferences";
   else defaultTab = tabInUrl();
   const [picked, setPicked] = useState<{
@@ -65,16 +69,14 @@ function useTabInUrl(
   } | null>(null);
   let activeTab = defaultTab;
   if (picked?.key === requestKey) activeTab = picked.tab;
-  const setActiveTab = useCallback(
-    (tab: SettingsTab) => setPicked({ key: requestKey, tab }),
-    [requestKey],
-  );
+  const setActiveTab = (tab: SettingsTab) =>
+    setPicked({ key: requestKey, tab });
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
-    const onPopState = () => setActiveTab(tabInUrl());
+    const onPopState = () => setPicked({ key: requestKey, tab: tabInUrl() });
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [setActiveTab]);
+  }, [requestKey]);
   useEffect(() => {
     const addedView =
       typeof window !== "undefined" &&
@@ -106,34 +108,25 @@ export function useSettings({
   focusPreference,
   focusSeq = 0,
   back,
-}: SettingsProps): {
-  view: Omit<SettingsViewProps, keyof SettingsSlots>;
-  /** The preference the person was sent to, for the working preferences section to jump to. */
-  workingPreferences: { focusPreference?: string; focusSeq: number };
-} {
-  const effectiveFocus = focusPreference ?? focusInUrl();
+}: SettingsProps): Omit<SettingsViewProps, keyof SettingsSlots> {
   const [activeTab, setActiveTab] = useTabInUrl(
     requestedTab,
-    effectiveFocus,
+    focusPreference ?? focusInUrl(),
     focusSeq,
   );
-  const preferences = useQuery({
-    ...preferencesQuery,
-    enabled: activeTab === "preferences",
-  });
-  let preferencesLoad: SettingsViewProps["preferencesLoad"] = {
-    state: "loading",
-  };
-  if (preferences.data !== undefined) {
-    preferencesLoad = { state: "ready" };
-  } else if (preferences.error) {
-    preferencesLoad = {
-      state: "failed",
-      fault: preferences.error.message,
-      onRetry: () => void preferences.refetch(),
-    };
-  }
   const { mode, setMode } = useTheme();
+  const features = useQuery({
+    queryKey: ["server-features"],
+    queryFn: getServerFeatures,
+    staleTime: 60_000,
+    meta: { persist: false },
+  });
+  const showCollaborators = features.data?.collaborators === true;
+  const showAccount = features.data?.singleUser !== true;
+  let resolvedTab = activeTab;
+  if (resolvedTab === "collaborators" && !showCollaborators)
+    resolvedTab = "providers";
+  if (resolvedTab === "account" && !showAccount) resolvedTab = "providers";
   const [signingOut, setSigningOut] = useState(false);
   const signOut = async (leave: () => Promise<void>) => {
     setSigningOut(true);
@@ -144,27 +137,20 @@ export function useSettings({
     }
   };
   return {
-    view: {
-      tab: activeTab,
-      onTabChange: setActiveTab,
-      preferencesLoad,
-      appearance: {
-        theme: mode,
-        onThemeChange: setMode,
-      },
-      ...(back !== undefined ? { back } : {}),
-      account: user && {
-        name: user.name,
-        email: user.email,
-        signingOut,
-        onSignOut: onSignOut ? () => void signOut(onSignOut) : null,
-      },
+    tab: resolvedTab,
+    onTabChange: setActiveTab,
+    showCollaborators,
+    showAccount,
+    appearance: {
+      theme: mode,
+      onThemeChange: setMode,
     },
-    workingPreferences: {
-      ...(effectiveFocus !== undefined
-        ? { focusPreference: effectiveFocus }
-        : {}),
-      focusSeq,
+    ...(back !== undefined ? { back } : {}),
+    account: user && {
+      name: user.name,
+      email: user.email,
+      signingOut,
+      onSignOut: onSignOut ? () => void signOut(onSignOut) : null,
     },
   };
 }

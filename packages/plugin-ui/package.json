@@ -12,8 +12,9 @@
     "./comments": "./src/comments.ts",
     "./comparison": "./src/comparison.tsx",
     "./credential-form": "./src/credential-form.tsx",
-    "./document-block": "./src/document-block.tsx",
     "./markdown": "./src/markdown.tsx",
+    "./page-frame": "./src/page-frame.tsx",
+    "./password-input": "./src/password-input.tsx",
     "./screen": "./src/screen.ts",
     "./screen-actions": "./src/screen-actions.tsx",
     "./screen-card": "./src/screen-card.tsx",
@@ -26,7 +27,8 @@
     "@corbits/react-ui": "0.5.1",
     "arktype": "catalog:",
     "lucide-react": "0.577.0",
-    "react": "19.3.0"
+    "react": "19.3.0",
+    "streamdown": "^2.8.3"
   },
   "devDependencies": {
     "@types/react": "19.3.0",

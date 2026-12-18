@@ -1,56 +1,36 @@
 import { type } from "arktype";
 
+const QuestionPrompt = type({
+  question: "string > 0",
+  header: "string > 0",
+  options: type({
+    "+": "reject",
+    label: "string > 0",
+    description: "string",
+  }).array(),
+  multiple: "boolean = false",
+  custom: "boolean = true",
+}).narrow((prompt, ctx) => {
+  if (prompt.options.length === 0 && !prompt.custom) {
+    return ctx.mustBe("a question with options or a typed answer");
+  }
+  const labels = prompt.options.map((option) => option.label);
+  const repeated = labels.find((label, i) => labels.indexOf(label) !== i);
+  if (repeated !== undefined) {
+    return ctx.mustBe(
+      `a question whose option labels differ; "${repeated}" appears more than once`,
+    );
+  }
+  return true;
+});
+
 /** The name of the tool an agent calls to ask a person questions. */
 export const QUESTION_TOOL_NAME = "question";
 
 /**
- * One prompt for a person. `options` may be empty for a free-text prompt, which then needs
- * `custom`; `multiple` allows several picks; `custom` lets the person type their own answer.
- */
-const QuestionPrompt = type({
-  question: "0 < string <= 500",
-  header: "0 < string <= 100",
-  options: type({
-    "+": "reject",
-    label: "0 < string <= 200",
-    description: "string <= 500",
-  })
-    .array()
-    .atMostLength(8),
-  multiple: "boolean = false",
-  custom: "boolean = true",
-}).narrow((prompt, ctx) => {
-  if (prompt.options.length === 0 && !prompt.custom)
-    return ctx.mustBe("a question with options or a typed answer");
-  const labels = prompt.options.map((option) => option.label);
-  const repeated = labels.find((label, i) => labels.indexOf(label) !== i);
-  if (repeated !== undefined)
-    return ctx.mustBe(
-      `a question whose option labels differ; "${repeated}" appears more than once`,
-    );
-  return true;
-});
-
-/** The arguments of a `question` call, as the model writes them. */
-export const QuestionArguments = type({
-  "+": "reject",
-  questions: QuestionPrompt.onUndeclaredKey("reject")
-    .array()
-    .atLeastLength(1)
-    .atMostLength(5),
-});
-export type QuestionArguments = typeof QuestionArguments.infer;
-
-/** One prompt as it was asked, with the id the person's answer names it by. */
-export const AskedPrompt = QuestionPrompt.and({
-  id: "string > 0",
-}).onUndeclaredKey("reject");
-export type AskedPrompt = typeof AskedPrompt.infer;
-
-/**
- * A screen a call waits on instead of prompts: a plugin, one of its actions, and the input the
- * person's interface draws. `questions` is ruled out so the union with prompts, whose defaults
- * are morphs, can tell the two apart.
+ * A screen the host parks a call on instead of prompts: a plugin, one of its
+ * actions, and the input the person's interface draws. `questions` is ruled out
+ * so the union with prompts, whose defaults are morphs, can tell the two apart.
  */
 export const QuestionScreen = type({
   "+": "reject",
@@ -62,19 +42,22 @@ export const QuestionScreen = type({
 export type QuestionScreen = typeof QuestionScreen.infer;
 
 /**
- * A waiting `question` call as people see it: each prompt carries the id the asking tool gave it,
- * and the person's answer names those ids. A screen is kept as it was asked.
+ * A paused `question` call as people see it: each prompt carries the id the
+ * runtime gave it, and the person's answer names those ids.
+ * A screen is kept as the host asked it.
  */
 export const AskedQuestion = type({
   "+": "reject",
-  questions: AskedPrompt.array().atLeastLength(1).atMostLength(5),
+  questions: QuestionPrompt.and({ id: "string > 0" })
+    .onUndeclaredKey("reject")
+    .array()
+    .atLeastLength(1),
 }).or(QuestionScreen);
 export type AskedQuestion = typeof AskedQuestion.infer;
 
 /**
- * What a person sends back to a question: an answer per question id, or a reply they typed
- * instead. It becomes the `question` call's result. A screen is answered with its output, or a
- * reply.
+ * What a person sends back to a parked question: an answer per question id,
+ * or a reply they typed instead. A screen is answered with its output, or a reply.
  */
 export const QuestionAnswer = type({
   "+": "reject",
@@ -85,9 +68,9 @@ export const QuestionAnswer = type({
 export type QuestionAnswer = typeof QuestionAnswer.infer;
 
 /**
- * What a person gives the hub for a question: a {@link QuestionAnswer} whose answers may come with
- * `details`, their own words beside the answer to a question, by the same id. The run receives
- * {@link deliveredAnswer} of it, so the asking agent reads one shape.
+ * What a person gives the server for a parked question: a {@link QuestionAnswer},
+ * whose answers may come with `details`, their own words beside the answer to
+ * a question, by the same id.
  */
 export const GivenQuestionAnswer = QuestionAnswer.or({
   "+": "reject",
@@ -96,7 +79,10 @@ export const GivenQuestionAnswer = QuestionAnswer.or({
 });
 export type GivenQuestionAnswer = typeof GivenQuestionAnswer.infer;
 
-/** The answer a run receives for what a person gave: each question's details follow its picks. */
+/**
+ * The answer a run receives for what a person gave: each question's details
+ * follow what was picked for it, as the last of its answers.
+ */
 export function deliveredAnswer(given: GivenQuestionAnswer): QuestionAnswer {
   if (!("details" in given)) return given;
   const { answers, details } = given;
@@ -113,65 +99,7 @@ export function deliveredAnswer(given: GivenQuestionAnswer): QuestionAnswer {
 }
 
 /**
- * What the asking agent reads of a person's answers: each question it asked that was answered, in
- * the order it asked them, beside the picks, so the answer reads without the ids the hub gave.
- */
-export const AgentQuestionAnswer = type({
-  "+": "reject",
-  answers: type({
-    "+": "reject",
-    question: "string",
-    answer: "string[]",
-  }).array(),
-});
-export type AgentQuestionAnswer = typeof AgentQuestionAnswer.infer;
-
-/** The answers by question id as the agent reads them, in the order the questions were asked. */
-export function agentAnswer(
-  asked: readonly AskedPrompt[],
-  given: { readonly answers: Readonly<Record<string, readonly string[]>> },
-): AgentQuestionAnswer {
-  return {
-    answers: asked.flatMap((prompt) => {
-      const picked = Object.hasOwn(given.answers, prompt.id)
-        ? given.answers[prompt.id]
-        : undefined;
-      return picked === undefined
-        ? []
-        : [{ question: prompt.question, answer: [...picked] }];
-    }),
-  };
-}
-
-/** The answers by question id again, from what the agent read: each entry is the next asked question it names. */
-export function answersById(
-  asked: readonly AskedPrompt[],
-  read: AgentQuestionAnswer,
-): { answers: Record<string, string[]> } {
-  const answers: Record<string, string[]> = {};
-  let next = 0;
-  for (const entry of read.answers) {
-    const at = asked.findIndex(
-      (prompt, index) => index >= next && prompt.question === entry.question,
-    );
-    if (at === -1) continue;
-    answers[asked[at]!.id] = entry.answer;
-    next = at + 1;
-  }
-  return { answers };
-}
-
-// The person's message as the web sends it. The hub stamps who sent it and which run takes it, so
-// the body carries neither.
-export type ConversationMessage = Readonly<{
-  content: string;
-  attachments?: ReadonlyArray<
-    Readonly<{ mimeType: string; data: string; name?: string }>
-  >;
-}>;
-
-/**
- * A person's words as mail delivers them and the conversation reads them back: LF line breaks, no
+ * A person's words as delivered to the project session: LF line breaks, no
  * spaces or tabs at the end of a line, trimmed.
  */
 export const deliveredText = (text: string) =>
@@ -189,10 +117,31 @@ function withoutTrailingBlanks(line: string) {
   return line.slice(0, end);
 }
 
-// Every note the hub mails a run on the person's behalf starts with this, so neither the coordinator
-// nor the conversation takes it for words the person wrote. A note the person sees has its plain
-// line first and the coordinator's detail after a blank line, as the conversation shows only the line.
-export const HUB_NOTE_LEAD = "Hub note, not from the person: ";
+// Every note the server delivers to the coordinator on the person's behalf starts with this, so
+// neither the coordinator nor the conversation takes it for words the person wrote.
+export const BUILDER_NOTE_LEAD = "Builder note, not from the person: ";
+
+// The server tells the coordinator where the person's attached files are on a line before their
+// words. The model reads the line; the conversation shows the files, not the line.
+const ATTACHED_LEAD = "[The person attached ";
+
+export const attachedNote = (paths: readonly string[]) =>
+  `${ATTACHED_LEAD}${paths.join(", ")}]`;
+
+/** A person's turn split into the files the server's line names, by file name, and their own words. */
+export function attachedFiles(text: string): {
+  names: string[];
+  words: string;
+} {
+  const end = text.indexOf("]");
+  if (!text.startsWith(ATTACHED_LEAD) || end === -1)
+    return { names: [], words: text };
+  const names = text
+    .slice(ATTACHED_LEAD.length, end)
+    .split(", ")
+    .map((path) => path.slice(path.lastIndexOf("/") + 1));
+  return { names, words: text.slice(end + 1).trim() };
+}
 
 export const maxTurnText = 20000;
 
@@ -202,61 +151,45 @@ export function clippedTurnText(text: string) {
   return /[\uD800-\uDBFF]$/.test(clipped) ? clipped.slice(0, -1) : clipped;
 }
 
-export const ConversationReceipt = type({
-  runId: "string",
-  messageId: "string",
-});
-export type ConversationReceipt = typeof ConversationReceipt.infer;
-const turnText = type("string > 0").atMostLength(maxTurnText);
-// A participant turn is an assignment to or a result from a child run of the coordinator;
-// `sender` names its role or run.
-const conversationTextTurn = type({
-  role: "'person' | 'assistant'",
-  text: turnText,
-  at: "number",
-}).or({
-  role: "'participant'",
-  sender: "string > 0",
-  text: turnText,
-  at: "number",
-});
 export const maxConversationTurns = 2000;
-const turnList = conversationTextTurn
-  .array()
-  .atMostLength(maxConversationTurns);
-// One child run's exchange with the coordinator: its assignment and its result. What the person
-// says is in `turns`.
-const conversationThread = type({
-  id: "string > 0",
-  participants: type("string > 0").array(),
-  turns: turnList,
+
+export const ConversationMessageItem = type({
+  "+": "reject",
+  seq: "number.integer > 0",
+  role: "'person' | 'assistant'",
+  text: type("string > 0").atMostLength(maxTurnText),
+  at: "string > 0",
 });
-/**
- * A gate a coordinator run waits on, as prompt questions or a screen, each answered in its own way.
- * `gateRef` is the gate's ref id (`gateRefId`), which the web sends back with the answer.
- */
+export type ConversationMessageItem = typeof ConversationMessageItem.infer;
+
 const promptQuestion = type({
-  at: "number",
-  gateRef: "string",
+  questionId: "string > 0",
+  seq: "number.integer > 0",
+  at: "string > 0",
   asked: AskedQuestion.exclude(QuestionScreen),
 }).and(
-  type({ status: "'open' | 'closed'" }).or({
+  type({ status: "'open' | 'withdrawn'" }).or({
     status: "'answered'",
     answer: QuestionAnswer.exclude({ output: "unknown" }),
+    "answeredAt?": "string > 0",
   }),
 );
+
 const screenQuestion = type({
-  at: "number",
-  gateRef: "string",
+  questionId: "string > 0",
+  seq: "number.integer > 0",
+  at: "string > 0",
   asked: QuestionScreen,
 }).and(
-  type({ status: "'open' | 'closed'" }).or({
+  type({ status: "'open' | 'withdrawn'" }).or({
     status: "'answered'",
     answer: QuestionAnswer.exclude({ answers: "unknown" }),
+    "answeredAt?": "string > 0",
   }),
 );
-const conversationQuestion = promptQuestion.or(screenQuestion);
-export type ConversationQuestion = typeof conversationQuestion.infer;
+
+export const ConversationQuestion = promptQuestion.or(screenQuestion);
+export type ConversationQuestion = typeof ConversationQuestion.infer;
 export type PromptQuestion = typeof promptQuestion.infer;
 export type ScreenQuestion = typeof screenQuestion.infer;
 
@@ -268,31 +201,81 @@ export const showsScreen = (
 export function answeredWith(
   question: ConversationQuestion,
   answer: QuestionAnswer,
+  answeredAt?: string,
 ): ConversationQuestion {
-  const answered = conversationQuestion({
+  const answered = ConversationQuestion({
+    questionId: question.questionId,
+    seq: question.seq,
     at: question.at,
-    gateRef: question.gateRef,
     asked: question.asked,
     status: "answered",
     answer,
+    ...(answeredAt !== undefined ? { answeredAt } : {}),
   });
   if (answered instanceof type.errors)
     throw new Error(
-      `Question ${question.gateRef} got an answer that does not fit it: ${answered.summary}`,
+      `Question ${question.questionId} got an answer that does not fit it: ${answered.summary}`,
     );
   return answered;
 }
-export const ConversationEvents = type({
-  runId: "string | null",
-  events: type({
-    seq: "number",
-    type: "string",
-    body: "Record<string, unknown>",
-  }).array(),
-  "turns?": turnList,
-  "threads?": conversationThread.array(),
-  questions: conversationQuestion.array(),
+
+export const PendingDocumentApproval = type({
+  "+": "reject",
+  artifactId: "string > 0",
+  kind: "string > 0",
+  title: "string > 0",
+  version: "number.integer > 0",
+  gated: "boolean",
 });
-export type ConversationEvents = typeof ConversationEvents.infer;
-export type ConversationTextTurn = typeof conversationTextTurn.infer;
-export type ConversationThread = typeof conversationThread.infer;
+export type PendingDocumentApproval = typeof PendingDocumentApproval.infer;
+
+export const ConversationStatus = type(
+  "'working' | 'question' | 'idle' | 'error'",
+);
+export type ConversationStatus = typeof ConversationStatus.infer;
+
+export const ActiveRun = type({
+  "+": "reject",
+  runId: "string > 0",
+  role: "string > 0",
+  startedAt: "string > 0",
+});
+export type ActiveRun = typeof ActiveRun.infer;
+
+export const ProjectConversation = type({
+  "+": "reject",
+  messages: ConversationMessageItem.array().atMostLength(maxConversationTurns),
+  questions: ConversationQuestion.array(),
+  pendingDocumentApproval: PendingDocumentApproval.or("null"),
+  status: ConversationStatus,
+  activeRun: ActiveRun.or("null"),
+  seq: "number.integer >= 0",
+  "error?": "string > 0",
+});
+export type ProjectConversation = typeof ProjectConversation.infer;
+
+export const SendMessageBody = type({
+  "+": "reject",
+  content: "string",
+});
+export type SendMessageBody = typeof SendMessageBody.infer;
+
+export const SendMessageReceipt = type({
+  "+": "reject",
+  seq: "number.integer > 0",
+  at: "string > 0",
+});
+export type SendMessageReceipt = typeof SendMessageReceipt.infer;
+
+export const AnswerQuestionBody = type({
+  "+": "reject",
+  questionId: "string > 0",
+  answer: GivenQuestionAnswer,
+});
+export type AnswerQuestionBody = typeof AnswerQuestionBody.infer;
+
+export const AnswerQuestionReceipt = type({
+  "+": "reject",
+  questionId: "string > 0",
+});
+export type AnswerQuestionReceipt = typeof AnswerQuestionReceipt.infer;

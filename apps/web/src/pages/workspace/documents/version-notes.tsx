@@ -1,8 +1,4 @@
-/**
- * The short lines above a document about the version being read: an older one on show, one being
- * read, a read that failed, and a history the room could not list.
- */
-import { Fault, InlineNote } from "../../../components.tsx";
+import { Fault, InlineNote } from "../../../components/primitives.tsx";
 import { wording } from "../../../config.ts";
 
 export type VersionNotesProps = {

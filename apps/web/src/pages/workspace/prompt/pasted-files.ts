@@ -1,7 +1,3 @@
-/**
- * Files pasted into the message box, named so each can be attached: a picture from the clipboard
- * arrives as "image.png" every time, which the attachment list would refuse as a duplicate.
- */
 const GENERIC_NAMES = new Set([
   "",
   "image.png",

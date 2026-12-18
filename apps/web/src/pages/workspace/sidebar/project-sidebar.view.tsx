@@ -1,36 +1,15 @@
-/**
- * An open project's sidebar, as the room arranges it in the sidebar's cards: the title, the plan
- * under it, and below them, while the sidebar is expanded, the project's files and its sections.
- */
 import { wording } from "../../../config.ts";
-import { FilesList, type FilesListProps } from "./files-list.tsx";
-import { PlanTimeline, type PlanTimelineProps } from "./plan-timeline.tsx";
+import { FilesList } from "./files-list.tsx";
+import { PlanTimeline } from "./plan-timeline.tsx";
+import { SidebarHeader } from "../../../components/sidebar-header/sidebar-header.tsx";
+import { SidebarSections } from "./sidebar-sections.tsx";
 import {
-  SidebarHeader,
-  type MarkWays,
-  type TitleMenu,
-} from "../../../sidebar-header.tsx";
-import {
-  SidebarSections,
-  type SidebarSectionsProps,
-} from "./sidebar-sections.tsx";
-import { SidebarShell, SidebarSurface } from "../../../sidebar-shell.tsx";
+  SidebarShell,
+  SidebarSurface,
+} from "../../../components/sidebar-shell/sidebar-shell.tsx";
+import type { ProjectSidebarViewProps } from "./project-sidebar.types.ts";
 
-export type ProjectSidebarViewProps = MarkWays & {
-  project: string;
-  /** The project's own menu, opened from its name; absent, the name is only shown. */
-  menu?: TitleMenu | undefined;
-  /** Collapsed, the sidebar holds the name and the plan alone. */
-  open: boolean;
-  /** The window is too narrow for the sidebar beside the page, so the open sidebar lies over it. */
-  drawer: boolean;
-  onToggleSidebar: () => void;
-  plan: PlanTimelineProps;
-  /** The project's files; absent, there is no Files group. */
-  files?: FilesListProps | undefined;
-  /** The project's sections, each a card of its own under the files; absent, there are none. */
-  sections?: SidebarSectionsProps | undefined;
-};
+export type { ProjectSidebarViewProps };
 
 export function ProjectSidebarView({
   project,

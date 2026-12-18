@@ -1,5 +1,3 @@
-/* Connect a model: the sign-in column's rhythm and LoginForm's heading, for
-   the one screen before the project list. */
 .setup {
   display: flex;
   flex-direction: column;

@@ -31,12 +31,87 @@ function Lines({ count, accent = 0 }: { count: number; accent?: number }) {
   );
 }
 
+function StatusScene({ tint, solid }: Extract<Look, { kind: "status" }>) {
+  const style: Vars = { "--tint": percent(tint) };
+  return (
+    <span className={styles.row}>
+      {TONES.map((tone) => (
+        <span
+          key={tone}
+          className={styles.status}
+          data-tone={tone}
+          data-solid={solid || undefined}
+          style={style}
+        />
+      ))}
+    </span>
+  );
+}
+
+function EmptyStatesScene({ scene }: Extract<Look, { kind: "empty-states" }>) {
+  if (scene === "icon")
+    return (
+      <Inbox className={styles.icon} size={36} strokeWidth={1.5} aria-hidden />
+    );
+  if (scene === "text")
+    return (
+      <span className={styles.plainEmpty}>
+        <span className={styles.heading} />
+        <span className={styles.bar} />
+        <span className={styles.smallButton} />
+      </span>
+    );
+  return (
+    <span
+      className={styles.shapes}
+      data-lively={scene === "lively-shapes" || undefined}
+    >
+      <span className={styles.circle} />
+      <span className={styles.triangle} />
+      <span className={styles.square} />
+    </span>
+  );
+}
+
+function LayoutScene(look: Extract<Look, { kind: "layout" }>) {
+  if (look.layout === "uneven")
+    return (
+      <span className={styles.layout} data-layout={look.layout}>
+        <span className={styles.bigNumber}>{text.pictures.figure}</span>
+        <Lines count={3} />
+      </span>
+    );
+  return (
+    <span className={styles.layout} data-layout={look.layout}>
+      {Array.from({ length: look.blocks }, (_, index) => (
+        <span key={index} className={styles.block} />
+      ))}
+    </span>
+  );
+}
+
+function TypefaceScene({ heading, body }: Extract<Look, { kind: "typeface" }>) {
+  return (
+    <span className={styles.type}>
+      <span className={styles.specimen} data-family={heading}>
+        {text.pictures.specimen}
+      </span>
+      <span className={styles.body} data-family={body}>
+        {text.pictures.body}
+      </span>
+    </span>
+  );
+}
+
 function Scene({ look }: { look: Look }) {
   switch (look.kind) {
-    case "corners": {
-      const style: Vars = { "--corner-radius": px(look.radius) };
-      return <span className={styles.corners} style={style} />;
-    }
+    case "corners":
+      return (
+        <span
+          className={styles.corners}
+          style={{ "--corner-radius": px(look.radius) } as Vars}
+        />
+      );
     case "tone":
       return (
         <span className={styles.tone} data-voice={look.voice}>
@@ -44,58 +119,19 @@ function Scene({ look }: { look: Look }) {
           <Lines count={2} />
         </span>
       );
-    case "status": {
-      const style: Vars = { "--tint": percent(look.tint) };
+    case "status":
+      return <StatusScene {...look} />;
+    case "accent":
       return (
-        <span className={styles.row}>
-          {TONES.map((tone) => (
-            <span
-              key={tone}
-              className={styles.status}
-              data-tone={tone}
-              data-solid={look.solid || undefined}
-              style={style}
-            />
-          ))}
-        </span>
-      );
-    }
-    case "accent": {
-      const style: Vars = { "--tint": percent(look.tint) };
-      return (
-        <span className={styles.accentPanel} style={style}>
+        <span
+          className={styles.accentPanel}
+          style={{ "--tint": percent(look.tint) } as Vars}
+        >
           <Lines count={3} accent={look.bar} />
         </span>
       );
-    }
     case "empty-states":
-      if (look.scene === "icon")
-        return (
-          <Inbox
-            className={styles.icon}
-            size={36}
-            strokeWidth={1.5}
-            aria-hidden
-          />
-        );
-      if (look.scene === "text")
-        return (
-          <span className={styles.plainEmpty}>
-            <span className={styles.heading} />
-            <span className={styles.bar} />
-            <span className={styles.smallButton} />
-          </span>
-        );
-      return (
-        <span
-          className={styles.shapes}
-          data-lively={look.scene === "lively-shapes" || undefined}
-        >
-          <span className={styles.circle} />
-          <span className={styles.triangle} />
-          <span className={styles.square} />
-        </span>
-      );
+      return <EmptyStatesScene {...look} />;
     case "motion":
       return (
         <span className={styles.motion} data-motion={look.motion}>
@@ -105,31 +141,9 @@ function Scene({ look }: { look: Look }) {
         </span>
       );
     case "typeface":
-      return (
-        <span className={styles.type}>
-          <span className={styles.specimen} data-family={look.heading}>
-            {text.pictures.specimen}
-          </span>
-          <span className={styles.body} data-family={look.body}>
-            {text.pictures.body}
-          </span>
-        </span>
-      );
+      return <TypefaceScene {...look} />;
     case "layout":
-      if (look.layout === "uneven")
-        return (
-          <span className={styles.layout} data-layout={look.layout}>
-            <span className={styles.bigNumber}>{text.pictures.figure}</span>
-            <Lines count={3} />
-          </span>
-        );
-      return (
-        <span className={styles.layout} data-layout={look.layout}>
-          {Array.from({ length: look.blocks }, (_, index) => (
-            <span key={index} className={styles.block} />
-          ))}
-        </span>
-      );
+      return <LayoutScene {...look} />;
     case "decoration":
       return (
         <span className={styles.decoration} data-decoration={look.decoration}>
@@ -150,16 +164,17 @@ function Scene({ look }: { look: Look }) {
       );
     case "vocabulary":
       return <span className={styles.words}>{look.sample}</span>;
-    case "spacing": {
-      const style: Vars = { "--gap": px(look.gap) };
+    case "spacing":
       return (
-        <span className={styles.spacing} style={style}>
+        <span
+          className={styles.spacing}
+          style={{ "--gap": px(look.gap) } as Vars}
+        >
           {SPACED_LINES.map((line) => (
             <span key={line} className={styles.bar} />
           ))}
         </span>
       );
-    }
   }
 }
 

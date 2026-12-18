@@ -1,0 +1,700 @@
+import { describe, expect, test } from "bun:test";
+import type {
+  Fetch,
+  InferenceDelta,
+} from "@corbits-experimental/core-adapter-kit";
+import {
+  bytesReader,
+  createBlobsMemory,
+  putInto,
+  type PortContext,
+  type Turn,
+} from "@corbits-experimental/core-protocol";
+import { type } from "arktype";
+import {
+  adapterFamily,
+  createAnthropicInference,
+  createGoogleInference,
+  createOpenaiInference,
+  createResponsesInference,
+  DEFAULT_MAX_OUTPUT_TOKENS,
+  gatewayHeaders,
+  modelWebCapabilities,
+  normalizeAnthropicTurns,
+  normalizeCompatSse,
+  searchTools,
+  type Model,
+} from "../index.ts";
+
+const JsonObject = type("Record<string, unknown>");
+
+function makeModel(provider: string, baseURL: string, model: string): Model {
+  return { provider, baseURL, model, key: "test-key" };
+}
+
+function makeContext(blobs = createBlobsMemory()): PortContext {
+  return {
+    runId: "test-run",
+    intentId: "test-intent",
+    directorRef: "builder/test",
+    bytes: bytesReader(blobs, "test-run"),
+  };
+}
+
+function sseResponse(
+  events: readonly string[],
+  contentType = "text/event-stream",
+): Response {
+  const payload = events.map((data) => `data: ${data}\n\n`).join("");
+  return new Response(payload, {
+    status: 200,
+    headers: { "content-type": contentType },
+  });
+}
+
+const SAMPLE_TURNS: Turn[] = [
+  {
+    role: "user",
+    content: [{ type: "text", text: "Hello" }],
+    at: "2026-01-01T00:00:00.000Z",
+  },
+];
+
+type NativeFamily = NonNullable<ReturnType<typeof adapterFamily>>;
+
+const NATIVE_CASES: readonly [
+  label: string,
+  model: Model,
+  family: NativeFamily,
+][] = [
+  [
+    "native OpenAI Responses",
+    makeModel("openai-responses", "https://api.openai.com/v1", "gpt-6.2-sol"),
+    "openai",
+  ],
+  [
+    "native ChatGPT Codex",
+    makeModel("codex", "https://chatgpt.com/backend-api", "gpt-6.2-sol"),
+    "openai",
+  ],
+  [
+    "native Anthropic",
+    makeModel("anthropic", "https://api.anthropic.com", "claude-opus-5-5"),
+    "anthropic",
+  ],
+  [
+    "native Google GenAI",
+    makeModel(
+      "google-genai",
+      "https://generativelanguage.googleapis.com",
+      "gemini-4-argon",
+    ),
+    "google",
+  ],
+  [
+    "native xAI",
+    makeModel("openai-responses", "https://api.x.ai/v1", "grok-4"),
+    "xai",
+  ],
+];
+
+const GATEWAY_CASES: readonly [label: string, model: Model][] = [
+  [
+    "Nebius Qwen3",
+    makeModel(
+      "openai-compatible",
+      "https://api.studio.nebius.com/v1",
+      "Qwen/Qwen3-235B-A22B",
+    ),
+  ],
+  [
+    "OpenRouter Qwen3-Coder",
+    makeModel(
+      "openai-compatible",
+      "https://openrouter.ai/api/v1",
+      "qwen/qwen3-coder",
+    ),
+  ],
+  [
+    "Fireworks Qwen3",
+    makeModel(
+      "openai-compatible",
+      "https://api.fireworks.ai/inference/v1",
+      "accounts/fireworks/models/qwen3-235b-a22b",
+    ),
+  ],
+  [
+    "Hugging Face Qwen2.5",
+    makeModel(
+      "openai-compatible",
+      "https://router.huggingface.co/v1",
+      "Qwen/Qwen2.5-Coder-32B-Instruct",
+    ),
+  ],
+  [
+    "Ollama QwQ",
+    makeModel("openai-compatible", "http://127.0.0.1:11434/v1", "qwq:32b"),
+  ],
+  [
+    "DeepSeek API",
+    makeModel(
+      "openai-compatible",
+      "https://api.deepseek.com/v1",
+      "deepseek-reasoner",
+    ),
+  ],
+  [
+    "Moonshot Kimi K2",
+    makeModel(
+      "openai-compatible",
+      "https://api.moonshot.ai/v1",
+      "kimi-k2-thinking",
+    ),
+  ],
+  [
+    "OpenRouter Z.ai GLM-4.6",
+    makeModel(
+      "openai-compatible",
+      "https://openrouter.ai/api/v1",
+      "z-ai/glm-4.6",
+    ),
+  ],
+  [
+    "Fireworks Llama 4",
+    makeModel(
+      "openai-compatible",
+      "https://api.fireworks.ai/inference/v1",
+      "accounts/fireworks/models/llama4-maverick-instruct-basic",
+    ),
+  ],
+  [
+    "OpenRouter Claude",
+    makeModel(
+      "openai-compatible",
+      "https://openrouter.ai/api/v1",
+      "anthropic/claude-sonnet-4",
+    ),
+  ],
+  [
+    "OpenRouter GPT-4.1",
+    makeModel(
+      "openai-compatible",
+      "https://openrouter.ai/api/v1",
+      "openai/gpt-4.1",
+    ),
+  ],
+  [
+    "OpenRouter Gemini",
+    makeModel(
+      "openai-compatible",
+      "https://openrouter.ai/api/v1",
+      "google/gemini-2.5-pro",
+    ),
+  ],
+  [
+    "OpenRouter Grok",
+    makeModel(
+      "openai-compatible",
+      "https://openrouter.ai/api/v1",
+      "x-ai/grok-4",
+    ),
+  ],
+  [
+    "Unknown OpenAI-compatible",
+    makeModel(
+      "openai-compatible",
+      "https://example.invalid/v1",
+      "devstral-medium-2",
+    ),
+  ],
+];
+
+describe("adapter family detection and native search isolation", () => {
+  for (const [label, model, family] of NATIVE_CASES) {
+    test(`${label} resolves native search and adapter family`, () => {
+      expect(adapterFamily(model)).toBe(family);
+      expect(modelWebCapabilities(model).webSearch).toBe(true);
+    });
+  }
+
+  for (const [label, model] of GATEWAY_CASES) {
+    test(`${label} has no native search`, () => {
+      expect(adapterFamily(model)).toBeUndefined();
+      expect(modelWebCapabilities(model).webSearch).toBe(false);
+    });
+  }
+
+  test("Anthropic proxy has no native search", () => {
+    const proxy = makeModel(
+      "anthropic",
+      "https://litellm.internal.example/anthropic",
+      "claude-sonnet-5-5",
+    );
+    expect(adapterFamily(proxy)).toBeUndefined();
+    expect(modelWebCapabilities(proxy).webSearch).toBe(false);
+  });
+});
+
+describe("Anthropic Core adapter wrapper", () => {
+  test("injects hosted web tools for native Anthropic, defaults max_tokens, and streams deltas", async () => {
+    let sentBody: Record<string, unknown> = {};
+    const deltas: InferenceDelta[] = [];
+    const mockFetch: Fetch = async (_url, init) => {
+      sentBody = JsonObject.assert(
+        JSON.parse(typeof init?.body === "string" ? init.body : "{}"),
+      );
+      return sseResponse([
+        JSON.stringify({
+          type: "message_start",
+          message: {
+            model: "claude-opus-5-5",
+            usage: { input_tokens: 12, output_tokens: 0 },
+          },
+        }),
+        JSON.stringify({
+          type: "content_block_start",
+          index: 0,
+          content_block: { type: "text", text: "" },
+        }),
+        JSON.stringify({
+          type: "content_block_delta",
+          index: 0,
+          delta: { type: "text_delta", text: "Hello Anthropic" },
+        }),
+        JSON.stringify({
+          type: "message_delta",
+          delta: { stop_reason: "end_turn" },
+          usage: { output_tokens: 4 },
+        }),
+        JSON.stringify({ type: "message_stop" }),
+      ]);
+    };
+
+    const model = makeModel(
+      "anthropic",
+      "https://api.anthropic.com",
+      "claude-opus-5-5",
+    );
+    const inference = createAnthropicInference(model, {
+      fetch: mockFetch,
+      onDelta: (delta) => deltas.push(delta),
+    });
+
+    const result = await inference.complete(
+      {
+        source: { sourceId: "default", model: model.model },
+        turns: SAMPLE_TURNS,
+        tools: [],
+      },
+      makeContext(),
+      new AbortController().signal,
+    );
+
+    if (!result.ok) {
+      throw new Error(`Expected ok result, got ${result.error.message}`);
+    }
+    expect(result.output.turn.content).toEqual([
+      { type: "text", text: "Hello Anthropic" },
+    ]);
+    expect(result.output.usage.input).toBe(12);
+    expect(result.output.usage.output).toBe(4);
+    expect(deltas).toEqual([{ type: "text", text: "Hello Anthropic" }]);
+    expect(sentBody["max_tokens"]).toBe(DEFAULT_MAX_OUTPUT_TOKENS);
+    const tools = sentBody["tools"] as Array<{ name?: string }>;
+    expect(tools.map((t) => t.name)).toEqual(["web_search", "web_fetch"]);
+  });
+
+  test("normalizes text/* document blobs into plain text blocks and strips citations", async () => {
+    const blobs = createBlobsMemory();
+    const put = await putInto(blobs, "test-run")(
+      new TextEncoder().encode("alpha=1\nbeta=2"),
+      "text/plain",
+    );
+    const turns: Turn[] = [
+      {
+        role: "user",
+        at: "2026-01-01T00:00:00.000Z",
+        content: [
+          {
+            type: "document",
+            title: "config.env",
+            source: { kind: "blob", ...put },
+          },
+          {
+            type: "citation",
+            citedText: "old",
+            source: { uri: "https://example.com" },
+          },
+        ],
+      },
+    ];
+    const normalized = await normalizeAnthropicTurns(
+      turns,
+      bytesReader(blobs, "test-run"),
+    );
+    expect(normalized[0]?.content).toEqual([
+      { type: "text", text: "config.env\n\nalpha=1\nbeta=2" },
+    ]);
+  });
+});
+
+describe("OpenAI-compatible Core adapter wrapper", () => {
+  test("strips null role/tool_calls, maps thinking to reasoning_content, adds OpenRouter header, and streams deltas", async () => {
+    let sentHeaders: Record<string, string> = {};
+    const deltas: InferenceDelta[] = [];
+    const mockFetch: Fetch = async (_url, init) => {
+      sentHeaders = Object.fromEntries(new Headers(init?.headers).entries());
+      return sseResponse([
+        JSON.stringify({
+          id: "chatcmpl-1",
+          model: "z-ai/glm-4.6",
+          choices: [
+            {
+              index: 0,
+              delta: {
+                role: null,
+                tool_calls: null,
+                thinking: "step 1",
+                content: null,
+              },
+              finish_reason: null,
+            },
+          ],
+        }),
+        JSON.stringify({
+          id: "chatcmpl-1",
+          model: "z-ai/glm-4.6",
+          choices: [
+            { index: 0, delta: { content: "Answer" }, finish_reason: "stop" },
+          ],
+          usage: { prompt_tokens: 15, completion_tokens: 6 },
+        }),
+        "[DONE]",
+      ]);
+    };
+
+    const model = makeModel(
+      "openai-compatible",
+      "https://openrouter.ai/api/v1",
+      "z-ai/glm-4.6",
+    );
+    const inference = createOpenaiInference(model, {
+      fetch: mockFetch,
+      onDelta: (delta) => deltas.push(delta),
+    });
+
+    const result = await inference.complete(
+      {
+        source: { sourceId: "default", model: model.model },
+        turns: SAMPLE_TURNS,
+        tools: [],
+      },
+      makeContext(),
+      new AbortController().signal,
+    );
+
+    if (!result.ok) {
+      throw new Error(`Expected ok result, got ${result.error.message}`);
+    }
+    expect(sentHeaders["x-title"]).toBe("Corbits Builder");
+    expect(deltas).toEqual([
+      { type: "thinking", thinking: "step 1" },
+      { type: "text", text: "Answer" },
+    ]);
+    expect(result.output.turn.content).toEqual([
+      { type: "thinking", thinking: "step 1" },
+      { type: "text", text: "Answer" },
+    ]);
+
+    const emptyReasoningChunk = JSON.stringify({
+      choices: [
+        {
+          index: 0,
+          delta: { reasoning_content: "", thinking: "fallback thought" },
+        },
+      ],
+    });
+    expect(normalizeCompatSse(emptyReasoningChunk)).toContain(
+      '"reasoning_content":"fallback thought"',
+    );
+    expect(
+      gatewayHeaders("https://openrouter.ai/api/v1/chat/completions"),
+    ).toEqual({ "X-Title": "Corbits Builder" });
+    expect(
+      gatewayHeaders("https://router.huggingface.co/v1/chat/completions"),
+    ).toEqual({});
+    expect(gatewayHeaders("not-a-url")).toEqual({});
+  });
+});
+
+describe("Responses and Google GenAI Core adapters", () => {
+  test("createResponsesInference handles xAI spanless citations, webSearch toggle, and deltas", async () => {
+    let sentBody: Record<string, unknown> = {};
+    const deltas: InferenceDelta[] = [];
+    const mockFetch: Fetch = async (_url, init) => {
+      sentBody = JsonObject.assert(
+        JSON.parse(typeof init?.body === "string" ? init.body : "{}"),
+      );
+      return sseResponse([
+        JSON.stringify({
+          type: "response.output_text.delta",
+          delta: "Hello xAI",
+        }),
+        JSON.stringify({
+          type: "response.content_part.done",
+          part: {
+            type: "output_text",
+            text: "Hello xAI",
+            annotations: [
+              {
+                type: "url_citation",
+                url: "https://example.com",
+                title: "Example",
+              },
+            ],
+          },
+        }),
+        JSON.stringify({
+          type: "response.completed",
+          response: {
+            model: "grok-4",
+            usage: { input_tokens: 10, output_tokens: 5 },
+          },
+        }),
+      ]);
+    };
+
+    const model = makeModel(
+      "openai-responses",
+      "https://api.x.ai/v1",
+      "grok-4",
+    );
+    const inference = createResponsesInference(model, {
+      fetch: mockFetch,
+      onDelta: (delta) => deltas.push(delta),
+    });
+
+    const result = await inference.complete(
+      {
+        source: { sourceId: "default", model: model.model },
+        turns: SAMPLE_TURNS,
+        tools: [],
+      },
+      makeContext(),
+      new AbortController().signal,
+    );
+
+    if (!result.ok) {
+      throw new Error(`Expected ok result, got ${result.error.message}`);
+    }
+    expect(deltas).toEqual([{ type: "text", text: "Hello xAI" }]);
+    expect(sentBody["tools"]).toEqual([{ type: "web_search" }]);
+    expect(result.output.turn.content).toEqual([
+      { type: "text", text: "Hello xAI" },
+      {
+        type: "citation",
+        citedText: "Example",
+        source: { uri: "https://example.com", title: "Example" },
+      },
+    ]);
+  });
+
+  test("createGoogleInference injects web tools, normalizes omitted startIndex=0 grounding, and streams deltas", async () => {
+    let sentBody: Record<string, unknown> = {};
+    const deltas: InferenceDelta[] = [];
+    const mockFetch: Fetch = async (_url, init) => {
+      sentBody = JsonObject.assert(
+        JSON.parse(typeof init?.body === "string" ? init.body : "{}"),
+      );
+      return sseResponse([
+        JSON.stringify({
+          modelVersion: "gemini-4-argon",
+          candidates: [
+            {
+              content: {
+                parts: [
+                  { thought: true, text: "plan" },
+                  { text: "Hello Gemini" },
+                ],
+              },
+              groundingMetadata: {
+                groundingChunks: [
+                  { web: { uri: "https://example.org", title: "Example Org" } },
+                ],
+                groundingSupports: [
+                  {
+                    segment: { endIndex: 12, text: "Hello Gemini" },
+                    groundingChunkIndices: [0],
+                  },
+                ],
+              },
+              finishReason: "STOP",
+            },
+          ],
+          usageMetadata: {
+            promptTokenCount: 20,
+            cachedContentTokenCount: 5,
+            candidatesTokenCount: 8,
+            thoughtsTokenCount: 2,
+          },
+        }),
+      ]);
+    };
+
+    const model = makeModel(
+      "google-genai",
+      "https://generativelanguage.googleapis.com",
+      "gemini-4-argon",
+    );
+    const inference = createGoogleInference(model, {
+      fetch: mockFetch,
+      onDelta: (delta) => deltas.push(delta),
+    });
+
+    const result = await inference.complete(
+      {
+        source: { sourceId: "default", model: model.model },
+        turns: SAMPLE_TURNS,
+        tools: [],
+      },
+      makeContext(),
+      new AbortController().signal,
+    );
+
+    if (!result.ok) {
+      throw new Error(`Expected ok result, got ${result.error.message}`);
+    }
+    expect(deltas).toEqual([
+      { type: "thinking", thinking: "plan" },
+      { type: "text", text: "Hello Gemini" },
+    ]);
+    expect(sentBody["tools"]).toEqual([
+      { googleSearch: {} },
+      { urlContext: {} },
+    ]);
+    expect(result.output.usage).toEqual({
+      input: 15,
+      output: 10,
+      cacheRead: 5,
+      cacheWrite: 0,
+      thinking: 2,
+    });
+    expect(result.output.turn.content).toEqual([
+      { type: "thinking", thinking: "plan" },
+      { type: "text", text: "Hello Gemini" },
+      {
+        type: "citation",
+        citedText: "Hello Gemini",
+        source: { uri: "https://example.org", title: "Example Org" },
+        textOffset: { start: 0, end: 12 },
+      },
+    ]);
+  });
+});
+
+describe("model web capabilities and Exa MCP searchTools fallback", () => {
+  test("native models default to webSearch and webFetch true with empty searchTools", () => {
+    for (const [, model] of NATIVE_CASES) {
+      expect(modelWebCapabilities(model)).toEqual({
+        webSearch: true,
+        webFetch: true,
+      });
+      expect(searchTools(model)).toEqual([]);
+    }
+  });
+
+  test("non-native models default to webSearch and webFetch false and auto-enable Exa fallback", () => {
+    const qwen = makeModel(
+      "openai-compatible",
+      "https://api.studio.nebius.com/v1",
+      "Qwen/Qwen3-235B-A22B",
+    );
+    expect(modelWebCapabilities(qwen)).toEqual({
+      webSearch: false,
+      webFetch: false,
+    });
+    expect(searchTools(qwen).map((tool) => tool.name)).toEqual([
+      "search",
+      "fetch",
+    ]);
+    expect(searchTools(qwen, { fallbackEnabled: false })).toEqual([]);
+  });
+
+  test("searchTools executes Exa search through Core createToolsMcp", async () => {
+    const mockFetch: Fetch = async (_url, init) => {
+      if (init?.method === "DELETE") return new Response(null, { status: 204 });
+      const req = JsonObject.assert(
+        JSON.parse(typeof init?.body === "string" ? init.body : "{}"),
+      );
+      const id = req["id"];
+      if (req["method"] === "initialize") {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id,
+            result: {
+              protocolVersion: "2025-03-26",
+              capabilities: {},
+              serverInfo: { name: "exa", version: "1.0" },
+            },
+          }),
+          {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              "mcp-session-id": "sess-1",
+            },
+          },
+        );
+      }
+      if (req["method"] === "notifications/initialized") {
+        return new Response(null, { status: 202 });
+      }
+      if (req["method"] === "tools/list") {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id,
+            result: {
+              tools: [
+                {
+                  name: "web_search_exa",
+                  description: "Search",
+                  inputSchema: { type: "object" },
+                },
+              ],
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (req["method"] === "tools/call") {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id,
+            result: {
+              content: [
+                { type: "text", text: "1. Corbits Docs - https://corbits.dev" },
+              ],
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    const qwen = makeModel(
+      "openai-compatible",
+      "https://api.studio.nebius.com/v1",
+      "Qwen/Qwen3-235B-A22B",
+    );
+    const [search] = searchTools(qwen, { fetch: mockFetch });
+    expect(search?.name).toBe("search");
+    const answer = await search!.run({ query: "corbits docs" }, { cwd: "." });
+    expect(answer).toEqual({
+      content: "1. Corbits Docs - https://corbits.dev",
+    });
+  });
+});

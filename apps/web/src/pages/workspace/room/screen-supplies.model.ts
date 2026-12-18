@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { skipToken, useQuery } from "@tanstack/react-query";
-import type { ProjectArtifact } from "@corbits-builder/client";
+import { useQuery } from "@tanstack/react-query";
+import { type } from "arktype";
+import type { ShownDocument } from "@corbits-builder/plugin-ui/screen";
 import {
   showsScreen,
   type ConversationQuestion,
   type ScreenQuestion,
 } from "@corbits-builder/schemas/conversation";
+import type { PlanView } from "@corbits-builder/schemas/plan";
 import { wording } from "../../../config.ts";
 import {
   downloadApprovalPackageZip,
@@ -15,68 +17,147 @@ import {
 } from "../../../api/artifacts.ts";
 import { workspaceTenantId } from "../../../api/auth.ts";
 import { screenCredentials } from "../../../api/credentials.ts";
-import { humanFault } from "../../../human-fault.ts";
-import { queryClient } from "../../../queries/client.ts";
+import type { ProjectArtifact } from "../../../api/types.ts";
+import { humanFault } from "../../../lib/human-fault.ts";
 import { keys } from "../../../queries/keys.ts";
-import type { DeliverableState } from "../pane/deliverable-block.tsx";
-import { parseBundle } from "../design/design-bundle.ts";
-import {
-  DESIGN_OPTION,
-  reviewApproval,
-  reviewedArtifact,
-} from "../design/design-concept.ts";
-import { designConcepts } from "../design/design-concepts.model.ts";
-import type { Dispatch } from "../chat/dispatch.ts";
-import type { RoomSnapshot } from "../pane/load-room.ts";
-import type {
-  ChoosableConcept,
-  ReviewedDesign,
-  ShownDocument,
-} from "@corbits-builder/plugin-ui/screen";
+import { choosableConcepts, reviewedDesign } from "../design/design-concept.ts";
 import type {
   HostSupplies,
   ListedHostProps,
 } from "../screens/screen-question.tsx";
-import { pluginTabs, screensFor, selectionNames } from "../screens/screens.ts";
+import { pluginTabs, screenFor } from "../screens/screens.ts";
 
-function useParsedBundle(content: string | undefined) {
-  return useMemo(() => {
-    if (content === undefined) return null;
-    return parseBundle(content);
-  }, [content]);
+const DesignOptionOutput = type({ option: "string" });
+
+function latestDesignOption(
+  questions: readonly ConversationQuestion[],
+): string | undefined {
+  return questions
+    .flatMap((question) => {
+      if (question.status !== "answered" || !("output" in question.answer))
+        return [];
+      const parsed = DesignOptionOutput(question.answer.output);
+      return parsed instanceof type.errors ? [] : [parsed.option];
+    })
+    .at(-1);
 }
 
-function useParsedBundles(count: number, contentsKey: string) {
-  return useMemo(() => {
-    if (count === 0) return [];
-    return contentsKey.split("\0").map(parseBundle);
-  }, [count, contentsKey]);
+function earlierScreenAnswer(
+  questions: readonly ConversationQuestion[],
+  screenQuestion: ScreenQuestion | undefined,
+): HostSupplies["earlierAnswer"] {
+  if (screenQuestion === undefined) return undefined;
+  return questions
+    .flatMap((question) =>
+      question.questionId !== screenQuestion.questionId &&
+      showsScreen(question) &&
+      question.asked.plugin === screenQuestion.asked.plugin &&
+      question.asked.action === screenQuestion.asked.action &&
+      question.status === "answered" &&
+      "output" in question.answer
+        ? [question.answer.output]
+        : [],
+    )
+    .at(-1);
 }
 
-export function useScreenSupplies({
+function useDocumentsSupply({
   projectId,
-  archived,
-  runTenantId,
-  snapshot,
-  artifacts,
-  documentState,
-  dispatches,
-  screenQuestion,
-  questions,
   shownDocuments,
+  screenQuestion,
   openDocument,
-  drafted,
-  reload,
+  onOpenedFromScreen,
 }: {
+  projectId: string;
+  shownDocuments: readonly ShownDocument[];
+  screenQuestion: ScreenQuestion | undefined;
+  openDocument: (id: string) => void;
+  onOpenedFromScreen: (opened: { questionId: string; id: string }) => void;
+}): HostSupplies["documents"] {
+  // Kept stable across keystrokes and `drafted` flips, so screens caching reads by
+  // `documents` (WeakMap Suspense cache) never re-suspend or re-fetch.
+  const screenQuestionId = screenQuestion?.questionId;
+  const documentIdsKey = shownDocuments
+    .map((item) => `${item.kind}\0${item.artifactId}`)
+    .join("\n");
+  return useMemo(() => {
+    const ids = new Map<string, string>();
+    for (const entry of documentIdsKey.split("\n")) {
+      const sep = entry.indexOf("\0");
+      if (sep === -1) continue;
+      const kind = entry.slice(0, sep);
+      if (!ids.has(kind)) ids.set(kind, entry.slice(sep + 1));
+    }
+    const readFiled = (kind: string, version: number, signal?: AbortSignal) => {
+      const artifactId = ids.get(kind);
+      if (artifactId === undefined) throw new Error(`No ${kind} is filed.`);
+      return readArtifact(projectId, artifactId, version, signal);
+    };
+    const readDocument: HostSupplies["documents"]["read"] = async (
+      kind,
+      version,
+      signal,
+    ) => (await readFiled(kind, version, signal)).content;
+    const filesOf: HostSupplies["documents"]["files"] = async (
+      kind,
+      version,
+    ) => {
+      const filed = await readFiled(kind, version);
+      if (filed.files === undefined)
+        throw new Error(`${kind} v${String(version)} is not a folder.`);
+      return filed.files;
+    };
+    const packageZip: HostSupplies["documents"]["packageZip"] = (
+      version,
+      options,
+    ) => downloadApprovalPackageZip(projectId, version, options);
+    return {
+      list: shownDocuments,
+      read: readDocument,
+      files: filesOf,
+      packageZip,
+      open: (id) => {
+        if (screenQuestionId !== undefined)
+          onOpenedFromScreen({ questionId: screenQuestionId, id });
+        openDocument(id);
+      },
+    };
+  }, [
+    projectId,
+    documentIdsKey,
+    shownDocuments,
+    screenQuestionId,
+    openDocument,
+    onOpenedFromScreen,
+  ]);
+}
+
+function useScreenRegistry(projectId: string, runTenantId: string | undefined) {
+  const workspaceRead = useQuery({
+    queryKey: keys.workspaceTenant,
+    queryFn: workspaceTenantId,
+  });
+  const workspace = workspaceRead.data;
+  const credentials =
+    runTenantId === undefined || workspace === undefined
+      ? null
+      : screenCredentials({ project: runTenantId, workspace });
+  const projectValues = useMemo(
+    () => ({
+      read: (keys: readonly string[], signal?: AbortSignal) =>
+        readProjectValues(projectId, keys, signal),
+    }),
+    [projectId],
+  );
+  return { credentials, screenOf: screenFor, projectValues };
+}
+
+type ScreenSuppliesArgs = {
   projectId: string;
   archived: boolean;
   runTenantId: string | undefined;
-  snapshot: RoomSnapshot;
-  /** The project's filed documents and files. */
   artifacts: readonly ProjectArtifact[];
-  documentState: (item: ProjectArtifact) => DeliverableState | undefined;
-  /** The hand-offs in the conversation, which name the concepts a designer works on. */
-  dispatches: readonly Dispatch[];
+  plan: PlanView;
   /** The coordinator's open question, when it shows a screen. */
   screenQuestion: ScreenQuestion | undefined;
   questions: readonly ConversationQuestion[];
@@ -85,222 +166,91 @@ export function useScreenSupplies({
   /** The person has words in the box. */
   drafted: boolean;
   reload: () => void;
-}) {
-  const inFlight = snapshot.inFlight;
-  const selectionKeys = selectionNames();
-  const workspaceRead = useQuery({
-    queryKey: keys.workspaceTenant,
-    queryFn: workspaceTenantId,
-  });
-  const selection = useQuery({
-    queryKey: keys.projectValues.selection(projectId),
-    retry: false,
-    refetchOnWindowFocus: false,
-    queryFn:
-      selectionKeys.length === 0
-        ? skipToken
-        : ({ signal }) => readProjectValues(projectId, selectionKeys, signal),
-  });
-  const workspace = workspaceRead.data;
-  // Kept stable, so an open form reads its saved credential once rather than on every render.
-  const credentials = useMemo(
-    () =>
-      runTenantId === undefined || workspace === undefined
-        ? null
-        : screenCredentials({ project: runTenantId, workspace }),
-    [runTenantId, workspace],
+};
+
+async function invokeScreenAction(
+  projectId: string,
+  reload: () => void,
+  plugin: string,
+  action: string,
+  input: Parameters<ListedHostProps["act"]>[2],
+): Promise<string | undefined> {
+  try {
+    await runPluginAction(projectId, plugin, action, input);
+  } catch (cause) {
+    return humanFault(cause, wording.questions.answerFault.refused);
+  }
+  reload();
+  return undefined;
+}
+
+export function useScreenSupplies(args: ScreenSuppliesArgs) {
+  const {
+    projectId,
+    archived,
+    runTenantId,
+    artifacts,
+    plan,
+    screenQuestion,
+    questions,
+    shownDocuments,
+    openDocument,
+    drafted,
+    reload,
+  } = args;
+  const { credentials, screenOf, projectValues } = useScreenRegistry(
+    projectId,
+    runTenantId,
   );
-  const screenOf = useMemo(
-    () => screensFor(selection.data ?? {}),
-    [selection.data],
-  );
-  // Kept stable, so an open screen reads the project's values once rather than on every render.
-  const projectValues = useMemo(
-    () => ({
-      read: (keys: readonly string[], signal?: AbortSignal) =>
-        readProjectValues(projectId, keys, signal),
-    }),
-    [projectId],
-  );
-  // Kept stable across keystrokes, so screens caching reads by documents.read do not re-fetch on render.
-  const documentIdsKey = shownDocuments
-    .map((item) => `${item.kind}\0${item.artifactId}`)
-    .join("\n");
-  const readDocument = useMemo((): HostSupplies["documents"]["read"] => {
-    const ids = new Map<string, string>();
-    for (const entry of documentIdsKey.split("\n")) {
-      const sep = entry.indexOf("\0");
-      if (sep === -1) continue;
-      const kind = entry.slice(0, sep);
-      if (!ids.has(kind)) ids.set(kind, entry.slice(sep + 1));
-    }
-    return async (kind, version, signal) => {
-      const artifactId = ids.get(kind);
-      if (artifactId === undefined) throw new Error(`No ${kind} is filed.`);
-      const filed = await readArtifact(projectId, artifactId, version, signal);
-      return filed.content;
-    };
-  }, [projectId, documentIdsKey]);
-  const packageZip = useMemo(
-    (): HostSupplies["documents"]["packageZip"] => (version, options) =>
-      downloadApprovalPackageZip(projectId, version, options),
-    [projectId],
-  );
-  const documents = useMemo(
-    (): HostSupplies["documents"] => ({
-      list: shownDocuments,
-      read: readDocument,
-      packageZip,
-      open: (id) => {
-        if (screenQuestion !== undefined)
-          setOpenedFromScreen({ signal: screenQuestion.gateRef, id });
-        openDocument(id);
-      },
-    }),
-    [shownDocuments, readDocument, packageZip, screenQuestion, openDocument],
-  );
-  // A document opened from the screen waiting in the box, so the plan can say it waits on the
-  // person while that screen stays unanswered.
   const [openedFromScreen, setOpenedFromScreen] = useState<{
-    signal: string;
+    questionId: string;
     id: string;
   } | null>(null);
+  const documents = useDocumentsSupply({
+    projectId,
+    shownDocuments,
+    screenQuestion,
+    openDocument,
+    onOpenedFromScreen: setOpenedFromScreen,
+  });
   const waitsOn =
     openedFromScreen !== null &&
-    screenQuestion?.gateRef === openedFromScreen.signal
+    screenQuestion?.questionId === openedFromScreen.questionId
       ? openedFromScreen.id
       : null;
-  // Each concept's option is its own tab beside the others, never an ordinary document.
-  const options = artifacts.filter((item) => item.kind === DESIGN_OPTION);
-  const design = artifacts.find((item) => item.kind === "design");
-  const reviewed = reviewedArtifact(artifacts);
-  const reviewedState =
-    reviewed === undefined ? undefined : documentState(reviewed);
-  const reviewedContent =
-    reviewedState?.status === "ready"
-      ? reviewedState.document.content
-      : undefined;
-  const reviewedFiles = useParsedBundle(reviewedContent);
-  let reviewedDesign: ReviewedDesign | null = null;
-  if (reviewed !== undefined && reviewedFiles !== null) {
-    reviewedDesign = {
-      files: reviewedFiles,
-      version: reviewed.version,
-      approval: reviewApproval(reviewed),
-    };
-  }
-  // Concepts stay to compare until the chosen one is filed as the design, or a new round starts.
-  const concepts =
-    design !== undefined && !inFlight.some((run) => run.concept !== undefined)
-      ? []
-      : designConcepts(
-          options,
-          dispatches.flatMap(({ concept, direction }) =>
-            concept === undefined || direction === undefined
-              ? []
-              : [{ label: concept, direction }],
-          ),
-          (option) => {
-            const state = documentState(option);
-            return state?.status === "ready"
-              ? state.document.content
-              : undefined;
-          },
-          design,
-        );
-  // Filed concepts wait on the person's choice on the designer's choose screen.
-  const choosable = concepts.some((concept) => concept.chosen) ? [] : concepts;
-  // Each filed concept's bundle, parsed once per content string rather than on every render.
-  const choosableCount = choosable.length;
-  const choosableContentsKey = choosable
-    .map((concept) => concept.content)
-    .join("\0");
-  const choosableFiles = useParsedBundles(choosableCount, choosableContentsKey);
-  const choosableConcepts: ChoosableConcept[] = choosable.flatMap(
-    (concept, index) => {
-      const files = choosableFiles[index];
-      const filed = options.find(
-        (option) => option.artifactId === concept.option.artifactId,
-      );
-      if (files === undefined || files === null || filed === undefined)
-        return [];
-      return [
-        {
-          label: concept.label,
-          direction: concept.direction,
-          files,
-          version: filed.version,
-          approval: reviewApproval(filed),
-        },
-      ];
-    },
-  );
-  const actFromScreen: ListedHostProps["act"] = async (
-    plugin,
-    action,
-    input,
-  ) => {
-    try {
-      await runPluginAction(projectId, plugin, action, input);
-    } catch (cause) {
-      return humanFault(cause, wording.questions.answerFault.refused);
-    }
-    reload();
-    void queryClient.invalidateQueries({
-      queryKey: keys.projectRoom.of(projectId),
-    });
-    return undefined;
-  };
+  const actFromScreen: ListedHostProps["act"] = (plugin, action, input) =>
+    invokeScreenAction(projectId, reload, plugin, action, input);
   const supplies: HostSupplies = {
     project: projectId,
-    design: reviewedDesign,
-    designConcepts: choosableConcepts,
-    // The last round's answer on the same screen, so the person sees what they asked for before.
-    earlierAnswer:
-      screenQuestion === undefined
-        ? undefined
-        : questions
-            .flatMap((question) =>
-              question.gateRef !== screenQuestion.gateRef &&
-              showsScreen(question) &&
-              question.asked.plugin === screenQuestion.asked.plugin &&
-              question.asked.action === screenQuestion.asked.action &&
-              question.status === "answered" &&
-              "output" in question.answer
-                ? [question.answer.output]
-                : [],
-            )
-            .at(-1),
+    design: reviewedDesign(artifacts, latestDesignOption(questions)),
+    designConcepts: choosableConcepts(artifacts),
+    earlierAnswer: earlierScreenAnswer(questions, screenQuestion),
     documents,
     reply: { drafted },
     credentials,
-    asked: (gateRef) =>
-      snapshot.plan.asked.find((each) => each.gateRef === gateRef)?.data,
+    asked: (questionId) =>
+      plan.asked.find((each) => each.questionId === questionId)?.data,
     act: actFromScreen,
   };
   const pluginScreens = pluginTabs({
-    screens: archived ? [] : snapshot.plan.screens,
+    screens: archived ? [] : plan.screens,
     screenOf,
     supplies,
     act: actFromScreen,
   });
-  // Each read times its own wake, so a screen counting down is read again as its clock says.
   const { rereadIn } = pluginScreens;
   useEffect(() => {
     if (rereadIn === undefined) return;
     const timer = setTimeout(() => reload(), rereadIn);
     return () => clearTimeout(timer);
-  }, [snapshot, rereadIn, reload]);
+  }, [plan, rereadIn, reload]);
 
   return {
     screenOf,
     projectValues,
     supplies,
     act: actFromScreen,
-    /** Each plugin's screens with a tab of their own. */
     pluginScreens,
-    concepts,
-    /** The document opened from the screen waiting in the box, while it still waits; else null. */
     waitsOn,
   };
 }

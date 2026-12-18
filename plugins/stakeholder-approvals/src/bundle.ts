@@ -1,16 +1,32 @@
-import { ApprovalPackageBundle } from "@corbits-builder/schemas/artifact";
+import { unzip } from "@corbits/zip";
 import type { ReviewerInput, WorkspaceReviewer } from "./rounds.ts";
 import { type } from "arktype";
 
-const FiledBundle = type("string.json.parse").to(ApprovalPackageBundle);
+// A package is the folder the presenter's agent saved; its zip holds manifest.json, which says who
+// its deck is for.
+const FiledPackage = type({
+  manifest: type("string.json.parse").to({
+    "+": "ignore",
+    audience: "string > 0",
+    decisionNeeded: "string > 0",
+  }),
+});
+export type ApprovalPackageBundle = typeof FiledPackage.infer;
 
-/** A filed package's content, or null when it is not a package. */
-export function parseApprovalPackage(
-  content: string,
-): ApprovalPackageBundle | null {
-  const bundle = FiledBundle(content);
-  if (bundle instanceof type.errors) return null;
-  return bundle;
+/** A saved package's manifest, read from its zip, or null when it is not a package. */
+export async function packageFromZip(
+  archive: File,
+): Promise<ApprovalPackageBundle | null> {
+  const entries = await unzip(new Uint8Array(await archive.arrayBuffer()));
+  const text = (path: string) => {
+    const entry = entries.find((each) => each.path === path);
+    return entry === undefined
+      ? undefined
+      : new TextDecoder().decode(entry.data);
+  };
+  const parsed = FiledPackage({ manifest: text("manifest.json") });
+  if (parsed instanceof type.errors) return null;
+  return parsed;
 }
 
 function personaToken(value: string): string {

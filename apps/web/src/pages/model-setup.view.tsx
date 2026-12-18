@@ -1,8 +1,3 @@
-/**
- * Connecting a model provider as it looks: a tile per subscription login, then
- * a tile per API-key provider, on the screen before the project list and in
- * the dialog over an open project.
- */
 import { productName, wording } from "../config.ts";
 import { AuthLayout, DitherCanvas, KindCardGrid } from "@corbits/react-ui";
 import {
@@ -13,28 +8,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@corbits/react-ui/ui/dialog";
-import { Banner, Mark, QuietButton } from "../components.jsx";
-import { ProviderLogo } from "./settings/provider-logos.tsx";
+import { Banner, Mark, QuietButton } from "../components/primitives.tsx";
+import { ProviderLogo } from "./settings/providers/provider-logos.tsx";
 import styles from "./model-setup.module.css";
+import type {
+  EnableAiDialogViewProps,
+  ModelSetupViewProps,
+  ProviderTilesProps,
+} from "./model-setup.types.ts";
 
 const copy = wording.providers;
-
-/** A provider as its tile shows it. */
-export type ProviderTile = { id: string; label: string; hint: string };
-
-export type ProviderTilesProps = {
-  /** Why the providers could not be read; it stands above whatever tiles the last read left. */
-  fault: string | null;
-  /** The providers to connect, by how each connects; null until they have been read. */
-  tiles: {
-    logins: readonly ProviderTile[];
-    apiKeys: readonly ProviderTile[];
-  } | null;
-  /** The login whose sign-in is in flight; every tile waits until it ends. */
-  signingIn: string | null;
-  onSignIn: (id: string) => void;
-  onAddKey: (id: string) => void;
-};
 
 function ProviderTiles({
   fault,
@@ -50,7 +33,7 @@ function ProviderTiles({
       {banner}
       <KindCardGrid
         label={copy.loginGroup}
-        className={styles.tiles}
+        className={styles.tiles ?? ""}
         options={tiles.logins.map((provider) => ({
           id: provider.id,
           title: provider.label,
@@ -63,7 +46,7 @@ function ProviderTiles({
       <hr className={styles.divider} />
       <KindCardGrid
         label={copy.apiKeyGroup}
-        className={styles.tiles}
+        className={styles.tiles ?? ""}
         options={tiles.apiKeys.map((provider) => ({
           id: provider.id,
           title: provider.label,
@@ -76,11 +59,6 @@ function ProviderTiles({
     </>
   );
 }
-
-export type ModelSetupViewProps = {
-  providers: ProviderTilesProps;
-  onLater: () => void;
-};
 
 export function ModelSetupView({ providers, onLater }: ModelSetupViewProps) {
   return (
@@ -109,12 +87,6 @@ export function ModelSetupView({ providers, onLater }: ModelSetupViewProps) {
     </AuthLayout>
   );
 }
-
-export type EnableAiDialogViewProps = {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  providers: ProviderTilesProps;
-};
 
 export function EnableAiDialogView({
   open,

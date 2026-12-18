@@ -1,7 +1,3 @@
-/**
- * The app shell, with the screens and pages that read the hub put in their
- * places.
- */
 import { Toaster } from "sonner";
 import { useTheme } from "@corbits/react-ui";
 import { useApp, useBoot, type ShellPage } from "./App.model.ts";
@@ -11,14 +7,20 @@ import {
   NoProjectOpen,
   ProjectLoadFailure,
 } from "./App.view.tsx";
-import { FineMode } from "./flourish.tsx";
-import { Auth } from "./pages/auth.jsx";
-import { InvitationAccept } from "./pages/invite-accept.jsx";
+import { useAuth, type AuthProps } from "./pages/auth/auth.model.ts";
+import { AuthView } from "./pages/auth/auth.view.tsx";
+import {
+  useInvitationAccept,
+  type InvitationAcceptProps,
+} from "./pages/invite-accept/invite-accept.model.ts";
+import { InvitationAcceptView } from "./pages/invite-accept/invite-accept.view.tsx";
 import { ModelSetup } from "./pages/model-setup.tsx";
-import { ProjectLibrary } from "./pages/project-library.jsx";
-import { Projects } from "./pages/projects.jsx";
+import { ProjectLibrary } from "./pages/projects/project-library.jsx";
+import { Projects } from "./pages/projects/projects.jsx";
+import { AddProviderDialog } from "./pages/settings/providers/providers.tsx";
 import { Settings } from "./pages/settings/settings.jsx";
 import { StageWorkspace } from "./pages/workspace/room/index.tsx";
+import { RoomSkeleton } from "./pages/workspace/room/room-skeleton.tsx";
 
 export function App() {
   const { resolvedMode } = useTheme();
@@ -27,7 +29,12 @@ export function App() {
   if (app.screen === "boot") return <Booting offline={app.offline} />;
   if (app.screen === "auth") return <Auth onSignedIn={app.onSignedIn} />;
   if (app.screen === "modelSetup")
-    return <ModelSetup onConnected={app.onConnected} onLater={app.onLater} />;
+    return (
+      <>
+        <ModelSetup onConnected={app.onConnected} onLater={app.onLater} />
+        <Toaster theme={resolvedMode} richColors closeButton />
+      </>
+    );
   if (app.screen === "invite")
     return (
       <>
@@ -44,7 +51,6 @@ export function App() {
       />
       {/* Outside the .app grid: its section would otherwise take the canvas's row. */}
       <Toaster theme={resolvedMode} richColors closeButton />
-      <FineMode />
     </>
   );
 }
@@ -53,10 +59,28 @@ function Booting({ offline }: { offline: boolean }) {
   return <BootView {...useBoot(offline)} />;
 }
 
+function Auth(props: AuthProps) {
+  return <AuthView {...useAuth(props)} />;
+}
+
+function InvitationAccept(props: InvitationAcceptProps) {
+  return <InvitationAcceptView {...useInvitationAccept(props)} />;
+}
+
 function shellPage(page: ShellPage) {
   switch (page.name) {
     case "newProject":
-      return <Projects {...page.props} />;
+      return (
+        <Projects
+          {...page.props}
+          renderStarting={(startingProps) => (
+            <RoomSkeleton {...startingProps} />
+          )}
+          renderProviderDialog={(dialogProps) => (
+            <AddProviderDialog {...dialogProps} />
+          )}
+        />
+      );
     case "library":
       return <ProjectLibrary {...page.props} />;
     case "project":

@@ -1,17 +1,18 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { wording } from "../config.ts";
 import { useState } from "react";
 import { fn, screen } from "storybook/test";
-import { Button } from "../components.jsx";
+import { Button } from "../components/primitives.tsx";
+import { wording } from "../config.ts";
+import type {
+  ExportDialogViewProps,
+  RenameDialogViewProps,
+} from "./project-menu.types.ts";
 import {
   ExportDialogView,
-  RenameDialogView,
   ProjectMenuView,
-  type ExportDialogViewProps,
-  type RenameDialogViewProps,
+  RenameDialogView,
 } from "./project-menu.view.tsx";
 
-// Holds what the dialog asks its host to keep: the name being typed.
 function Rename(args: RenameDialogViewProps) {
   const [name, setName] = useState(args.name);
   return <RenameDialogView {...args} name={name} onNameChange={setName} />;
@@ -61,12 +62,11 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Press the button to open the menu. */
 export const Active: Story = {};
 
 export const Shipped: Story = { args: { shipped: true } };
 
-/** An archived project does not offer the shipped mark. */
+/** An archived project offers only to restore it. */
 export const Archived: Story = { args: { archived: true } };
 
 export const Renaming: Story = {
@@ -91,7 +91,6 @@ export const Export: Story = {
   args: { exportDialog: <ExportDialogView {...exporting} /> },
 };
 
-/** The project is still being asked what it has; nothing can be ticked yet. */
 export const ExportReading: Story = {
   args: {
     exportDialog: (
@@ -124,7 +123,6 @@ export const ExportCheckFailed: Story = {
   },
 };
 
-/** A shipped project's menu, opened: it offers to reopen the project. */
 export const ShippedMenu: Story = {
   args: { shipped: true },
   play: async ({ canvas, userEvent }) => {

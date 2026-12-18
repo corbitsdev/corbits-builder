@@ -1,4 +1,3 @@
-/** How a passage quoted from a document reads in a message: the document, the version and the words. */
 import { wording } from "../../../config.ts";
 
 export type PassageQuote = {

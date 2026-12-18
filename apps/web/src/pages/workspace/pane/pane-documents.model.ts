@@ -1,24 +1,24 @@
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import type { ProjectArtifact } from "@corbits-builder/client";
+import type { ProjectArtifact } from "../../../api/types.ts";
 import { wording } from "../../../config.ts";
-import { approveDocument } from "../../../api/artifacts.ts";
-import { humanFault, humanFaultWithCode } from "../../../human-fault.ts";
+import {
+  approveDocument,
+  packageZipUrl,
+  readArtifact,
+} from "../../../api/artifacts.ts";
+import { humanFault, humanFaultWithCode } from "../../../lib/human-fault.ts";
+import { keys } from "../../../queries/keys.ts";
+import type { LoadedDeliverable } from "../documents/version-reading.ts";
 import type { DeliverableState } from "./deliverable-block.tsx";
-import { conceptTab, DESIGN_OPTION } from "../design/design-concept.ts";
-import { documentsForPane } from "./document-read.ts";
+import { documentReadFailure } from "./document-read.ts";
 import { useFiledVersions } from "./filed-versions.ts";
 import {
-  paneDocumentKey,
-  reloadProjectDocument,
-  type RoomSnapshot,
-} from "./load-room.ts";
-import {
+  filedArtifact,
   paneArtifacts,
   paneDocument,
   shownDocument,
-  tabbedArtifacts,
 } from "./pane-documents.ts";
 import { markSeen, useSeenVersions } from "./seen-versions.ts";
 import {
@@ -27,94 +27,133 @@ import {
   type DocumentChoice,
 } from "../tab-follow.ts";
 
+const MATERIAL_KIND = "material";
+
+function materialMediaType(content: string): string {
+  return content.startsWith("data:")
+    ? content.slice(5, content.indexOf(";"))
+    : "text/plain";
+}
+
+function deliverableMediaType(kind: string, content: string): string {
+  if (kind === "approval_package") return "application/zip";
+  if (kind === MATERIAL_KIND) return materialMediaType(content);
+  return "text/markdown";
+}
+
+async function loadDeliverable(
+  projectId: string,
+  source: ProjectArtifact,
+  signal?: AbortSignal,
+): Promise<LoadedDeliverable> {
+  const current = await readArtifact(
+    projectId,
+    source.artifactId,
+    source.version,
+    signal,
+  );
+  const isPackage =
+    current.files === undefined && source.kind === "approval_package";
+  const mediaType = deliverableMediaType(source.kind, current.content);
+  const content = isPackage
+    ? await packageZipUrl(projectId, source.version)
+    : current.content;
+  return {
+    title: current.title,
+    mediaType,
+    content,
+    filedAt: current.filedAt,
+    ...(current.files === undefined ? {} : { files: current.files }),
+    version: source.version,
+    sha256: source.sha256,
+    before: null,
+    versions: Array.from({ length: source.version }, (_, at) => ({
+      version: at + 1,
+      title: current.title,
+      mediaType,
+    })),
+  };
+}
+
+async function approvePaneDeliverable(params: {
+  projectId: string;
+  item: ProjectArtifact | undefined;
+  version: number;
+  closeProject: () => void;
+  reload: () => Promise<void> | void;
+  onChanged: () => void;
+}) {
+  const { projectId, item, version, closeProject, reload, onChanged } = params;
+  if (item === undefined) return;
+  try {
+    await approveDocument(projectId, item.artifactId, version);
+    await reload();
+    closeProject();
+    onChanged();
+  } catch (cause) {
+    toast.error(
+      await humanFaultWithCode(cause, wording.documentApproval.failed),
+    );
+  }
+}
+
+type PaneDocumentsArgs = {
+  projectId: string;
+  artifacts: readonly ProjectArtifact[];
+  /** What the coordinator is doing, which the pane follows to the document it names. */
+  following: { working: boolean; liveText: string };
+  reload: () => Promise<void> | void;
+  onChanged: () => void;
+  closeProject: () => void;
+};
+
 export function usePaneDocuments({
   projectId,
-  archived,
-  snapshot,
+  artifacts: rawArtifacts,
   following,
   reload,
   onChanged,
   closeProject,
-}: {
-  projectId: string;
-  archived: boolean;
-  snapshot: RoomSnapshot;
-  /** What the coordinator is doing, which the pane follows to the document it names. */
-  following: { working: boolean; liveText: string };
-  reload: () => void;
-  onChanged: () => void;
-  closeProject: () => void;
-}) {
+}: PaneDocumentsArgs) {
   const queryClient = useQueryClient();
-  const artifacts = paneArtifacts(snapshot.artifacts);
-  const documents = snapshot.documents;
-  const shownDocuments = artifacts.map((item) =>
-    shownDocument(item, documents[paneDocumentKey(projectId, item)]),
-  );
+  const artifacts = paneArtifacts(rawArtifacts);
+  const shownDocuments = artifacts.map((item) => {
+    const filed = filedArtifact(item);
+    const cached = queryClient.getQueryData<LoadedDeliverable>(
+      keys.artifactBody.of(
+        projectId,
+        filed.artifactId,
+        filed.version,
+        filed.sha256,
+      ),
+    );
+    return shownDocument(
+      item,
+      cached === undefined ? undefined : { status: "ready", document: cached },
+    );
+  });
   const seen = useSeenVersions();
   const [documentChoice, setDocumentChoice] = useState<DocumentChoice | null>(
     null,
   );
-  const [retryingKey, setRetryingKey] = useState<string | null>(null);
-  const retryDocument = async (item: ProjectArtifact) => {
-    const key = paneDocumentKey(projectId, item);
-    if (documents[key]?.status !== "error") return;
-    setRetryingKey(key);
-    try {
-      await reloadProjectDocument(projectId, key, queryClient, !archived);
-    } catch (cause) {
-      toast.error(humanFault(cause, wording.documentRetryFailed));
-    } finally {
-      setRetryingKey((current) => (current === key ? null : current));
-    }
-  };
-  const documentState = (
-    item: ProjectArtifact,
-  ): DeliverableState | undefined => {
-    const key = paneDocumentKey(projectId, item);
-    if (retryingKey === key) return { status: "loading" };
-    return documents[key];
-  };
+  const filed = useFiledVersions({ projectId, documents: artifacts });
   const chooseDocument = (id: string) =>
     setDocumentChoice({ id, filedCount: filed.length });
-  // The person approves the document they read; the next room read shows it approved. Approved,
-  // it is done with, so the project view closes on the conversation.
-  const approveRead = async (id: string, version: number) => {
-    const item = paneDeliverables.find((entry) => entry.kind === id);
-    if (item === undefined) return;
-    try {
-      await approveDocument(projectId, item.artifactId, version);
-      closeProject();
-      reload();
-      onChanged();
-    } catch (cause) {
-      toast.error(
-        await humanFaultWithCode(cause, wording.documentApproval.failed),
-      );
-    }
-  };
-  const paneDeliverables = documentsForPane(
-    tabbedArtifacts(artifacts),
-    documentState,
-  );
+  const approveRead = (id: string, version: number) =>
+    approvePaneDeliverable({
+      projectId,
+      item: artifacts.find((entry) => entry.kind === id),
+      version,
+      closeProject,
+      reload,
+      onChanged,
+    });
   const markDocumentSeen = (id: string) => {
-    const item = paneDeliverables.find((entry) => entry.kind === id);
+    const item = artifacts.find((entry) => entry.kind === id);
     if (item !== undefined) markSeen(seen, item.artifactId, item.version);
   };
-  const filed = useFiledVersions({
-    projectId,
-    documents: artifacts.map((item) =>
-      item.kind === DESIGN_OPTION
-        ? {
-            kind: conceptTab(item.title),
-            title: wording.design.conceptTitle(item.title),
-            version: item.version,
-          }
-        : item,
-    ),
-  });
   const followId = followDeliverableId(
-    paneDeliverables.map((item) => ({
+    artifacts.map((item) => ({
       id: item.kind,
       title: item.title,
       filed: true,
@@ -130,25 +169,52 @@ export function usePaneDocuments({
     filedCount: filed.length,
     followId,
   });
-  const selected =
-    paneDeliverables.find((item) => item.kind === shownId) ?? null;
-  const selectedState = selected === null ? undefined : documentState(selected);
-  const paneDocuments = paneDeliverables.map((item) =>
-    paneDocument(item, seen),
-  );
+  const selected = artifacts.find((item) => item.kind === shownId) ?? null;
+  const selectedFiled = selected === null ? null : filedArtifact(selected);
+
+  const selectedBodyQuery = useQuery({
+    queryKey:
+      selectedFiled === null
+        ? (["artifactBody", "none"] as const)
+        : keys.artifactBody.of(
+            projectId,
+            selectedFiled.artifactId,
+            selectedFiled.version,
+            selectedFiled.sha256,
+          ),
+    enabled: selectedFiled !== null,
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+    refetchOnWindowFocus: false,
+    queryFn:
+      selectedFiled === null
+        ? skipToken
+        : ({ signal }) => loadDeliverable(projectId, selectedFiled, signal),
+  });
+
+  const selectedState: DeliverableState | undefined =
+    selected === null
+      ? undefined
+      : selectedBodyQuery.isPending || selectedBodyQuery.isFetching
+        ? { status: "loading" }
+        : selectedBodyQuery.isError
+          ? { status: "error", ...documentReadFailure(selectedBodyQuery.error) }
+          : { status: "ready", document: selectedBodyQuery.data };
+
+  const retryDocument = async () => {
+    try {
+      await selectedBodyQuery.refetch();
+    } catch (cause) {
+      toast.error(humanFault(cause, wording.documentRetryFailed));
+    }
+  };
 
   return {
-    /** The project's filed documents and files, as the pane lists them. */
     artifacts,
-    /** Each of those, with a summary once it reads as one. */
     shownDocuments,
-    /** The version of each document this viewer last opened. */
     seen,
-    documentState,
-    /** The documents the project view gives a tab, with where each read stands. */
-    paneDeliverables,
-    paneDocuments,
-    /** The document the pane shows; null while none. */
+    paneDeliverables: artifacts,
+    paneDocuments: artifacts.map((item) => paneDocument(item, seen)),
     selected,
     selectedState,
     chooseDocument,

@@ -1,23 +1,24 @@
 import { fileURLToPath } from "node:url";
-import react from "@vitejs/plugin-react";
+import babel from "@rolldown/plugin-babel";
+import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { readWebEnvironment } from "./environment.ts";
 import { productName } from "./src/config.ts";
+import packageJson from "./package.json" with { type: "json" };
 
-const { UI_PORT, UI_HUB_ORIGIN } = readWebEnvironment();
-// The hub's real sign-in needs its own origin on the request; the dev proxy
-// stands in for same-origin serving so the hub sees a trusted request.
-const hubOrigin = UI_HUB_ORIGIN;
+const { UI_PORT, UI_SERVER_ORIGIN } = readWebEnvironment();
 
 export default defineConfig({
   plugins: [
     react(),
+    babel({ presets: [reactCompilerPreset()] }),
     {
       name: "product-name-title",
       transformIndexHtml: (html: string) =>
         html.replace("%PRODUCT_NAME%", productName),
     },
   ],
+  define: { __BUILDER_VERSION__: JSON.stringify(packageJson.version) },
   resolve: {
     alias: {
       "@plugins": fileURLToPath(new URL("../../plugins", import.meta.url)),
@@ -27,17 +28,17 @@ export default defineConfig({
   build: { target: "es2022" },
   server: {
     port: UI_PORT,
-    // The hub trusts exactly this origin, so a taken port fails instead of moving.
+    // The server trusts exactly this origin, so a taken port fails instead of moving.
     strictPort: true,
     proxy: {
       "/api": {
-        target: hubOrigin,
+        target: UI_SERVER_ORIGIN,
         changeOrigin: true,
         timeout: 0,
         proxyTimeout: 0,
         configure(proxy) {
-          proxy.on("proxyReq", function forwardHubOrigin(proxyReq) {
-            proxyReq.setHeader("origin", hubOrigin);
+          proxy.on("proxyReq", function forwardServerOrigin(proxyReq) {
+            proxyReq.setHeader("origin", UI_SERVER_ORIGIN);
           });
         },
       },

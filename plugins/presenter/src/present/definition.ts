@@ -1,14 +1,8 @@
 import { defineWorkflow, Instruction } from "@corbits-builder/plugin";
-import {
-  DocumentKind,
-  PackageAssignmentRecord,
-} from "@corbits-builder/schemas/artifact";
+import { DocumentKind } from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
-import { AUDIENCE_PERSONAS } from "../personas.ts";
 
 export default defineWorkflow({
-  // Each presenter keeps the assignment it was given, so every package it files must match it.
-  record: PackageAssignmentRecord,
   input: type({
     "+": "reject",
     audience: "string > 0",
@@ -20,33 +14,35 @@ export default defineWorkflow({
   }),
   describe: {
     summary:
-      "Has a presenter build a slide deck (.pptx and .pdf) for one audience and file it as the project's next approval package. The presenter works from the approved documents named in kinds and, when one is chosen, the design's tokens. Ask the person first, with the question tool, who the audience is, the decision they need from it, which documents to include and the tone and length. Which documents to include is a pick-several question, since a deck can cover any number of them.",
-    when: "The person wants a deck and approval package for an audience, once they have said who it is for, the decision they need and which approved documents it covers.",
-    unless:
-      "The documents it would cover are not approved yet, or the person has not said who the audience is.",
+      "Has an agent make a slide deck for one audience from the filed documents in kinds and the chosen design, if any. The person views it in Builder and downloads it as .pptx and .pdf; filing it makes the project's next approval_package.",
+    when: "The person wants a deck or approval package for an audience.",
+    unless: "The documents it would cover have not been filed yet.",
     fields: {
       audience: {
         about: "Who the deck is for.",
-        choices: Object.fromEntries(
-          AUDIENCE_PERSONAS.map((persona) => [
-            persona.id,
-            `${persona.label}: cares about ${persona.cares.join(", ")}; usually reads ${persona.defaultDocuments.join(", ")} when the project has them`,
-          ]),
-        ),
+        choices: {
+          ceo: "CEO; usually covers problem_brief, approaches, build_plan",
+          cto: "CTO; usually covers problem_brief, approaches, build_plan",
+          investor:
+            "Investor; usually covers problem_brief, approaches, product_requirements",
+          client:
+            "Client; usually covers problem_brief, product_requirements, build_plan",
+          end_user:
+            "End user; usually covers problem_brief, product_requirements",
+        },
         otherwise: "Or any other audience, in the person's words.",
       },
       decisionNeeded: {
         about: "The decision the person needs from the audience.",
       },
       kinds: {
-        about:
-          "The approved documents the deck covers, by kind, as read_artifact lists them.",
+        about: "The filed documents the deck covers, by kind.",
       },
       tone: { about: "The tone the person wants, such as plain and direct." },
       length: { about: "How long the deck should be, such as 6 slides." },
       instruction: {
         about:
-          "What the deck must make the case for. The presenter sees only the documents and this, so put in it anything the person said that they do not record.",
+          "What the deck must make the case for, with anything the person said that the documents leave out; the agent sees only the documents and this.",
       },
     },
   },

@@ -1,12 +1,3 @@
-/**
- * Offers two ways to publish to Cloudflare, chosen at the top of the card: a temporary account once
- * the person accepts Cloudflare's terms, or their own through a token they save. Only the chosen
- * way shows. The temporary account is chosen first, unless the app is in a temporary account
- * Builder made that the person can still keep. Then changes go out by keeping it and adding their
- * token, so their own account is chosen first. Publishing without an account is the card's action,
- * so it never scrolls out of reach; saving a token answers from the token form. Once the person
- * agreed to take the app down, the screen asks only for a token for the account the app is in.
- */
 import { useId, useState, type ReactNode } from "react";
 import { Button, Checkbox } from "@corbits/react-ui";
 import type { HttpCredentialDeclaration } from "@corbits-builder/plugin";
@@ -22,7 +13,7 @@ import {
   ScreenLead,
   ScreenSettled,
 } from "@corbits-builder/plugin-ui/screen-card";
-import manifest from "../../package.json";
+import plugin from "../../plugin.ts";
 import { CREDENTIAL } from "../target.ts";
 import { text, type Output, type Prepared } from "./definition.ts";
 import styles from "./view.module.css";
@@ -42,16 +33,88 @@ const WAYS: readonly { id: Way; label: string }[] = [
 ];
 
 const declaration: HttpCredentialDeclaration = {
-  ...manifest.builder.credentials[CREDENTIAL],
+  ...plugin.credentials[CREDENTIAL],
   sends: "bearer",
 };
 
-export function AccountScreen({
-  prepared: { data, resources },
-  submit,
-  submitting,
-  answer,
-}: Props) {
+function TakeDownCard({
+  data,
+  tokenForm,
+}: {
+  data: Extract<Prepared, { mode: "takeDown" }>;
+  tokenForm: ReactNode;
+}) {
+  const help =
+    data.unkept === undefined
+      ? undefined
+      : data.unkept.passed
+        ? text.takeDown.passedHelp(data.unkept.until)
+        : text.takeDown.pendingHelp(data.unkept.until);
+  const body =
+    data.unkept === undefined
+      ? text.takeDown.about
+      : data.unkept.passed
+        ? text.takeDown.passed
+        : text.takeDown.pending;
+  return (
+    <ScreenCard title={text.takeDown.title}>
+      <ScreenLead help={help}>{body}</ScreenLead>
+      {tokenForm}
+    </ScreenCard>
+  );
+}
+
+function TemporaryConsent({
+  id,
+  accepted,
+  onAcceptedChange,
+}: {
+  id: string;
+  accepted: boolean;
+  onAcceptedChange: (accepted: boolean) => void;
+}) {
+  return (
+    <>
+      <ScreenLead help={text.temporary.help}>{text.temporary.about}</ScreenLead>
+      <div className={styles.consent}>
+        <Checkbox
+          id={id}
+          checked={accepted}
+          onCheckedChange={(checked) => onAcceptedChange(checked === true)}
+        />
+        <label htmlFor={id} className={styles.label}>
+          {text.temporary.acceptBefore}
+          <Document href={text.terms.href}>{text.temporary.terms}</Document>
+          {text.temporary.and}
+          <Document href={text.privacy.href}>{text.temporary.privacy}</Document>
+        </label>
+      </div>
+    </>
+  );
+}
+
+function TemporaryAction({
+  disabled,
+  onSubmit,
+}: {
+  disabled: boolean;
+  onSubmit: () => void;
+}) {
+  return (
+    <ScreenActions>
+      <Button type="button" size="sm" disabled={disabled} onClick={onSubmit}>
+        {text.temporary.go}
+      </Button>
+    </ScreenActions>
+  );
+}
+
+export function AccountScreen(props: Props) {
+  const {
+    prepared: { data, resources },
+    submitting,
+    answer,
+  } = props;
   const id = useId();
   const [accepted, setAccepted] = useState(false);
   const [way, setWay] = useState<Way>(
@@ -71,7 +134,6 @@ export function AccountScreen({
       />
     );
   const takingDown = data.mode === "takeDown";
-  const title = takingDown ? text.takeDown.title : text.title;
   const tokenForm = (
     <CredentialForm
       name={CREDENTIAL}
@@ -80,7 +142,7 @@ export function AccountScreen({
       label={text.own.label}
       help={text.own.help}
       onSaved={() =>
-        void submit(
+        void props.submit(
           takingDown
             ? { account: "own", saved: true, takeDown: true }
             : { account: "own", saved: true },
@@ -88,63 +150,19 @@ export function AccountScreen({
       }
     />
   );
-  if (takingDown)
-    return (
-      <ScreenCard title={title}>
-        <ScreenLead
-          help={
-            data.unkept === undefined
-              ? undefined
-              : data.unkept.passed
-                ? text.takeDown.passedHelp(data.unkept.until)
-                : text.takeDown.pendingHelp(data.unkept.until)
-          }
-        >
-          {data.unkept === undefined
-            ? text.takeDown.about
-            : data.unkept.passed
-              ? text.takeDown.passed
-              : text.takeDown.pending}
-        </ScreenLead>
-        {tokenForm}
-      </ScreenCard>
-    );
-  const temporary = (
-    <>
-      <ScreenLead help={text.temporary.help}>{text.temporary.about}</ScreenLead>
-      <div className={styles.consent}>
-        <Checkbox
-          id={id}
-          checked={accepted}
-          onCheckedChange={(checked) => setAccepted(checked === true)}
-        />
-        <label htmlFor={id} className={styles.label}>
-          {text.temporary.acceptBefore}
-          <Document href={text.terms.href}>{text.temporary.terms}</Document>
-          {text.temporary.and}
-          <Document href={text.privacy.href}>{text.temporary.privacy}</Document>
-        </label>
-      </div>
-    </>
-  );
+  if (takingDown) return <TakeDownCard data={data} tokenForm={tokenForm} />;
   return (
     <ScreenCard
-      title={title}
+      title={text.title}
       // The body can scroll past the card's height; this action stays visible below it.
       actions={
         way === "temporary" ? (
-          <ScreenActions>
-            <Button
-              type="button"
-              size="sm"
-              disabled={!accepted || submitting}
-              onClick={() =>
-                void submit({ account: "temporary", accepted: true })
-              }
-            >
-              {text.temporary.go}
-            </Button>
-          </ScreenActions>
+          <TemporaryAction
+            disabled={!accepted || submitting}
+            onSubmit={() =>
+              void props.submit({ account: "temporary", accepted: true })
+            }
+          />
         ) : undefined
       }
     >
@@ -160,7 +178,15 @@ export function AccountScreen({
         choice={way}
         onChoose={(picked) => setWay(picked === "own" ? "own" : "temporary")}
       />
-      {way === "temporary" ? temporary : tokenForm}
+      {way === "temporary" ? (
+        <TemporaryConsent
+          id={id}
+          accepted={accepted}
+          onAcceptedChange={setAccepted}
+        />
+      ) : (
+        tokenForm
+      )}
     </ScreenCard>
   );
 }

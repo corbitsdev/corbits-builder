@@ -1,39 +1,37 @@
-/**
- * What the project conversation shows.
- *
- * The durable turn and the live frame keep every id, hash, and tool payload
- * for logs and devtools. The transcript body does not: a person should see
- * the question, the decision, the document, or a plain failure — not the
- * coordinator's bookkeeping.
- */
+import { type } from "arktype";
 import { wording } from "../../../config.ts";
-import { roleLabel } from "../roles.ts";
 import type { ConversationPart } from "@corbits/react-ui";
+import { attachedFiles } from "@corbits-builder/schemas/conversation";
+import { readJson } from "../../../lib/json.ts";
 
-const SNAKE = /\b[a-z][a-z0-9]*(?:_[a-z0-9]+){1,}\b/;
-const RUN = /\brun_[A-Za-z0-9_-]+\b/;
-const PROJECT = /\bsb-[a-z0-9]{6,}\b/i;
-const ARTIFACT = /\bartifact-[a-z0-9][a-z0-9_-]*/i;
-const HASH = /\b[0-9a-f]{64}\b/i;
-const ASSIGNMENT = /\bassignmentReady\b(?:\s*[:=]\s*(?:true|false))?/;
-const REVISION =
-  /\brevisions?\b\s*[#:=]?\s*(?:"[^"]+"|'[^']+'|\d+|\d{4}-\d{2}-\d{2}[Tt][\d:.zZ+-]+)/;
-const LABELED =
-  /\b(?:eventCount|toolCallId|partialArguments|deliverableId|artifactId|projectId|correlationId|runId)\b(?:\s*[:=]\s*(?:"[^"]+"|'[^']+'|\S+))?/;
-// "blocker" is also a plain word a person reads; only its labeled form is bookkeeping.
-const BLOCKER = /\bblockers?\s*[:=]\s*(?:"[^"]+"|'[^']+'|\S+)/;
+const JsonContainer = type("object");
 
 const INTERNAL = [
-  SNAKE,
-  RUN,
-  PROJECT,
-  ARTIFACT,
-  HASH,
-  ASSIGNMENT,
-  REVISION,
-  LABELED,
-  BLOCKER,
+  /\b[a-z][a-z0-9]*(?:_[a-z0-9]+){1,}\b/,
+  /\brun_[A-Za-z0-9_-]+\b/,
+  /\bsb-[a-z0-9]{6,}\b/i,
+  /\bartifact-[a-z0-9][a-z0-9_-]*/i,
+  /\b[0-9a-f]{64}\b/i,
+  /\bassignmentReady\b(?:\s*[:=]\s*(?:true|false))?/,
+  /\brevisions?\b\s*[#:=]?\s*(?:"[^"]+"|'[^']+'|\d+|\d{4}-\d{2}-\d{2}[Tt][\d:.zZ+-]+)/,
+  /\b(?:eventCount|toolCallId|partialArguments|deliverableId|artifactId|projectId|correlationId|runId)\b(?:\s*[:=]\s*(?:"[^"]+"|'[^']+'|\S+))?/,
+  // "blocker" is also a plain word a person reads; only its labeled form is bookkeeping.
+  /\bblockers?\s*[:=]\s*(?:"[^"]+"|'[^']+'|\S+)/,
 ];
+
+const INTERNAL_GLOBAL = INTERNAL.map(
+  (pattern) => new RegExp(pattern.source, "gi"),
+);
+
+// A label like "kind problem_brief" or "artifact artifact-1" goes whole, not just its value.
+const LABEL_BEFORE_INTERNAL = new RegExp(
+  `\\b(?:kind|artifact|version)\\b\\s*[:=]?\\s*(?:${INTERNAL.map((pattern) => pattern.source).join("|")})(?:\\s+v\\d+)?`,
+  "gi",
+);
+
+// Markdown structure a line opens with: kept as written so lists, quotes, and
+// headings still render as structure rather than run together as prose.
+const LINE_MARKER = /^(\s*(?:[-*+]|\d+[.)])\s+|\s*#{1,6}\s+|\s*>\s?)/;
 
 const FUNCTION_WORDS = new Set([
   "a",
@@ -90,99 +88,74 @@ const OPERATOR_WORDS = new Set([
   "sha",
   "workflow",
   "native",
-  "pending",
+  "deployed",
   "pending",
   "payload",
   "message",
 ]);
 
-function hasInternal(text: string): boolean {
-  return INTERNAL.some((pattern) => pattern.test(text));
-}
-
-// A label like "kind problem_brief" or "artifact artifact-1" goes whole, not just its value.
-const LABEL_BEFORE_INTERNAL = new RegExp(
-  `\\b(?:kind|artifact|version)\\b\\s*[:=]?\\s*(?:${INTERNAL.map((pattern) => pattern.source).join("|")})(?:\\s+v\\d+)?`,
-  "gi",
-);
-
-function stripTokens(text: string): string {
-  let next = text.replace(LABEL_BEFORE_INTERNAL, " ");
-  for (const pattern of INTERNAL)
-    next = next.replace(new RegExp(pattern.source, "gi"), " ");
-  return next;
-}
-
-function jsonEnd(text: string, start: number): number {
-  const close = text[start] === "{" ? "}" : "]";
-  let depth = 0;
-  let inString = false;
-  let escape = false;
-  for (let index = start; index < text.length; index += 1) {
-    const char = text[index] ?? "";
-    if (inString) {
-      if (escape) escape = false;
-      else if (char === "\\") escape = true;
-      else if (char === '"') inString = false;
-      continue;
-    }
-    if (char === '"') {
-      inString = true;
-      continue;
-    }
-    if (char === "{" || char === "[") depth += 1;
-    else if (char === "}" || char === "]") {
-      depth -= 1;
-      if (depth === 0) return char === close ? index + 1 : -1;
-    }
-  }
-  return -1;
-}
+const hasInternal = (text: string) =>
+  INTERNAL.some((pattern) => pattern.test(text));
 
 /** Drop JSON values. A status object is not a sentence. */
 function stripJson(text: string): string {
-  let out = "";
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index] ?? "";
-    if (char !== "{" && char !== "[") {
-      out += char;
+  const matchEnd = new Int32Array(text.length);
+  matchEnd.fill(-1);
+  const stack: number[] = [];
+  let inString = false;
+  let escape = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i] ?? "";
+    if (stack.length > 0 && inString) {
+      if (escape) escape = false;
+      else if (ch === "\\") escape = true;
+      else if (ch === '"') inString = false;
       continue;
     }
-    const end = jsonEnd(text, index);
-    if (end === -1) {
-      out += char;
+    if (stack.length > 0 && ch === '"') {
+      inString = true;
       continue;
     }
-    const slice = text.slice(index, end);
-    try {
-      const value = JSON.parse(slice) as unknown;
-      if (value !== null && typeof value === "object") {
-        index = end - 1;
-        continue;
+    if (ch === "{" || ch === "[") {
+      stack.push(i);
+    } else if (ch === "}" || ch === "]") {
+      const openIdx = stack.pop();
+      if (openIdx !== undefined) {
+        const openCh = text[openIdx];
+        if ((openCh === "{" && ch === "}") || (openCh === "[" && ch === "]")) {
+          matchEnd[openIdx] = i + 1;
+        }
       }
-    } catch (cause) {
-      // Not a payload. Keep the brace and keep scanning.
-      if (!(cause instanceof SyntaxError)) throw cause;
     }
-    out += char;
   }
-  return out;
+
+  const chunks: string[] = [];
+  let cursor = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const end = matchEnd[index] ?? -1;
+    if (end === -1) continue;
+    if (readJson(text.slice(index, end), JsonContainer) !== null) {
+      if (index > cursor) chunks.push(text.slice(cursor, index));
+      cursor = end;
+    }
+    // Skip past the entire matched bracket range whether it parsed or failed
+    // so deeply nested invalid brackets cannot trigger quadratic JSON.parse slices.
+    index = end - 1;
+  }
+  if (cursor < text.length) chunks.push(text.slice(cursor));
+  return chunks.join("");
 }
 
-function stripInternalFences(text: string): string {
-  return text.replace(/```[^\n]*\n?[\s\S]*?```/g, (block) =>
-    hasInternal(block) ? "" : block,
-  );
-}
-
-function contentWords(text: string): string[] {
-  return (text.match(/[A-Za-z][A-Za-z']*/g) ?? []).filter(
-    (word) => !FUNCTION_WORDS.has(word.toLowerCase()),
-  );
-}
-
-function tidy(text: string): string {
-  return text
+function scrubSentence(sentence: string): string | null {
+  const trimmed = sentence.trim();
+  if (trimmed.length === 0) return null;
+  if (!hasInternal(trimmed)) return trimmed;
+  let stripped = trimmed
+    .replace(/\([^()]*\)/g, (group) => (hasInternal(group) ? "" : group))
+    .replace(LABEL_BEFORE_INTERNAL, " ");
+  for (const pattern of INTERNAL_GLOBAL)
+    stripped = stripped.replace(pattern, " ");
+  const cleaned = stripped
     .replace(/\s+([,.;:!?])/g, "$1")
     .replace(/([,.;:]){2,}/g, "$1")
     .replace(/\(\s*\)/g, "")
@@ -190,25 +163,56 @@ function tidy(text: string): string {
     .replace(/^[,:;.\-–—\s]+/, "")
     .replace(/[,:;]\s*$/, "")
     .trim();
-}
-
-function scrubSentence(sentence: string): string | null {
-  const trimmed = sentence.trim();
-  if (trimmed.length === 0) return null;
-  if (!hasInternal(trimmed)) return trimmed;
-  const withoutAsides = trimmed.replace(/\([^()]*\)/g, (group) =>
-    hasInternal(group) ? "" : group,
-  );
-  const cleaned = tidy(stripTokens(withoutAsides));
   if (cleaned.length === 0 || hasInternal(cleaned)) return null;
-  const words = contentWords(cleaned);
-  if (words.length < 2) return null;
-  if (words.every((word) => OPERATOR_WORDS.has(word.toLowerCase())))
+  const words = (cleaned.match(/[A-Za-z][A-Za-z']*/g) ?? []).filter(
+    (word) => !FUNCTION_WORDS.has(word.toLowerCase()),
+  );
+  if (
+    words.length < 2 ||
+    words.every((word) => OPERATOR_WORDS.has(word.toLowerCase()))
+  )
     return null;
-  return /[.!?]$/.test(cleaned) ? cleaned : cleaned;
+  return cleaned;
 }
 
-function plainFallback(text: string): string {
+/**
+ * Assistant text for the transcript. Person text is not passed here: their
+ * own words stay as they wrote them.
+ */
+export function visibleChatText(text: string): string {
+  // Drop internal fences, JSON blobs outside fences, parentheticals naming bookkeeping
+  // (before inline code is cut), and inline code spans naming bookkeeping.
+  const kept: string[] = [];
+  for (const block of text.split(/(```[^\n]*\n?[\s\S]*?```)/)) {
+    if (block.startsWith("```")) {
+      if (!hasInternal(block)) kept.push(block.trim());
+      continue;
+    }
+    const cleanedBlock = stripJson(block)
+      .replace(/[ \t]*\([^()\n]*\)/g, (group) =>
+        hasInternal(group) ? "" : group,
+      )
+      .replace(/`[^`\n]+`/g, (span) => (hasInternal(span) ? "" : span));
+    for (const paragraph of cleanedBlock.split(/\n{2,}/)) {
+      const lines: string[] = [];
+      for (const line of paragraph.split("\n")) {
+        const marker = LINE_MARKER.exec(line)?.[0] ?? "";
+        const sentences = line
+          .slice(marker.length)
+          .split(/(?<=[.!?])\s+/)
+          .map((sentence) => scrubSentence(sentence))
+          .filter((sentence): sentence is string => sentence !== null);
+        if (sentences.length > 0) lines.push(`${marker}${sentences.join(" ")}`);
+      }
+      if (lines.length > 0) kept.push(lines.join("\n"));
+    }
+  }
+
+  const prose = kept
+    .join("\n\n")
+    .replace(/(\S)[ \t]{2,}/g, "$1 ")
+    .trim();
+  if (prose.length > 0) return prose;
   if (
     /\b(?:blocked|blocker|blockers|failed|failure|error)\b/i.test(text) ||
     /"isError"\s*:\s*true/.test(text)
@@ -221,76 +225,17 @@ function plainFallback(text: string): string {
   return "";
 }
 
-/** A parenthetical naming bookkeeping goes whole, before its code spans are cut and leave "(, version 2)". */
-function stripInternalAsides(text: string): string {
-  return text.replace(/[ \t]*\([^()\n]*\)/g, (group) =>
-    hasInternal(group) ? "" : group,
-  );
-}
-
-/** An inline code span naming bookkeeping goes whole, so no empty chip is left behind. */
-function stripInternalCode(text: string): string {
-  return text.replace(/`[^`\n]+`/g, (span) => (hasInternal(span) ? "" : span));
-}
-
-// Markdown structure a line opens with: kept as written so lists, quotes, and
-// headings still render as structure rather than run together as prose.
-const LINE_MARKER = /^(\s*(?:[-*+]|\d+[.)])\s+|\s*#{1,6}\s+|\s*>\s?)/;
-
-function scrubLine(line: string): string | null {
-  const marker = LINE_MARKER.exec(line)?.[0] ?? "";
-  const sentences = line
-    .slice(marker.length)
-    .split(/(?<=[.!?])\s+/)
-    .map((sentence) => scrubSentence(sentence))
-    .filter((sentence): sentence is string => sentence !== null);
-  return sentences.length > 0 ? `${marker}${sentences.join(" ")}` : null;
-}
-
-/**
- * Assistant text for the transcript. Person text is not passed here: their
- * own words stay as they wrote them.
- */
-export function visibleChatText(text: string): string {
-  const source = stripInternalCode(
-    stripInternalAsides(stripJson(stripInternalFences(text))),
-  );
-  const kept: string[] = [];
-  for (const block of source.split(/(```[^\n]*\n[\s\S]*?```)/)) {
-    if (block.startsWith("```")) {
-      kept.push(block.trim());
-      continue;
-    }
-    for (const paragraph of block.split(/\n{2,}/)) {
-      const lines = paragraph
-        .split("\n")
-        .map((line) => scrubLine(line))
-        .filter((line): line is string => line !== null);
-      if (lines.length > 0) kept.push(lines.join("\n"));
-    }
-  }
-  const prose = kept
-    .join("\n\n")
-    .replace(/(\S)[ \t]{2,}/g, "$1 ")
-    .trim();
-  return prose.length > 0 ? prose : plainFallback(text);
-}
-
-type TurnBody = {
+export type TranscriptTurn = {
+  role: "person" | "assistant";
   text: string;
   at: number;
   /** A turn's thinking and tool work, kept while this session saw it. Omitted turns are text only. */
   parts?: readonly ConversationPart[];
   /** The live turn while its message run is still going. */
   streaming?: boolean;
-  /** The person's words on their way to the hub, not yet received. */
+  /** The person's words on their way to the server, not yet received. */
   sending?: boolean;
 };
-
-export type TranscriptTurn =
-  | (TurnBody & { role: "person" })
-  | (TurnBody & { role: "assistant" })
-  | (TurnBody & { role: "participant"; sender: string });
 
 export function turnItemId(turn: TranscriptTurn, index: number): string {
   return `${turn.role}:${String(turn.at)}:${String(index)}`;
@@ -358,12 +303,11 @@ export function sentItemId(
 }
 
 export function turnLabel(turn: {
-  readonly role: "person" | "assistant" | "participant";
-  readonly sender?: string;
+  readonly role: "person" | "assistant";
 }): string {
-  if (turn.role === "person") return wording.speaker.you;
-  if (turn.role === "assistant") return wording.speaker.coordinator;
-  return roleLabel(turn.sender ?? wording.speaker.specialist);
+  return turn.role === "person"
+    ? wording.speaker.you
+    : wording.speaker.coordinator;
 }
 
 /**
@@ -372,10 +316,17 @@ export function turnLabel(turn: {
  * the turn shows one quiet thinking line, so no thought appears and then goes.
  */
 export function visibleTurnParts(turn: {
-  readonly role: "person" | "assistant" | "participant";
+  readonly role: "person" | "assistant";
   readonly text: string;
   readonly parts?: readonly ConversationPart[] | undefined;
 }): readonly ConversationPart[] {
+  if (turn.role === "person" && turn.parts === undefined) {
+    const { names, words } = attachedFiles(turn.text);
+    return [
+      ...names.map((name) => ({ kind: "file" as const, name, mediaType: "" })),
+      ...(words.length === 0 ? [] : [{ kind: "text" as const, text: words }]),
+    ];
+  }
   const parts =
     turn.parts ??
     (turn.text.length === 0

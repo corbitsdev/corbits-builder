@@ -1,16 +1,4 @@
-/**
- * Which document the reading pane shows.
- *
- * The document the coordinator is writing is the tab
- * to follow. The person's last explicit choice of a tab or version holds
- * until a newer version is filed; focus moving never releases it.
- */
-
-/** The live app's tab, which the pane shows itself and the room opens by name. */
 export const LIVE_TAB = "live-app";
-
-/** The filed design's mockup, the second of the two tabs the design is read as. */
-export const MOCKUP_TAB = "design-mockup";
 
 /** The app's user manual, once the coder has written it. */
 export const MANUAL_TAB = "user-manual";

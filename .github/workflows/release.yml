@@ -19,7 +19,7 @@ jobs:
       contents: write
       packages: write
     env:
-      HUB_IMAGE: ghcr.io/corbitsdev/corbits-builder-hub
+      IMAGE: ghcr.io/corbitsdev/corbits-builder
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,20 +48,20 @@ jobs:
           if [[ "$VERSION" == *-* ]]; then
             channel=rc
           fi
-          if ! docker buildx imagetools inspect "$HUB_IMAGE:$SHA" > /dev/null; then
-            echo "::error::$HUB_IMAGE images for $SHA are not published yet; wait for the publish workflow on main"
+          if ! docker buildx imagetools inspect "$IMAGE:$SHA" > /dev/null; then
+            echo "::error::$IMAGE images for $SHA are not published yet; wait for the publish workflow on main"
             exit 1
           fi
-          docker buildx imagetools create -t "$HUB_IMAGE:$VERSION" -t "$HUB_IMAGE:$channel" "$HUB_IMAGE:$SHA"
+          docker buildx imagetools create -t "$IMAGE:$VERSION" -t "$IMAGE:$channel" "$IMAGE:$SHA"
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           notes="$RUNNER_TEMP/notes.md"
           cat > "$notes" <<EOF
-          Image: \`$HUB_IMAGE:$VERSION\`
+          Image: \`$IMAGE:$VERSION\`
 
-          Choose a channel with \`BUILDER_VERSION\`: \`$VERSION\` pins this release, \`rc\` follows the newest release candidate, \`latest\` the newest stable release and \`main\` every merge. [docs/SELF_HOST.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/SELF_HOST.md) covers self-hosting.
+          Choose a channel with \`BUILDER_VERSION\`: \`$VERSION\` pins this release, \`rc\` follows the newest release candidate, \`latest\` the newest stable release and \`main\` every merge. [USER_MANUAL.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/USER_MANUAL.md) covers self-hosting.
           EOF
           prerelease=()
           if [[ "$VERSION" == *-* ]]; then

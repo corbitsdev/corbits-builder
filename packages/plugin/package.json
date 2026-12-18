@@ -6,11 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./http-json": "./src/http-json.ts",
-    "./run-hub": "./src/run-hub.ts",
     "./server-key": "./src/server-key.ts",
-    "./settings": "./src/settings.ts",
-    "./tools": "./src/tools.ts"
+    "./settings": "./src/settings.ts"
   },
   "dependencies": {
     "@corbits-builder/plan": "workspace:*",

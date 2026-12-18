@@ -5,12 +5,12 @@ import {
   type DesignNotes,
   type Look,
 } from "@corbits-builder/schemas/theme-tokens";
-import colorFieldTokens from "../../tokens/color-field.tokens.json";
-import consoleTokens from "../../tokens/console.tokens.json";
-import editorialTokens from "../../tokens/editorial.tokens.json";
-import glassTokens from "../../tokens/glass.tokens.json";
-import pastelTokens from "../../tokens/pastel.tokens.json";
-import quietTokens from "../../tokens/quiet.tokens.json";
+import colorFieldTokens from "../../assets/tokens/color-field.tokens.json";
+import consoleTokens from "../../assets/tokens/console.tokens.json";
+import editorialTokens from "../../assets/tokens/editorial.tokens.json";
+import glassTokens from "../../assets/tokens/glass.tokens.json";
+import pastelTokens from "../../assets/tokens/pastel.tokens.json";
+import quietTokens from "../../assets/tokens/quiet.tokens.json";
 
 export type QuickDesign = {
   readonly id: string;

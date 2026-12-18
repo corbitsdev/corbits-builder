@@ -10,7 +10,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { commentKey } from "@corbits-builder/plugin-ui/comments";
-import { Fault } from "../../components.tsx";
+import { Fault } from "../../components/primitives.tsx";
 import { wording } from "../../config.ts";
 import styles from "./comment-card.module.css";
 
@@ -181,27 +181,12 @@ function IconButton({
   );
 }
 
-function CommentField({
-  initial,
-  saving,
-  saveFailed,
-  maxLength,
-  onSave,
-  onCancel,
-  onType,
-}: {
-  initial: string;
-  saving: boolean;
-  saveFailed: boolean;
-  maxLength: number | undefined;
-  onSave: ((comment: string) => void) | undefined;
-  onCancel: (() => void) | undefined;
-  onType: ((words: string) => void) | undefined;
-}) {
-  const [draft, setDraft] = useState(initial);
-  const fieldRef = useRef<HTMLTextAreaElement>(null);
-  const empty = draft.trim().length === 0;
-
+function useCommentFieldBehavior(
+  fieldRef: React.RefObject<HTMLTextAreaElement | null>,
+  draft: string,
+  initial: string,
+  onCancel: (() => void) | undefined,
+) {
   // The card opens beside the passage the person is looking at, but takes its place there only
   // once the page has measured it; focus that scrolled to it would carry the page off to where it
   // first sat. The cursor goes after any words it opens with.
@@ -210,7 +195,7 @@ function CommentField({
     if (field === null) return;
     field.focus({ preventScroll: true });
     field.setSelectionRange(field.value.length, field.value.length);
-  }, []);
+  }, [fieldRef]);
 
   // A press anywhere else puts the comment away, and its passage with it, while doing so loses
   // nothing: the field is empty, or still holds the comment it opened with. Words written stay.
@@ -235,7 +220,7 @@ function CommentField({
     };
     document.addEventListener("pointerdown", away, true);
     return () => document.removeEventListener("pointerdown", away, true);
-  }, [initial]);
+  }, [fieldRef, initial]);
 
   useLayoutEffect(() => {
     const field = fieldRef.current;
@@ -257,7 +242,30 @@ function CommentField({
       field.style.height = "auto";
       field.style.height = `${String(field.scrollHeight)}px`;
     }
-  }, [draft]);
+  }, [fieldRef, draft]);
+}
+
+function CommentField({
+  initial,
+  saving,
+  saveFailed,
+  maxLength,
+  onSave,
+  onCancel,
+  onType,
+}: {
+  initial: string;
+  saving: boolean;
+  saveFailed: boolean;
+  maxLength: number | undefined;
+  onSave: ((comment: string) => void) | undefined;
+  onCancel: (() => void) | undefined;
+  onType: ((words: string) => void) | undefined;
+}) {
+  const [draft, setDraft] = useState(initial);
+  const fieldRef = useRef<HTMLTextAreaElement>(null);
+  const empty = draft.trim().length === 0;
+  useCommentFieldBehavior(fieldRef, draft, initial, onCancel);
 
   const save = () => {
     if (empty || saving) return;

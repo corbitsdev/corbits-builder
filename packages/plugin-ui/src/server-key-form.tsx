@@ -1,9 +1,3 @@
-/**
- * A form that connects a person's own server to a project. The hub makes the server's key and keeps
- * the private key. The form shows the public key for the person to put on their server, takes the
- * server's address, and asks the hub to connect. The hub proves the key signs in to that server
- * before saving it, so "connected" is true when shown. No private key reaches the browser.
- */
 import {
   useCallback,
   useEffect,
@@ -11,9 +5,10 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import { Check, Copy } from "lucide-react";
-import { Button, Input, Textarea } from "@corbits/react-ui";
+import { Button, Input, Textarea, useCopy } from "@corbits/react-ui";
 import type { SshCredentialDeclaration } from "@corbits-builder/plugin";
 import type { ServerKeyIssue } from "@corbits-builder/schemas/settings";
 import type { Credentials } from "./screen.ts";
@@ -33,8 +28,6 @@ export type ServerKeyFormProps = {
   onSaved: () => void;
 };
 
-const COPIED_MS = 2_000;
-
 /** A server the project is connected to: its address as the person sees it, and the public key. */
 export type ConnectedServer = { address: string; publicKey: string };
 
@@ -53,18 +46,11 @@ function PublicKey({
   more?: string;
   onFault: (fault: string) => void;
 }) {
-  const [copied, setCopied] = useState(false);
+  const { copied, copy: copyText } = useCopy();
   const copy = async () => {
     if (value === undefined) return;
-    try {
-      await navigator.clipboard.writeText(value);
-    } catch (cause) {
-      if (!(cause instanceof DOMException)) throw cause;
-      onFault(text.copyFailed);
-      return;
-    }
-    setCopied(true);
-    setTimeout(() => setCopied(false), COPIED_MS);
+    const ok = await copyText(value);
+    if (!ok) onFault(text.copyFailed);
   };
   return (
     <div className={form.group}>
@@ -114,7 +100,7 @@ export type ServerKeyStage =
     }
   | {
       step: "new";
-      /** Undefined while the hub makes the key. */
+      /** Undefined while the server makes the key. */
       publicKey: string | undefined;
       address: string;
       onAddress: (address: string) => void;
@@ -131,59 +117,63 @@ export type ServerKeyFormViewProps = {
   onFault: (fault: string) => void;
 };
 
-/** How the form looks in each stage, drawn from its props alone. */
-export function ServerKeyFormView({
+function SavedServerView({
+  id,
   about,
   stage,
-  fault,
+  faultLine,
   onFault,
-}: ServerKeyFormViewProps) {
-  const id = useId();
-  const faultLine =
-    fault === undefined ? null : (
-      <p className={form.fault} role="alert">
-        {fault}
-      </p>
-    );
-  if (stage.step === "reading")
-    return (
-      <div className={form.group} data-slot="server-key-form">
-        <p className={form.hint} role="status">
-          {text.reading}
-        </p>
-        {faultLine}
+}: {
+  id: string;
+  about: string;
+  stage: Extract<ServerKeyStage, { step: "saved" }>;
+  faultLine: ReactNode;
+  onFault: (fault: string) => void;
+}) {
+  return (
+    <section
+      className={form.form}
+      data-slot="server-key-form"
+      aria-label={about}
+    >
+      <div className={form.group}>
+        <p className={styles.label}>{text.savedServer}</p>
+        <p className={styles.server}>{stage.saved.address}</p>
       </div>
-    );
-  if (stage.step === "saved")
-    return (
-      <section
-        className={form.form}
-        data-slot="server-key-form"
-        aria-label={about}
-      >
-        <div className={form.group}>
-          <p className={styles.label}>{text.savedServer}</p>
-          <p className={styles.server}>{stage.saved.address}</p>
+      <PublicKey
+        id={id}
+        value={stage.saved.publicKey}
+        hint={text.onServer}
+        onFault={onFault}
+      />
+      <div className={form.group}>
+        {faultLine}
+        <div className={form.actions}>
+          <Button type="button" onClick={stage.onUse}>
+            {text.useSaved}
+          </Button>
+          <Button type="button" variant="outline" onClick={stage.onAnother}>
+            {text.another}
+          </Button>
         </div>
-        <PublicKey
-          id={id}
-          value={stage.saved.publicKey}
-          hint={text.onServer}
-          onFault={onFault}
-        />
-        <div className={form.group}>
-          {faultLine}
-          <div className={form.actions}>
-            <Button type="button" onClick={stage.onUse}>
-              {text.useSaved}
-            </Button>
-            <Button type="button" variant="outline" onClick={stage.onAnother}>
-              {text.another}
-            </Button>
-          </div>
-        </div>
-      </section>
-    );
+      </div>
+    </section>
+  );
+}
+
+function NewServerForm({
+  id,
+  about,
+  stage,
+  faultLine,
+  onFault,
+}: {
+  id: string;
+  about: string;
+  stage: Extract<ServerKeyStage, { step: "new" }>;
+  faultLine: ReactNode;
+  onFault: (fault: string) => void;
+}) {
   return (
     <form
       className={form.form}
@@ -249,17 +239,53 @@ export function ServerKeyFormView({
   );
 }
 
-export function ServerKeyForm({
-  name,
-  declaration,
-  credentials,
-  onSaved,
-}: ServerKeyFormProps) {
-  const { serverKey } = credentials;
+/** How the form looks in each stage, drawn from its props alone. */
+export function ServerKeyFormView({
+  about,
+  stage,
+  fault,
+  onFault,
+}: ServerKeyFormViewProps) {
+  const id = useId();
+  const faultLine =
+    fault === undefined ? null : (
+      <p className={form.fault} role="alert">
+        {fault}
+      </p>
+    );
+  if (stage.step === "reading")
+    return (
+      <div className={form.group} data-slot="server-key-form">
+        <p className={form.hint} role="status">
+          {text.reading}
+        </p>
+        {faultLine}
+      </div>
+    );
+  if (stage.step === "saved")
+    return (
+      <SavedServerView
+        id={id}
+        about={about}
+        stage={stage}
+        faultLine={faultLine}
+        onFault={onFault}
+      />
+    );
+  return (
+    <NewServerForm
+      id={id}
+      about={about}
+      stage={stage}
+      faultLine={faultLine}
+      onFault={onFault}
+    />
+  );
+}
+
+function useHeldServerKey(name: string, serverKey: Credentials["serverKey"]) {
   const [saved, setSaved] = useState<ConnectedServer | null>();
   const [publicKey, setPublicKey] = useState<string>();
-  const [address, setAddress] = useState("");
-  const [saving, setSaving] = useState(false);
   const [fault, setFault] = useState<string>();
   const current = useRef(true);
   useEffect(() => {
@@ -270,17 +296,20 @@ export function ServerKeyForm({
   }, []);
 
   const issue = useCallback(
-    async (ask: ServerKeyIssue) => {
+    async (
+      ask: ServerKeyIssue,
+      isCancelled: () => boolean = () => !current.current,
+    ) => {
       setPublicKey(undefined);
       setFault(undefined);
       try {
         const issued = await serverKey.issue(name, ask);
-        if (!current.current) return;
+        if (isCancelled()) return;
         setSaved(null);
         setPublicKey(issued.publicKey);
       } catch (cause: unknown) {
         if (!(cause instanceof Error)) throw cause;
-        if (current.current) setFault(text.keyFailed);
+        if (!isCancelled()) setFault(text.keyFailed);
       }
     },
     [serverKey, name],
@@ -289,10 +318,12 @@ export function ServerKeyForm({
   // Opens on the connected server. Otherwise it shows the key to connect one with, and asks for a
   // new key only when none is waiting.
   useEffect(() => {
+    let cancelled = false;
+    const isCancelled = () => cancelled;
     const load = async () => {
       try {
         const held = await serverKey.held(name);
-        if (!current.current) return;
+        if (cancelled) return;
         if (held?.state === "bound")
           setSaved({ address: held.address!, publicKey: held.publicKey });
         else if (held?.state === "issued") {
@@ -300,19 +331,37 @@ export function ServerKeyForm({
           setPublicKey(held.publicKey);
         } else {
           setSaved(null);
-          void issue({});
+          void issue({}, isCancelled);
         }
       } catch (cause: unknown) {
         if (!(cause instanceof Error)) throw cause;
-        if (!current.current) return;
+        if (cancelled) return;
         // If the read fails, the form can only offer to connect a new server.
         setSaved(null);
-        void issue({});
+        void issue({}, isCancelled);
         setFault(text.readFailed);
       }
     };
     void load();
+    return () => {
+      cancelled = true;
+    };
   }, [serverKey, name, issue]);
+
+  return { saved, publicKey, fault, setFault, current, issue };
+}
+
+export function ServerKeyForm({
+  name,
+  declaration,
+  credentials,
+  onSaved,
+}: ServerKeyFormProps) {
+  const { serverKey } = credentials;
+  const { saved, publicKey, fault, setFault, current, issue } =
+    useHeldServerKey(name, serverKey);
+  const [address, setAddress] = useState("");
+  const [saving, setSaving] = useState(false);
 
   const connect = async () => {
     if (saving || publicKey === undefined) return;

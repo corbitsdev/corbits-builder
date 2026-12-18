@@ -47,17 +47,17 @@ export const text = {
       eyebrow: "Let's get started",
       title: "What aesthetic are you going for?",
       intro:
-        "Slide each one toward the side that's more like your desired aesthetic. There are no wrong answers, so go with your gut and I'll design around it.",
+        "Move each slider toward the feel you want. There are no wrong answers—I will design around your choices.",
       feel: "How should it feel?",
-      suggestion: "Starting points I suggest for your app",
-      question: "Happy with this aesthetic?",
+      suggestion: "Suggested starting points for your app",
+      question: "Do these settings feel right?",
       send: "Continue",
       placeholder: "It's also important to me that…",
     },
     scorecard: {
       question: undefined,
       send: "Looks right",
-      placeholder: "Add notes for the designer…",
+      placeholder: "Add more details…",
     },
     color: {
       eyebrow: "Look",
@@ -107,11 +107,11 @@ export const text = {
       tiles: ["One", "Two", "Three", "Four"],
     },
   },
-  asked: "Which look?",
+  asked: "Visual theme",
   added: "You added",
   ask: {
-    topic: "Inspiration",
-    question: "Do you have any inspiration you would like me to explore?",
+    topic: "",
+    question: "How would you like to choose the look?",
     options: {
       quick: {
         label: "Use a quick design",
@@ -120,7 +120,7 @@ export const text = {
       },
       guided: {
         label: "Help me come up with a design",
-        description: "I will guide you through a design discovery process.",
+        description: "Answer a few quick questions to shape your look.",
       },
       inspiration: {
         label: "I have some inspiration",
@@ -138,9 +138,8 @@ export const text = {
   } satisfies Record<Strength, string>,
   sliders: "Your choices",
   goTo: (side: string) => `Go to ${side}`,
-  inspiration: "Also",
-  inspirationSummary:
-    "Things you showed or told me along the way that I'll hold to.",
+  inspiration: "Your design inspiration",
+  inspirationSummary: "References and notes you shared so far.",
   sources: {
     inspiration: "From your inspiration",
     said: "You said",
@@ -183,6 +182,11 @@ function partsOf(output: Answer) {
 
 export function chosenOf(output: Answer): string {
   if (output.path === "quick") return designOf(output).name;
+  if (
+    output.path === "inspiration" &&
+    (output.palette === undefined || output.pairing === undefined)
+  )
+    return "Your inspiration";
   const { palette, pairing } = partsOf(output);
   return text.custom(palette.name, pairing.name);
 }
@@ -252,7 +256,7 @@ function savedDraft(project: ProjectValues): Draft | null {
 
 export default defineScreen({
   places: {
-    "main-pane": {},
+    "main-pane": { opensOverProject: true },
     "prompt-box": {
       size: "sm",
       reply: "Choose a look, or tell me what you would like instead.",
@@ -272,20 +276,44 @@ export default defineScreen({
       chose: chosenOf,
     },
     summary:
-      'Shows the person six quick designs over the whole page, each shown as a preview of its look, and asks whether they have inspiration to explore: take one of the quick designs whole, be guided to a look of their own, or describe what they like. The answer takes one of three paths. { path: "quick", design, details }: the person took the quick design whose id is design, and details, when given, is what they added; pass the details on as the mockup\'s lookIdeas. { path: "inspiration", ideas, palette, pairing, details }: the person described or linked the look they like in ideas, then picked a color palette and a type pairing; pass ideas, with details when given, on as the mockup\'s lookIdeas. { path: "guided", sliders, overrides, palette, pairing, details }: the person set four aesthetic sliders, reviewed what they mean and picked a color palette and a type pairing; pass details, when given, on as the mockup\'s lookIdeas.',
-    when: "The person is to choose how their app looks before its mockups.",
-    unless: "The person already chose a look and has not asked to change it.",
+      'Shows the person six quick designs over the whole page, each as a preview, and asks for their inspiration: take a quick design whole, be guided to a look of their own, or describe what they like. Quick, guided, and palette+pairing inspiration answers save the chosen design tokens, which design drafts then start from. The answer by path: { path: "quick", design, details }, the quick design whose id is design; { path: "inspiration", ideas, palette?, pairing?, details? }, the look they described, linked, or attached in ideas, optionally with a color palette and type pairing; { path: "guided", sliders, overrides, palette, pairing, details }, four aesthetic sliders and what they mean, then a palette and a pairing. Pass ideas and details, when given, to the design draft as lookIdeas, and pass createTheme: true when inspiration was supplied without a palette and pairing.',
+    when: "The person is to choose how their app looks before its design drafts: a new look or a redesign.",
+    unless:
+      "The person already chose a look and has not asked to change it, or asked to see a few ideas or directions, which designer mockup ideas show.",
     fields: {
       inspiration: {
         about:
-          "Optional list of up to 4 cards for the guided aesthetic scorecard's inspiration row, capturing what the person already shared, said, or objected to in earlier chat. Each card has unique id, title, optional from, and source: 'said' (with quote), 'objected' (with quote), or 'inspiration' (with optional materialNames naming 1 or 2 uploaded image materials, such as ['moodboard.png']). Use from only for extra context such as a filename or earlier step; never repeat 'You said', 'You objected', or 'From your inspiration' because the card badge already shows the source. Omit inspiration when nothing specific came up yet.",
+          "Up to 4 cards for the guided path's inspiration row, holding what the person already shared in chat. Each card has a unique id, a title, an optional from for context the badge does not show (a filename or an earlier step), and a source: 'said' or 'objected' with its quote, or 'inspiration' with optional materialNames naming 1 or 2 uploaded images, such as ['moodboard.png']. Leave it out until something specific has come up.",
       },
     },
   },
+  settlesOnMaterials: ({ names, message }) => ({
+    path: "inspiration" as const,
+    ideas:
+      message.trim() ||
+      (names.length > 0
+        ? `Shared inspiration files: ${names.join(", ")}`
+        : "Shared inspiration files."),
+  }),
   writes: {
-    // Every path ends with a whole set saved, since a mockup starts only from one.
-    [VALUE.theme]: themeOf,
-    [VALUE.tokens]: tokenSetsOf,
+    // Save tokens when a complete palette+pairing or quick design was chosen; inspiration-only answers
+    // clear prior theme and tokens (null) so redesign creates a custom theme from lookIdeas with createTheme: true.
+    [VALUE.theme]: (output) => {
+      if (
+        output.path === "inspiration" &&
+        (output.palette === undefined || output.pairing === undefined)
+      )
+        return null;
+      return themeOf(output);
+    },
+    [VALUE.tokens]: (output) => {
+      if (
+        output.path === "inspiration" &&
+        (output.palette === undefined || output.pairing === undefined)
+      )
+        return null;
+      return tokenSetsOf(output);
+    },
     // A set made on another path clears the sliders and overrides of an earlier guided set.
     [VALUE.sliders]: (output) => {
       if (output.sliders === undefined) return null;

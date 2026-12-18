@@ -48,10 +48,8 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** While the form reads whether the project is already signed in. */
 export const Reading: Story = {};
 
-/** Nothing saved yet: one button, which says where the sign-in opens. */
 export const SignIn: Story = {
   args: { stage: signedOut(false) },
   play: async ({ args, canvas, userEvent }) => {
@@ -72,15 +70,10 @@ export const SignedOutAtProvider: Story = {
   args: { stage: signedOut(true) },
 };
 
-/**
- * The person is signing in on the provider's tab. The page can be opened again if the browser
- * blocked it, or the wait cancelled.
- */
 export const Waiting: Story = {
   args: { stage: { step: "waiting", url: SIGN_IN_URL, onCancel: fn() } },
 };
 
-/** Signed in: the account the provider named, and what the person can do next. */
 export const SignedIn: Story = {
   args: { stage: signedIn("Acme team") },
   play: async ({ args, canvas, userEvent }) => {
@@ -92,12 +85,11 @@ export const SignedIn: Story = {
   },
 };
 
-/** A provider that names no account still says the project is signed in. */
 export const SignedInNoAccount: Story = {
   args: { stage: signedIn(undefined) },
 };
 
-/** While something billable exists, the screen says so above Disconnect, which asks twice. */
+/** Disconnect asks twice while something billable exists. */
 export const DisconnectWithWarning: Story = {
   args: {
     stage: signedIn("Acme team"),
@@ -116,7 +108,6 @@ export const DisconnectWithWarning: Story = {
   },
 };
 
-/** The sign-in came back to a browser not signed in to Builder as the person who started it. */
 export const OtherSession: Story = {
   args: {
     stage: signedOut(false),
@@ -125,7 +116,6 @@ export const OtherSession: Story = {
   },
 };
 
-/** Disconnected here, but the provider did not confirm it revoked the grant. */
 export const ProviderMayHold: Story = {
   args: {
     stage: signedOut(false),

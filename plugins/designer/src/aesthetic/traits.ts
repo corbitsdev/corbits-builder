@@ -5,7 +5,6 @@ import {
   SLIDER_IDS,
   type InspirationCard,
   type AtEachStop,
-  type Axis,
   type DesignOverrides,
   type SliderId,
   type SliderValues,
@@ -94,8 +93,6 @@ const Sliders = Slider.array().narrow(
 
 // All wording and preset values live in sliders.json, so changing them changes no code.
 export const SLIDERS = Sliders.assert(sliders);
-
-export const AXES: readonly Axis<SliderId>[] = SLIDERS;
 
 type Side = "left" | "right";
 

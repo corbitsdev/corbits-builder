@@ -1,0 +1,295 @@
+import type { ClipboardEvent, KeyboardEvent, ReactNode } from "react";
+import {
+  AttachmentDropZone,
+  PromptInput,
+  PromptInputTextarea,
+} from "@corbits/react-ui";
+import { wording } from "../../../config.ts";
+import { Composer } from "../../../components/composer/composer.tsx";
+import {
+  ComposerAttachButton,
+  ComposerAttachmentStrip,
+} from "../../../components/composer/composer-attachments.tsx";
+import { Dictated } from "../../../components/dictation/dictation.jsx";
+import { useBoxPorts, type BoxPorts } from "./box-ports.tsx";
+import { stops, submit, type SendTo } from "./box-submit.ts";
+import { pastedFiles } from "./pasted-files.ts";
+import { ChatSheet, type ChatSheetProps } from "./chat-sheet.tsx";
+import {
+  ComposerNotes,
+  ComposerPanelContent,
+  ComposerTokens,
+  ComposerToolbar,
+  withScreenSend,
+  type RoomComposer,
+} from "./room-composer-parts.tsx";
+
+export type { RoomComposer } from "./room-composer-parts.tsx";
+
+export type ChatStart = Pick<
+  ChatSheetProps,
+  "defaultState" | "defaultPull" | "onFullScreen" | "saysWork" | "onUpChange"
+>;
+
+export type RoomComposerViewProps = RoomComposer & {
+  waiting: ReactNode;
+  actionOnly: boolean;
+  cardAsk: string | null;
+  chat: ReactNode;
+  chatStart?: ChatStart | undefined;
+  ports?: BoxPorts | undefined;
+};
+
+async function clearAfterOffer(
+  took: Promise<boolean>,
+  clear: () => void,
+): Promise<void> {
+  if (await took) clear();
+}
+
+function isPlainEnter(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
+  return (
+    event.key === "Enter" &&
+    !event.shiftKey &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.nativeEvent.isComposing
+  );
+}
+
+function resolveComposerPlaceholder(args: {
+  needsProvider: boolean;
+  comments: number;
+  portPlaceholder: string | undefined;
+  placeholder: string;
+}): string {
+  if (args.needsProvider) return wording.conversation.enableAiFirst;
+  if (args.comments > 0) return wording.promptBox.commentsPlaceholder;
+  return args.portPlaceholder ?? args.placeholder;
+}
+
+function useComposerSubmission(props: RoomComposerViewProps, ports: BoxPorts) {
+  const { busy, line: screenState } = withScreenSend(
+    props.busy,
+    ports.screenSend,
+  );
+  const accept = props.needsProvider ? null : props.attachments.accept;
+  const attaching = accept !== null && !busy;
+  const typed = props.text.trim() !== "" || props.attachments.files.length > 0;
+  const comments = props.comments ?? 0;
+  const commentsBlocked = props.commentsBlocked ?? null;
+  const commentsSending = props.commentsSending ?? false;
+  const commentsReady =
+    comments > 0 &&
+    props.onSendComments !== undefined &&
+    commentsBlocked === null &&
+    !commentsSending;
+  const label = ports.offer?.label ?? props.sendLabel;
+  const picked = ports.offer !== undefined && ports.tokens !== undefined;
+  const toScreen = (words: string) => {
+    const took = ports.offer?.take(words) ?? false;
+    if (took === true) props.onTextChange("");
+    else if (took !== false)
+      void clearAfterOffer(took, () => props.onTextChange(""));
+    return took !== false;
+  };
+  const screen: SendTo["screen"] =
+    ports.offer === undefined
+      ? undefined
+      : { take: toScreen, alone: ports.offer.label !== null || picked };
+  const send = () => {
+    submit(props.text, {
+      files: props.attachments.files.length > 0,
+      comments: commentsReady ? (props.onSendComments ?? null) : null,
+      screen,
+      message: props.onSend,
+    });
+  };
+  const stopping = stops({
+    working: props.working === true,
+    stoppable: props.onStop !== undefined,
+    typed,
+    screen,
+  });
+  return {
+    busy,
+    screenState,
+    accept,
+    attaching,
+    typed,
+    comments,
+    commentsBlocked,
+    commentsSending,
+    commentsReady,
+    label,
+    picked,
+    stopping,
+    toScreen,
+    send,
+  };
+}
+
+function useTextareaHandlers(
+  props: RoomComposerViewProps,
+  sub: ReturnType<typeof useComposerSubmission>,
+) {
+  return {
+    onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => {
+      if (isPlainEnter(event) && !sub.typed && !sub.busy && sub.toScreen(""))
+        event.preventDefault();
+    },
+    onPaste: (event: ClipboardEvent<HTMLTextAreaElement>) => {
+      if (!sub.attaching) return;
+      const pasted = pastedFiles(event.clipboardData);
+      if (pasted.length === 0) return;
+      event.preventDefault();
+      props.attachments.onAdd(pasted);
+    },
+  };
+}
+
+function ComposerInputArea({
+  props,
+  ports,
+  sub,
+}: {
+  props: RoomComposerViewProps;
+  ports: BoxPorts;
+  sub: ReturnType<typeof useComposerSubmission>;
+}) {
+  const canSubmit =
+    !sub.busy &&
+    (sub.typed || sub.label !== null || sub.commentsReady || sub.picked);
+  const placeholder = resolveComposerPlaceholder({
+    needsProvider: props.needsProvider,
+    comments: sub.comments,
+    portPlaceholder: ports.placeholder,
+    placeholder: props.placeholder,
+  });
+  const textareaHandlers = useTextareaHandlers(props, sub);
+  return (
+    <AttachmentDropZone
+      onFiles={props.attachments.onAdd}
+      disabled={!sub.attaching}
+      label={wording.conversation.dropFiles}
+    >
+      <ComposerAttachmentStrip
+        files={props.attachments.files}
+        inputRef={props.inputRef}
+        onRemove={props.attachments.onRemove}
+      />
+      <Dictated
+        onValueChange={props.onTextChange}
+        disabled={props.disabled || props.needsProvider || sub.busy}
+      >
+        {(mic, stopDictation) => (
+          <PromptInput
+            value={props.text}
+            onValueChange={(next) => {
+              stopDictation();
+              props.onTextChange(next);
+            }}
+            onSubmit={() => {
+              stopDictation();
+              sub.send();
+            }}
+            canSubmit={canSubmit}
+            status={sub.stopping ? "streaming" : "ready"}
+            disabled={props.disabled || props.needsProvider}
+          >
+            <ComposerAttachButton
+              accept={sub.accept}
+              onAdd={props.attachments.onAdd}
+            />
+            <ComposerTokens
+              comments={sub.comments}
+              commentsSending={sub.commentsSending}
+              onShowComments={props.onShowComments}
+              onRemoveComments={props.onRemoveComments}
+              ports={ports}
+              busy={sub.busy}
+            />
+            <PromptInputTextarea
+              ref={props.inputRef}
+              {...textareaHandlers}
+              placeholder={placeholder}
+            />
+            <ComposerToolbar
+              needsProvider={props.needsProvider}
+              mic={mic}
+              onEnableAi={props.onEnableAi}
+              setActionsAt={ports.setActionsAt}
+              typed={sub.typed}
+              commentsReady={sub.commentsReady}
+              label={sub.label}
+              busy={sub.busy}
+              stopping={sub.stopping}
+              onStop={props.onStop}
+            />
+          </PromptInput>
+        )}
+      </Dictated>
+    </AttachmentDropZone>
+  );
+}
+
+export function RoomComposerView(props: RoomComposerViewProps) {
+  const own = useBoxPorts();
+  const ports = props.ports ?? own;
+  const sub = useComposerSubmission(props, ports);
+  const hasBlockedComments = sub.comments > 0 && sub.commentsBlocked !== null;
+  const hasPanel =
+    props.waiting !== undefined ||
+    ports.ask !== undefined ||
+    sub.screenState !== null ||
+    hasBlockedComments;
+  const bare =
+    props.actionOnly &&
+    props.cardAsk === null &&
+    ports.ask === undefined &&
+    sub.screenState === null &&
+    !hasBlockedComments;
+
+  return (
+    <Composer
+      bare={bare}
+      panel={
+        hasPanel ? (
+          <ComposerPanelContent
+            screenState={sub.screenState}
+            ports={ports}
+            waiting={props.waiting}
+            actionOnly={props.actionOnly}
+            cardAsk={props.cardAsk}
+            comments={sub.comments}
+            commentsBlocked={sub.commentsBlocked}
+          />
+        ) : undefined
+      }
+      around={(inner) => (
+        <ChatSheet
+          {...props.chatStart}
+          status={props.status ?? null}
+          box={inner}
+          putBackTo={props.inputRef}
+        >
+          {props.chat}
+        </ChatSheet>
+      )}
+      notes={
+        <ComposerNotes
+          attachFault={props.attachments.fault}
+          sendFault={props.sendFault}
+          conversationFault={props.conversationFault}
+          onRetryConversation={props.onRetryConversation}
+          suggestedReplies={props.suggestedReplies}
+          needsProvider={props.needsProvider}
+          onReply={props.onReply}
+        />
+      }
+    >
+      <ComposerInputArea props={props} ports={ports} sub={sub} />
+    </Composer>
+  );
+}

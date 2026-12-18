@@ -31,15 +31,15 @@ type Gesture = {
 
 export function weights(position: Position) {
   return {
-    left: WEIGHTS[position - 1]!,
-    right: WEIGHTS[STOPS.length - position]!,
+    left: WEIGHTS[position - 1],
+    right: WEIGHTS[STOPS.length - position],
   };
 }
 
 export function stopAt(offset: number, width: number): Position | undefined {
   if (width <= 0) return undefined;
   const index = Math.floor((offset / width) * STOPS.length);
-  return STOPS[Math.min(STOPS.length - 1, Math.max(0, index))]!;
+  return STOPS[Math.min(STOPS.length - 1, Math.max(0, index))];
 }
 
 /**
@@ -102,6 +102,61 @@ const pointedStop = (event: PointerEvent<HTMLElement>) => {
   return stopAt(event.clientX - left, width);
 };
 
+function SliderCaptions({
+  captions,
+  position,
+}: {
+  captions: Props["captions"];
+  position: Position;
+}) {
+  return (
+    <div className={styles.captions} aria-hidden="true">
+      {captions.map((caption, index) => (
+        <p
+          key={index}
+          className={styles.caption}
+          data-shown={index === position - 1 ? "" : undefined}
+        >
+          {caption}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+function SliderSegments({ position }: { position: Position }) {
+  return STOPS.map((stop) => (
+    <span
+      key={stop}
+      className={styles.segment}
+      data-chosen={stop === position ? "" : undefined}
+    >
+      {stop === position && <span className={styles.thumb} />}
+    </span>
+  ));
+}
+
+function SliderSides({
+  left,
+  right,
+  weight,
+}: {
+  left: string;
+  right: string;
+  weight: ReturnType<typeof weights>;
+}) {
+  return (
+    <div className={styles.sides}>
+      <span data-weight={weight.left}>
+        <BoldWidth heaviest="bold">{left}</BoldWidth>
+      </span>
+      <span data-weight={weight.right}>
+        <BoldWidth heaviest="bold">{right}</BoldWidth>
+      </span>
+    </div>
+  );
+}
+
 /**
  * The hidden range input serves keyboards and screen readers. The pointer picks the stop itself,
  * because a range input rounds to the nearest end of its scale.
@@ -124,6 +179,14 @@ export function AestheticSlider({
     const stop = pointedStop(event);
     if (stop !== undefined && stop !== position) onMove?.(stop);
   };
+  const stepPointer = (
+    kind: "move" | "up",
+    event: PointerEvent<HTMLElement>,
+  ) => {
+    const next = grip(pointer, gesture(kind, event), disabled);
+    setPointer(next.hold);
+    follow(event, next.picks);
+  };
   const press = (event: PointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
     const next = grip(pointer, gesture("press", event), disabled);
@@ -133,16 +196,6 @@ export function AestheticSlider({
     event.currentTarget.setPointerCapture(event.pointerId);
     setPointer(next.hold);
     input.current?.focus({ preventScroll: true });
-    follow(event, next.picks);
-  };
-  const drag = (event: PointerEvent<HTMLElement>) => {
-    const next = grip(pointer, gesture("move", event), disabled);
-    setPointer(next.hold);
-    follow(event, next.picks);
-  };
-  const lift = (event: PointerEvent<HTMLElement>) => {
-    const next = grip(pointer, gesture("up", event), disabled);
-    setPointer(next.hold);
     follow(event, next.picks);
   };
   const cancel = (event: PointerEvent<HTMLElement>) => {
@@ -155,20 +208,13 @@ export function AestheticSlider({
       data-slot="aesthetic-slider"
       data-disabled={disabled ? "" : undefined}
     >
-      <div className={styles.sides}>
-        <span data-weight={weight.left}>
-          <BoldWidth heaviest="bold">{left}</BoldWidth>
-        </span>
-        <span data-weight={weight.right}>
-          <BoldWidth heaviest="bold">{right}</BoldWidth>
-        </span>
-      </div>
+      <SliderSides left={left} right={right} weight={weight} />
       <div
         className={styles.track}
         data-dragging={pointer === null || disabled ? undefined : ""}
         onPointerDown={press}
-        onPointerMove={drag}
-        onPointerUp={lift}
+        onPointerMove={(event) => stepPointer("move", event)}
+        onPointerUp={(event) => stepPointer("up", event)}
         onPointerCancel={cancel}
         onLostPointerCapture={cancel}
       >
@@ -182,31 +228,14 @@ export function AestheticSlider({
           aria-label={label}
           aria-valuetext={captions[position - 1]}
           disabled={disabled}
-          onChange={(event) =>
-            onMove?.(STOPS[event.currentTarget.valueAsNumber - 1]!)
-          }
+          onChange={(event) => {
+            const next = STOPS[event.currentTarget.valueAsNumber - 1];
+            if (next !== undefined) onMove?.(next);
+          }}
         />
-        {STOPS.map((stop) => (
-          <span
-            key={stop}
-            className={styles.segment}
-            data-chosen={stop === position ? "" : undefined}
-          >
-            {stop === position && <span className={styles.thumb} />}
-          </span>
-        ))}
+        <SliderSegments position={position} />
       </div>
-      <div className={styles.captions} aria-hidden="true">
-        {captions.map((caption, index) => (
-          <p
-            key={index}
-            className={styles.caption}
-            data-shown={index === position - 1 ? "" : undefined}
-          >
-            {caption}
-          </p>
-        ))}
-      </div>
+      <SliderCaptions captions={captions} position={position} />
     </div>
   );
 }

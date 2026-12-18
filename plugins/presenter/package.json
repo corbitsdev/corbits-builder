@@ -2,97 +2,13 @@
   "name": "@corbits-builder/presenter",
   "version": "0.2.0",
   "private": true,
-  "description": "Builds a slide deck and an approval package for one audience from the project's approved documents and its chosen design.",
+  "description": "Makes a slide deck and approval package for one audience from the project's approved documents and chosen design.",
   "license": "SEE LICENSE IN ../../LICENSE.md",
   "type": "module",
   "dependencies": {
     "@corbits-builder/plugin": "workspace:*",
     "@corbits-builder/schemas": "workspace:*",
-    "@corbits/slidedeck": "workspace:*",
-    "arktype": "catalog:"
-  },
-  "devDependencies": {
-    "@corbits/zip": "workspace:*"
-  },
-  "builder": {
-    "handle": "presenter",
-    "runs": "specialist",
-    "groups": [
-      "present",
-      "share",
-      "approval"
-    ],
-    "when": "The person wants to share or present the project to an audience, such as their CEO, an investor or a client, as a slide deck and an approval package.",
-    "unless": "They want a document written, or the thing itself built or changed.",
-    "roles": [
-      {
-        "name": "presenter",
-        "label": "Presenter",
-        "model": "presenter",
-        "limits": "presenter",
-        "tools": [
-          "input_files"
-        ],
-        "status": {
-          "working": "Making the presentation",
-          "done": "Made the presentation"
-        },
-        "preferences": [
-          "technical"
-        ],
-        "buildsFrom": [
-          "problem_brief",
-          "constraints",
-          "approaches",
-          "product_requirements",
-          "build_plan",
-          "design"
-        ],
-        "files": "approval_package"
-      }
-    ],
-    "settings": {
-      "presenter": {
-        "label": "Presenter",
-        "hint": "Builds slide decks and approval packages for an audience.",
-        "tier": "medium"
-      }
-    },
-    "budgets": {
-      "presenter": {
-        "maxOutputTokens": 32768
-      }
-    },
-    "agents": {
-      "presenter": {
-        "prompt": "./prompt.md",
-        "skills": "./skills",
-        "tools": "./src/tools.ts"
-      }
-    },
-    "starters": {
-      "presenter": "./src/start.ts"
-    },
-    "actions": {
-      "present": {
-        "requires": [
-          [
-            "approved:{kinds}"
-          ]
-        ],
-        "returns": [
-          "filed:approval_package"
-        ],
-        "start": {
-          "agent": "presenter"
-        }
-      }
-    },
-    "examples": [
-      "share this with our CEO",
-      "make a deck for investors",
-      "present the plan to the client",
-      "I need sign-off from my CTO"
-    ]
+    "arktype": "catalog:",
+    "pptxgenjs": "^4.0.1"
   }
 }

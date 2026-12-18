@@ -1,12 +1,8 @@
-/**
- * What covers the conversation: nothing, the project view, or a plugin's screen in the space over
- * either. The room holds only the person's last say about the screen and works out the rest here,
- * so the folded card, the chat sheet's handle and what Escape closes all read one value. Each rule
- * takes plain data and returns it, so it is tested without a page.
- */
-
-/** A plugin screen drawn for the page, by its key, and the project view tab it shows more of. */
-export type SpaceScreen = { key: string; shows: string | null };
+export type SpaceScreen = {
+  key: string;
+  shows: string | null;
+  opensOverProject?: boolean;
+};
 
 /**
  * The person's last say about the screen: they opened it from the box, which holds until they put

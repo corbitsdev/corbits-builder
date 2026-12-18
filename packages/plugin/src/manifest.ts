@@ -1,0 +1,271 @@
+import { type } from "arktype";
+import { AppBuildPath } from "@corbits-builder/schemas/app-files";
+import { DocumentKind } from "@corbits-builder/schemas/artifact";
+import { PlanStepApprovalWrite } from "@corbits-builder/schemas/plan";
+import { Credentials } from "./credentials.ts";
+import { AppStarter } from "./stack.ts";
+
+// Something true of the project that Builder works out from what it stores, such as "app_exists". A
+// workflow's fact may name one of its input fields, as "filed:{kind}", for the value passed there.
+// What an action requires may also name a fact that must not hold, as "!app_exists".
+export type Fact = string;
+
+const Facts = type("string > 0").array();
+// Alternatives, each the facts that together let a plugin start or a screen open.
+const Requires = Facts.atLeastLength(1).array().atLeastLength(1);
+
+// What a link value holds: an http or https address the person gave. Kept as an object so a value
+// that may be text or a link says which it is.
+export const LinkValue = type({
+  "+": "reject",
+  link: type("string.url")
+    .and(/^https?:\/\//i)
+    .describe("an http or https address"),
+});
+
+// What a file value holds: a file the person attached to the project, by the id its material was
+// filed under, and its name, which Builder fills in from the material.
+export const FileValue = type({
+  "+": "reject",
+  file: "string > 0",
+  "name?": "string > 0",
+});
+
+const ValueType = type("'text' | 'json' | 'link' | 'file'");
+export type ValueType = typeof ValueType.infer;
+
+// A named piece of project data a plugin brings, such as "brand.guidelines": what it holds, in one
+// line, and what Builder checks a saved value against. text is a string; json is any JSON value;
+// link and file are as above. A list of types takes a value of any one of them.
+export const ValueDeclaration = type({
+  "+": "reject",
+  about: "string > 0",
+  type: ValueType.or(ValueType.array().atLeastLength(2)),
+  // A value no model may read, such as a link that works like a password. The person sees it in the
+  // interface and a plugin's tool code reads it through the run's values. Any text a model reads
+  // shows the value's about in place of its content. Only the person or a plugin's tool code saves
+  // it.
+  "private?": "true",
+});
+export type ValueDeclaration = typeof ValueDeclaration.infer;
+
+// A look a design can start from: its id, what a person calls it, the theme of the plugin's themes
+// it starts from, when it starts from one, and how its designer adjusts that theme's tokens.
+const DesignLook = type({
+  "+": "reject",
+  id: "string > 0",
+  label: "string > 0",
+  "theme?": "string > 0",
+  direction: "string > 0",
+});
+
+// What a plugin that drafts designs brings for the host to show and seed them with: the folder a
+// design workspace starts from, the folder of themes, one sample design per folder named for its
+// id, and the looks the coordinator draws a varied set of design concepts from.
+export const DesignBuilder = type({
+  "+": "reject",
+  "starter?": "string > 0",
+  "themes?": "string > 0",
+  looks: DesignLook.array().atLeastLength(1),
+  "tokens?": { "+": "reject", sets: "string > 0", use: "string > 0" },
+});
+export type DesignBuilder = typeof DesignBuilder.infer;
+
+/** The look a concept, by its label, starts from, when one of the declared looks has that label. */
+export const lookOf = (design: DesignBuilder, label: string) =>
+  design.looks.find(
+    (look) => look.label.toLowerCase() === label.trim().toLowerCase(),
+  );
+
+// Something put in front of the person: the coordinator opens it with execute, naming the plugin
+// and the action, and the person's answer is the result.
+export const ScreenActionBuilder = type({
+  "+": "reject",
+  "requires?": Requires,
+  "reads?": "string[]",
+  "returns?": Facts,
+  "host?": "string[]",
+});
+export type ScreenActionBuilder = typeof ScreenActionBuilder.infer;
+
+// The input of the heldBack screen: the plan step whose plugin is off, and that plugin by handle
+// and by its title in Settings.
+export const HeldBackInput = type({
+  "+": "reject",
+  step: "string > 0",
+  plugin: "string > 0",
+  title: "string > 0",
+});
+export type HeldBackInput = typeof HeldBackInput.infer;
+
+// Another agent does the work in its own run, with the facts it needs to start and the facts its
+// finished work makes.
+export const WorkflowActionBuilder = type({
+  "+": "reject",
+  "requires?": Requires,
+  returns: Facts,
+  start: type({ workflow: "string > 0", "[string]": "unknown" }).or({
+    "+": "reject",
+    agent: "string > 0",
+  }),
+  "reads?": "string[]",
+  writes: type("string[]").default(() => []),
+  "provisions?": "string[] > 0",
+  "writesToFolder?": AppBuildPath,
+  "presents?": "string[] > 0",
+  "minutes?": "number > 0",
+});
+export type WorkflowActionBuilder = typeof WorkflowActionBuilder.infer;
+
+export const TaskActionBuilder = type({ "+": "reject", "requires?": Requires });
+export type TaskActionBuilder = typeof TaskActionBuilder.infer;
+
+// The workspace an agent works in, as a plugin's module declares it: an app workspace is the
+// project's code, which the host serves from stack.run while someone looks; a design workspace holds
+// a mockup.
+export const Workspace = type({
+  "+": "reject",
+  kind: "'app' | 'design'",
+});
+export type Workspace = typeof Workspace.infer;
+
+// An agent the host builds from its declaration alone.
+export const AgentBuilder = type({
+  "+": "reject",
+  prompt: "string > 0",
+  "skills?": "string > 0",
+  "files?": "string > 0",
+  "workspace?": "string > 0",
+  "inputs?": "string > 0",
+  "tools?": "string > 0",
+  "network?": "'none'",
+});
+export type AgentBuilder = typeof AgentBuilder.infer;
+
+// One step of a ready-made plan: a plugin action, an outcome document the coordinator writes, or
+// an include of another plan's steps.
+export const ReadyPlanActionStep = type({
+  "+": "reject",
+  plugin: "string > 0",
+  action: "string > 0",
+  requires: Facts.default(() => []),
+  "optional?": "boolean",
+  "approval?": PlanStepApprovalWrite,
+  "after?": { "+": "reject", plugin: "string > 0", action: "string > 0" },
+  "title?": "string > 0",
+  "input?": "Record<string, unknown>",
+});
+export type ReadyPlanActionStep = typeof ReadyPlanActionStep.infer;
+
+const ReadyPlanOutcomeStep = type({
+  "+": "reject",
+  title: "string > 0",
+  kind: DocumentKind,
+  "optional?": "boolean",
+});
+export type ReadyPlanOutcomeStep = typeof ReadyPlanOutcomeStep.infer;
+
+const ReadyPlanIncludeStep = type({
+  "+": "reject",
+  include: "string > 0",
+});
+export type ReadyPlanIncludeStep = typeof ReadyPlanIncludeStep.infer;
+
+export const ReadyPlanStepBuilder =
+  ReadyPlanActionStep.or(ReadyPlanOutcomeStep);
+export type ReadyPlanStepBuilder = typeof ReadyPlanStepBuilder.infer;
+
+export const ReadyPlanDeclaredStep =
+  ReadyPlanStepBuilder.or(ReadyPlanIncludeStep);
+export type ReadyPlanDeclaredStep = typeof ReadyPlanDeclaredStep.infer;
+
+export const isActionStep = (
+  step: ReadyPlanDeclaredStep,
+): step is ReadyPlanActionStep => "plugin" in step;
+
+export const isIncludeStep = (
+  step: ReadyPlanDeclaredStep,
+): step is ReadyPlanIncludeStep => "include" in step;
+
+// A curated ready-made plan declared in TypeScript with definePlan.
+export const ReadyPlanDeclared = type({
+  "+": "reject",
+  handle: "string > 0",
+  description: "string > 0",
+  when: "string > 0",
+  guidance: "string > 0",
+  steps: ReadyPlanDeclaredStep.array().atLeastLength(1),
+  "takeDown?": { "+": "reject", plugin: "string > 0", action: "string > 0" },
+  "firstRun?": "string > 0",
+});
+export type ReadyPlanDeclared = typeof ReadyPlanDeclared.infer;
+
+export const ReadyPlanBuilder = type({
+  "+": "reject",
+  runs: "'plan'",
+  handle: "string > 0",
+  description: "string > 0",
+  when: "string > 0",
+  guidance: "string > 0",
+  steps: ReadyPlanStepBuilder.array().atLeastLength(1),
+  "takeDown?": { "+": "reject", plugin: "string > 0", action: "string > 0" },
+  "firstRun?": "string > 0",
+});
+export type ReadyPlanBuilder = typeof ReadyPlanBuilder.infer;
+
+export const SpecialistBuilder = type({
+  "+": "reject",
+  handle: "string > 0",
+  description: "string > 0",
+  when: "string > 0",
+  "label?": "string > 0",
+  "facts?": { "[string]": "string > 0" },
+  "values?": { "[string]": ValueDeclaration },
+  runs: "'specialist'",
+  "starters?": { "[string]": "string > 0" },
+  agents: type({ "[string]": AgentBuilder }).default(() => ({})),
+  "appStarters?": { "[string]": AppStarter },
+  "design?": DesignBuilder,
+  credentials: Credentials.default(() => ({})),
+  "pluginSettings?": "string > 0",
+  "toggleable?": "true",
+  actions: type({ "[string]": "object" }).default(() => ({})),
+  plans: ReadyPlanDeclared.array().default(() => []),
+});
+export type SpecialistBuilder = typeof SpecialistBuilder.infer;
+
+export type PluginInput = Omit<
+  typeof SpecialistBuilder.inferIn,
+  "runs" | "actions" | "agents" | "credentials" | "plans"
+> & {
+  actions?: Record<string, object>;
+  agents?: Record<string, typeof AgentBuilder.inferIn>;
+  credentials?: typeof Credentials.inferIn;
+  plans?: readonly PlanInput[];
+};
+
+export type PlanStepInput =
+  | typeof ReadyPlanActionStep.inferIn
+  | typeof ReadyPlanOutcomeStep.inferIn
+  | typeof ReadyPlanIncludeStep.inferIn;
+
+export type PlanInput = Omit<typeof ReadyPlanDeclared.inferIn, "steps"> & {
+  steps: readonly PlanStepInput[];
+};
+
+/** Composes another ready-made plan's steps into a plan without cross-plugin imports. */
+export const includePlan = (plan: string): ReadyPlanIncludeStep => ({
+  include: plan,
+});
+
+/** Defines a typed, composable ready-made plan. */
+export function definePlan<const T extends PlanInput>(plan: T): T {
+  return plan;
+}
+
+/** Defines a Builder plugin in TypeScript. */
+export function definePlugin<const T extends PluginInput>(
+  plugin: T,
+): T & { readonly runs: "specialist" } {
+  return { ...plugin, runs: "specialist" };
+}

@@ -2,7 +2,8 @@ import type {
   ProjectDocuments,
   ScreenViewProps,
 } from "@corbits-builder/plugin-ui/screen";
-import { useEffect, useMemo, useState, type ComponentType } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { ChoiceSegments } from "@corbits-builder/plugin-ui/choice-segments";
 import {
   usePromptAsk,
   usePromptPlaceholder,
@@ -15,20 +16,19 @@ import type {
   InspirationCard,
   InspirationInputCard,
 } from "../aesthetic/schema.ts";
-import type { FrameProps } from "../review/view.tsx";
+import { ChoiceCards } from "../choice-cards.tsx";
 import { chosenOf, text, type Prepared } from "./definition.ts";
 import { pathChange, stepOf } from "./guided.ts";
 import { answerOf, askingOf, pickedOf } from "./inspiration.ts";
 import { LOOK_SAMPLE } from "./look-sample.ts";
 import { Preview } from "./look-steps.tsx";
-import { QuickPick } from "./quick-pick.tsx";
+import { QuickDesignCard } from "./quick-design-card.tsx";
 import { quickDesigns } from "./quick-designs.ts";
 import { CLEARED, type Input, type Output } from "./schema.ts";
 import { DesignStep, sendTo, type Part } from "./steps.tsx";
 import styles from "./view.module.css";
 
 export type Host = {
-  mockupFrame: ComponentType<FrameProps>;
   documents?: ProjectDocuments;
 };
 
@@ -123,11 +123,10 @@ function useResolvedInspiration(
   }, [cards, imagesByCard]);
 }
 
-export function DesignApplication(props: Props) {
+function DesignApplication(props: Props) {
   const {
     answer,
     draft,
-    setDraft,
     prepared: { data, resources },
   } = props;
   const { saved } = data;
@@ -136,18 +135,17 @@ export function DesignApplication(props: Props) {
     resources.documents,
   );
   let active = draft;
-  let set: Part["setDraft"] = setDraft;
+  let set: Part["setDraft"] = (change) => props.setDraft(change);
   if (draft.path === undefined && saved !== null) {
     active = saved;
-    set = (change) => setDraft({ ...saved, ...change });
+    set = (change) => props.setDraft({ ...saved, ...change });
   }
   if (answer !== undefined) return <LookSettled answer={answer} />;
   const part: Part = {
     inspiration,
-    Frame: resources.mockupFrame,
     draft: active,
     setDraft: set,
-    submit: props.submit,
+    submit: (value) => props.submit(value),
     submitting: props.submitting,
   };
   const step = stepOf(active);
@@ -165,25 +163,31 @@ export function DesignApplication(props: Props) {
   );
 }
 
+const SCHEME_OPTIONS = [
+  { id: "light", label: "Light" },
+  { id: "dark", label: "Dark" },
+] as const;
+
 function QuickDesigns(part: Part) {
-  const { Frame, draft, setDraft, submitting } = part;
-  // Each card's page is built once, so a pick never reloads the frames.
+  const { draft, setDraft, submitting } = part;
+  const [scheme, setScheme] = useState<"light" | "dark">("light");
+  // Rebuild card frames only when the preview light/dark toggle changes.
   const designs = useMemo(
     () =>
       quickDesigns.map((design) => ({
         id: design.id,
+        label: design.name,
         name: design.name,
         preview: (
           <Preview
             sample={LOOK_SAMPLE}
             look={design.look}
-            home={design.home}
-            Frame={Frame}
+            home={scheme}
             classes={styles}
           />
         ),
       })),
-    [Frame],
+    [scheme],
   );
   const picked = pickedOf(draft);
   const asking = askingOf(draft);
@@ -213,17 +217,31 @@ function QuickDesigns(part: Part) {
   return (
     <>
       <header className={styles.intro}>
-        <h2 className={styles.heading}>{text.title}</h2>
-        <p className={styles.note}>{text.intro}</p>
+        <div className={styles.introRow}>
+          <div className={styles.introCopy}>
+            <h2 className={styles.heading}>{text.title}</h2>
+            <p className={styles.note}>{text.intro}</p>
+          </div>
+          <ChoiceSegments
+            label="Preview color mode"
+            options={SCHEME_OPTIONS}
+            choice={scheme}
+            onChoose={(id) => {
+              if (id === "light" || id === "dark") setScheme(id);
+            }}
+          />
+        </div>
       </header>
-      <QuickPick
-        words={{ label: text.title }}
-        designs={designs}
-        selectedDesignId={picked?.id ?? null}
-        onSelectDesign={(id) =>
-          setDraft({ ...pathChange("quick"), design: id })
-        }
-      />
+      <ChoiceCards
+        label={text.title}
+        options={designs}
+        choice={picked?.id ?? null}
+        onChoose={(id) => setDraft({ ...pathChange("quick"), design: id })}
+      >
+        {(design) => (
+          <QuickDesignCard name={design.name} preview={design.preview} />
+        )}
+      </ChoiceCards>
     </>
   );
 }

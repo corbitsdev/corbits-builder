@@ -6,7 +6,6 @@ import { ServerKeyFormView } from "@corbits-builder/plugin-ui/server-key-form";
 const PUBLIC_KEY =
   "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHk0dGVzdGtleWZvcnN0b3J5Ym9va29ubHkxMjM0NTY3OA plugin.server";
 
-// The address as the person types it, kept here the way the form keeps it.
 function NewServer(props: {
   publicKey: string | undefined;
   fault?: string;
@@ -52,16 +51,11 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** While the form reads whether the project already has a server. */
 export const Reading: Story = {};
 
 const onNewKey = fn();
 
-/**
- * A new server: the key to give the hosting provider, a note that the key is kept until the server
- * is connected, and the address. The keyboard reaches the key, Copy, then the address. Connect is
- * disabled until there is an address, and a new key can be made instead.
- */
+/** Connect stays disabled until there is an address; the keyboard reaches Copy, the key, then the address. */
 export const NewServerKey: Story = {
   render: () => <NewServer publicKey={PUBLIC_KEY} onNewKey={onNewKey} />,
   play: async ({ canvas, userEvent }) => {
@@ -83,12 +77,10 @@ export const NewServerKey: Story = {
   },
 };
 
-/** The hub is still making the key. */
 export const Making: Story = {
   render: () => <NewServer publicKey={undefined} />,
 };
 
-/** Connecting failed for a reason the form has no wording for. */
 export const NotSaved: Story = {
   render: () => (
     <NewServer
@@ -98,7 +90,6 @@ export const NotSaved: Story = {
   ),
 };
 
-/** The server answered but refused the key, because the key is not on the server yet. */
 export const KeyNotAccepted: Story = {
   render: () => (
     <NewServer
@@ -108,7 +99,6 @@ export const KeyNotAccepted: Story = {
   ),
 };
 
-/** The project already has a server: its address and saved key, and a way to connect another. */
 export const SavedServer: Story = {
   args: {
     stage: {

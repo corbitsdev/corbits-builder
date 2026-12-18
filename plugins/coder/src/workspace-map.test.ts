@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { STARTERS } from "./contract.ts";
 import inputs, { MAX_FILE_BYTES } from "./workspace-map.ts";
 
-const STYLES = join(".builder", "designs", "styles.css");
+const STYLES = join(".builder", "tokens.css");
 const STYLES_FIXTURE = `/* :root { --background: #111111; } */
 :root { --background: #ffffff; --font-sans: "Red Hat  Display",\n  sans-serif; }
 .dark { --background: #000000; }
@@ -55,7 +55,7 @@ test("excluded directories, secrets, and malformed manifests are filtered while 
     "server",
     "dist",
     ".git",
-    ".builder/designs",
+    ".builder",
   ])
     await fs.mkdir(join(ws, dir), { recursive: true });
   await Promise.all([
@@ -89,10 +89,10 @@ test("excluded directories, secrets, and malformed manifests are filtered while 
     '- run: node "my  app.js"',
     '- multi: "echo a\\necho b"',
     "Dependencies: hono, zod",
-    "## Tokens in :root (.builder/designs/styles.css)",
+    "## Tokens in :root (.builder/tokens.css)",
     "--background: #ffffff;",
     '--font-sans: "Red Hat  Display", sans-serif;',
-    "## Tokens in .dark (.builder/designs/styles.css)",
+    "## Tokens in .dark (.builder/tokens.css)",
     "--background: #000000;",
     "## Tokens in :root (client/src/theme.css)",
     "--accent: #0ea5e9;",
@@ -125,7 +125,10 @@ test("symlinks, ENOTDIR, and oversized files are handled safely", async () => {
   await Promise.all([
     fs.symlink(join(outside, "secret.txt"), join(linkWs, "linked.txt")),
     fs.symlink(outside, join(linkWs, "linked-dir")),
-    fs.symlink(outside, join(linkWs, ".builder/designs")),
+    fs.symlink(
+      join(outside, "styles.css"),
+      join(linkWs, ".builder/tokens.css"),
+    ),
     fs.symlink(join(outside, "package.json"), join(linkWs, "package.json")),
   ]);
   expect(await inputs(linkWs)).toEqual({});

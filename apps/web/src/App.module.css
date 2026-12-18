@@ -1,5 +1,3 @@
-/* ---- App shell: the sidebar on the left, the canvas filling the rest ---- */
-
 .app {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -264,9 +262,9 @@
   font-size: 0.8125rem;
 }
 
-/* The hub is out of reach: a compact pill over the top of the window, in the foreground's own
+/* The server is out of reach: a compact pill over the top of the window, in the foreground's own
    color so it reads in both themes, and out of the page's flow so nothing moves for it. */
-.hubNotice {
+.serverNotice {
   position: fixed;
   inset-block-start: var(--space-3);
   inset-inline-start: 50%;
@@ -286,10 +284,10 @@
   white-space: nowrap;
   pointer-events: none;
   translate: -50% 0;
-  animation: hubNoticeIn 200ms var(--ease-out);
+  animation: serverNoticeIn 200ms var(--ease-out);
 }
 
-.hubRing {
+.serverRing {
   flex: none;
   width: 10px;
   height: 10px;
@@ -299,7 +297,7 @@
   animation: global(spin) 900ms linear infinite;
 }
 
-@keyframes hubNoticeIn {
+@keyframes serverNoticeIn {
   from {
     opacity: 0;
     translate: -50% -6px;
@@ -307,8 +305,49 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hubNotice,
-  .hubRing {
+  .serverNotice,
+  .serverRing {
     animation: none;
+  }
+}
+
+.bootScreen {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  background: var(--wb-background);
+  color: var(--wb-foreground);
+  padding: var(--space-6);
+}
+
+.bootMark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  animation: boot-breathe 2s var(--wb-ease-out) infinite;
+}
+
+.bootMessage {
+  margin: 0;
+  max-width: 32ch;
+  text-align: center;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--wb-muted-foreground);
+}
+
+@keyframes boot-breathe {
+  0%,
+  100% {
+    opacity: 0.65;
+    transform: translateY(0) scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-3px) scale(1.03);
   }
 }

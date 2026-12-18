@@ -2,7 +2,7 @@ import { type } from "arktype";
 import { AppBundle } from "./artifact.ts";
 
 // The rules for which of a workspace's or a repository's files are the app's, and how they are
-// packed as an app document. The hub packs a coder's workspace with them, the UI and the import
+// packed as an app document. The server packs a coder's workspace with them, the UI and the import
 // script pack a person's own repository with them, so the three agree on what leaves out.
 
 // The response header that names the version of an app download, in the form a check reads the
@@ -10,12 +10,20 @@ import { AppBundle } from "./artifact.ts";
 // whoever publishes them knows their version without asking again.
 export const APP_VERSION_HEADER = "x-builder-app-version";
 
+function hasUnsafePathChar(path: string): boolean {
+  for (let index = 0; index < path.length; index += 1) {
+    const code = path.charCodeAt(index);
+    if (code === 0x5c || code < 0x20) return true;
+  }
+  return false;
+}
+
 // The path from the app's root of a folder or file that a build of the app may return. The caller
 // chooses it, so it may not leave the app, start at the machine's root, or contain a segment the
-// hub would read differently from the caller.
+// server would read differently from the caller.
 export const AppBuildPath = type("0 < string <= 256").narrow(
   (path, ctx) =>
-    (![...path].some((char) => char === "\\" || char.charCodeAt(0) < 0x20) &&
+    (!hasUnsafePathChar(path) &&
       path
         .split("/")
         .every(
@@ -30,8 +38,8 @@ export const AppBuildPaths = AppBuildPath.array()
   .atLeastLength(1)
   .atMostLength(8);
 
-// The codes the hub refuses a build of the saved app with when the cause is the app or its project,
-// not the hub. Each comes in a 4xx response, and the caller reads only the code.
+// The codes the server refuses a build of the saved app with when the cause is the app or its project,
+// not the server. Each comes in a 4xx response, and the caller reads only the code.
 export const AppBuildRefusal = type.enumerated(
   "app_not_filed",
   "stack_production_missing",
@@ -46,7 +54,23 @@ export const AppBuildRefusal = type.enumerated(
 );
 export type AppBuildRefusal = typeof AppBuildRefusal.infer;
 
-// Why the hub refuses to save a run's files into its folder: the run's action can write to none, there is no saved app,
+// The files a run saves into the folder its action can write to: each file's text by its path inside
+// that folder.
+export const AppFolderSave = type({
+  "+": "reject",
+  files: type({ "[string]": "string" }).narrow((files, ctx) => {
+    const paths = Object.keys(files);
+    return (
+      (paths.length > 0 && paths.every((path) => AppBuildPath.allows(path))) ||
+      ctx.mustBe("files, each by a plain path inside the folder")
+    );
+  }),
+});
+
+// The saved app's version once the files are saved, as the saved app's archive names it.
+export const AppFolderSaved = type({ version: "string" });
+
+// Why the server refuses to save a run's files into its folder: the run's action can write to none, there is no saved app,
 // or a code-writing run is working and could not push over a commit made under it.
 export const AppFolderRefusal = type.enumerated(
   "folder_not_writable",
@@ -77,7 +101,7 @@ const NON_APP_DOCS: ReadonlySet<string> = new Set([
 
 /**
  * Whether a workspace path points only to a non-app doc (ACCEPTANCE.md, README.md) or throwaway
- * .scratch/ file, resolving "." and ".." without node:path so browser and hub share one check.
+ * .scratch/ file, resolving "." and ".." without node:path so browser and server share one check.
  * Excludes .builder/, dist/, etc. so designer edits and build outputs still invalidate checks.
  */
 export function isNonAppPath(rawPath?: string): boolean {
@@ -121,7 +145,7 @@ const encoder = new TextEncoder();
 /** The bytes a string takes as UTF-8. */
 export const utf8Length = (text: string) => encoder.encode(text).length;
 
-// Base64 without Buffer, so a browser packs an app the same way the hub does.
+// Base64 without Buffer, so a browser packs an app the same way the server does.
 const CHUNK = 0x8000;
 export function base64Encode(bytes: Uint8Array): string {
   let binary = "";

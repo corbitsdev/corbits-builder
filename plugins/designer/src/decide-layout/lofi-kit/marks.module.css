@@ -1,6 +1,3 @@
-/* Figma 245:4. */
-
-/* In a narrow pane a block can be narrower than its marks, so the marks shrink to fit it. */
 .bar,
 .button,
 .chip {

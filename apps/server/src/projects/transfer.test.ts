@@ -1,0 +1,250 @@
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { unzip, zip, ZipError } from "@corbits/zip";
+import { SINGLE_USER } from "../auth/local-session.ts";
+import { Router } from "../auth/router.ts";
+import { CodexKeys } from "../credentials/logins.ts";
+import { PluginCredentials } from "../credentials/plugin-credentials.ts";
+import { Vault } from "../credentials/vault.ts";
+import * as dbModule from "../db/db.ts";
+import { db, migrate } from "../db/db.ts";
+import { Store, type ProjectRecord } from "../db/store.ts";
+import { Settings } from "../settings/settings.ts";
+import { Project, projectRoot } from "./project.ts";
+import { safeMkdirInside, safeReadInside, safeWriteInside } from "./shared.ts";
+import { mountTransfer } from "./transfer.ts";
+
+const TENANT_ID = "ws-transfer-test";
+const tempDirs: string[] = [];
+
+beforeAll(async () => {
+  await migrate();
+});
+
+afterAll(async () => {
+  for (const dir of tempDirs.splice(0)) {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+async function makeTransferFixture(
+  projects: ProjectRecord[],
+): Promise<{ store: Store; settings: Settings }> {
+  const dir = await mkdtemp(join(tmpdir(), "builder-transfer-vault-"));
+  tempDirs.push(dir);
+  const readSpy = spyOn(dbModule, "readDoc").mockResolvedValue(undefined);
+  try {
+    const store = await Store.open();
+    store.state.workspaces.push({
+      id: TENANT_ID,
+      name: "Transfer Test",
+      ownerId: SINGLE_USER.id,
+      createdAt: new Date().toISOString(),
+    });
+    store.state.projects.push(...projects);
+    store.save = async () => {};
+    store.saveState = async (mutate) => {
+      mutate(store.state);
+    };
+    const vault = await Vault.open(join(dir, "vault.key"));
+    vault.save = async () => {};
+    const pluginCredentials = await PluginCredentials.open(
+      vault,
+      new URL("http://127.0.0.1:8100"),
+    );
+    const settings = new Settings(
+      store,
+      vault,
+      new CodexKeys(vault),
+      pluginCredentials,
+    );
+    return { store, settings };
+  } finally {
+    readSpy.mockRestore();
+  }
+}
+
+async function expectRejects(
+  promise: Promise<unknown>,
+  check: (cause: unknown) => void,
+): Promise<void> {
+  let caught: unknown;
+  try {
+    await promise;
+  } catch (cause) {
+    caught = cause;
+  }
+  expect(caught).toBeDefined();
+  check(caught);
+}
+
+function patchZipPath(
+  archive: Uint8Array<ArrayBuffer>,
+  from: string,
+  to: string,
+): Uint8Array<ArrayBuffer> {
+  const src = new TextEncoder().encode(from);
+  const dst = new TextEncoder().encode(to);
+  if (src.length !== dst.length)
+    throw new Error("Replacement path must match byte length.");
+  const copy = new Uint8Array(archive);
+  let matches = 0;
+  for (let i = 0; i <= copy.length - src.length; i += 1) {
+    let equal = true;
+    for (let j = 0; j < src.length; j += 1) {
+      if (copy[i + j] !== src[j]) {
+        equal = false;
+        break;
+      }
+    }
+    if (equal) {
+      copy.set(dst, i);
+      matches += 1;
+    }
+  }
+  if (matches < 2)
+    throw new Error("Expected local header and central directory matches.");
+  return copy;
+}
+
+describe("host symlink defense", () => {
+  test("safeReadInside, safeWriteInside, and safeMkdirInside refuse symlinks escaping workspace", async () => {
+    const base = await mkdtemp(join(tmpdir(), "builder-symlink-sec-"));
+    try {
+      const workspace = join(base, "workspace");
+      const outside = join(base, "outside");
+      await safeMkdirInside(workspace, ".");
+      await safeMkdirInside(outside, ".");
+      const outsideFile = join(outside, "secret.txt");
+      await writeFile(outsideFile, "TOP_SECRET");
+      await symlink(outsideFile, join(workspace, "escape-file"));
+      await symlink(outside, join(workspace, "escape-dir"));
+
+      expect(await safeReadInside(workspace, "escape-file")).toBeUndefined();
+      expect(
+        await safeReadInside(workspace, "escape-dir/secret.txt"),
+      ).toBeUndefined();
+
+      const isSymlinkErr = (cause: unknown) => {
+        expect(cause).toBeInstanceOf(Error);
+        expect((cause as Error).message).toMatch(/symbolic link/i);
+      };
+      await expectRejects(
+        safeWriteInside(workspace, "escape-file", "OVERWRITTEN"),
+        isSymlinkErr,
+      );
+      await expectRejects(
+        safeWriteInside(workspace, "escape-dir/pwn.txt", "OVERWRITTEN"),
+        isSymlinkErr,
+      );
+      await expectRejects(
+        safeMkdirInside(workspace, "escape-dir/nested"),
+        isSymlinkErr,
+      );
+      expect(await readFile(outsideFile, "utf8")).toBe("TOP_SECRET");
+
+      await safeMkdirInside(workspace, "safe/dir");
+      await safeWriteInside(workspace, "safe/dir/ok.txt", "hello");
+      const content = await safeReadInside(workspace, "safe/dir/ok.txt");
+      expect(content ? new TextDecoder().decode(content) : undefined).toBe(
+        "hello",
+      );
+    } finally {
+      await rm(base, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("ZIP export section filtering and ZIP bomb bounds", () => {
+  test("transfer export with sections=planning excludes app code in JSON and ZIP", async () => {
+    const dataDirectory = await mkdtemp(join(tmpdir(), "builder-export-sec-"));
+    const projectId = `sec-export-${crypto.randomUUID()}`;
+    const now = new Date().toISOString();
+    const record: ProjectRecord = {
+      projectId,
+      tenantId: TENANT_ID,
+      title: "Export Security Test",
+      status: "active",
+      shippedAt: null,
+      profile: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const artifactIds: string[] = [];
+    try {
+      const project = await Project.open(
+        projectId,
+        projectRoot(dataDirectory, projectId),
+      );
+      const prd = await project.file({
+        kind: "product_requirements",
+        title: "PRD",
+        content: "# Public planning spec",
+      });
+      const app = await project.file({
+        kind: "app",
+        title: "App",
+        content: JSON.stringify({ files: { "src/app.ts": "APP_CODE_ONLY" } }),
+      });
+      artifactIds.push(prd.artifactId, app.artifactId);
+
+      const { store, settings } = await makeTransferFixture([record]);
+      const router = new Router(store);
+      mountTransfer(router, store, settings, dataDirectory);
+
+      const jsonRes = await router.fetch(
+        new Request(
+          `http://localhost:8100/api/tenants/${TENANT_ID}/projects/${projectId}/export?sections=planning`,
+        ),
+      );
+      expect(jsonRes.status).toBe(200);
+      const exported = (await jsonRes.json()) as {
+        documents: { kind: string }[];
+      };
+      expect(exported.documents.map((doc) => doc.kind)).toEqual([
+        "product_requirements",
+      ]);
+      expect(JSON.stringify(exported)).not.toContain("APP_CODE_ONLY");
+
+      const zipRes = await router.fetch(
+        new Request(
+          `http://localhost:8100/api/tenants/${TENANT_ID}/projects/${projectId}/export/archive?sections=planning`,
+        ),
+      );
+      expect(zipRes.status).toBe(200);
+      const paths = (
+        await unzip(new Uint8Array(await zipRes.arrayBuffer()))
+      ).map((entry) => entry.path);
+      expect(paths).toContain("project.json");
+      expect(paths).toContain("planning/product_requirements.md");
+      expect(paths.some((path) => path.startsWith("build/"))).toBe(false);
+    } finally {
+      db.run("delete from records where project_id = ?", [projectId]);
+      db.run("delete from events where project_id = ?", [projectId]);
+      for (const id of artifactIds)
+        db.run("delete from blobs where key like ?", [`artifact:${id}:%`]);
+      await rm(dataDirectory, { recursive: true, force: true });
+    }
+  });
+
+  test("packages/zip rejects path traversal and oversized archives", async () => {
+    const isZipError = (cause: unknown) => {
+      expect(cause).toBeInstanceOf(ZipError);
+    };
+    await expectRejects(
+      zip([{ path: "../escape.txt", data: "evil" }]),
+      isZipError,
+    );
+    const traversal = patchZipPath(
+      await zip([{ path: "aa/bb.txt", data: "payload" }]),
+      "aa/bb.txt",
+      "../bb.txt",
+    );
+    await expectRejects(unzip(traversal), isZipError);
+    const bomb = await zip([{ path: "bomb.txt", data: "A".repeat(200_000) }]);
+    expect(bomb.byteLength).toBeLessThan(2048);
+    await expectRejects(unzip(bomb, { maxTotalBytes: 1024 }), isZipError);
+  });
+});

@@ -1,12 +1,3 @@
-/**
- * The project room while its first read is on its way, drawn as the room it will be: the sidebar
- * with the project's name and its plan still to come, the conversation in its column, and the
- * prompt box where it will stand, saying the project is opening. Each stands where the loaded
- * room puts it, so nothing moves when the room arrives; only the faint shapes give way to what
- * they stood for. The shapes are not announced; the box's line is. A project just started has
- * the person's own first words in place of the shapes, with the coordinator thinking under them,
- * and the sidebar the room will have: its plan still empty and its links already working.
- */
 import {
   Message,
   MessageContent,
@@ -17,12 +8,18 @@ import {
   ShimmerText,
 } from "@corbits/react-ui";
 import { useEffect, useRef } from "react";
-import { Composer } from "../../../composer.tsx";
-import { Fault } from "../../../components.jsx";
+import { Composer } from "../../../components/composer/composer.tsx";
+import { Fault } from "../../../components/primitives.tsx";
 import { wording } from "../../../config.ts";
 import { ProjectSidebarView } from "../sidebar/project-sidebar.view.tsx";
-import { SidebarHeader, type MarkWays } from "../../../sidebar-header.tsx";
-import { SidebarShell, SidebarSurface } from "../../../sidebar-shell.tsx";
+import {
+  SidebarHeader,
+  type MarkWays,
+} from "../../../components/sidebar-header/sidebar-header.tsx";
+import {
+  SidebarShell,
+  SidebarSurface,
+} from "../../../components/sidebar-shell/sidebar-shell.tsx";
 import { RoomFrame } from "./room-frame.tsx";
 import styles from "./room-skeleton.module.css";
 import { StageView } from "./stage-view.tsx";
@@ -31,6 +28,81 @@ import { StageView } from "./stage-view.tsx";
 const PLAN_ROWS = ["72%", "58%", "80%", "50%", "66%"];
 
 const nothing = () => {};
+
+type SkeletonSidebarProps = MarkWays & {
+  open: boolean;
+  drawer: boolean;
+  onToggleSidebar: () => void;
+};
+
+function SkeletonSidebar({
+  title,
+  sidebar,
+  opening,
+}: {
+  title: string;
+  sidebar: SkeletonSidebarProps;
+  opening: string | undefined;
+}) {
+  if (opening !== undefined) {
+    return (
+      <ProjectSidebarView
+        project={title}
+        {...sidebar}
+        plan={{
+          plan: [],
+          selected: null,
+          waitsOn: null,
+          onOpenStep: nothing,
+        }}
+      />
+    );
+  }
+  return (
+    <SidebarShell
+      label={wording.projectShell.sidebar}
+      open={sidebar.open}
+      drawer={sidebar.drawer}
+      onToggle={sidebar.onToggleSidebar}
+      header={
+        <SidebarHeader
+          title={title}
+          onHome={sidebar.onHome}
+          onPreferences={sidebar.onPreferences}
+        />
+      }
+      surfaces={
+        <SidebarSurface>
+          <ul className={styles.plan} aria-hidden="true">
+            {PLAN_ROWS.map((width, index) => (
+              <li key={index} className={styles.step}>
+                <span className={styles.dot} />
+                <span className={styles.bar} style={{ width }} />
+              </li>
+            ))}
+          </ul>
+        </SidebarSurface>
+      }
+    />
+  );
+}
+
+function OpeningThread({ opening }: { opening: string }) {
+  return (
+    <div className={styles.thread} data-opening="">
+      <Message from="own" status="sent" aria-label={wording.speaker.you}>
+        <MessageContent text={opening} />
+      </Message>
+      <Message
+        from="agent"
+        status="streaming"
+        aria-label={wording.speaker.coordinator}
+      >
+        <ShimmerText>{wording.activity.thinkingNow}</ShimmerText>
+      </Message>
+    </div>
+  );
+}
 
 export function RoomSkeleton({
   title,
@@ -42,11 +114,7 @@ export function RoomSkeleton({
   /** The project's name, as the project list has it. */
   title: string;
   /** The sidebar as the person left it, so it is already where the room will put it. */
-  sidebar: MarkWays & {
-    open: boolean;
-    drawer: boolean;
-    onToggleSidebar: () => void;
-  };
+  sidebar: SkeletonSidebarProps;
   /**
    * The person's first words to a project just started, shown as theirs while it opens. Its plan is
    * known to be empty, so the sidebar is the room's own; absent, the plan is drawn as faint rows.
@@ -72,66 +140,18 @@ export function RoomSkeleton({
       <div className={styles.room} data-slot="room-skeleton">
         <RoomFrame
           sidebar={
-            opening === undefined ? (
-              <SidebarShell
-                label={wording.projectShell.sidebar}
-                open={sidebar.open}
-                drawer={sidebar.drawer}
-                onToggle={sidebar.onToggleSidebar}
-                header={
-                  <SidebarHeader
-                    title={title}
-                    onHome={sidebar.onHome}
-                    onPreferences={sidebar.onPreferences}
-                  />
-                }
-                surfaces={
-                  <SidebarSurface>
-                    <ul className={styles.plan} aria-hidden="true">
-                      {PLAN_ROWS.map((width, index) => (
-                        <li key={index} className={styles.step}>
-                          <span className={styles.dot} />
-                          <span className={styles.bar} style={{ width }} />
-                        </li>
-                      ))}
-                    </ul>
-                  </SidebarSurface>
-                }
-              />
-            ) : (
-              <ProjectSidebarView
-                project={title}
-                {...sidebar}
-                plan={{
-                  plan: [],
-                  selected: null,
-                  waitsOn: null,
-                  onOpenStep: nothing,
-                }}
-              />
-            )
+            <SkeletonSidebar
+              title={title}
+              sidebar={sidebar}
+              opening={opening}
+            />
           }
         >
           <div className={styles.main}>
             {opening === undefined ? (
               <Shapes />
             ) : (
-              <div className={styles.thread} data-opening="">
-                <Message
-                  from="own"
-                  status="sent"
-                  aria-label={wording.speaker.you}
-                >
-                  <MessageContent text={opening} />
-                </Message>
-                <Message
-                  from="agent"
-                  status="streaming"
-                  aria-label={wording.speaker.coordinator}
-                >
-                  <ShimmerText>{wording.activity.thinkingNow}</ShimmerText>
-                </Message>
-              </div>
+              <OpeningThread opening={opening} />
             )}
             <div className={styles.foot}>
               <p className={styles.said} role="status">

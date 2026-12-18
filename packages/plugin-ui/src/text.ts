@@ -1,4 +1,3 @@
-/** What a person reads in the kit's components, by component. */
 export const text = {
   credentialForm: {
     scope: "Save for",

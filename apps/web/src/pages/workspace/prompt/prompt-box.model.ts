@@ -1,19 +1,20 @@
-import { useCallback, useMemo, useState } from "react";
+import { useRef, useState } from "react";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import type { ProjectArtifact } from "@corbits-builder/client";
-import type { FailedRun, LiveApp } from "@corbits-builder/schemas/artifact";
+import type { ProjectArtifact } from "../../../api/types.ts";
+import type { LiveApp } from "@corbits-builder/schemas/artifact";
 import {
   showsScreen,
   type ConversationQuestion,
+  type PendingDocumentApproval,
   type QuestionAnswer,
+  type QuestionScreen,
 } from "@corbits-builder/schemas/conversation";
 import type { PlanView } from "@corbits-builder/schemas/plan";
 import type { ShownScreen } from "@corbits-builder/schemas/project";
-import { goAheadPlanStep } from "../../../api/artifacts.ts";
 import { keys } from "../../../queries/keys.ts";
 import { wording } from "../../../config.ts";
-import { useUnsent } from "../../../unsent.ts";
+import { useUnsent } from "../../../lib/unsent.ts";
 import {
   afterSent,
   commentedDocument,
@@ -28,16 +29,10 @@ import {
   type CommentDraft,
 } from "../documents/comments.ts";
 import type { ProjectComments } from "../documents/document-page.model.ts";
-import {
-  dispatchStatus,
-  type Dispatch,
-  type DispatchRoom,
-} from "../chat/dispatch.ts";
-import { humanFault } from "../../../human-fault.ts";
 import type { SpaceScreenProps } from "../screens/plugin-screens.tsx";
 import { screenWords } from "../roles.ts";
 import { roomStatus, type RoomStatusFacts } from "./room-status.ts";
-import type { BoxWaiting } from "./prompt-box.view.tsx";
+import type { BoxWaiting } from "./prompt-box.types.ts";
 import type { ScreenLookup } from "../screens/screens.ts";
 import type {
   HostSupplies,
@@ -45,13 +40,8 @@ import type {
   ProjectValuesStore,
 } from "../screens/screen-question.tsx";
 import type { SeenVersions } from "../pane/seen-versions.ts";
-import type { RoomDecisions } from "../approvals/decisions.model.ts";
 import type { StatusPillContent } from "./status-pill.tsx";
-import type { TypedYes } from "../approvals/approval-reply.ts";
-import { workPhrase } from "../chat/work-unit.ts";
 import {
-  boxCard,
-  sendWarning,
   spaceScreens,
   waitingOn,
   type WaitingScreenSource,
@@ -63,17 +53,12 @@ import { LIVE_TAB } from "../tab-follow.ts";
 export type PromptBoxRoom = {
   /** The coordinator's open question, if any. */
   openQuestion: ConversationQuestion | undefined;
-  onAnswer: (gateRef: string, answer: QuestionAnswer) => Promise<boolean>;
+  onAnswer: (questionId: string, answer: QuestionAnswer) => Promise<boolean>;
+  /** Durable pending document approval from GET /conversation. */
+  pendingDocumentApproval: PendingDocumentApproval | null;
+  onApprovePending?: (approval: PendingDocumentApproval) => Promise<void>;
   /** A message or an answer is on its way. */
   sending: boolean;
-  /** The approvals no one has decided yet, and deciding one. */
-  decisions: Pick<
-    RoomDecisions,
-    "pendingApprovals" | "approvalBusy" | "approvalError" | "onDecideApproval"
-  >;
-  typedYes: { held: TypedYes; onUndo: () => void } | null;
-  /** Takes the person to the box to say what should change instead. */
-  onRequestChanges: () => void;
   plan: PlanView["steps"];
   /** The screens plugins show of their own accord. */
   screens: readonly ShownScreen[];
@@ -82,16 +67,8 @@ export type PromptBoxRoom = {
   projectValues: ProjectValuesStore;
   /** Runs a plugin's action from its own screen; resolves to why it failed, if it did. */
   act: ListedHostProps["act"];
-  /** What sending the typed words would restart; null while nothing. */
-  restarts: string | null;
   /** The coordinator is mid-turn. */
   thinking: boolean;
-  /** Every hand-off in view, with where the room says it stands. */
-  dispatches: readonly Dispatch[];
-  dispatchRoom: DispatchRoom;
-  failed: readonly FailedRun[];
-  /** When the person last sent a message from here, in ms. */
-  lastSentAt: number | null;
   /** The documents the project view lists, and the versions this viewer opened. */
   documents: readonly ProjectArtifact[];
   seen: SeenVersions;
@@ -119,16 +96,11 @@ export type PromptBox = {
   status: StatusPillContent | null;
   /** The facts the pill's line comes from. The box's placeholder reads them too. */
   facts: RoomStatusFacts;
-  /** The line above the words about what sending them restarts. */
-  restarts: string | null;
-  /** A specialist is at work, so Stop stands where Send is while the box is empty. */
-  working: boolean;
   /**
    * The coordinator waits on a screen asking the person to accept something, such as approving a
    * document; words typed instead ask for changes.
    */
   decides: boolean;
-  onStop: () => void;
 };
 
 const at = (iso: string | undefined) =>
@@ -138,12 +110,8 @@ const at = (iso: string | undefined) =>
 export type CommentsRoom = {
   /** The coordinator's question is open, so a message would answer it. */
   question: boolean;
-  /** An approval is open, so a message would decline it. */
-  approval: boolean;
   /** A message or an answer is on its way. */
   sending: boolean;
-  /** Re-reads the hub for an open approval just before the comments go. */
-  approvalOpenNow: () => Promise<boolean>;
   /**
    * Sends one ordinary message as the person; resolves whether it went. With the person's own
    * words in it, the box is cleared once it went.
@@ -165,30 +133,109 @@ export type BoxComments = {
   onRemove: () => void;
 };
 
-export function usePromptBox(
+type WaitingItem = ReturnType<typeof waitingOn>[number];
+type SpaceWaiting = ReturnType<typeof spaceScreens>[number];
+
+function buildBoxWaiting(
+  card: WaitingItem,
   session: RoomSession,
   room: PromptBoxRoom,
-): PromptBox {
-  const { projectId } = session;
-  const { openQuestion, screenOf } = room;
-  const [goingAhead, setGoingAhead] = useState<string | null>(null);
-  // The app the hub keeps running while the project is open, as its presence read last saw it.
-  const app = useQuery<LiveApp>({
-    queryKey: keys.liveApp.of(projectId),
-    queryFn: skipToken,
-    enabled: room.hasApp,
-  }).data;
+  decides: boolean,
+): BoxWaiting | null {
+  if (card.kind === "screen")
+    return { kind: "screen", title: card.title, decides };
+  const { openQuestion } = room;
+  if (openQuestion === undefined || showsScreen(openQuestion)) return null;
+  return {
+    kind: "question",
+    question: openQuestion,
+    disabled: room.sending || session.archived,
+    onAnswer: (answer) => room.onAnswer(openQuestion.questionId, answer),
+  };
+}
 
-  // A screen is named by its plugin's own words for it, else by its action.
-  const titleOf = (
-    plugin: string,
-    action: string,
-    input: unknown,
-  ): WaitingScreenSource => ({
+function buildSpaceScreen(params: {
+  first: SpaceWaiting | undefined;
+  held: boolean;
+  shown: ShownScreen | undefined;
+  session: RoomSession;
+  room: PromptBoxRoom;
+}): SpaceScreenProps | null {
+  const { first, held, shown, session, room } = params;
+  if (first === undefined || held) return null;
+  if (first.from === "question") {
+    const { openQuestion } = room;
+    if (openQuestion === undefined || !showsScreen(openQuestion)) return null;
+    return {
+      kind: "question",
+      question: {
+        questionId: openQuestion.questionId,
+        host: room.screenOf(openQuestion.asked)?.host,
+        input: openQuestion.asked.input,
+        projectValues: room.projectValues,
+        answer: undefined,
+        disabled: room.sending || session.archived,
+        onAnswer: (answer) => room.onAnswer(openQuestion.questionId, answer),
+        supplies: room.supplies,
+      },
+    };
+  }
+  const Listed = shown === undefined ? undefined : room.screenOf(shown)?.listed;
+  if (shown === undefined || Listed === undefined) return null;
+  return {
+    kind: "plugin",
+    name: `${shown.plugin} ${shown.action}`,
+    Listed,
+    listed: { state: shown.state, act: room.act, host: room.supplies },
+  };
+}
+
+function buildStatusPill(
+  session: RoomSession,
+  facts: RoomStatusFacts,
+): StatusPillContent | null {
+  const line = session.archived ? null : roomStatus(facts);
+  if (line === null) return null;
+  const action = line.action;
+  if (action === null) return { state: line.state, label: line.label };
+  return {
+    state: line.state,
+    label: line.label,
+    action: action.label,
+    onAction: () => {
+      if (action.kind === "openDocument") session.openTab(action.id);
+      else if (action.kind === "openApp") session.openTab(LIVE_TAB);
+      else session.send(action.message);
+    },
+  };
+}
+
+function screenTitle(
+  plugin: string,
+  action: string,
+  input: QuestionScreen["input"],
+): WaitingScreenSource {
+  return {
     plugin,
     action,
     title: screenWords(plugin, action)?.label(input) ?? action,
-  });
+  };
+}
+
+function waitingQuestionArg(openQuestion: PromptBoxRoom["openQuestion"]) {
+  if (openQuestion === undefined) return null;
+  const screen = showsScreen(openQuestion)
+    ? screenTitle(
+        openQuestion.asked.plugin,
+        openQuestion.asked.action,
+        openQuestion.asked.input,
+      )
+    : null;
+  return { questionId: openQuestion.questionId, screen };
+}
+
+function resolveWaitingState(session: RoomSession, room: PromptBoxRoom) {
+  const { openQuestion, screenOf } = room;
   const questionScreen =
     openQuestion !== undefined && showsScreen(openQuestion)
       ? openQuestion.asked
@@ -197,95 +244,16 @@ export function usePromptBox(
     ? []
     : room.screens.filter((screen) => screenOf(screen)?.listed !== undefined);
   const waiting = waitingOn({
-    question:
-      openQuestion === undefined
-        ? null
-        : {
-            gateRef: openQuestion.gateRef,
-            screen:
-              questionScreen === undefined
-                ? null
-                : titleOf(
-                    questionScreen.plugin,
-                    questionScreen.action,
-                    questionScreen.input,
-                  ),
-          },
-    approvals: room.decisions.pendingApprovals ?? [],
-    plan: room.plan,
-    screens: listed.map((screen) => titleOf(screen.plugin, screen.action, {})),
-    restarts: room.restarts,
+    question: waitingQuestionArg(openQuestion),
+    screens: listed.map((screen) =>
+      screenTitle(screen.plugin, screen.action, {}),
+    ),
   });
-
-  const goAhead = async (stepId: string) => {
-    setGoingAhead(stepId);
-    try {
-      await goAheadPlanStep(projectId, stepId);
-      session.reload();
-    } catch (cause) {
-      toast.error(humanFault(cause, wording.conversation.plan.notChanged));
-    } finally {
-      setGoingAhead(null);
-    }
-  };
-
-  const card = boxCard(waiting);
+  const card = waiting[0] ?? null;
   const decides =
     card?.kind === "screen" &&
     card.from === "question" &&
     screenWords(card.plugin, card.action)?.decides === true;
-  function waitingInBox(): BoxWaiting | null {
-    if (card === null) return null;
-    switch (card.kind) {
-      case "question":
-        return openQuestion === undefined || showsScreen(openQuestion)
-          ? null
-          : {
-              kind: "question",
-              question: openQuestion,
-              disabled: room.sending || session.archived,
-              onAnswer: (answer) => room.onAnswer(openQuestion.gateRef, answer),
-            };
-      case "approval": {
-        const approval = room.decisions.pendingApprovals?.find(
-          (item) => item.approvalId === card.approvalId,
-        );
-        if (approval === undefined) return null;
-        return {
-          kind: "approval",
-          approval,
-          disabled: room.decisions.approvalBusy || session.archived,
-          error: room.decisions.approvalError,
-          typedYes: room.typedYes,
-          onDecide: (choice) => {
-            void room.decisions.onDecideApproval({
-              approvalId: approval.approvalId,
-              choice,
-            });
-            // Not yet leaves the person in the box to say what to do instead.
-            if (choice === "no") room.onRequestChanges();
-          },
-        };
-      }
-      case "step":
-        return {
-          kind: "step",
-          title: card.title,
-          busy: goingAhead === card.stepId,
-          onGoAhead: () => void goAhead(card.stepId),
-        };
-      case "screen":
-        return {
-          kind: "screen",
-          title: card.title,
-          decides,
-        };
-      default:
-        return card satisfies never;
-    }
-  }
-  const boxWaiting = waitingInBox();
-
   const first = spaceScreens(waiting)[0];
   const shown =
     first === undefined || first.from === "question"
@@ -294,72 +262,65 @@ export function usePromptBox(
           (screen) =>
             screen.plugin === first.plugin && screen.action === first.action,
         );
-  // A screen in the main pane opens beside the room; any other is answered in the box, so it waits
-  // there until it is the box's card.
   const firstScreen = first?.from === "question" ? questionScreen : shown;
   const installed =
     firstScreen === undefined ? undefined : screenOf(firstScreen);
-  const place = installed?.placement.mainPane ? "page" : "box";
+  const place: "page" | "box" = installed?.placement.mainPane ? "page" : "box";
   const held =
     first !== undefined && place === "box" && card?.key !== first.key;
-  function screenInSpace(): SpaceScreenProps | null {
-    if (first === undefined || held) return null;
-    if (first.from === "question") {
-      if (openQuestion === undefined || !showsScreen(openQuestion)) return null;
-      return {
-        kind: "question",
-        question: {
-          gateRef: openQuestion.gateRef,
-          host: screenOf(openQuestion.asked)?.host,
-          input: openQuestion.asked.input,
-          projectValues: room.projectValues,
-          answer: undefined,
-          disabled: room.sending || session.archived,
-          onAnswer: (answer) => room.onAnswer(openQuestion.gateRef, answer),
-          supplies: room.supplies,
-        },
-      };
-    }
-    const Listed = shown === undefined ? undefined : screenOf(shown)?.listed;
-    if (shown === undefined || Listed === undefined) return null;
-    return {
-      kind: "plugin",
-      name: `${shown.plugin} ${shown.action}`,
-      Listed,
-      listed: {
-        state: shown.state,
-        act: room.act,
-        host: room.supplies,
-      },
-    };
-  }
-  const spaceScreen = screenInSpace();
+  return { card, decides, first, shown, installed, place, held };
+}
 
-  // Specialists at work, and those that failed, each by what it does.
-  const standings = room.dispatches.map((dispatch) => ({
-    dispatch,
-    status: dispatchStatus(dispatch, room.dispatchRoom),
-  }));
-  const working = standings.flatMap(({ dispatch, status }) =>
-    dispatch.runId !== undefined &&
-    (status.state === "working" || status.state === "starting")
-      ? [{ runId: dispatch.runId, doing: workPhrase(dispatch, status) }]
-      : [],
-  );
-  const failed = standings.flatMap(({ dispatch, status }) => {
-    if (status.state !== "failed") return [];
-    const record = room.failed.find((run) => run.runId === dispatch.runId);
-    const endedAt = at(record?.endedAt);
-    return Number.isNaN(endedAt)
-      ? []
-      : [{ doing: workPhrase(dispatch, status), endedAt }];
-  });
+export function usePromptBox(
+  session: RoomSession,
+  room: PromptBoxRoom,
+): PromptBox {
+  const app = useQuery<LiveApp>({
+    queryKey: keys.liveApp.of(session.projectId),
+    queryFn: skipToken,
+    enabled: room.hasApp,
+  }).data;
+  const { card, decides, first, shown, installed, place, held } =
+    resolveWaitingState(session, room);
+  const [approvingPending, setApprovingPending] = useState(false);
+  const approvingPendingRef = useRef(false);
+  const approvePending = () => {
+    const target = room.pendingDocumentApproval;
+    const handler = room.onApprovePending;
+    if (target === null || handler === undefined || approvingPendingRef.current)
+      return;
+    approvingPendingRef.current = true;
+    setApprovingPending(true);
+    void (async () => {
+      try {
+        await handler(target);
+      } finally {
+        approvingPendingRef.current = false;
+        setApprovingPending(false);
+      }
+    })();
+  };
+  const cardWaiting =
+    card === null ? null : buildBoxWaiting(card, session, room, decides);
+  const hasPendingApproval =
+    card === null &&
+    !session.archived &&
+    room.pendingDocumentApproval !== null &&
+    room.onApprovePending !== undefined;
+  const waiting: BoxWaiting | null =
+    cardWaiting ??
+    (hasPendingApproval && room.pendingDocumentApproval !== null
+      ? {
+          kind: "approval",
+          approval: room.pendingDocumentApproval,
+          approving: approvingPending,
+          onApprove: approvePending,
+        }
+      : null);
+
   const facts: RoomStatusFacts = {
     sending: room.sending,
     thinking: room.thinking,
-    working,
-    failed,
-    lastSentAt: room.lastSentAt,
     plan: room.plan,
     documents: [...room.documents]
       .sort((left, right) => at(left.filedAt) - at(right.filedAt))
@@ -370,39 +331,12 @@ export function usePromptBox(
         seen: room.seen[item.artifactId] === item.version,
       })),
     app: room.hasApp ? (app?.state ?? null) : null,
-    asking: card !== null,
+    asking: cardWaiting !== null || hasPendingApproval,
     projectOpen: session.projectOpen,
-  };
-  const line = session.archived ? null : roomStatus(facts);
-  const status: StatusPillContent | null =
-    line === null
-      ? null
-      : {
-          state: line.state,
-          label: line.label,
-          ...(line.action === null
-            ? {}
-            : {
-                action: line.action.label,
-                onAction: () => {
-                  const action = line.action;
-                  if (action === null) return;
-                  if (action.kind === "openDocument")
-                    session.openTab(action.id);
-                  else if (action.kind === "openApp") session.openTab(LIVE_TAB);
-                  else session.send(action.message);
-                },
-              }),
-        };
-
-  // Stop is for specialists only: the coordinator's own turn cannot be interrupted. Each run stops
-  // as its own row's Stop would, so its row reads stopped at once.
-  const stop = () => {
-    for (const { runId } of working) void room.dispatchRoom.onStop?.(runId);
   };
 
   return {
-    waiting: boxWaiting,
+    waiting,
     space:
       first === undefined || held
         ? null
@@ -413,13 +347,10 @@ export function usePromptBox(
             shows: screenWords(first.plugin, first.action)?.shows ?? null,
             opensOverProject: installed?.placement.opensOverProject === true,
           },
-    spaceScreen,
-    status,
+    spaceScreen: buildSpaceScreen({ first, held, shown, session, room }),
+    status: buildStatusPill(session, facts),
     facts,
-    restarts: sendWarning(waiting),
-    working: working.length > 0,
     decides,
-    onStop: stop,
   };
 }
 
@@ -435,18 +366,14 @@ export function useCommentDrafts(
   box: BoxComments | null;
 } {
   const [stored, setStored] = useUnsent(draftsKey(session.projectId));
-  const drafts = useMemo(() => readDrafts(stored), [stored]);
+  const drafts = readDrafts(stored);
   const [going, setGoing] = useState(false);
-  const change = useCallback(
-    (next: (drafts: CommentDraft[]) => CommentDraft[]) =>
-      setStored((was) => storedDrafts(next(readDrafts(was)))),
-    [setStored],
-  );
+  const change = (next: (drafts: CommentDraft[]) => CommentDraft[]) =>
+    setStored((was) => storedDrafts(next(readDrafts(was))));
   const send = commentsSend({
     drafts,
     sending: room.sending || going,
     question: room.question,
-    approval: room.approval,
   });
 
   const sendAll = async (words = "") => {
@@ -454,8 +381,6 @@ export function useCommentDrafts(
     const outgoing = drafts;
     setGoing(true);
     try {
-      // An approval raised since the room last read would take the message as its decline.
-      if (await room.approvalOpenNow()) return;
       if (
         await room.mail(commentsMessage(outgoing, words), words.trim() !== "")
       )
@@ -490,11 +415,7 @@ export function useCommentDrafts(
         : {
             count: drafts.length,
             blocked:
-              send.state !== "blocked"
-                ? null
-                : send.by === "question"
-                  ? words.commentsAfterQuestion
-                  : words.commentsAfterApproval,
+              send.state === "blocked" ? words.commentsAfterQuestion : null,
             sending: send.state === "sending",
             onSend: (typed) => void sendAll(typed),
             onShow: () => {

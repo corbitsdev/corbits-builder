@@ -1,7 +1,3 @@
-/**
- * Asks whether to take the app down, before anything is removed. The answer is the person's
- * go-ahead for exactly what they were shown, or that they keep the app.
- */
 import type { ScreenViewProps } from "@corbits-builder/plugin-ui/screen";
 import { ScreenActions } from "@corbits-builder/plugin-ui/screen-actions";
 import {
@@ -19,12 +15,12 @@ type Props = ScreenViewProps<
   ReturnType<NonNullable<typeof takeDown.fromProject>>
 >;
 
-export function TakeDown({
-  prepared: { data },
-  submit,
-  submitting,
-  answer,
-}: Props) {
+export function TakeDown(props: Props) {
+  const {
+    prepared: { data },
+    submitting,
+    answer,
+  } = props;
   const { shown, removes } = data;
   if (answer !== undefined)
     return (
@@ -45,7 +41,7 @@ export function TakeDown({
             variant="destructive"
             disabled={submitting || shown === null}
             onClick={() => {
-              if (shown !== null) void submit({ agreed: shown.agreed });
+              if (shown !== null) void props.submit({ agreed: shown.agreed });
             }}
           >
             {text.go}
@@ -55,7 +51,7 @@ export function TakeDown({
             size="sm"
             variant="outline"
             disabled={submitting}
-            onClick={() => void submit({ agreed: null })}
+            onClick={() => void props.submit({ agreed: null })}
           >
             {text.keep}
           </Button>

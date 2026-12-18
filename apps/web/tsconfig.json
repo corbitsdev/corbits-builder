@@ -21,6 +21,7 @@
   },
   "include": [
     "src",
+    "vite.config.ts",
     ".storybook",
     "../../plugins/*/src/**/*.tsx",
     "../../packages/plugin-ui/src"

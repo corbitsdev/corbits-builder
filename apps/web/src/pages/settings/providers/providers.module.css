@@ -1,0 +1,313 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-4);
+}
+
+.headerText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+@media (max-width: 560px) {
+  .header {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .headerText {
+    flex: 1 1 100%;
+  }
+}
+
+.title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+  color: var(--wb-foreground);
+}
+
+.lead {
+  margin: 0;
+  max-width: 60ch;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: var(--wb-muted-foreground);
+}
+
+.headerActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  flex: none;
+}
+
+.providerList {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--wb-border);
+  border-radius: var(--radius-lg);
+  background: var(--wb-card);
+  box-shadow: var(--wb-shadow);
+  overflow: hidden;
+}
+
+.providerRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  width: 100%;
+  min-height: 56px;
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  background: transparent;
+  color: var(--wb-foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 150ms var(--wb-ease-out),
+    color 150ms var(--wb-ease-out);
+}
+
+.providerRow + .providerRow,
+.providerRow + .customRowWrap,
+.customRowWrap + .customRowWrap,
+.customRowWrap + .providerRow {
+  border-top: 1px solid var(--wb-divider);
+}
+
+.providerRow:hover:not(:disabled) {
+  background: var(--wb-canvas);
+}
+
+.providerRow:focus-visible {
+  outline: 2px solid var(--wb-ring);
+  outline-offset: -2px;
+}
+
+.providerRow:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+
+.providerMain {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* Every provider mark sits in the same square, so names line up whatever the mark's shape. */
+.rowLogo {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--wb-border);
+  border-radius: var(--radius-md);
+  background: var(--wb-canvas);
+  color: var(--wb-foreground);
+}
+
+.rowLogo > [data-slot="provider-logo"] {
+  width: 18px;
+  height: 18px;
+}
+
+.rowText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rowName {
+  overflow: hidden;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--wb-foreground);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowSource {
+  overflow: hidden;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--wb-muted-foreground);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowTrailing {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+  color: var(--wb-muted-foreground);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+.rowAction {
+  transition: color 150ms var(--wb-ease-out);
+}
+
+.rowChevron {
+  flex: none;
+  opacity: 0.6;
+  transition:
+    transform 150ms var(--wb-ease-out),
+    opacity 150ms var(--wb-ease-out);
+}
+
+.providerRow:hover:not(:disabled) .rowAction {
+  color: var(--wb-foreground);
+}
+
+.providerRow:hover:not(:disabled) .rowChevron,
+.quickCard:hover:not(:disabled) .rowChevron {
+  transform: translateX(2px);
+  opacity: 1;
+}
+
+.customRowWrap {
+  padding: 0 var(--space-4);
+}
+
+.emptyGroups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.emptyGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.emptyGroupLabel {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--wb-muted-foreground);
+}
+
+.divider {
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--wb-divider);
+}
+
+.quickGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+@media (max-width: 560px) {
+  .quickGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.quickCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--radius-lg);
+  background: var(--wb-card);
+  color: var(--wb-foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 150ms var(--wb-ease-out),
+    background-color 150ms var(--wb-ease-out),
+    transform 120ms var(--wb-ease-out);
+}
+
+.quickCard:hover:not(:disabled) {
+  border-color: var(--wb-border-strong);
+  background: var(--wb-canvas);
+}
+
+.quickCard:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.quickCard:focus-visible {
+  outline: 2px solid var(--wb-ring);
+  outline-offset: 2px;
+}
+
+.quickCard:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.quickHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.quickIdentity {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.quickTitle {
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--wb-foreground);
+}
+
+/* Hints line up under the name, past the logo square and its gap. */
+.quickHint {
+  padding-left: calc(32px + var(--space-3));
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--wb-muted-foreground);
+}
+
+.routingDialog {
+  display: flex;
+  flex-direction: column;
+  width: calc(100vw - 32px);
+  max-width: 720px;
+  max-height: 85vh;
+  overflow: hidden;
+}
+
+.routingBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-top: var(--space-3);
+}

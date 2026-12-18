@@ -1,0 +1,25 @@
+services:
+  builder:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    ports:
+      - "${PORT:-8100}:8100"
+      - "${FILES_PORT:-8101}:8101"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8100"
+      FILES_PORT: "8101"
+      BUILDER_DATA: "/data"
+      SERVER_PUBLIC_URL: "${SERVER_PUBLIC_URL:-http://localhost:8100}"
+      UI_PUBLIC_URL: "${UI_PUBLIC_URL:-http://localhost:8100}"
+      # Opt-in single-user local mode; leave unset to default to Better-Auth.
+      # BUILDER_SINGLE_USER: "1"
+      BUILDER_ISOLATION: "${BUILDER_ISOLATION:-auto}"
+      CREDENTIAL_ENCRYPTION_KEY: "${CREDENTIAL_ENCRYPTION_KEY:-}"
+    volumes:
+      - builder-data:/data
+    restart: unless-stopped
+
+volumes:
+  builder-data:

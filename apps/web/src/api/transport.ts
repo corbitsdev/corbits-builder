@@ -1,14 +1,23 @@
-/**
- * The hub transport: the typed `ProductApiClient` (`@corbits-builder/client`)
- * on the hub origin with cookies included. Better-auth's own endpoints are
- * the one other HTTP path (`auth.ts`).
- */
-import {
-  createProductApiClient,
-  ProductApiError,
-  type ProductApiClient,
-} from "@corbits-builder/client";
-import { hubCredentials, hubOrigin } from "./origin.ts";
+export function serverOrigin(): string {
+  return typeof window === "undefined" ? "" : window.location.origin;
+}
+
+/** Same-origin through the proxy; cookies ride the page's own jar. */
+export function serverCredentials(): RequestCredentials {
+  return "include";
+}
+
+/** `withCredentials` for `EventSource`, which has no `RequestCredentials` union. */
+export function serverEventSourceCredentials(): boolean {
+  return false;
+}
+
+export class ProductApiError extends Error {
+  constructor(readonly response: Response) {
+    super(response.statusText);
+    this.name = "ProductApiError";
+  }
+}
 
 /**
  * A refusal's body as JSON; undefined when it is not JSON, such as a proxy's
@@ -22,17 +31,90 @@ export async function refusalBody(cause: ProductApiError): Promise<unknown> {
     if (failure instanceof SyntaxError) return undefined;
     if (!(failure instanceof TypeError || failure instanceof DOMException))
       throw failure;
-    console.warn("A refusal's body could not be read.", failure);
     return undefined;
   }
 }
 
-let client: ProductApiClient | undefined;
+type UnauthorizedListener = () => void;
+const unauthorizedListeners = new Set<UnauthorizedListener>();
 
-/** The typed client against the hub origin, cookies included. */
-export function productClient(): ProductApiClient {
-  return (client ??= createProductApiClient({
-    baseUrl: hubOrigin(),
-    credentials: hubCredentials(),
-  }));
+/** Notifies listeners when any API request fails with HTTP 401. */
+export function notifyUnauthorized(): void {
+  for (const listener of unauthorizedListeners) listener();
+}
+
+/** Subscribes to HTTP 401 responses from any API request. */
+export function subscribeUnauthorized(
+  listener: UnauthorizedListener,
+): () => void {
+  unauthorizedListeners.add(listener);
+  return () => {
+    unauthorizedListeners.delete(listener);
+  };
+}
+
+export function tenantPath(tenantId: string): string {
+  return `/api/tenants/${encodeURIComponent(tenantId)}`;
+}
+
+export function projectPath(tenantId: string, projectId: string): string {
+  return `${tenantPath(tenantId)}/projects/${encodeURIComponent(projectId)}`;
+}
+
+export function serverUrl(path: string): string {
+  const origin = serverOrigin();
+  return origin ? new URL(path, origin).href : path;
+}
+
+/** Low-level fetch against the server origin with cookies, 401 notification, and status check. */
+export async function apiFetch(
+  path: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  const headers = new Headers(init.headers);
+  if (!headers.has("Accept")) headers.set("Accept", "application/json");
+  const response = await fetch(serverUrl(path), {
+    ...init,
+    headers,
+    cache: "no-store",
+    credentials: serverCredentials(),
+  });
+  if (response.status === 401) notifyUnauthorized();
+  if (!response.ok) throw new ProductApiError(response);
+  return response;
+}
+
+/** JSON request against the server origin. */
+export async function apiRequest<T>(
+  path: string,
+  signal?: AbortSignal,
+  mutation?: unknown,
+  method: "POST" | "PATCH" | "DELETE" = "POST",
+): Promise<T> {
+  const headers = new Headers({ Accept: "application/json" });
+  if (mutation !== undefined) headers.set("Content-Type", "application/json");
+  const response = await apiFetch(path, {
+    method: mutation === undefined ? "GET" : method,
+    headers,
+    ...(signal ? { signal } : {}),
+    ...(mutation === undefined ? {} : { body: JSON.stringify(mutation) }),
+  });
+  // A delete answers with no body.
+  if (response.status === 204) return undefined as T;
+  return (await response.json()) as T;
+}
+
+/** Downloads a binary archive response and extracts its filename from Content-Disposition. */
+export async function downloadArchive(
+  path: string,
+  fallback: string,
+  signal?: AbortSignal,
+): Promise<{ filename: string; archive: Blob }> {
+  const response = await apiFetch(path, signal ? { signal } : {});
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
+  const plain = /filename="([^"]*)"/i.exec(disposition)?.[1];
+  const filename =
+    encoded === undefined ? (plain ?? fallback) : decodeURIComponent(encoded);
+  return { filename, archive: await response.blob() };
 }

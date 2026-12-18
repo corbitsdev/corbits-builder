@@ -1,8 +1,8 @@
-/** Restoring an archived project from its room, and why a restore did not go through. */
 import { useState } from "react";
+import type { QueryObserverResult } from "@tanstack/react-query";
 import { wording } from "../../../config.ts";
 import { restoreProject } from "../../../api/projects.ts";
-import { humanFaultWithCode } from "../../../human-fault.ts";
+import { humanFaultWithCode } from "../../../lib/human-fault.ts";
 
 export function useProjectRestore({
   projectId,
@@ -11,7 +11,7 @@ export function useProjectRestore({
 }: {
   projectId: string;
   /** Reads the project again, so the room sees it active. */
-  refetchProject: () => Promise<unknown>;
+  refetchProject: () => Promise<QueryObserverResult>;
   onChanged: () => void;
 }) {
   const [restoring, setRestoring] = useState(false);

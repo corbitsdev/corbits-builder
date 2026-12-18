@@ -1,11 +1,6 @@
-/**
- * How a failed document read shows in the reading pane. A missing or rejected
- * document is not a tab. A transient failure of a document that exists keeps
- * its tab so the person can retry.
- */
-import { ProductApiError } from "@corbits-builder/client";
+import { ProductApiError } from "../../../api/transport.ts";
 import { wording } from "../../../config.ts";
-import { humanFault } from "../../../human-fault.ts";
+import { humanFault } from "../../../lib/human-fault.ts";
 
 export function documentReadFailure(cause: unknown): {
   message: string;
@@ -30,7 +25,7 @@ type PaneLoadState = {
   retryable?: boolean;
 };
 
-/** Drop a document the hub rejected or could not find. Keep retries. */
+/** Drop a document the server rejected or could not find. Keep retries. */
 export function documentsForPane<T>(
   deliverables: readonly T[],
   stateFor: (item: T) => PaneLoadState | undefined,

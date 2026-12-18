@@ -1,4 +1,3 @@
-/** Version metadata for the strip. Bytes are a separate read. */
 export type RetainedVersion = {
   version: number;
   title: string;

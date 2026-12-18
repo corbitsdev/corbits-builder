@@ -8,12 +8,13 @@ const none = () => {};
 const ready: DockRoom = {
   archived: false,
   restore: { restoring: false, fault: null, onRestore: none },
-  modelNeeded: null,
   providerMissing: false,
-  startFault: null,
-  onOpenSettings: none,
-  onRetryStart: none,
-  phase: { unbound: false, between: false, busy: false, composerWaits: false },
+  phase: {
+    busy: false,
+    composerWaits: false,
+    streaming: false,
+    thinking: false,
+  },
   composer: {
     box: {
       text: "",
@@ -32,27 +33,16 @@ const ready: DockRoom = {
     onEnableAi: none,
     suggestedReplies: [],
     onReply: none,
-    approvalOpen: false,
     questionOpen: false,
     screenReply: undefined,
     nothingFiled: false,
     promptBox: {
       facts: statusRooms.quiet,
-      working: false,
-      restarts: null,
       status: null,
-      onStop: none,
       decides: false,
     },
     comments: null,
   },
-};
-
-const unbound = {
-  unbound: true,
-  between: false,
-  busy: false,
-  composerWaits: true,
 };
 
 const drafted = {
@@ -70,57 +60,22 @@ describe("what the foot of the room holds", () => {
       roomDock({
         ...ready,
         archived: true,
-        modelNeeded: "Choose a model profile in Settings.",
-        phase: unbound,
+        providerMissing: true,
       }),
     ).toMatchObject({ kind: "archived", restoring: false, fault: null });
-  });
-
-  test("a coordinator with no model to run on sends the person to Settings, even one still bound", () => {
-    expect(
-      roomDock({
-        ...ready,
-        modelNeeded: "Choose a model profile in Settings.",
-      }),
-    ).toMatchObject({
-      kind: "modelNeeded",
-      message: "Choose a model profile in Settings.",
-    });
   });
 
   test("a missing provider keeps the composer, which offers to connect one", () => {
     expect(
       roomDock({
         ...ready,
-        modelNeeded: "Connect a model provider.",
         providerMissing: true,
-        phase: unbound,
       }),
-    ).toMatchObject({ kind: "composer", needsProvider: true, disabled: true });
+    ).toMatchObject({ kind: "composer", needsProvider: true, disabled: false });
   });
+});
 
-  test("an unbound room waits for its coordinator to start, and a refused start says why", () => {
-    expect(roomDock({ ...ready, phase: unbound })).toEqual({
-      kind: "starting",
-    });
-    expect(
-      roomDock({
-        ...ready,
-        phase: unbound,
-        startFault: "The coordinator for this project did not start.",
-      }),
-    ).toMatchObject({
-      kind: "startFailed",
-      message: "The coordinator for this project did not start.",
-    });
-  });
-
-  test("a project between coordinators keeps its composer, waiting", () => {
-    expect(
-      roomDock({ ...ready, phase: { ...unbound, between: true } }),
-    ).toMatchObject({ kind: "composer", disabled: true });
-  });
-
+describe("what the composer shows in the dock", () => {
   test("words or comments beside a screen asking to approve something ask for changes instead", () => {
     const deciding = (
       text: string,
@@ -160,5 +115,35 @@ describe("what the foot of the room holds", () => {
       }),
     ).toMatchObject({ comments: 2, commentsBlocked: null });
     expect(roomDock(ready)).not.toHaveProperty("comments");
+  });
+
+  test("a conversation error surfaces on the composer with retry when ready", () => {
+    const onRetry = () => {};
+    expect(
+      roomDock({
+        ...ready,
+        composer: {
+          ...ready.composer,
+          conversationFault: "Provider rate limit exceeded.",
+          onRetryConversation: onRetry,
+        },
+      }),
+    ).toMatchObject({
+      conversationFault: "Provider rate limit exceeded.",
+      onRetryConversation: onRetry,
+    });
+    const withoutRetry = roomDock({
+      ...ready,
+      providerMissing: true,
+      composer: {
+        ...ready.composer,
+        conversationFault: "Provider not connected.",
+        onRetryConversation: onRetry,
+      },
+    });
+    expect(withoutRetry).toMatchObject({
+      conversationFault: "Provider not connected.",
+    });
+    expect(withoutRetry).not.toHaveProperty("onRetryConversation");
   });
 });
