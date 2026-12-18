@@ -7,6 +7,7 @@ import { existsSync } from "node:fs";
 import { chmod, cp, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { findCarriageReturns } from "./line-endings.ts";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const stage = fileURLToPath(
@@ -30,14 +31,31 @@ if (!existsSync(join(root, "apps/web/dist/index.html"))) {
   run(["bun", "run", "--cwd", "apps/web", "build"], root);
 }
 
-// Installed dependencies are rebuilt below, so they are left out of the copy.
+// Installed dependencies are rebuilt below, so they are left out of the copy. A Windows path
+// separates its folders with a backslash.
 const withoutInstalled = (source: string) =>
-  !source.split("/").includes("node_modules");
-for (const folder of ["apps/server", "packages", "plugins", "patches"]) {
+  !source.split(/[\\/]/).includes("node_modules");
+const copied = ["apps/server", "packages", "plugins", "patches"];
+for (const folder of copied) {
   await cp(join(root, folder), join(stage, folder), {
     recursive: true,
     filter: withoutInstalled,
   });
+}
+// A checkout with Windows line endings (Git for Windows and GitHub's Windows runners do this by
+// default) would ship text a model cannot edit reliably. Failing here is better than shipping it.
+const windowsEndings = await findCarriageReturns(stage, copied);
+if (windowsEndings.length > 0) {
+  const shown = windowsEndings.slice(0, 8).join("\n  ");
+  const more =
+    windowsEndings.length > 8
+      ? `\n  ... and ${String(windowsEndings.length - 8)} more`
+      : "";
+  throw new Error(
+    `${String(windowsEndings.length)} files have Windows line endings (CRLF), so the package would ship them:\n  ${shown}${more}\n` +
+      "Check the repository out with LF line endings: `git config core.autocrlf input`, then " +
+      "`git rm -r --cached -q . && git reset -q --hard`. In CI, set core.autocrlf to false before checkout.",
+  );
 }
 // The server finds the interface at ../../web/dist from its own source.
 await cp(join(root, "apps/web/dist"), join(stage, "apps/web/dist"), {
@@ -69,10 +87,17 @@ await writeFile(
     2,
   )}\n`,
 );
-run(["bun", "install", "--production"], stage);
+// An installer cannot rely on symlinks: Windows needs privileges to make them, and its archiver and
+// installer do not carry them. So Windows gets bun's hoisted layout, real folders with no store of
+// links between packages. `--flat` asks for it on any machine, to try it locally.
+const flat = process.platform === "win32" || process.argv.includes("--flat");
+run(
+  ["bun", "install", "--production", ...(flat ? ["--linker", "hoisted"] : [])],
+  stage,
+);
 
 // The bun running this script is the one the app ships, so the binary matches this machine.
-const bunName = "bun";
+const bunName = process.platform === "win32" ? "bun.exe" : "bun";
 await mkdir(join(stage, "bin"), { recursive: true });
 await cp(process.execPath, join(stage, "bin", bunName));
 await chmod(join(stage, "bin", bunName), 0o755);
