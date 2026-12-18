@@ -75,6 +75,7 @@ function setupMemoryDb() {
 function makeRouter(session: Session, record: ProjectRecord): Router {
   const router = new Router();
   const ctx: RouteContext = {
+    projectRoot: () => session.project.root,
     guarded: (handler) => handler,
     withRecord: (handler) => (request, params, url) =>
       handler(record, request, url, params),

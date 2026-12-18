@@ -14,6 +14,7 @@ export function ComparisonView({
   beforeVersion,
   afterVersion,
   prose,
+  images,
   onClose,
 }: {
   before: string;
@@ -21,6 +22,7 @@ export function ComparisonView({
   beforeVersion: number;
   afterVersion: number;
   prose: boolean;
+  images?: ReadonlyMap<string, string> | undefined;
   onClose: () => void;
 }) {
   const [lines, setLines] = useState(!prose);
@@ -66,7 +68,10 @@ export function ComparisonView({
       ) : null}
       {prose && !lines ? (
         <div aria-label={wording.versions.trackedChanges}>
-          <Markdown source={markChanges(olderText, newerText)} />
+          <Markdown
+            source={markChanges(olderText, newerText)}
+            {...(images === undefined ? {} : { images })}
+          />
         </div>
       ) : (
         <DiffPane

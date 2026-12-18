@@ -85,6 +85,7 @@ async function makeFixture() {
   );
   const router = new Router(store);
   const ctx: RouteContext = {
+    projectRoot: (id) => projectRoot(dir, id),
     guarded: (h) => h,
     changes: (h) => h,
     withRecord: (h) => (req, params, url) => h(record, req, url, params),
@@ -259,6 +260,73 @@ describe("design screenshots", () => {
         "index.html",
         "tokens.css",
       ]);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("user manual pictures", () => {
+  test("resolves filed user_manual pictures from the app folder and falls back to saved Core app bundles", async () => {
+    const { project, request, close } = await makeFixture();
+    try {
+      const pngBytes = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aRX0AAAAASUVORK5CYII=",
+        "base64",
+      );
+      const livePngPath = join(
+        project.root,
+        "app",
+        "docs",
+        "manual",
+        "01-home.png",
+      );
+      await mkdir(join(livePngPath, ".."), { recursive: true });
+      await writeFile(livePngPath, pngBytes);
+
+      const savedOnlyBytes = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        "base64",
+      );
+      await project.file({
+        kind: "app",
+        title: "App",
+        content: JSON.stringify({
+          files: { "docs/USER-MANUAL.md": "# Guide" },
+          binary: {
+            "docs/manual/02-saved.png": savedOnlyBytes.toString("base64"),
+          },
+        }),
+      });
+
+      const manual = await project.file({
+        kind: "user_manual",
+        title: "User manual",
+        content:
+          "# User manual\n\n![Home](manual/01-home.png)\n\n![Saved](manual/02-saved.png)\n",
+      });
+
+      const response = await request(`/artifacts/${manual.artifactId}`);
+      expect(response.status).toBe(200);
+      const parsed = ArtifactContent.assert(await response.json());
+      expect(parsed.pictures?.["manual/01-home.png"]).toBe(
+        `data:image/png;base64,${pngBytes.toString("base64")}`,
+      );
+      expect(parsed.pictures?.["manual/02-saved.png"]).toBe(
+        `data:image/png;base64,${savedOnlyBytes.toString("base64")}`,
+      );
+
+      const plain = await project.file({
+        kind: "user_manual",
+        title: "User manual",
+        content: "# User manual\n\nPlain text without pictures.\n",
+      });
+      const plainResponse = await request(
+        `/artifacts/${plain.artifactId}?version=${String(plain.version)}`,
+      );
+      expect(plainResponse.status).toBe(200);
+      const plainParsed = ArtifactContent.assert(await plainResponse.json());
+      expect(plainParsed.pictures).toBeUndefined();
     } finally {
       await close();
     }

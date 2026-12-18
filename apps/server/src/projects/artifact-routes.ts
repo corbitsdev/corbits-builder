@@ -2,6 +2,7 @@ import type {
   ArtifactListItem,
   FailedRun,
   InFlightRun,
+  UserManual,
 } from "@corbits-builder/schemas/artifact";
 import { MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
@@ -18,6 +19,7 @@ import {
   type ProjectData,
 } from "./project.ts";
 import {
+  manualPictures,
   redactGrantUrls,
   type RouteContext,
 } from "./project-routes-helpers.ts";
@@ -139,6 +141,15 @@ export function mountArtifactRoutes(
         const shotsMap = await shotsByFolder([filed]);
         shots = shotsMap.get(folderKey(filed));
       }
+      let pictures: UserManual["pictures"] | undefined;
+      if (artifact.kind === "user_manual" && filed === undefined) {
+        const resolved = await manualPictures(
+          ctx.projectRoot(record.projectId),
+          data,
+          read.content,
+        );
+        if (Object.keys(resolved).length > 0) pictures = resolved;
+      }
       return json({
         artifactId,
         kind: artifact.kind,
@@ -155,6 +166,7 @@ export function mountArtifactRoutes(
               },
             }
           : {}),
+        ...(pictures === undefined ? {} : { pictures }),
         ...(Array.isArray(read.version.openQuestions)
           ? { openQuestions: read.version.openQuestions }
           : {}),

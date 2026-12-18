@@ -70,6 +70,7 @@ export type ConversationSnapshot = {
 };
 
 export type RouteContext = {
+  projectRoot: (projectId: string) => string;
   guarded: (handler: RouteHandler) => RouteHandler;
   withRecord: (
     handler: (

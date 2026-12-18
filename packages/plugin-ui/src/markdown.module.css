@@ -189,6 +189,33 @@
   color: var(--wb-muted-foreground);
 }
 
+.prose[data-diff] ins > .figure {
+  padding: 0.5rem;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--wb-okay) 45%, transparent);
+  background: color-mix(in srgb, var(--wb-okay) 10%, transparent);
+}
+
+.prose[data-diff] del > .figure {
+  padding: 0.5rem;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--wb-destructive) 45%, transparent);
+  background: color-mix(in srgb, var(--wb-destructive) 8%, transparent);
+}
+
+.prose[data-diff] del > .figure img {
+  opacity: 0.65;
+}
+
+.prose[data-diff] del > .figure figcaption {
+  text-decoration: line-through;
+  color: color-mix(in srgb, var(--wb-destructive) 70%, var(--wb-foreground));
+}
+
+.prose[data-diff] ins > .figure figcaption {
+  color: color-mix(in srgb, var(--wb-okay) 60%, var(--wb-foreground));
+}
+
 .prose .missingPicture {
   color: var(--wb-muted-foreground);
 }

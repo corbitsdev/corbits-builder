@@ -21,6 +21,8 @@ export type WrittenBody =
       after: string;
       beforeVersion: number;
       afterVersion: number;
+      /** Pictures referenced by either compared version, by the path it names them with. */
+      images?: ReadonlyMap<string, string> | undefined;
       onClose: () => void;
     };
 

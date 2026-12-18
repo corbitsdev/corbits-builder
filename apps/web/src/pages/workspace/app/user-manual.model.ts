@@ -14,5 +14,5 @@ export function useUserManual(
     refetchOnWindowFocus: false,
     retry: false,
   });
-  return manual.data ?? null;
+  return enabled ? (manual.data ?? null) : null;
 }

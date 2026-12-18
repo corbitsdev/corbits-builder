@@ -352,6 +352,7 @@ export const ArtifactContent = type({
   filedAt: "string > 0",
   content: "string",
   "files?": FilesAddress,
+  "pictures?": { "[string]": "string" },
   "openQuestions?": OpenQuestions,
   "approaches?": ApproachesMeta,
 });

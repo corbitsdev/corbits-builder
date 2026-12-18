@@ -2,6 +2,7 @@ import { diffLines, diffWordsWithSpace } from "diff";
 import { DEL, END, INS } from "@corbits-builder/plugin-ui/markdown";
 
 const PREFIX = /^(\s*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s?))/;
+const IMAGE_SYNTAX = /!\[[^\]]*\]\([^)]*\)|<img\b/i;
 
 /** How much of two lines is the same, by characters kept in a word diff. */
 function similarity(before: string, after: string): number {
@@ -69,8 +70,12 @@ export function markChanges(previous: string, current: string): string {
     const pair = new Map<number, number>();
     let from = 0;
     for (const [at, before] of removed.entries()) {
+      if (IMAGE_SYNTAX.test(before)) continue;
       const found = added.findIndex(
-        (after, j) => j >= from && similarity(before, after) >= 0.6,
+        (after, j) =>
+          j >= from &&
+          !IMAGE_SYNTAX.test(after) &&
+          similarity(before, after) >= 0.6,
       );
       if (found === -1) continue;
       pair.set(at, found);

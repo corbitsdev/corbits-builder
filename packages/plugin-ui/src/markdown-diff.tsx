@@ -19,6 +19,8 @@ type InlineContext = {
 
 // A checklist item, "- [ ] ..." or "- [x] ...", shows its box.
 const TASK = /^\[([ xX])\]\s+/;
+const SAFE_DATA_IMAGE = /^data:image\/(?:png|jpeg|jpg|webp|gif|avif);/i;
+const IMAGE_TOKEN = /!\[[^\]]*\]\((?:[^\s()]|\([^\s()]*\))+\)/g;
 
 export function hasDiffMarkers(source: string): boolean {
   return source.includes(INS) || source.includes(DEL) || source.includes(END);
@@ -32,7 +34,20 @@ export function decodeDocumentId(encoded: string): string | undefined {
   }
 }
 
-const SAFE_DATA_IMAGE = /^data:image\/(?:png|jpeg|jpg|webp|gif|avif);/i;
+function isPicturesOnly(text: string): boolean {
+  const plain = text.replace(MARKS, "").trim();
+  return plain.length > 0 && plain.replace(IMAGE_TOKEN, "").trim().length === 0;
+}
+
+function wrapDiff(
+  node: JSX.Element,
+  open: string | null,
+  key: string,
+): JSX.Element {
+  if (open === INS) return <ins key={key}>{node}</ins>;
+  if (open === DEL) return <del key={key}>{node}</del>;
+  return node;
+}
 
 export function renderPicture(
   caption: string,
@@ -147,11 +162,16 @@ function inline(
     if (token.startsWith("`")) {
       out.push(<code key={key}>{token.slice(1, -1).replace(MARKS, "")}</code>);
     } else if (token.startsWith("!") && match[3] !== undefined) {
+      const wrapped = ctx.state.open === INS || ctx.state.open === DEL;
       out.push(
-        renderPicture(
-          (match[2] ?? "").replace(MARKS, ""),
-          match[3].replace(MARKS, ""),
-          ctx.images,
+        wrapDiff(
+          renderPicture(
+            (match[2] ?? "").replace(MARKS, ""),
+            match[3].replace(MARKS, ""),
+            ctx.images,
+            wrapped ? undefined : key,
+          ),
+          ctx.state.open,
           key,
         ),
       );
@@ -318,11 +338,10 @@ function renderBlock(
     case "rule":
       return <hr key={key} />;
     default: {
-      const trimmed = block.text.trim();
-      // A paragraph that is one picture is a figure of its own, not a picture inside a paragraph.
-      if (/^!\[[^\]]*\]\((?:[^\s()]|\([^\s()]*\))+\)$/.test(trimmed))
+      // A paragraph made only of pictures is figures of its own, never figures inside a paragraph.
+      if (isPicturesOnly(block.text))
         return (
-          <div key={key}>{inlineOf(trimmed, key, images, openDocument)}</div>
+          <div key={key}>{inlineOf(block.text, key, images, openDocument)}</div>
         );
       return <p key={key}>{inlineOf(block.text, key, images, openDocument)}</p>;
     }

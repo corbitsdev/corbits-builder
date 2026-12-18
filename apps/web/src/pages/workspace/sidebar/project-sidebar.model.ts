@@ -21,7 +21,7 @@ import type {
   SidebarSectionsProps,
 } from "./sidebar-sections.tsx";
 import { statusTone, type StatusTone } from "../screens/surface-status.ts";
-import { LIVE_TAB, MANUAL_TAB } from "../tab-follow.ts";
+import { LIVE_TAB, MANUAL_TAB, USER_MANUAL_TAB } from "../tab-follow.ts";
 
 const words = wording.projectShell;
 
@@ -89,7 +89,9 @@ export function useProjectSidebar(
       sections: sectionsProps({
         app: outline.app,
         shown: session.shown,
-        manualShown: input.manualShown,
+        manualShown:
+          input.manualShown &&
+          !input.documents.some((item) => item.id === USER_MANUAL_TAB),
         pluginTabs: input.pluginTabs ?? [],
         open,
       }),

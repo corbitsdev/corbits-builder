@@ -1,7 +1,10 @@
 export const LIVE_TAB = "live-app";
 
-/** The app's user manual, once the coder has written it. */
+/** The app's live user manual preview, shown only before a user_manual artifact is filed. */
 export const MANUAL_TAB = "user-manual";
+
+/** The filed user manual document tab. */
+export const USER_MANUAL_TAB = "user_manual";
 
 export type FollowDocument = {
   readonly id: string;
