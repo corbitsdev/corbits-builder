@@ -10,7 +10,8 @@
     "dev": "bun run build && BUILDER_DESKTOP_UI_URL=${BUILDER_DESKTOP_UI_URL:-http://localhost:5173} bun src/launch.ts",
     "stage": "bun scripts/stage-server.ts",
     "installer": "electron-builder --config electron-builder.yml",
-    "package": "bun scripts/package.ts"
+    "package": "bun scripts/package.ts",
+    "smoke": "bun scripts/smoke.ts"
   },
   "devDependencies": {
     "@types/node": "24.19.5",
