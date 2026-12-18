@@ -8,19 +8,19 @@
       "plugins/*"
     ],
     "catalog": {
-      "@corbits-experimental/core": "0.47.0",
-      "@corbits-experimental/core-adapter-blobs-sqlite": "0.47.0",
-      "@corbits-experimental/core-adapter-crypto-webcrypto": "0.47.0",
-      "@corbits-experimental/core-adapter-inbox-sqlite": "0.47.0",
-      "@corbits-experimental/core-adapter-inference-anthropic": "0.47.0",
-      "@corbits-experimental/core-adapter-inference-openai": "0.47.0",
-      "@corbits-experimental/core-adapter-inference-scripted": "0.47.0",
-      "@corbits-experimental/core-adapter-kit": "0.47.0",
-      "@corbits-experimental/core-adapter-lease-sqlite": "0.47.0",
-      "@corbits-experimental/core-adapter-log-store-sqlite": "0.47.0",
-      "@corbits-experimental/core-adapter-tools-mcp": "0.47.0",
-      "@corbits-experimental/core-local": "0.47.0",
-      "@corbits-experimental/core-protocol": "0.47.0",
+      "@corbits-experimental/core": "0.47.1",
+      "@corbits-experimental/core-adapter-blobs-sqlite": "0.47.1",
+      "@corbits-experimental/core-adapter-crypto-webcrypto": "0.47.1",
+      "@corbits-experimental/core-adapter-inbox-sqlite": "0.47.1",
+      "@corbits-experimental/core-adapter-inference-anthropic": "0.47.1",
+      "@corbits-experimental/core-adapter-inference-openai": "0.47.1",
+      "@corbits-experimental/core-adapter-inference-scripted": "0.47.1",
+      "@corbits-experimental/core-adapter-kit": "0.47.1",
+      "@corbits-experimental/core-adapter-lease-sqlite": "0.47.1",
+      "@corbits-experimental/core-adapter-log-store-sqlite": "0.47.1",
+      "@corbits-experimental/core-adapter-tools-mcp": "0.47.1",
+      "@corbits-experimental/core-local": "0.47.1",
+      "@corbits-experimental/core-protocol": "0.47.1",
       "arktype": "2.2.9"
     }
   },
@@ -53,9 +53,6 @@
     "typescript": "^7.0.2"
   },
   "patchedDependencies": {
-    "@corbits/react-ui@0.5.1": "patches/@corbits%2Freact-ui@0.5.1.patch",
-    "@corbits-experimental/core-protocol@0.47.0": "patches/@corbits-experimental%2Fcore-protocol@0.47.0.patch",
-    "@corbits-experimental/core-adapter-inference-anthropic@0.47.0": "patches/@corbits-experimental%2Fcore-adapter-inference-anthropic@0.47.0.patch",
-    "@corbits-experimental/core-adapter-inference-openai@0.47.0": "patches/@corbits-experimental%2Fcore-adapter-inference-openai@0.47.0.patch"
+    "@corbits/react-ui@0.5.1": "patches/@corbits%2Freact-ui@0.5.1.patch"
   }
 }

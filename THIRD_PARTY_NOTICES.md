@@ -5,7 +5,7 @@ follow the list, copied verbatim from the files named in each section.
 
 | Work | Copyright | License | Use |
 | --- | --- | --- | --- |
-| Corbits Core (`@corbits-experimental/core*` 0.47.0) | Corbits; https://github.com/corbitsdev/corbits-core | LGPL-2.1-only | Corbits Core runtime, protocol, and local SQLite adapters (`0.47.0`) |
+| Corbits Core (`@corbits-experimental/core*` 0.47.1) | Corbits; https://github.com/corbitsdev/corbits-core | LGPL-2.1-only | Corbits Core runtime, protocol, and local SQLite adapters (`0.47.1`) |
 | `@corbits/react-ui` 0.5.1 | none stated in the package; author Sawyer Cutler; https://github.com/corbitsdev/react-ui | LGPL-2.1-only | React UI components, modified by `patches/@corbits%2Freact-ui@0.5.1.patch` |
 
 Modifications: `@corbits/react-ui` 0.5.1 is changed by a local patch under
