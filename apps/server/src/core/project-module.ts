@@ -1,3 +1,4 @@
+import { QuestionAnswer } from "@corbits-builder/schemas/conversation";
 import {
   defineModule,
   type ModuleEventOf,
@@ -10,6 +11,7 @@ import {
   Rule,
   type Artifact,
 } from "../projects/project-types.ts";
+import { Attachment } from "./attachment.ts";
 
 export type PendingNote = {
   readonly seq: number;
@@ -67,13 +69,6 @@ const AskedQuestionShape = type({
   input: "Record<string, unknown>",
 });
 
-const QuestionAnswerShape = type({
-  "+": "reject",
-  answers: type({ "[string]": NonEmpty.array() }),
-})
-  .or({ "+": "reject", reply: NonEmpty })
-  .or({ "+": "reject", output: "Record<string, unknown>" });
-
 const ChildMetaShape = type({
   runId: ChildRunIdShape,
   plugin: "string",
@@ -126,6 +121,7 @@ export const builderInputs = {
     wakes: "boolean",
     at: "string",
     "contextPrefix?": "string",
+    "attachments?": Attachment.array(),
   }),
   openQuestion: type({
     questionId: QuestionIdShape,
@@ -160,7 +156,7 @@ export const builderEvents = {
   }),
   questionAnswered: type({
     questionId: QuestionIdShape,
-    answer: QuestionAnswerShape,
+    answer: QuestionAnswer,
     at: "string",
   }),
   errorRecorded: type({ code: "string", message: "string", at: "string" }),

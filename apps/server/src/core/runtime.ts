@@ -47,6 +47,7 @@ import type {
   Question,
   Stamped,
 } from "../projects/project-types.ts";
+import type { Attachment } from "./attachment.ts";
 import { createProjectDirector } from "./project-director.ts";
 import {
   classifyCoreEvent,
@@ -147,6 +148,7 @@ export interface Core {
     runId: string,
     content: string,
     contextPrefix?: string,
+    attachments?: readonly Attachment[],
   ): Promise<{ seq: number; at: string }>;
   stopTurn(runId: string, reason?: string): Promise<void>;
   watch(
@@ -686,15 +688,20 @@ export function openCore(options: OpenCoreOptions = {}): Core {
         `Run ${gate.runId} ended before answer ${inputId} cleared gate ${gate.gateId}.`,
       );
     },
-    async pushMessage(runId, content, contextPrefix) {
+    async pushMessage(runId, content, contextPrefix, attachments = []) {
       const committed = await commitInput(runId, {
         kind: "input.message",
         data: {
           inputId: `message-${globalThis.crypto.randomUUID()}`,
-          message:
-            contextPrefix !== undefined && contextPrefix !== ""
-              ? { content, payload: { contextPrefix } }
-              : { content },
+          message: {
+            content,
+            ...(contextPrefix !== undefined && contextPrefix !== ""
+              ? { payload: { contextPrefix } }
+              : {}),
+            ...(attachments.length > 0
+              ? { attachments: [...attachments] }
+              : {}),
+          },
         },
       });
       return { seq: committed.seq, at: committed.at };

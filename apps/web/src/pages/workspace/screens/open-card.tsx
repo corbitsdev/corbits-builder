@@ -195,11 +195,11 @@ function useOpenCardState(
         : boxPlaceholder(question, picked, started),
     send:
       question !== undefined && !disabled
-        ? (words) => {
+        ? (words, attached) => {
+            const said =
+              words === "" && attached && !ready ? wording.attach.alone : words;
             const current =
-              words === ""
-                ? answer
-                : withWords(question, answer, words, started);
+              said === "" ? answer : withWords(question, answer, said, started);
             if (current === undefined) return false;
             next(current);
             return true;

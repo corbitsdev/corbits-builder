@@ -87,24 +87,9 @@ export function useRoomConversation(props: ReadyRoomProps) {
     initialSeq: conversation.seq,
   });
 
-  const openLoaded = archived
-    ? undefined
-    : conversation.questions.find((q) => q.status === "open");
-  const canSettleOnMaterials =
-    openLoaded !== undefined &&
-    (showsScreen(openLoaded)
-      ? screenWords(openLoaded.asked.plugin, openLoaded.asked.action)
-          ?.settlesOnMaterials === true
-      : openLoaded.asked.questions.length > 0 &&
-        openLoaded.asked.questions.every((q) => q.custom === true));
-  const settleQuestionId = canSettleOnMaterials
-    ? openLoaded.questionId
-    : undefined;
-
   const composer = useComposer({
     projectId,
     openingMessage,
-    settleQuestionId,
     conversationSeq: conversation.seq,
     conversationStatus: conversation.status,
     onChanged,
@@ -118,6 +103,8 @@ export function useRoomConversation(props: ReadyRoomProps) {
     reload,
     onChanged,
     setSending: composer.setSending,
+    uploadFiles: composer.uploadFiles,
+    clearFiles: composer.clearFiles,
   });
 
   const screenQuestion =

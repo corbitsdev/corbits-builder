@@ -44,6 +44,8 @@ export type DecisionControls = {
 /** The prompt box's unsent words, for a screen whose own action sends them with its answer. */
 export type ComposerWords = {
   typed: string;
+  /** The box also holds files, which the host sends with whatever the screen answers. */
+  attached: boolean;
   /** Empties the box, unless it no longer holds the words sent. */
   clear: (sent: string) => void;
 };

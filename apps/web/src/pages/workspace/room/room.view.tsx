@@ -253,6 +253,7 @@ export function RoomView(props: RoomViewProps) {
     dock.kind === "composer"
       ? {
           typed: dock.text,
+          attached: dock.attachments.files.length > 0,
           clear: (sent: string) => {
             if (typingField(dock.inputRef.current)?.value === sent)
               dock.onTextChange("");

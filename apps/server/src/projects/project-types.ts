@@ -4,6 +4,7 @@ import type {
 } from "@corbits-builder/schemas/conversation";
 import { PlanStepApproval } from "@corbits-builder/schemas/plan";
 import { type } from "arktype";
+import { BlobDescriptor } from "../core/attachment.ts";
 
 /** A question in front of the person. An execute call that opened a screen says how it resumes. */
 export type Question = {
@@ -83,6 +84,8 @@ export const ArtifactVersion = type({
   "approaches?": "unknown",
   // The name the person's file came with; its title is numbered when that name was taken.
   "attachedAs?": "string",
+  // The version's bytes in the project run's blobs.
+  "blob?": BlobDescriptor,
   // A version saved as a folder: its files are that version of the Files folder, not the content.
   "files?": { id: "string", version: "number.integer > 0" },
 });

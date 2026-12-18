@@ -149,7 +149,7 @@ function useRoomDocumentsAndDelivery(args: {
       requestedChanges && reviewVisible
         ? screenShowsTab(conv.screenAsks?.shows, docs.paneDocuments)
         : null;
-    const sent = await conv.answer(questionId, given);
+    const sent = await conv.answer(questionId, given, options);
     if (sent && accepted) setProjectOpen(false);
     else if (sent && targetTab !== null) openProject(targetTab);
     return sent;

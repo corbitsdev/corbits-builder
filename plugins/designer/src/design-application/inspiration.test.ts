@@ -48,6 +48,23 @@ test("words before a pick go to chat unless materials are attached, quick pick w
   });
 });
 
+test("files attached in the box answer as inspiration, unless a design is picked or a palette is set", () => {
+  const alone = { path: "inspiration" as const, ideas: text.sharedFiles };
+  expect(answerOf({}, "", undefined, true)).toEqual({ answer: alone });
+  expect(answerOf({ path: "quick", design: "" }, "", undefined, true)).toEqual({
+    answer: alone,
+  });
+  expect(answerOf({ path: "inspiration" }, WORDS, undefined, true)).toEqual({
+    answer: { path: "inspiration", ideas: WORDS },
+  });
+  expect(
+    answerOf({ path: "quick", design: "quiet" }, "", undefined, true),
+  ).toEqual({ answer: { path: "quick", design: "quiet" } });
+  expect(
+    answerOf({ path: "inspiration", palette: "glass" }, "", undefined, true),
+  ).toMatchObject({ draft: { step: "color", ideas: text.sharedFiles } });
+});
+
 test("inspiration with a palette already set opens on that palette", () => {
   expect(
     answerOf(

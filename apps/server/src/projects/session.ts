@@ -17,6 +17,7 @@ import {
   type GivenQuestionAnswer,
 } from "@corbits-builder/schemas/conversation";
 import { type } from "arktype";
+import type { Attachment } from "../core/attachment.ts";
 import { openCore, totalUsage, type Core } from "../core/runtime.ts";
 import { refreshRefused } from "../credentials/chatgpt-oauth.ts";
 import { env, ISOLATION_MODE } from "../db/environment.ts";
@@ -78,7 +79,6 @@ import {
   need,
   newId,
   now,
-  PlainRecord,
   type Live,
   type SessionContext,
   type SessionOptions,
@@ -590,7 +590,9 @@ export class Session implements SessionContext {
       rules,
     });
     const activeIntentSignals = new Map<string, AbortSignal>();
+    const refusedByModel = new Map<string, Set<string>>();
     const inferenceOptions: ModelInferenceOptions = {
+      refusedByModel,
       onDelta: (delta, context) => {
         const callSignal = activeIntentSignals.get(context.intentId);
         if (
@@ -827,7 +829,7 @@ export class Session implements SessionContext {
   }
 
   /** Builder reporting to the coordinator; a note that does not wake it waits in Core for its next turn. */
-  async note(text: string, wakes = true) {
+  async note(text: string, wakes = true, attachments?: readonly Attachment[]) {
     if (this.closed) return;
     let prepared: { mapPrefix: string; hash: string } | undefined;
     if (wakes) {
@@ -846,11 +848,15 @@ export class Session implements SessionContext {
       `${BUILDER_NOTE_LEAD}${this.coordinatorTarget.modelText(text)}`,
       wakes,
       prepared?.mapPrefix,
+      attachments,
     );
     if (prepared !== undefined) this.lastSentMapHash = prepared.hash;
   }
 
-  async tell(text: string): Promise<{ seq: number; at: string } | undefined> {
+  async tell(
+    text: string,
+    attachments?: readonly Attachment[],
+  ): Promise<{ seq: number; at: string } | undefined> {
     if (this.closed) return undefined;
     if (this.stopping) await this.stopping;
     if (this.closed) return undefined;
@@ -860,74 +866,13 @@ export class Session implements SessionContext {
     if (this.stopping) await this.stopping;
     if (this.closed) return undefined;
     this.ensureTurnAbort();
-    const sent = await this.project.message(text, prepared.mapPrefix);
+    const sent = await this.project.message(
+      text,
+      prepared.mapPrefix,
+      attachments,
+    );
     this.lastSentMapHash = prepared.hash;
     return sent;
-  }
-
-  /**
-   * Settles one specific open eligible question when materials are attached alongside it.
-   * Uses a strict allowlist: only freeform prompt questions (no resume, every question custom: true)
-   * and plugin screens that explicitly opt in via `settlesOnMaterials`. Keeps `tell()` pure.
-   */
-  async settlePickerForMaterials(
-    questionId: string,
-    payload: { names: readonly string[]; message: string },
-  ): Promise<boolean> {
-    if (this.closed || this.answering.has(questionId)) return false;
-    const question = this.project
-      .openQuestions()
-      .find((open) => open.id === questionId);
-    if (!question) return false;
-    const { asked } = question;
-    if ("questions" in asked) {
-      if (
-        question.resume !== undefined ||
-        asked.questions === undefined ||
-        asked.questions.length === 0 ||
-        !asked.questions.every((q) => q.custom === true)
-      )
-        return false;
-      this.answering.add(questionId);
-      try {
-        const fileNames = payload.names.map((name) =>
-          name.slice(name.lastIndexOf("/") + 1),
-        );
-        const fileNote =
-          fileNames.length > 0 ? `Attached ${fileNames.join(", ")}` : "";
-        const reply =
-          [fileNote, payload.message.trim()]
-            .filter((part) => part !== "")
-            .join("\n\n") || "Attached files";
-        await this.project.answer(questionId, { reply });
-        return true;
-      } finally {
-        this.answering.delete(questionId);
-      }
-    }
-    if ("plugin" in asked) {
-      const screen = this.catalog.surfaces.find(
-        (each) => each.plugin === asked.plugin && each.action === asked.action,
-      );
-      if (!screen?.settlesOnMaterials) return false;
-      this.answering.add(questionId);
-      try {
-        const output = PlainRecord(screen.settlesOnMaterials(payload));
-        if (output instanceof type.errors) return false;
-        const checked = screen.answer(output);
-        if (!checked.ok) return false;
-        if (Object.keys(checked.values).length > 0)
-          await this.project.record({
-            type: "values.saved",
-            values: checked.values,
-          });
-        await this.project.answer(questionId, { output });
-        return true;
-      } finally {
-        this.answering.delete(questionId);
-      }
-    }
-    return false;
   }
 
   close(): Promise<void> {
@@ -1022,10 +967,17 @@ export class Session implements SessionContext {
       .openQuestions()
       .find((open) => open.id === id);
     if (!question) throw new Error("question_not_open");
+    const delivered = deliveredAnswer(given);
+    const { attachments: attachmentIds = [] } = delivered;
+    const materials = attachmentIds.map((artifactId) => {
+      const material = this.project.material(artifactId);
+      if (!material)
+        throw new Error(`refused: ${artifactId} is not an attached file`);
+      return material;
+    });
     this.answering.add(id);
     try {
       const { asked } = question;
-      const delivered = deliveredAnswer(given);
       let heard = "";
       let shouldResume = true;
       if ("plugin" in asked && "output" in delivered) {
@@ -1087,7 +1039,9 @@ export class Session implements SessionContext {
         );
         if (resumed) heard += `\n\n${resumed}`;
       }
-      await this.note(heard);
+      if (materials.length > 0)
+        heard += `\n\n${WORDING.materialNote(materials.map(({ title }) => `inputs/${title}`))}`;
+      await this.note(heard, true, this.project.attachments(attachmentIds));
     } finally {
       this.answering.delete(id);
     }

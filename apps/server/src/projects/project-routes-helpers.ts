@@ -30,6 +30,7 @@ import type { PlanViewStep } from "@corbits-builder/schemas/plan";
 import type { ProjectStage } from "@corbits-builder/schemas/project";
 import { type } from "arktype";
 import { json, readJsonBody, refuse, type Router } from "../auth/router.ts";
+import type { Core } from "../core/runtime.ts";
 import type { ProjectRecord } from "../db/store.ts";
 import {
   FILE_KIND,
@@ -50,7 +51,6 @@ import {
   safeRemoveInside,
   safeWriteInside,
 } from "./shared.ts";
-import { materialContent } from "./transfer.ts";
 import { WORDING } from "./wording.ts";
 
 export type Log = readonly Stamped<ProjectEvent>[];
@@ -70,6 +70,7 @@ export type ConversationSnapshot = {
 };
 
 export type RouteContext = {
+  core: () => Core;
   projectRoot: (projectId: string) => string;
   guarded: (handler: RouteHandler) => RouteHandler;
   withRecord: (
@@ -838,9 +839,6 @@ export function mountMaterialAndAnswerRoutes(
         const form = await request.formData();
         const rawMessage = form.get("message");
         const message = typeof rawMessage === "string" ? rawMessage.trim() : "";
-        const rawSettleId = form.get("settleQuestionId");
-        const settleQuestionId =
-          typeof rawSettleId === "string" ? rawSettleId.trim() : "";
         const files = form
           .getAll("file")
           .filter(
@@ -868,42 +866,29 @@ export function mountMaterialAndAnswerRoutes(
         for (const file of files) {
           const bytes = new Uint8Array(await file.arrayBuffer());
           const kept = await session.project.attach(
-            {
-              title: materialName(file.name),
-              bytes,
-              content: materialContent(bytes, file.type),
-            },
+            { title: materialName(file.name), bytes },
             (title) => safeWriteInside(inputs, title, bytes),
           );
           attached.set(kept.artifactId, kept);
         }
-        const names = [...attached.values()].map(
-          ({ title }) => `inputs/${title}`,
-        );
-        const settled =
-          settleQuestionId !== ""
-            ? await session.settlePickerForMaterials(settleQuestionId, {
-                names,
-                message,
-              })
-            : false;
-        if (settled) {
-          await session.note(
-            [WORDING.materialNote(names), message].filter(Boolean).join("\n\n"),
-          );
-        } else {
+        const materials = [...attached.values()];
+        // "false" only uploads: the answer that names the files tells the coordinator of them.
+        if (form.get("deliver") !== "false") {
           await session.tell(
-            [WORDING.materialNote(names), message]
+            [
+              WORDING.materialNote(
+                materials.map(({ title }) => `inputs/${title}`),
+              ),
+              message,
+            ]
               .filter((line) => line !== "")
               .join("\n"),
+            session.project.attachments(
+              materials.map(({ artifactId }) => artifactId),
+            ),
           );
         }
-        return json({
-          materials: [...attached.values()].map(
-            ({ title: _title, ...receipt }) => receipt,
-          ),
-          ...(settled ? { settledQuestionId: settleQuestionId } : {}),
-        });
+        return json({ materials });
       }),
     ),
   );

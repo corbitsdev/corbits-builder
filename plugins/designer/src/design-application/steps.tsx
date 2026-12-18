@@ -121,7 +121,7 @@ export function DesignStep(props: Props) {
     tokens: chips,
     comments: scorecardComments(props),
     placeholder: box.placeholder,
-    send: (words) => sendTo(props, sendOn(active, words)),
+    send: (words, attached) => sendTo(props, sendOn(active, words, attached)),
     sendLabel: box.label,
   });
   const renderForward = bridge?.renderPrimaryAction ?? bridge?.renderActions;

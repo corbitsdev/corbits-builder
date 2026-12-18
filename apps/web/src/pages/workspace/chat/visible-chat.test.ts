@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import type { ConversationPart } from "@corbits/react-ui";
 import type { ProjectArtifact } from "../../../api/types.ts";
 import {
-  filesOf,
   materialFiles,
+  settledAnswerFiles,
   sentItemId,
   turnItemId,
   visibleChatText,
@@ -162,91 +162,64 @@ describe("the pictures on committed turns", () => {
     ).toEqual([logo.materialUrl]);
   });
 
-  test("filesOf strips Attached reply lines and leaves plain prose and structured answers intact", () => {
-    expect(
-      filesOf({
-        reply:
-          "Attached Comic-Book-Clouds.jpg, brief.pdf\n\nMake it look like this",
-      }),
-    ).toEqual({
-      names: ["Comic-Book-Clouds.jpg", "brief.pdf"],
-      reply: "Make it look like this",
-    });
-    expect(filesOf({ reply: "Attached: logo.png" })).toEqual({
-      names: ["logo.png"],
-      reply: "",
-    });
-    expect(filesOf({ reply: "Attached logo.png" })).toEqual({
-      names: ["logo.png"],
-      reply: "",
-    });
-    expect(filesOf({ reply: "Attached is my draft.pdf" })).toEqual({
-      names: [],
-    });
-    expect(filesOf({ reply: "Attached is how I want it\n\nthanks" })).toEqual({
-      names: [],
-    });
-    expect(filesOf({ answers: { q1: ["Yes"] } })).toEqual({ names: [] });
-    expect(filesOf({ output: { path: "quick", design: "quiet" } })).toEqual({
-      names: [],
-    });
-
-    const makefile: ProjectArtifact = {
-      artifactId: "a-3",
-      kind: "material:a-3",
-      title: "Makefile",
+  test("settledAnswerFiles resolves attached materials by id and suppresses attachment-only placeholder text", () => {
+    const notes: ProjectArtifact = {
+      artifactId: "a-2",
+      kind: "material:a-2",
+      title: "notes.txt",
       version: 1,
       sha256: "1".repeat(64),
       filedAt: new Date(20).toISOString(),
-      materialUrl: "/materials/a-3?v=1",
+      materialUrl: "/materials/a-2?v=1",
     };
-    const dockerfile: ProjectArtifact = {
-      artifactId: "a-4",
-      kind: "material:a-4",
-      title: "Dockerfile",
-      version: 1,
-      sha256: "2".repeat(64),
-      filedAt: new Date(20).toISOString(),
-      materialUrl: "/materials/a-4?v=1",
-    };
-    const license: ProjectArtifact = {
-      artifactId: "a-5",
-      kind: "material:a-5",
-      title: "LICENSE",
-      version: 1,
-      sha256: "3".repeat(64),
-      filedAt: new Date(20).toISOString(),
-      materialUrl: "/materials/a-5?v=1",
-    };
-    const lookup = materialFiles([logo, makefile, dockerfile, license]);
+    const lookup = materialFiles([logo, notes]);
 
-    expect(
-      filesOf({ reply: "Attached Makefile, Dockerfile, LICENSE" }, lookup),
-    ).toEqual({
-      names: ["Makefile", "Dockerfile", "LICENSE"],
-      reply: "",
-    });
-    expect(
-      filesOf({ reply: "Attached Makefile, logo.png\n\nCheck these" }, lookup),
-    ).toEqual({
-      names: ["Makefile", "logo.png"],
-      reply: "Check these",
-    });
-    expect(filesOf({ reply: "Attached files" }, lookup)).toEqual({
-      names: [],
-    });
-    expect(filesOf({ reply: "Attached is my draft.pdf" }, lookup)).toEqual({
-      names: [],
-    });
-
-    expect(lookup("logo.png", 20)).toEqual({
+    expect(lookup("a-1", 20)).toEqual({
       name: "logo.png",
       mediaType: "",
       url: "/materials/a-1?v=2",
     });
-    expect(lookup("logo.png", 19)).toEqual({ name: "logo.png", mediaType: "" });
-    expect(lookup("Makefile", 20)).toEqual({ name: "Makefile", mediaType: "" });
-    expect(lookup("unknown.txt", 20)).toBeUndefined();
+    expect(lookup("a-1", 19)).toEqual({ name: "logo.png", mediaType: "" });
+    expect(lookup("a-2", 20)).toEqual({ name: "notes.txt", mediaType: "" });
+    expect(lookup("a-missing", 20)).toBeUndefined();
+
+    expect(
+      settledAnswerFiles(
+        {
+          output: { path: "inspiration", ideas: "Shared inspiration files." },
+          attachments: ["a-1", "a-missing"],
+        },
+        lookup,
+        20,
+      ),
+    ).toEqual({
+      files: [{ name: "logo.png", mediaType: "", url: "/materials/a-1?v=2" }],
+    });
+    expect(
+      settledAnswerFiles(
+        {
+          answers: { q1: ["See the attached files."] },
+          attachments: ["a-2"],
+        },
+        lookup,
+        20,
+      ),
+    ).toEqual({
+      files: [{ name: "notes.txt", mediaType: "" }],
+      reply: "",
+    });
+    expect(
+      settledAnswerFiles(
+        {
+          answers: { q1: ["Yes"], q2: ["See the attached files."] },
+          attachments: ["a-2"],
+        },
+        lookup,
+        20,
+      ),
+    ).toEqual({
+      files: [{ name: "notes.txt", mediaType: "" }],
+    });
   });
 });
 

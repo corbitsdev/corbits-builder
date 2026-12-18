@@ -161,6 +161,8 @@ export const workspaceWording = {
     notSent:
       "Those files could not be attached. Check the supported file types and size limit, try again, or report this issue.",
     open: (name: string) => `Download ${name}`,
+    // What an answer says when files are sent with no words.
+    alone: "See the attached files.",
     fault: ATTACH_FAULTS,
   },
   projectImported: "Project imported",

@@ -360,8 +360,10 @@ export type ArtifactContent = typeof ArtifactContent.infer;
 
 export const MaterialReceipt = type({
   "+": "reject",
-  materials: ArtifactRef.array(),
-  "settledQuestionId?": "string > 0",
+  materials: ArtifactRef.merge({
+    "+": "reject",
+    title: "string > 0",
+  }).array(),
 });
 export type MaterialReceipt = typeof MaterialReceipt.infer;
 
