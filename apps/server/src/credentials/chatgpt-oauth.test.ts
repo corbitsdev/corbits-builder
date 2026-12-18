@@ -9,9 +9,11 @@ import {
   spyOn,
   test,
 } from "bun:test";
+import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setImmediate } from "node:timers/promises";
 import { CHATGPT_BASE_URL } from "@corbits-builder/ai/catalog";
 import { mountAuth } from "../auth/auth.ts";
 import {
@@ -25,11 +27,13 @@ import { Store } from "../db/store.ts";
 import { Settings } from "../settings/settings.ts";
 import {
   accountIdFromIdToken,
+  CHATGPT_OAUTH,
   CHATGPT_REFRESH_SKEW_MS,
   exchangeChatGptCode,
   refreshChatGptTokens,
 } from "./chatgpt-oauth.ts";
 import { ChatGptKeys } from "./logins.ts";
+import { authorizeUrl } from "./oauth-client.ts";
 import { PluginCredentials } from "./plugin-credentials.ts";
 import { mountVault } from "./vault-routes.ts";
 import { stamp, Vault } from "./vault.ts";
@@ -55,10 +59,13 @@ function answerTokens(response: unknown, status = 200): URLSearchParams[] {
       expect(input instanceof Request ? input.url : input.toString()).toBe(
         "https://auth.openai.com/oauth/token",
       );
-      forms.push(
-        new URLSearchParams(typeof init?.body === "string" ? init.body : ""),
-      );
-      return Response.json(response, { status });
+      expect(init?.redirect).toBe("manual");
+      if (!(init?.body instanceof URLSearchParams))
+        throw new Error("The token request has no form.");
+      forms.push(init.body);
+      return response instanceof ReadableStream
+        ? new Response(response, { status })
+        : Response.json(response, { status });
     },
     { preconnect: originalFetch.preconnect },
   );
@@ -111,6 +118,28 @@ afterAll(() => {
 });
 
 describe("ChatGPT sign-in", () => {
+  test("the authorize URL keeps OpenAI's extra parameters, and none can replace the challenge or state", async () => {
+    const url = new URL(
+      await authorizeUrl(
+        {
+          ...CHATGPT_OAUTH,
+          extraAuthorizeParams: {
+            ...CHATGPT_OAUTH.extraAuthorizeParams,
+            code_challenge: "forged",
+            state: "forged",
+          },
+        },
+        "verifier-1",
+        "state-1",
+      ),
+    );
+    expect(url.searchParams.getAll("code_challenge")).toEqual([
+      createHash("sha256").update("verifier-1").digest("base64url"),
+    ]);
+    expect(url.searchParams.getAll("state")).toEqual(["state-1"]);
+    expect(url.searchParams.get("codex_cli_simplified_flow")).toBe("true");
+  });
+
   test("exchanges a code with its verifier and keeps the account the id_token names", async () => {
     const forms = answerTokens({
       access_token: "access-1",
@@ -145,6 +174,30 @@ describe("ChatGPT sign-in", () => {
       access: "access-2",
     });
     expect(forms[0]?.get("refresh_token")).toBe("refresh-1");
+  });
+
+  test("a renewed sign-in is stored without the provider's raw answer", async () => {
+    answerTokens({
+      access_token: "access-2",
+      id_token: idToken({ chatgpt_account_id: "acct_2" }),
+    });
+    const { vault, credential } = await signedIn({
+      access: "access-1",
+      refresh: "refresh-1",
+      // Still valid, but inside the margin that renews a token early.
+      expiresAt: Date.now() + 30_000,
+    });
+    const { key } = await new ChatGptKeys(vault).keyFor(
+      TENANT_ID,
+      credential.id,
+    );
+    expect(key()).toBe("access-2");
+    const sealed = await vault.secretOf(TENANT_ID, credential.id);
+    expect(JSON.parse(sealed ?? "")).toEqual({
+      access: "access-2",
+      refresh: "refresh-1",
+      accountId: "acct_2",
+    });
   });
 
   for (const [label, token, expected] of [
@@ -266,17 +319,23 @@ describe("ChatGptKeys", () => {
       expect(key()).toBe("access-2");
     });
 
-    for (const [status, error] of [
-      [400, "invalid_grant"],
-      [401, "refresh_token_reused"],
+    const brokenBody = new ReadableStream({
+      pull: (controller) => controller.error(new Error("connection lost")),
+    });
+    for (const [status, label, body] of [
+      [400, "invalid_grant", { error: "invalid_grant" }],
+      [401, "refresh_token_reused", { error: "refresh_token_reused" }],
+      [401, "and a body that breaks off", brokenBody],
     ] as const) {
-      test(`a refresh token refused with ${String(status)} ${error} is not tried again`, async () => {
+      test(`a refresh token refused with ${String(status)} ${label} is not tried again`, async () => {
         await dueInFiveSeconds();
-        const refused = answerTokens({ error }, status);
+        const refused = answerTokens(body, status);
         const failed = refreshFailed();
         jest.advanceTimersByTime(5_000);
         await failed;
         jest.advanceTimersByTime(3_600_000);
+        // A retry reaches fetch only after some awaits. Fake timers do not hold this tick.
+        await setImmediate();
         expect(refused).toHaveLength(1);
       });
     }
@@ -287,8 +346,8 @@ describe("ChatGptKeys", () => {
       const forms = answerTokens({ access_token: "access-2" });
       const saved = refreshSaved();
       jest.advanceTimersByTime(5_000);
-      expect(forms).toHaveLength(1);
       await saved;
+      expect(forms).toHaveLength(1);
       expect(key()).toBe("access-2");
     });
 

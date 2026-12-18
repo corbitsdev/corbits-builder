@@ -1,16 +1,4 @@
 import { isIP } from "node:net";
-import {
-  baseTokensFromResponse,
-  buildAuthorizeUrl,
-  exchangeCode,
-  generatePkce,
-  generateState,
-  OAuthTokenEndpointError,
-  refreshTokenRequest,
-  registerMcpClient,
-  type OAuthClientConfig,
-  type TokenResponse,
-} from "@corbits/oauth-core";
 import { credentialProvider, type SignIn } from "@corbits-builder/plugin";
 import { generateServerKey } from "./server-key.ts";
 import {
@@ -23,17 +11,28 @@ import {
   type ServerAddress,
 } from "@corbits-builder/schemas/settings";
 import { type } from "arktype";
+import { generateRandomCodeVerifier, generateRandomState } from "oauth4webapi";
 import { Refused, type Router } from "../auth/router.ts";
 import { keepDoc, readDoc } from "../db/db.ts";
 import type { Store } from "../db/store.ts";
 import { CATALOG } from "../plugins/catalog.ts";
+import {
+  authorizeUrl,
+  exchangeCode,
+  failureOf,
+  refreshTokens,
+  registerClient,
+  TokenEndpointError,
+  type GrantedTokens,
+  type OAuthClient,
+  type TokenAnswer,
+} from "./oauth-client.ts";
 import {
   CALLBACK_PATH,
   mountPluginCredentialsRoutes,
 } from "./plugin-credentials-routes.ts";
 import {
   ALLOW_PRIVATE_ADDRESSES,
-  noRedirects,
   pinnedHostKey,
   proveServerKey,
   readHostKey,
@@ -100,9 +99,9 @@ const HeaderSecret = type("string.json.parse").to({
 });
 
 // The value at a dotted path of the token answer, as text. An email is never kept.
-function answered(response: TokenResponse, path: string | undefined) {
+function answered(answer: TokenAnswer, path: string | undefined) {
   if (path === undefined) return undefined;
-  let at: unknown = response;
+  let at: unknown = answer;
   for (const key of path.split(".")) {
     const record = RecordSchema(at);
     if (record instanceof type.errors) return undefined;
@@ -117,6 +116,8 @@ export class PluginCredentials {
   private readonly pending = new Map<string, Pending>();
   // Keyed by the sealed secret being renewed, so a credential linked since never joins it.
   private readonly refreshes = new Map<string, Promise<string | undefined>>();
+  // Keyed by credential name alone, since every registration here uses this server's one redirect address.
+  private readonly registrations = new Map<string, Promise<string>>();
   private readonly redirectUri: string;
 
   private constructor(
@@ -219,10 +220,7 @@ export class PluginCredentials {
     return undefined;
   }
 
-  private config(
-    { signIn }: SignInCredential,
-    clientId: string,
-  ): OAuthClientConfig {
+  private config({ signIn }: SignInCredential, clientId: string): OAuthClient {
     return {
       clientId,
       authorizeUrl: signIn.authorize,
@@ -241,22 +239,32 @@ export class PluginCredentials {
   }
 
   // The client the server signs people in as: registered at the provider the first time, then reused.
-  private async clientFor(declared: SignInCredential) {
-    const stored = this.storedClient(declared.name);
+  private async clientFor(declared: SignInCredential): Promise<string> {
+    const { name } = declared;
+    const stored = this.storedClient(name);
     if (stored !== undefined) return stored;
+    const running = this.registrations.get(name);
+    if (running) return running;
+    const registering = this.register(declared);
+    this.registrations.set(name, registering);
+    try {
+      return await registering;
+    } finally {
+      this.registrations.delete(name);
+    }
+  }
+
+  private async register(declared: SignInCredential): Promise<string> {
     let clientId: string;
     try {
-      ({ clientId } = await registerMcpClient({
-        registrationEndpoint: declared.signIn.client.register,
-        redirectUris: [this.redirectUri],
-        clientName: CLIENT_NAME,
-        scope: declared.signIn.scopes.join(" "),
-        fetchImpl: noRedirects,
-      }));
+      clientId = await registerClient(declared.signIn.client.register, {
+        name: CLIENT_NAME,
+        redirectUri: this.redirectUri,
+        scopes: declared.signIn.scopes,
+      });
     } catch (error) {
-      // The library's message can carry the provider's answer, which stays out of the log.
       process.stderr.write(
-        `Registering at ${declared.name}'s provider failed: ${error instanceof Error ? error.name : "unknown"}\n`,
+        `Registering at ${declared.name}'s provider failed: ${failureOf(error)}\n`,
       );
       throw new Refused(502, "sign_in_unregistered");
     }
@@ -302,24 +310,18 @@ export class PluginCredentials {
       throw new Error(
         `The sign-in for ${name} has expired; the person signs in again on its screen.`,
       );
-    let response: TokenResponse;
+    let tokens: GrantedTokens;
     try {
-      response = await refreshTokenRequest(
+      tokens = await refreshTokens(
         this.config(declared, clientId),
         refresh,
-        noRedirects,
+        Date.now(),
       );
     } catch (error) {
-      if (
-        error instanceof OAuthTokenEndpointError &&
-        error.status >= 400 &&
-        error.status < 500 &&
-        error.detail === "invalid_grant"
-      )
+      if (error instanceof TokenEndpointError && error.code === "invalid_grant")
         throw await this.expireSignIn(held, sealed);
       throw new Refused(502, "sign_in_failed");
     }
-    const tokens = baseTokensFromResponse(response, Date.now(), refresh);
     const catalogDisabled = this.vault.data.catalog.some(
       (row) =>
         row.tenantId === held.tenantId &&
@@ -368,27 +370,27 @@ export class PluginCredentials {
     const declared = this.signInOf(name);
     if (!declared) throw new Refused(404, "sign_in_unknown");
     const clientId = await this.clientFor(declared);
+    // Nothing may wait from here until the entry is set, or two starts at once would both stay pending.
     for (const earlier of this.pending.values())
       if (earlier.tenantId === tenantId && earlier.credential.name === name)
         this.fail(earlier, "sign_in_replaced");
-    const pkce = generatePkce();
     const entry: Pending = {
       id: crypto.randomUUID(),
-      state: generateState(),
+      state: generateRandomState(),
       tenantId,
       userId,
       credential: declared,
       clientId,
-      verifier: pkce.verifier,
+      verifier: generateRandomCodeVerifier(),
       outcome: { status: "pending" },
       expiresAt: Date.now() + PENDING_MS,
     };
     this.pending.set(entry.id, entry);
     return {
       id: entry.id,
-      url: buildAuthorizeUrl(
+      url: await authorizeUrl(
         this.config(declared, clientId),
-        pkce,
+        entry.verifier,
         entry.state,
       ),
     };
@@ -426,21 +428,17 @@ export class PluginCredentials {
       this.fail(entry, "sign_in_refused");
       return false;
     }
-    let response: TokenResponse;
+    let tokens: GrantedTokens;
     try {
-      response = await exchangeCode(
+      tokens = await exchangeCode(
         this.config(entry.credential, entry.clientId),
         code,
         entry.verifier,
-        noRedirects,
+        Date.now(),
       );
     } catch (error) {
-      let failure = "unknown";
-      if (error instanceof OAuthTokenEndpointError)
-        failure = `status ${String(error.status)}`;
-      else if (error instanceof Error) failure = error.name;
       process.stderr.write(
-        `Exchanging a code at ${entry.credential.name}'s provider failed: ${failure}\n`,
+        `Exchanging a code at ${entry.credential.name}'s provider failed: ${failureOf(error)}\n`,
       );
       this.fail(entry, "sign_in_failed");
       return false;
@@ -448,9 +446,8 @@ export class PluginCredentials {
     // Cancelled while the provider answered.
     if (entry.outcome.status !== "pending") return false;
     const { name, origin, signIn } = entry.credential;
-    const tokens = baseTokensFromResponse(response, Date.now(), undefined);
-    const account = answered(response, signIn.account?.name);
-    const accountId = answered(response, signIn.account?.id);
+    const account = answered(tokens.answer, signIn.account?.name);
+    const accountId = answered(tokens.answer, signIn.account?.id);
     try {
       await this.vault.hold({
         tenantId: entry.tenantId,
