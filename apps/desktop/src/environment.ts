@@ -1,10 +1,14 @@
 // The only module in the desktop app that reads the environment.
 const raw: Readonly<Record<string, string | undefined>> = process.env;
 
-/** The bun that runs the server: BUILDER_BUN, else the one on PATH. */
-export function bunExecutable(): string {
+/**
+ * The bun that runs the server: BUILDER_BUN, else the one a packaged app ships, else the one on
+ * PATH. A packaged app opened from Finder does not see the shell's PATH.
+ */
+export function bunExecutable(bundled?: string): string {
   const configured = raw.BUILDER_BUN;
-  return configured === undefined || configured === "" ? "bun" : configured;
+  if (configured !== undefined && configured !== "") return configured;
+  return bundled ?? "bun";
 }
 
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set([

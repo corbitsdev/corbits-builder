@@ -7,10 +7,14 @@
     "build": "bun build src/main.ts --target=node --format=esm --external electron --outfile dist/main.js && bun build src/preload.ts --format=cjs --external electron --outfile dist/preload.cjs",
     "build:web-if-missing": "test -f ../web/dist/index.html || bun run --cwd ../web build",
     "start": "bun run build:web-if-missing && bun run build && bun src/launch.ts",
-    "dev": "bun run build && BUILDER_DESKTOP_UI_URL=${BUILDER_DESKTOP_UI_URL:-http://localhost:5173} bun src/launch.ts"
+    "dev": "bun run build && BUILDER_DESKTOP_UI_URL=${BUILDER_DESKTOP_UI_URL:-http://localhost:5173} bun src/launch.ts",
+    "stage": "bun scripts/stage-server.ts",
+    "installer": "electron-builder --config electron-builder.yml",
+    "package": "bun scripts/package.ts"
   },
   "devDependencies": {
     "@types/node": "24.19.5",
-    "electron": "45.7.0"
+    "electron": "45.7.0",
+    "electron-builder": "26.18.1"
   }
 }

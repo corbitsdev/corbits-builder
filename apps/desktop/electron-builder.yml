@@ -1,0 +1,22 @@
+appId: com.corbits.builder
+productName: Corbits Builder
+directories:
+  output: ../../.desktop-build/release
+files:
+  - dist/main.js
+  - dist/preload.cjs
+  - package.json
+  - assets/icons/**
+# The server runs from source under bun, so it ships as plain files beside the app, not inside its
+# archive (scripts/stage-server.ts builds the folder).
+extraResources:
+  - from: ../../.desktop-build/stage
+    to: server
+# node_modules cannot travel as a resource, so this hook copies it in (scripts/after-pack.cjs).
+afterPack: scripts/after-pack.cjs
+mac:
+  target:
+    - target: dmg
+      arch: arm64
+  icon: assets/icons/blueprint.png
+  category: public.app-category.developer-tools

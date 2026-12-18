@@ -27,8 +27,15 @@ import { allowsPermission, isAppURL, opensExternally } from "./navigation.ts";
 import { startSidecar, type Sidecar } from "./sidecar.ts";
 import { WINDOW_RADIUS_SWITCH, windowCornerRadius } from "./window-corner.ts";
 
-// dist/main.js sits in apps/desktop; the server runs from the repository's source tree.
-const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
+// Unpackaged, dist/main.js sits in apps/desktop and the server runs from the repository's source
+// tree. A packaged app ships the server's tree and a bun binary in its resources folder
+// (electron-builder.yml, scripts/stage-server.ts).
+const SERVER_ROOT = app.isPackaged
+  ? join(process.resourcesPath, "server")
+  : fileURLToPath(new URL("../../../", import.meta.url));
+const BUNDLED_BUN = app.isPackaged
+  ? join(SERVER_ROOT, "bin", "bun")
+  : undefined;
 const PRELOAD = fileURLToPath(new URL("preload.cjs", import.meta.url));
 const ICONS = fileURLToPath(new URL("../assets/icons/", import.meta.url));
 
@@ -138,8 +145,8 @@ function openNewWindow(): void {
 
 async function launch(): Promise<void> {
   const started = startSidecar({
-    bun: bunExecutable(),
-    root: REPO_ROOT,
+    bun: bunExecutable(BUNDLED_BUN),
+    root: SERVER_ROOT,
     log,
     onExit: (detail) => {
       // A sidecar no longer current was stopped on purpose.
