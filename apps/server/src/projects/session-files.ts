@@ -8,7 +8,7 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import { basename, extname, join, relative, resolve } from "node:path";
+import { basename, extname, join, relative, resolve, sep } from "node:path";
 import { actionSteps } from "@corbits-builder/plan";
 import type { Fact } from "@corbits-builder/plugin";
 import {
@@ -103,7 +103,7 @@ function agentAt(session: SessionContext, path: string) {
     path,
   );
   if (inside === "" || inside.startsWith("..")) return undefined;
-  const [runId] = inside.split("/");
+  const [runId] = inside.split(sep);
   return session.project.data.runs.find((run) => run.runId === runId);
 }
 
@@ -112,7 +112,7 @@ function agentAt(session: SessionContext, path: string) {
  * or one of its explicitly linked folders (app/ or an agent workspace). Returns undefined if a
  * symlink escapes outside that boundary or the target does not exist.
  */
-async function insideReach(
+export async function insideReach(
   session: SessionContext,
   hostPath: string,
 ): Promise<string | undefined> {
@@ -136,7 +136,7 @@ async function insideReach(
       if (isErrorCode(cause, "ENOENT")) continue;
       throw cause;
     }
-    if (real === root || real.startsWith(`${root}/`)) return real;
+    if (real === root || real.startsWith(`${root}${sep}`)) return real;
   }
   return undefined;
 }
