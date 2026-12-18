@@ -112,10 +112,24 @@ if (url) {
     redirect: "manual",
     signal: AbortSignal.timeout(10_000),
   }).then(
-    (response) => ({
-      ok: response.status >= 200 && response.status < 400,
-      detail: String(response.status),
-    }),
+    (response) => {
+      const status = response.status;
+      // A page that answers with the wrong media type, as a file uploaded as application/octet-stream
+      // does, downloads instead of opening. Only the type before its parameters counts, so
+      // text/html;charset=utf-8 passes and text/htmlx does not.
+      const mediaType = (response.headers.get("content-type") ?? "")
+        .split(";")[0]
+        ?.trim()
+        .toLowerCase();
+      const wrongType =
+        status >= 200 && status < 300 && mediaType !== "text/html";
+      return {
+        ok: status >= 200 && status < 400 && !wrongType,
+        detail: wrongType
+          ? `${String(status)} as ${mediaType === "" ? "no media type" : mediaType}, not text/html`
+          : String(status),
+      };
+    },
     (error: Error) => ({ ok: false, detail: `nothing (${error.name})` }),
   );
   if (result.ok) {
