@@ -457,19 +457,20 @@ export class Session implements SessionContext {
     await target.link("app", this.appFolder);
     for (const run of this.project.data.runs)
       await this.linkAgent(run.runId, this.workspaceOf(run));
-    const initialPrefs = this.options.access.preferences(this.actingUserId);
-    const basePrompt = coordinatorPrompt(
-      tools,
-      persona()
-        .fromValues(preferenceValues(initialPrefs))
-        .fromValues(this.project.data.values)
-        .fromRules(this.project.data.rules)
-        .settings(),
-    );
-    const initialApprovals = approvalPreferencesSection(initialPrefs);
-    const systemPrompt = initialApprovals
-      ? `${basePrompt}\n\n${initialApprovals}`
-      : basePrompt;
+    const systemPrompt = () => {
+      const currentPrefs = this.options.access.preferences(this.actingUserId);
+      const basePrompt = coordinatorPrompt(
+        tools,
+        persona()
+          .fromValues(preferenceValues(currentPrefs))
+          .fromValues(this.project.data.values)
+          .fromRules(this.project.data.rules)
+          .settings(),
+        currentPrefs.questions,
+      );
+      const approvals = approvalPreferencesSection(currentPrefs);
+      return approvals ? `${basePrompt}\n\n${approvals}` : basePrompt;
+    };
     const rules = () => {
       const currentPrefs = this.options.access.preferences(this.actingUserId);
       const section = rulesSection(this.project.data.rules, {

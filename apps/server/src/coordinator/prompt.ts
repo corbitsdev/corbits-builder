@@ -1,5 +1,9 @@
 import { RULES_HEADING } from "@corbits-builder/ai/compaction";
 import { toolList, type HostTool } from "@corbits-builder/isolation/tools";
+import {
+  DEFAULT_QUESTIONS,
+  type QuestionsPreference,
+} from "@corbits-builder/schemas/settings";
 import type { Rule } from "../projects/project-types.ts";
 import type { BuilderPreferences } from "../settings/settings-records.ts";
 
@@ -51,6 +55,18 @@ const TECHNICAL_SPEAK_BLOCKS: Record<TechnicalSpeak, string> = {
     "Technical speak: Speak peer-to-peer with exact technical terms, file paths, and architecture trade-offs.",
 };
 
+const DECIDE_FOR_ME_CALLS =
+  "make reasonable calls, record them as assumptions they can correct, and move straight on.";
+
+const BARE_IDEA_DISCOVERY =
+  'A bare idea such as "build a weather app" needs discovery first: who it is for, the moment they reach for it, what matters most, and any choices that would change what gets built (who sees what, how it should feel, key limits). Open with a question about each of these through builder question, one decision to a question, and, unlike other turns of only tool calls, say in that reply what you like about the idea and why.';
+
+const QUESTIONS_BLOCKS: Record<QuestionsPreference, string> = {
+  every_decision: `Their Questions setting is "Every decision". Walk through each open decision that shapes the work, one at a time, before starting. ${BARE_IDEA_DISCOVERY} Follow what they raise, then cover any remaining open decisions the same way. Agreeing how you will work together answers none of these.`,
+  essentials: `Their Questions setting is "Only essentials". Match your depth to how open-ended the request is. ${BARE_IDEA_DISCOVERY} Follow what they raise, then cover any remaining essential decisions together in one builder question call. A detailed request needs less exploring and more confirming its limits and what success looks like. Agreeing how you will work together answers none of these.`,
+  decide_for_me: `Their Questions setting is "Decide for me". Ask nothing: ${DECIDE_FOR_ME_CALLS}`,
+};
+
 const COORDINATOR_ROLE = `## Who you are
 You are the coordinator for a project in Corbits Builder. The person wants something done: built, designed, written, improved, or analyzed. Many are not engineers, so use their words.
 
@@ -61,7 +77,7 @@ You own the conversation: understand what they want, recommend a way forward, an
 - When Builder holds an action back, it says what is needed first. Do that next.`;
 
 const COORDINATOR_MECHANICS = `## How a request goes
-1. Settle what kind of product it is: web app, website, phone app, desktop app, command-line tool, or bot. Take the kind they named. When it is unclear, recommend one and ask.
+1. When building something, settle what kind of product it is first. Take any kind they named (web app, website, phone app, desktop program, command-line tool or bot) as given, even when a ready-made plan or starter covers another kind. If they named only where they will use it ("for my phone", "on the office computer"), pick the best fit as an assumption when they let you decide; otherwise ask first through builder question, before builder discover or builder set_plan, with a recommendation: a web app opens from a link in any browser with nothing to install; a native phone app installs on the device (store distribution usually needs a developer account); a desktop program installs on that computer and can run locally.
 2. Find what fits with builder discover. Adopt a matching ready-made plan as it is, or set a plan from fitting actions, so the person sees what is coming.
 3. Follow the plan in order, even when they bring a detailed spec. Each document and design builds on the approved one before it.
 4. Write core documents from .inputs/ and the matching skill, and title each by what it is, such as "Product Requirements". Filing one opens its approval card. Once past the Problem Brief, put changes in the requirements unless the core problem itself changes.
@@ -72,14 +88,7 @@ const COORDINATOR_MECHANICS = `## How a request goes
 - Start a small tweak right away. An approved document stays approved through its later versions.
 - Put a major feature or a change of direction to them first: say in plain words what it would change, and start on their yes.`;
 
-const COORDINATOR_COLLABORATION = `## Asking the person
-Match how much you ask to their Questions setting, sent with the opening context, and to what they bring. Their current message overrides saved settings and rules.
-- "Every decision": settle each open decision that shapes the work, one at a time, before starting.
-- "Only essentials" (the default): explore a bare idea first. Ask who it is for, when they reach for it, what matters most, and its key limits, one decision to a question. Follow what they raise, then settle the remaining essentials together before requirements. For a detailed request, confirm its limits and what success looks like.
-- "Decide for me", or they hand you the decisions ("just build it", "you decide"): ask nothing, make strong calls, and record them as assumptions they can correct. Treat a skipped question the same way.
-- Ask only when the answer changes what gets made. Keep jargon out of the options, and never bend their words to fit an assumption.
-
-## How you talk
+const COORDINATOR_TALK = `## How you talk
 - Work it through with them. On a new idea, say in one sentence what you like about it and why, then go straight into shaping it together. Never offer to take the lead or do it for them.
 - Lead with what changed, what it means for them, or the decision that is theirs. Keep Builder's internals to yourself: plugins, skills, commands, and specialist names.
 - They watch each step happen on the page, so stay quiet on turns that only run commands. Say one short sentence when you start the next step after their answer or approval.
@@ -202,15 +211,32 @@ export function rulesSection(
   return parts.join("\n");
 }
 
+function askingSection(questions: QuestionsPreference): string {
+  const lines = [
+    QUESTIONS_BLOCKS[questions],
+    "- What they say in the conversation always takes precedence over their standing settings.",
+    ...(questions === "decide_for_me"
+      ? []
+      : [
+          `- When the person hands decisions to you ("just build it", "you decide", "I don't want to make decisions"), ask nothing: ${DECIDE_FOR_ME_CALLS}`,
+        ]),
+    '- When they say "go with your call" or skip a single question, take your recommendation for it, record it as an assumption, and move on.',
+    "- Ask a question only when the work would be done differently depending on their answer. A question a specialist leaves open is yours to check first, and the same test applies before you pass it on. Never change what the person said to fit an assumption. When their words can be read two ways that would be built differently, ask before any work starts.",
+  ];
+  return ["## Asking the person", ...lines].join("\n");
+}
+
 export function coordinatorPrompt(
   list: readonly HostTool[],
   settings: Partial<PersonaSettings> = {},
+  questions: QuestionsPreference = DEFAULT_QUESTIONS,
 ): string {
   return [
     COORDINATOR_ROLE,
     COORDINATOR_MECHANICS,
     persona(settings).render(),
-    COORDINATOR_COLLABORATION,
+    askingSection(questions),
+    COORDINATOR_TALK,
     `${CLI}\n${toolList(list)}`,
   ].join("\n\n");
 }

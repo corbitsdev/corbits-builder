@@ -20,12 +20,19 @@ import { join } from "node:path";
 import * as aiModule from "@corbits-builder/ai";
 import { defineBuilderDirector, type Inference } from "@corbits-builder/ai";
 import type { WorkStanding } from "@corbits-builder/schemas/plugin-settings";
+import { DEFAULT_QUESTIONS } from "@corbits-builder/schemas/settings";
 import { type } from "arktype";
 import {
   PLAN_CHANGE_APPROVE_LABEL,
   PLAN_CHANGE_KEEP_LABEL,
   setPlanCommand,
 } from "../coordinator/command-handlers.ts";
+import {
+  coordinatorPrompt,
+  preferenceValues,
+  rulesSection,
+} from "../coordinator/prompt.ts";
+import type { BuilderPreferences } from "../settings/settings-records.ts";
 import { Forwarder } from "../credentials/forward.ts";
 import { openCore } from "../core/runtime.ts";
 import * as dbModule from "../db/db.ts";
@@ -2241,6 +2248,97 @@ describe("post-stop zombie launch prevention", () => {
       expect(session.activeAppWriter()).toBeUndefined();
       expect(session.project.data.runs).toHaveLength(1);
       expect(session.project.data.runs[0]?.status).toBe("cancelled");
+    } finally {
+      await session.close();
+      inferenceSpy.mockRestore();
+      sandboxSpy.mockRestore();
+    }
+  });
+});
+
+describe("mid-project Questions preference refresh", () => {
+  test("updates the coordinator system prompt on the next turn without duplicating Questions in rulesSection", async () => {
+    const dataDirectory = await mkdtemp(join(tmpdir(), "builder-prefs-turn-"));
+    tempDirs.push(dataDirectory);
+
+    let currentPrefs: BuilderPreferences = {};
+    const seenPrompts: string[] = [];
+    let capturedTools: Parameters<typeof coordinatorPrompt>[0] = [];
+
+    const sandboxSpy = spyOn(Session.prototype, "sandbox").mockImplementation(
+      async (_root, toolsArg) => {
+        capturedTools = toolsArg;
+        return { target: makeStubTarget(), close: async () => {} };
+      },
+    );
+    const inferenceSpy = spyOn(
+      aiModule,
+      "createModelInference",
+    ).mockImplementation(() => ({
+      complete: async (input) => {
+        if (typeof input.options?.systemPrompt === "string") {
+          seenPrompts.push(input.options.systemPrompt);
+        }
+        return {
+          ok: true,
+          output: {
+            turn: {
+              role: "assistant",
+              at: new Date().toISOString(),
+              content: [{ type: "text", text: "ok" }],
+            },
+            stopReason: "end",
+            usage: {
+              input: 10,
+              output: 5,
+              cacheRead: 0,
+              cacheWrite: 0,
+              thinking: 0,
+            },
+          },
+        };
+      },
+    }));
+
+    const session = await Session.open("proj-prefs-refresh", {
+      dataDirectory,
+      tenantId: "ws-prefs-refresh",
+      model: {
+        provider: "openai",
+        model: "gpt-4o-mini",
+        baseURL: "https://api.openai.com/v1",
+        key: "k",
+      },
+      forwarder,
+      access: {
+        hasCredential: async () => false,
+        credential: async () => undefined,
+        preferences: () => currentPrefs,
+        pluginSettings: () => ({}),
+        workStanding: async () => ({ admitted: true }),
+      },
+    });
+
+    try {
+      await session.tell("Build a notes app");
+      await session.core.waitIdle(session.project.coreRunId);
+      expect(seenPrompts).toHaveLength(1);
+      const [turn1Prompt] = seenPrompts;
+      expect(turn1Prompt).toBe(
+        coordinatorPrompt(capturedTools, {}, DEFAULT_QUESTIONS),
+      );
+
+      currentPrefs = { questions: "decide_for_me" };
+      await session.tell("Continue");
+      await session.core.waitIdle(session.project.coreRunId);
+      expect(seenPrompts).toHaveLength(2);
+      const [, turn2Prompt] = seenPrompts;
+      expect(turn2Prompt).not.toBe(turn1Prompt);
+      expect(turn2Prompt).toBe(
+        coordinatorPrompt(capturedTools, {}, currentPrefs.questions),
+      );
+
+      expect(rulesSection([], preferenceValues(currentPrefs))).toBe("");
     } finally {
       await session.close();
       inferenceSpy.mockRestore();

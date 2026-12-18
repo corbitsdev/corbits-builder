@@ -87,7 +87,7 @@ All ten built-in child directors and integrations live in **Settings -> Plugins*
 
 Open **Settings -> Preferences** to set defaults for new projects. What you say inside a project always overrides these defaults.
 
-- **Conversation**: control question frequency (**Only essentials**, **Every decision**, or **Decide for me**), reply length (**Concise** or **Detailed**), language (**Plain** or **Technical**), and the next-step status line.
+- **Conversation**: control question frequency (**Every decision** by default, **Only essentials**, or **Decide for me**), reply length (**Concise** or **Detailed**), language (**Plain** or **Technical**), and the next-step status line.
 - **Reviews and approvals**: choose whether you approve each document or let Builder proceed automatically, whether open questions must be answered first, and whether reviews raise real problems only or polish as well.
 - **Building the app**: control whether new packages install freely or require approval, and whether sandbox internet access allows any host or npm registry only.
 - **Appearance and account**: switch between **Light**, **System**, and **Dark** themes, or sign out.
