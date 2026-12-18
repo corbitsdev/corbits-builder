@@ -127,8 +127,7 @@ function formatFloat(value: number, conversion: string, spec: Spec): string {
       body = cExponent(magnitude.toExponential(spec.precision ?? 6));
     else {
       const precision = Math.max(1, spec.precision ?? 6);
-      const exponent =
-        magnitude === 0 ? 0 : Math.floor(Math.log10(magnitude));
+      const exponent = magnitude === 0 ? 0 : Math.floor(Math.log10(magnitude));
       const text =
         exponent < -4 || exponent >= precision
           ? cExponent(magnitude.toExponential(precision - 1))
@@ -141,7 +140,11 @@ function formatFloat(value: number, conversion: string, spec: Spec): string {
   if (upper) body = body.toUpperCase();
   const negative = value < 0 || Object.is(value, -0);
   const sign = negative ? "-" : spec.plus ? "+" : spec.space ? " " : "";
-  return pad(`${sign}${body}`, Number.isFinite(value) ? spec : { ...spec, zero: false }, true);
+  return pad(
+    `${sign}${body}`,
+    Number.isFinite(value) ? spec : { ...spec, zero: false },
+    true,
+  );
 }
 
 function formatInteger(value: bigint, conversion: string, spec: Spec): string {
@@ -164,7 +167,8 @@ function formatInteger(value: bigint, conversion: string, spec: Spec): string {
   if (spec.alternate && value !== 0n) {
     if (conversion === "x") prefix = "0x";
     else if (conversion === "X") prefix = "0X";
-    else if (conversion === "o" && !digits.startsWith("0")) digits = `0${digits}`;
+    else if (conversion === "o" && !digits.startsWith("0"))
+      digits = `0${digits}`;
   }
   const sign = negative
     ? "-"
@@ -188,8 +192,7 @@ export type PrintfResult = { output: string; status: number };
 export function printf(raw: readonly string[]): PrintfResult {
   const args = raw[0] === "--" ? raw.slice(1) : raw;
   const [format, ...values] = args;
-  if (format === undefined)
-    return { output: "", status: 2 };
+  if (format === undefined) return { output: "", status: 2 };
   let status = 0;
   let next = 0;
   let out = "";
@@ -206,9 +209,10 @@ export function printf(raw: readonly string[]): PrintfResult {
     if (/^[+-]?(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)$/.test(raw)) {
       const negative = raw.startsWith("-");
       const body = raw.replace(/^[+-]/, "");
-      const value = body.startsWith("0") && body.length > 1 && !/^0[xX]/.test(body)
-        ? BigInt(`0o${body.slice(1)}`)
-        : BigInt(body);
+      const value =
+        body.startsWith("0") && body.length > 1 && !/^0[xX]/.test(body)
+          ? BigInt(`0o${body.slice(1)}`)
+          : BigInt(body);
       return negative ? -value : value;
     }
     process.stderr.write(`printf: ${raw}: invalid number\n`);

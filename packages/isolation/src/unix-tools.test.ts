@@ -155,7 +155,7 @@ describe("grep", () => {
       "grep",
       "-rlE",
       "--include=*.test.ts",
-      "describe\\(\"grep\"",
+      'describe\\("grep"',
       import.meta.dir,
     ]);
     expect(walked.stdout).toContain("unix-tools.test.ts");
@@ -181,7 +181,10 @@ describe("grep on a producer that never ends", () => {
       await Bun.sleep(15_000);
       return "timed out";
     })();
-    const result = await Promise.race([new Response(child.stdout).text(), timeout]);
+    const result = await Promise.race([
+      new Response(child.stdout).text(),
+      timeout,
+    ]);
     producer.kill();
     child.kill();
     expect(result).toBe("x\n");
@@ -192,7 +195,17 @@ describe("printf", () => {
   test("formats strings, numbers and escapes", async () => {
     expect((await run(["printf", "%s-%d\\n", "a", "1"])).stdout).toBe("a-1\n");
     expect(
-      (await run(["printf", "%5.2f|%-4s|%x|%05d|%+d\\n", "3.14159", "ab", "255", "42", "7"])).stdout,
+      (
+        await run([
+          "printf",
+          "%5.2f|%-4s|%x|%05d|%+d\\n",
+          "3.14159",
+          "ab",
+          "255",
+          "42",
+          "7",
+        ])
+      ).stdout,
     ).toBe(" 3.14|ab  |ff|00042|+7\n");
     expect((await run(["printf", "a\\tb\\\\n"])).stdout).toBe("a\tb\\n");
     expect((await run(["printf", "%b", "x\\ny\\n"])).stdout).toBe("x\ny\n");
@@ -202,7 +215,9 @@ describe("printf", () => {
     );
   });
   test("reuses the format for extra arguments and fills missing ones", async () => {
-    expect((await run(["printf", "%s\\n", "a", "b", "c"])).stdout).toBe("a\nb\nc\n");
+    expect((await run(["printf", "%s\\n", "a", "b", "c"])).stdout).toBe(
+      "a\nb\nc\n",
+    );
     expect((await run(["printf", "%s=%s\\n", "k"])).stdout).toBe("k=\n");
     expect((await run(["printf", "%d\\n"])).stdout).toBe("0\n");
     expect((await run(["printf", "--", "%s", "-x"])).stdout).toBe("-x");
