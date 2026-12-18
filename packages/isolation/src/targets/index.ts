@@ -30,7 +30,8 @@ export function isContainerIsolation(mode: IsolationMode = "auto"): boolean {
 export function usesHttpBridge(mode: IsolationMode = "auto"): boolean {
   if (mode === "docker") return true;
   return (
-    process.platform === "linux" && (mode === "seatbelt" || mode === "auto")
+    (process.platform === "linux" || process.platform === "win32") &&
+    (mode === "seatbelt" || mode === "auto")
   );
 }
 

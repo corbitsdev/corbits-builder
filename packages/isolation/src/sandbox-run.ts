@@ -3,6 +3,12 @@ import {
   SandboxRuntimeConfigSchema,
 } from "@anthropic-ai/sandbox-runtime";
 import { isBlockedHost, unwrapHostname } from "./private-ip.ts";
+import {
+  ensureWindowsSandbox,
+  WINDOWS_SHELL,
+  windowsSrtWin,
+  withWindowsEnvironment,
+} from "./windows.ts";
 
 const CLOUD_METADATA_HOSTS = new Set([
   "metadata.google.internal",
@@ -154,21 +160,37 @@ if (import.meta.main) {
   const rawSettings: unknown = JSON.parse(await Bun.file(settingsPath).text());
   const { config, allowLocalPorts } = parseSandboxSettings(rawSettings);
 
+  const windows = process.platform === "win32";
+  if (windows) await ensureWindowsSandbox(config.network?.allowLocalBinding === true);
+
   // The runtime has already matched allowedDomains with their ports. isAllowedSandboxHost ignores
   // ports, so passing the list again would open every port of an allowed host.
-  await SandboxManager.initialize(config, ({ host }) =>
-    Promise.resolve(isAllowedSandboxHost(host)),
+  await SandboxManager.initialize(
+    windows ? { ...config, windows: { ...config.windows, srtWin: windowsSrtWin } } : config,
+    ({ host }) => Promise.resolve(isAllowedSandboxHost(host)),
   );
   // The runtime anchors its protected-file denies (.git/hooks, .vscode, .mcp.json and the rest) at
   // the working folder when it builds the profile. The runner starts in a host-only folder so that
   // nothing it loads comes from the workspace, and moves there only now that everything is loaded.
   process.chdir(workspace);
-  const baseWrapped = await SandboxManager.wrapWithSandbox(command, "/bin/sh");
+  const spawned = windows
+    ? await SandboxManager.wrapWithSandboxArgv(
+        withWindowsEnvironment(command, process.env),
+        WINDOWS_SHELL,
+        undefined,
+        undefined,
+        process.cwd(),
+      )
+    : undefined;
+  const baseWrapped = windows
+    ? ""
+    : await SandboxManager.wrapWithSandbox(command, "/bin/sh");
   const wrapped =
     process.platform === "darwin"
       ? injectAllowedLocalPorts(baseWrapped, allowLocalPorts)
       : baseWrapped;
-  const child = Bun.spawn(["/bin/sh", "-c", wrapped], {
+  const child = Bun.spawn(spawned ? spawned.argv : ["/bin/sh", "-c", wrapped], {
+    ...(spawned ? { env: spawned.env, cwd: process.cwd() } : {}),
     stdin: "inherit",
     stdout: "inherit",
     stderr: "inherit",
