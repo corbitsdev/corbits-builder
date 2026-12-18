@@ -117,7 +117,8 @@ const INLINE_HEAD_CHARS = 4_000;
 const INLINE_TAIL_CHARS = INLINE_OUTPUT_CHARS - INLINE_HEAD_CHARS;
 // The sandbox runtime always lets commands write here, and every project shares it. It allows both
 // names, and while the folder is absent a deny of one does not cover the other.
-const SHARED_TMP = ["/tmp/claude", "/private/tmp/claude"];
+const SHARED_TMP =
+  process.platform === "win32" ? [] : ["/tmp/claude", "/private/tmp/claude"];
 
 export const isErrnoCode = (cause: unknown, code: string) =>
   typeof cause === "object" &&
@@ -149,6 +150,14 @@ export function modelText(
 }
 
 function signalGroup(pid: number, signal: NodeJS.Signals) {
+  if (process.platform === "win32") {
+    // Windows has no process groups to signal. /T ends the whole tree under the command.
+    Bun.spawnSync(["taskkill", "/T", "/F", "/PID", String(pid)], {
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    return;
+  }
   try {
     process.kill(-pid, signal);
   } catch (cause) {
@@ -181,6 +190,28 @@ async function fitOutput(output: string, home: string): Promise<string> {
 }
 
 /** Where the link at `path` points; undefined when nothing is there. */
+/**
+ * Makes `at` point at the folder `host`. Windows refuses symlinks to ordinary users, so there it
+ * falls back to a junction, which needs no privilege and behaves the same for a folder.
+ */
+export async function linkFolder(to: string, at: string, host: string): Promise<void> {
+  try {
+    await symlink(to, at);
+  } catch (cause) {
+    if (process.platform !== "win32" || !isErrnoCode(cause, "EPERM")) throw cause;
+    await symlink(resolve(host), at, "junction");
+  }
+}
+
+/** Whether the existing link at `at` already leads where a new one would (a junction reads back absolute). */
+export async function linksTo(at: string, to: string, host: string): Promise<boolean> {
+  const current = await linkTarget(at);
+  if (current === undefined) return false;
+  if (current === to) return true;
+  const plain = (path: string) => resolve(path.replace(/^\\\\\?\\/, ""));
+  return process.platform === "win32" && plain(current) === plain(host);
+}
+
 export async function linkTarget(path: string): Promise<string | undefined> {
   try {
     return await readlink(path);
@@ -193,6 +224,14 @@ export async function linkTarget(path: string): Promise<string | undefined> {
 async function installCommands(bin: string, commands: readonly string[]) {
   await mkdir(bin, { recursive: true });
   for (const name of commands) {
+    if (process.platform === "win32") {
+      // PowerShell and cmd both find `name.cmd` when the command is typed as `name`.
+      await writeFile(
+        join(bin, `${name}.cmd`),
+        `@echo off\r\n"${process.execPath}" --no-env-file "${SHIM}" ${name} %*\r\n`,
+      );
+      continue;
+    }
     const path = join(bin, name);
     await writeFile(
       path,
@@ -215,7 +254,8 @@ export function hostLoopbackPorts(options: TargetOptions): readonly number[] {
  * the host's loopback and opens `allowLocalPorts` directly.
  */
 function proxiedPorts(options: TargetOptions): readonly number[] {
-  if (process.platform !== "linux") return [];
+  // Windows fences the sandbox user from direct connections, so its only route is the proxy.
+  if (process.platform !== "linux" && process.platform !== "win32") return [];
   return hostLoopbackPorts(options);
 }
 
@@ -401,7 +441,10 @@ export async function createTarget(options: TargetOptions): Promise<Target> {
   await register(inHome, paths.home, "~");
 
   const environment = (extra: Record<string, string> = {}) => ({
-    PATH: `${paths.bin}:${join(paths.home, ".local", "bin")}:${join(paths.home, ".bun", "bin")}:${join(paths.home, ".cargo", "bin")}:${bunDirectory}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`,
+    PATH:
+      process.platform === "win32"
+        ? [paths.bin, bunDirectory, process.env["PATH"] ?? ""].join(";")
+        : `${paths.bin}:${join(paths.home, ".local", "bin")}:${join(paths.home, ".bun", "bin")}:${join(paths.home, ".cargo", "bin")}:${bunDirectory}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`,
     HOME: paths.home,
     TMPDIR: paths.home,
     // The sandbox runtime replaces TMPDIR with this.
@@ -454,9 +497,9 @@ export async function createTarget(options: TargetOptions): Promise<Target> {
       // Relative, so listing the link shows no host path.
       const to = relative(dirname(at), host);
       await mkdir(dirname(at), { recursive: true });
-      if ((await linkTarget(at)) !== to) {
+      if (!(await linksTo(at, to, host))) {
         await rm(at, { force: true });
-        await symlink(to, at);
+        await linkFolder(to, at, host);
       }
       await register(inWorkspace, host, name);
     },
