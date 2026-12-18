@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { useCopy } from "@corbits/react-ui";
 import { wording } from "./config.ts";
@@ -82,6 +82,16 @@ function ServerNotice({ server }: { server: ServerHealth }) {
       <span className={styles.serverRing} aria-hidden="true" />
       {wording.server.notAnswering}
     </p>
+  );
+}
+
+/** Holds a screen drawn before the shell, which has no header to drag the desktop window by. */
+export function TitleBarFrame({ children }: { children: ReactNode }) {
+  return (
+    <div className={styles.titleBarFrame}>
+      <div className={styles.titleBar} aria-hidden="true" />
+      {children}
+    </div>
   );
 }
 

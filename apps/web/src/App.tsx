@@ -1,13 +1,19 @@
 import { useEffect } from "react";
 import { Toaster } from "sonner";
 import { useTheme } from "@corbits/react-ui";
-import { useApp, useBoot, type ShellPage } from "./App.model.ts";
+import {
+  useApp,
+  useBoot,
+  type AppScreen,
+  type ShellPage,
+} from "./App.model.ts";
 import { usePointerCursorsSetting } from "./lib/pointer-cursors-setting.ts";
 import {
   AppView,
   BootView,
   NoProjectOpen,
   ProjectLoadFailure,
+  TitleBarFrame,
 } from "./App.view.tsx";
 import { useAuth, type AuthProps } from "./pages/auth/auth.model.ts";
 import { AuthView } from "./pages/auth/auth.view.tsx";
@@ -36,22 +42,8 @@ export function App() {
     );
   }, [pointerCursors]);
 
-  if (app.screen === "boot") return <Booting offline={app.offline} />;
-  if (app.screen === "auth") return <Auth onSignedIn={app.onSignedIn} />;
-  if (app.screen === "modelSetup")
-    return (
-      <>
-        <ModelSetup onConnected={app.onConnected} onLater={app.onLater} />
-        <Toaster theme={resolvedMode} richColors closeButton />
-      </>
-    );
-  if (app.screen === "invite")
-    return (
-      <>
-        <InvitationAccept invitationId={app.invitationId} />
-        <Toaster theme={resolvedMode} richColors closeButton />
-      </>
-    );
+  if (app.screen !== "shell")
+    return <TitleBarFrame>{entryScreen(app, resolvedMode)}</TitleBarFrame>;
 
   return (
     <>
@@ -63,6 +55,32 @@ export function App() {
       <Toaster theme={resolvedMode} richColors closeButton />
     </>
   );
+}
+
+function entryScreen(
+  app: Exclude<AppScreen, { screen: "shell" }>,
+  mode: ReturnType<typeof useTheme>["resolvedMode"],
+) {
+  switch (app.screen) {
+    case "boot":
+      return <Booting offline={app.offline} />;
+    case "auth":
+      return <Auth onSignedIn={app.onSignedIn} />;
+    case "modelSetup":
+      return (
+        <>
+          <ModelSetup onConnected={app.onConnected} onLater={app.onLater} />
+          <Toaster theme={mode} richColors closeButton />
+        </>
+      );
+    case "invite":
+      return (
+        <>
+          <InvitationAccept invitationId={app.invitationId} />
+          <Toaster theme={mode} richColors closeButton />
+        </>
+      );
+  }
 }
 
 function Booting({ offline }: { offline: boolean }) {
