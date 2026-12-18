@@ -32,6 +32,10 @@ import {
   preferenceValues,
   rulesSection,
 } from "../coordinator/prompt.ts";
+import { coordinatorTools } from "../coordinator/commands.ts";
+import { CATALOG } from "../plugins/catalog.ts";
+import { resolveSettings } from "../plugins/settings.ts";
+import { readyPlanSteps } from "./plan.ts";
 import type { BuilderPreferences } from "../settings/settings-records.ts";
 import { Forwarder } from "../credentials/forward.ts";
 import { openCore } from "../core/runtime.ts";
@@ -1545,6 +1549,206 @@ describe("Core hard cutover and failure surfacing regressions", () => {
       expect(stepStateNow()).toBe("needs_you");
       await session.answer(question.id, { output: { chose: "skip" } });
       expect(stepStateNow()).toBe("skipped");
+    } finally {
+      await session.close();
+    }
+  });
+
+  test("a waited sign-off screen tells the coordinator what picked reviewers need, then unblocks the build once approved", async () => {
+    const dataDirectory = await mkdtemp(
+      join(tmpdir(), "builder-signoff-gate-"),
+    );
+    // Saved in Settings but not picked for this round, so it must not reach the coordinator.
+    const savedReviewer = {
+      id: "saved-1",
+      name: "Casey",
+      persona: "Head of Legal",
+      email: "casey.unselected@example.com",
+    };
+    tempDirs.push(dataDirectory);
+    const { session } = await openTestSession({
+      projectId: "proj-signoff-gate",
+      dataDirectory,
+      forwarder,
+      pluginSettings: () =>
+        Object.fromEntries(
+          [...CATALOG.pluginSettings].map(([plugin, settings]) => [
+            plugin,
+            resolveSettings(
+              settings,
+              plugin === "stakeholder-approvals"
+                ? { reviewers: [savedReviewer] }
+                : null,
+            ),
+          ]),
+        ),
+    });
+    const { project } = session;
+    const executeTool = coordinatorTools(session).find(
+      (tool) => tool.name === "execute",
+    );
+    if (executeTool === undefined) throw new Error("execute is not a tool");
+    const signOff = CATALOG.action("stakeholder-approvals", "sign-off");
+    const guidance = CATALOG.pluginSettings.get(
+      "stakeholder-approvals",
+    )?.guidance;
+    if (signOff === undefined || guidance === undefined)
+      throw new Error("stakeholder-approvals sign-off setup is missing");
+    const cwd = session.coordinatorWorkspace;
+    const startBuild = async () => {
+      const ran = await executeTool.run(
+        {
+          plugin: "coder",
+          action: "build",
+          input: {
+            instruction:
+              "Build the app from the filed requirements, as the person asked.",
+          },
+        },
+        { cwd },
+      );
+      return typeof ran === "string" ? { content: ran } : ran;
+    };
+    const answerOpenSignOff = async (output: Record<string, unknown>) => {
+      const [open] = project.openQuestions();
+      if (open === undefined) throw new Error("no sign-off screen is open");
+      expect(open.asked).toMatchObject({
+        plugin: "stakeholder-approvals",
+        action: "sign-off",
+      });
+      await session.answer(open.id, { output });
+    };
+    const lastNote = () => {
+      const note = project
+        .history()
+        .flatMap((event) => (event.type === "note" ? [event.text] : []))
+        .at(-1);
+      if (note === undefined) throw new Error("no note was recorded");
+      return note;
+    };
+    const signOffState = () =>
+      session
+        .planSteps()
+        .flatMap((step) => ("steps" in step ? step.steps : [step]))
+        .find(
+          (step) => "plugin" in step && step.plugin === "stakeholder-approvals",
+        )?.state;
+    try {
+      // The ready-made web app plan, with its design steps skipped as in the
+      // live project, and the build plan filed and approved.
+      let seq = 0;
+      const readySteps = readyPlanSteps(
+        CATALOG,
+        "build-web-app",
+        () => `s-${String(++seq)}`,
+      );
+      if (readySteps === undefined) throw new Error("no build-web-app plan");
+      const skipped = {
+        by: "coordinator" as const,
+        why: "Not needed for this request.",
+        at: new Date().toISOString(),
+      };
+      await project.record({
+        type: "plan.saved",
+        plan: {
+          updatedAt: new Date().toISOString(),
+          steps: readySteps.map((step) =>
+            "plugin" in step && step.plugin === "designer"
+              ? { ...step, skipped }
+              : step,
+          ),
+        },
+      });
+      await project.record({
+        type: "following.set",
+        handles: ["build-web-app"],
+      });
+      const buildPlan = await project.file({
+        kind: "build_plan",
+        title: "Build plan",
+        content: "# Build plan\nSteps.",
+      });
+      await project.approve(buildPlan.artifactId, buildPlan.version);
+      const prd = await project.file({
+        kind: "product_requirements",
+        title: "PRD",
+        content: "# PRD\nBody.",
+      });
+
+      // Starting the build opens the waited sign-off screen instead.
+      expect((await startBuild()).content).toContain(
+        "Opened stakeholder-approvals sign-off",
+      );
+
+      // Picking reviewers leaves the step open, and the answer carries the
+      // screen's summary and the plugin's settings guidance.
+      const reviewers = [
+        { name: "Danny", persona: "VP Product Eng" },
+        { name: "Brian", persona: "CTO" },
+      ];
+      await answerOpenSignOff({ chose: "reviewers", reviewers });
+      expect(signOffState()).toBe("not_started");
+      const heard = lastNote();
+      expect(heard).toContain(
+        "The person answered the stakeholder-approvals sign-off screen",
+      );
+      expect(heard).toContain(signOff.description);
+      expect(heard).toContain(guidance);
+      expect(heard).not.toContain(savedReviewer.email);
+
+      // The presenter files one approval package for each reviewer.
+      for (const { name, persona } of reviewers) {
+        const folder = join(cwd, `package-${name}`);
+        await mkdir(folder, { recursive: true });
+        await writeFile(join(folder, "index.html"), `<h1>For ${name}</h1>`);
+        await writeFile(
+          join(folder, "manifest.json"),
+          JSON.stringify({
+            audience: `${name} (${persona})`,
+            decisionNeeded: "Approve the build plan",
+            tone: "executive",
+            length: "short",
+            sources: [
+              {
+                artifactId: prd.artifactId,
+                kind: "product_requirements",
+                title: "PRD",
+                version: prd.version,
+                sha256: prd.sha256,
+              },
+            ],
+          }),
+        );
+        const saved = await saveCommand(
+          session,
+          { operation: "save", path: folder, kind: "approval_package" },
+          cwd,
+        );
+        expect(saved.isError).toBeUndefined();
+      }
+      const filed = project.artifact("approval_package")?.versions.at(-1);
+      if (filed === undefined) throw new Error("no approval package was filed");
+      expect(filed.version).toBeGreaterThan(0);
+
+      // Starting the build again brings sign-off back; approving every
+      // reviewer settles the step and starts the held build.
+      expect((await startBuild()).content).toContain(
+        "Opened stakeholder-approvals sign-off",
+      );
+      await answerOpenSignOff({
+        roundId: "round-1",
+        packageVersion: filed.version,
+        reviewers: reviewers.map(({ name, persona }, index) => ({
+          reviewerId: `reviewer-${String(index)}`,
+          name,
+          persona,
+          choice: "approve",
+        })),
+      });
+      expect(signOffState()).toBe("done");
+      expect(lastNote()).not.toContain(guidance);
+      expect(project.openQuestions()).toHaveLength(0);
+      expect(session.working()).toHaveLength(1);
     } finally {
       await session.close();
     }
