@@ -35,6 +35,13 @@ process.stdout.write("fake-id\\n");
 `,
   );
   await chmod(cli, 0o755);
+  // Windows cannot run a shebang script, so a .cmd starts it with Bun.
+  const runtime = process.platform === "win32" ? `${cli}.cmd` : cli;
+  if (process.platform === "win32")
+    await writeFile(
+      runtime,
+      `@echo off\r\n"${process.execPath}" "${cli}" %*\r\n`,
+    );
   const paths = {
     workspace: join(root, "workspace"),
     home: join(root, "home"),
@@ -50,7 +57,7 @@ process.stdout.write("fake-id\\n");
       .filter(Boolean)
       .map((line) => JSON.parse(line) as string[]);
   };
-  return { cli, paths, readLog };
+  return { cli: runtime, paths, readLog };
 }
 
 describe("container isolation targets", () => {
