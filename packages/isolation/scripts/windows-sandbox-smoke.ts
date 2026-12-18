@@ -219,6 +219,19 @@ try {
       r.output.includes("head.cmd"),
   );
   await check(
+    "grep and printf work, alone and in pipelines",
+    "printf 'alpha\\nBeta\\n%s\\n' gamma > g.txt; grep -n -i beta g.txt; cat g.txt | grep -c a; grep nomatch g.txt; echo status=$?; printf '%05d|%-3s|\\n' 42 ab",
+    (r) =>
+      r.output.includes("2:Beta") &&
+      /^3$/m.test(r.output) &&
+      r.output.includes("00042|ab |"),
+  );
+  await check(
+    "grep -r walks a folder",
+    "mkdir -p sub; echo needle > sub/a.txt; echo hay > sub/b.txt; grep -rn needle sub",
+    (r) => r.code === 0 && /sub[\\/]a\.txt:1:needle/.test(r.output),
+  );
+  await check(
     "arguments with & | % ^ < > and quotes reach the supplied commands",
     `echo hi > 'a&b %x ^y.txt'; head -n 1 'a&b %x ^y.txt'; builder ping 'a&b|c %x% ^ <>'`,
     (r) =>
