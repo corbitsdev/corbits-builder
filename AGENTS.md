@@ -2,7 +2,7 @@
 
 Builder is an app where a person talks to one coordinator. The coordinator
 delegates work to sandboxed child directors to build, write, design, test, and
-publish software and documents on a server built on Corbits Core `0.47.0`
+publish software and documents on a server built on Corbits Core `0.47.1`
 (`createLocalRuntime`).
 Start with [README.md](README.md), [USER_MANUAL.md](USER_MANUAL.md), and
 [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -16,7 +16,7 @@ checks:
 Dependencies flow strictly upward through five layers (enforced by
 `.dependency-cruiser.cjs` and `lint/rules/`):
 
-- **L0 (Core):** `@corbits-experimental/core*` (`0.47.0`, root catalog). Only
+- **L0 (Core):** `@corbits-experimental/core*` (`0.47.1`, root catalog). Only
   `packages/ai`, `packages/isolation`, and `apps/server/src/core` import Core.
 - **L0.5 (Schemas):** `packages/schemas`, `packages/plan`, `packages/zip`. Pure
   types and helpers with zero upward or Core imports.

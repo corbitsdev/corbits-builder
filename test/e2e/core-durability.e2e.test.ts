@@ -108,7 +108,7 @@ function makeLocalToolsPort(
   };
 }
 
-describe("Corbits Core 0.47.0 SQLite durability E2E", () => {
+describe("Corbits Core 0.47.1 SQLite durability E2E", () => {
   test("1. Deterministic replay + mid-run restart recovery with >16 KiB spilled blobs on core.db", async () => {
     const dir = makeTempDir();
     const corePath = join(dir, "core.db");
