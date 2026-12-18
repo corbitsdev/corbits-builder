@@ -1,0 +1,45 @@
+name: Windows sandbox
+
+# Trial workflow: runs the isolation tests and the real sandbox smoke test on a Windows runner.
+# TEMP trigger below follows the trial branch; replace with pull_request paths before merging.
+on:
+  push:
+    branches:
+      - ci/windows-sandbox-trial
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  isolation:
+    name: Isolation (Windows)
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Windows runners check out CRLF unless told otherwise.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache: false
+      - name: Environment
+        run: |
+          bun --version
+          git --version || echo "git missing"
+          powershell -NoProfile -Command "[Security.Principal.WindowsIdentity]::GetCurrent().Name; ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)"
+      - name: Isolation unit tests
+        run: bun test ./packages/isolation
+      # Needs srt-win to create the sandbox user and firewall filter. Non-interactive if the runner's
+      # administrator session accepts the install without a UAC prompt; this step finds out.
+      - name: Sandbox smoke test
+        run: bun packages/isolation/scripts/windows-sandbox-smoke.ts
