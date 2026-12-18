@@ -1,5 +1,9 @@
 import { actionSteps, isFinished } from "@corbits-builder/plan";
-import { isActionStep, type Fact } from "@corbits-builder/plugin";
+import {
+  isActionStep,
+  type Fact,
+  type ReadyPlanStepBuilder,
+} from "@corbits-builder/plugin";
 import {
   PlanStepApproval,
   type ApprovalGates,
@@ -11,6 +15,7 @@ import { type } from "arktype";
 import { isReadyPlan, type Catalog } from "../plugins/catalog.ts";
 import { documentApprovalSteering } from "../plugins/execute.ts";
 import {
+  approvalFacts,
   holds,
   personFacts,
   projectFacts,
@@ -209,12 +214,55 @@ export function preservedStepMeta(step: PlanStep | undefined): StepMeta {
   return step ? storedMeta(step) : {};
 }
 
+/** The approval facts a plan's own steps can settle: each document it files and each choice it asks for. */
+function settledByPlan(
+  catalog: Catalog,
+  steps: readonly PlanStep[],
+): ReadonlySet<Fact> {
+  const outcomes = steps.flatMap((step) =>
+    "kind" in step ? [`filed:${step.kind}`] : outcomeOf(catalog, step),
+  );
+  return new Set(
+    outcomes.map((fact) =>
+      fact.startsWith("filed:")
+        ? `approved:${fact.slice("filed:".length)}`
+        : fact,
+    ),
+  );
+}
+
+// A step the coordinator wrote itself waits on what a ready-made plan's step for the same work waits
+// on, so the person's approval settings hold on any plan. It keeps only the documents its own plan
+// makes, so a plan without a build plan, say, is never held for one.
+function readyPlanApproval(
+  catalog: Catalog,
+  matches: (declared: ReadyPlanStepBuilder) => boolean,
+  settled: ReadonlySet<Fact>,
+): StepMeta {
+  for (const plugin of catalog.plugins) {
+    if (!isReadyPlan(plugin)) continue;
+    const approval = plugin.builder.steps.find(matches)?.approval;
+    if (!approval) continue;
+    const of = approval.of.filter((what) =>
+      approvalFacts({ of: [what] }).every((fact) => settled.has(fact)),
+    );
+    return of.length > 0 ? { approval: { ...approval, of } } : {};
+  }
+  return {};
+}
+
 function declaredStepMeta(
   catalog: Catalog,
   step: ActionStep,
   priorByAction: ReadonlyMap<string, string>,
+  settled: ReadonlySet<Fact>,
 ): StepMeta {
-  if (step.plan === undefined) return {};
+  if (step.plan === undefined)
+    return readyPlanApproval(
+      catalog,
+      (each) => isActionStep(each) && same(each, step),
+      settled,
+    );
   const plugin = catalog.installed(step.plan);
   if (!plugin || !isReadyPlan(plugin)) return {};
   const declared = plugin.builder.steps.find(
@@ -234,8 +282,17 @@ function declaredStepMeta(
   };
 }
 
-function declaredOutcomeMeta(catalog: Catalog, step: OutcomeStep): StepMeta {
-  if (step.plan === undefined) return {};
+function declaredOutcomeMeta(
+  catalog: Catalog,
+  step: OutcomeStep,
+  settled: ReadonlySet<Fact>,
+): StepMeta {
+  if (step.plan === undefined)
+    return readyPlanApproval(
+      catalog,
+      (each) => !isActionStep(each) && each.kind === step.kind,
+      settled,
+    );
   const plugin = catalog.installed(step.plan);
   if (!plugin || !isReadyPlan(plugin)) return {};
   const declared = plugin.builder.steps.find(
@@ -279,7 +336,7 @@ function stepView(
   facts: ReadonlySet<Fact>,
   runs: readonly RunRecord[],
   cards: Cards,
-  priorByAction: ReadonlyMap<string, string>,
+  declared: StepMeta,
 ): PlanViewChild {
   const outcome = outcomeOf(catalog, step);
   const run = runs.findLast((each) => each.step === step.id);
@@ -298,10 +355,7 @@ function stepView(
       run.lastActivity && run.lastActivity.length > 0
         ? run.lastActivity
         : run.pausedReason;
-  const meta = mergedStepMeta(
-    declaredStepMeta(catalog, step, priorByAction),
-    storedMeta(step),
-  );
+  const meta = mergedStepMeta(declared, storedMeta(step));
   return {
     id: step.id,
     title: step.title,
@@ -349,10 +403,11 @@ function ownView(
   catalog: Catalog,
   step: OutcomeStep,
   data: ProjectData,
+  settled: ReadonlySet<Fact>,
 ): PlanViewChild {
   const state = ownState(step, data);
   const meta = mergedStepMeta(
-    declaredOutcomeMeta(catalog, step),
+    declaredOutcomeMeta(catalog, step, settled),
     storedMeta(step),
   );
   return {
@@ -388,15 +443,25 @@ export function planFor(
 ): PlanViewStep[] {
   const { facts } = factsOf(data);
   const priorByPlan = new Map<string, Map<string, string>>();
-  const children = (data.plan?.steps ?? []).map((step) => {
-    if ("kind" in step) return { step, view: ownView(catalog, step, data) };
+  const planSteps = data.plan?.steps ?? [];
+  const settled = settledByPlan(catalog, planSteps);
+  const children = planSteps.map((step) => {
+    if ("kind" in step)
+      return { step, view: ownView(catalog, step, data, settled) };
     const key = step.plan ?? "";
     let prior = priorByPlan.get(key);
     if (!prior) {
       prior = new Map<string, string>();
       priorByPlan.set(key, prior);
     }
-    const view = stepView(catalog, step, facts, data.runs, cards, prior);
+    const view = stepView(
+      catalog,
+      step,
+      facts,
+      data.runs,
+      cards,
+      declaredStepMeta(catalog, step, prior, settled),
+    );
     prior.set(actionKey(step), step.id);
     return { step, view };
   });
