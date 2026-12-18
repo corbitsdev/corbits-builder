@@ -38,6 +38,11 @@ export default definePlugin({
         'The person\'s go-ahead to take down what a publish target published or holds, as { "target", "release": the at of the release shown, "holding": the since of the holding shown, each left out when there was none }; null when they kept it or agreed to publish again. Only the publish plugin\'s screens set it.',
       type: "json",
     },
+    "publish.asked": {
+      about:
+        'The person\'s latest press in the Publish tab to publish the app or take it down, as { "for": "publish" or "takeDown", "at": when, as an ISO time }; null once they chose to keep the app on publish take-down. Only the publish plugin writes it.',
+      type: "json",
+    },
   },
   actions: {
     choose: {},
@@ -48,6 +53,7 @@ export default definePlugin({
       reads: ["publish.release", "publish.holding"],
     },
     published: {},
+    ask: {},
     kept: {},
     gone: {},
   },

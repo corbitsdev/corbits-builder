@@ -12,7 +12,7 @@
 
 .root[data-size="small"] {
   --card-min: 160px;
-  --card-gap: 10px;
+  --card-gap: var(--space-3);
 }
 
 /* A long pairing name wraps, so the cards in a row share one height. A note stretches no other card. */
@@ -59,37 +59,31 @@
   min-width: 0;
 }
 
+/* A card is a calm step off the page with no edge of its own; under the pointer it takes the
+   highlight, a step further. */
 .card {
   display: flex;
   flex-direction: column;
   width: 100%;
   padding: 0;
   overflow: hidden;
-  border: 1px solid var(--wb-border);
-  border-radius: 12px;
-  background: var(--wb-card);
+  border: 0;
+  border-radius: var(--radius-dialog);
+  background: var(--surface-half-step);
   color: var(--wb-foreground);
   font: inherit;
   text-align: left;
-  cursor: pointer;
-  transition:
-    border-color 100ms ease,
-    box-shadow 100ms ease;
+  transition: background-color var(--duration-micro) var(--wb-ease-out);
 }
 
-/* A card just picked shows its ring while the pointer is still over it. */
+/* A card just picked keeps its ring, not the highlight, while the pointer is still over it. */
 .card:hover:not(:disabled, [aria-checked="true"]) {
-  border-color: var(--wb-border-control);
-  box-shadow:
-    0 1px 2px color-mix(in srgb, var(--wb-foreground) 8%, transparent),
-    0 4px 12px color-mix(in srgb, var(--wb-foreground) 7%, transparent);
+  background: var(--surface-highlight);
 }
 
-/* The ring sits outside the card, so the card keeps its size and the ring's outer corner is 14px. */
+/* The ring sits outside the card, so the card keeps its size. */
 .card[aria-checked="true"] {
-  border-color: transparent;
   box-shadow: 0 0 0 2px var(--wb-action);
-  transition: none;
 }
 
 /* Clear of the chosen ring, so focus still shows on a chosen card. */
@@ -100,7 +94,7 @@
 
 /* The global disabled fill would hide what the card shows; dimming it says the same. */
 .card:disabled {
-  background: var(--wb-card);
+  background: var(--surface-half-step);
   color: var(--wb-foreground);
   cursor: default;
   opacity: 0.65;

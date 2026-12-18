@@ -4,9 +4,10 @@ import type {
 } from "@corbits-builder/plugin-ui/screen";
 import { useRef, useState, type RefObject } from "react";
 import { Button } from "@corbits/react-ui";
-import { ArrowLeft, Download, Monitor, Smartphone } from "lucide-react";
+import { Download, Monitor, Smartphone } from "lucide-react";
 import { ScreenshotPins } from "@corbits-builder/plugin-ui/comment-layer";
 import {
+  commented,
   NO_COMMENTS,
   withWriting,
   type Comment,
@@ -16,8 +17,16 @@ import {
   useComposerBridge,
   type ComposerBridgeConfig,
 } from "@corbits-builder/plugin-ui/composer-bridge";
+import {
+  PageAside,
+  PageBack,
+  PageBounded,
+  PageTop,
+  usePageScroll,
+} from "@corbits-builder/plugin-ui/page";
 import { PageFrame } from "@corbits-builder/plugin-ui/page-frame";
 import { ScreenSettledLine } from "@corbits-builder/plugin-ui/screen-card";
+import { StepHeading } from "../step-heading.tsx";
 import { text } from "./definition.ts";
 import grid from "./grid.module.css";
 import type { Input, Output } from "./schema.ts";
@@ -79,27 +88,28 @@ export function feedbackMessage(
 }
 
 export function reviewComposerConfig({
-  pins,
+  comments,
   submitting,
+  onShow,
   onClear,
   onSend,
 }: {
-  pins: readonly Comment[];
+  comments: Comments;
   submitting: boolean;
+  onShow: () => void;
   onClear: () => void;
   onSend: (words: string) => boolean | Promise<boolean>;
 }): ComposerBridgeConfig {
-  if (pins.length === 0) return {};
+  if (withWriting(comments).length === 0) return {};
   return {
     placeholder: text.commentsPlaceholder,
     sendLabel: text.sendChanges,
-    tokens: [
-      {
-        label: text.comments(pins.length),
-        disabled: submitting,
-        onRemove: onClear,
-      },
-    ],
+    comments: {
+      count: comments.comments.length,
+      disabled: submitting,
+      onShow,
+      onRemove: onClear,
+    },
     send: onSend,
   };
 }
@@ -182,8 +192,9 @@ export function ShotStage({
 }
 
 /**
- * Names the opened picture. A live page can be clicked through to other screens without telling us,
- * so it keeps the general title. Without `onBack` there is no gallery to return to.
+ * Names the opened picture in the page's top row. A live page can be clicked through to other
+ * screens without telling us, so it keeps the general title. Without `onBack` there is no gallery
+ * to return to.
  */
 export function EnlargedHeader({
   shot,
@@ -195,22 +206,18 @@ export function EnlargedHeader({
   onBack: (() => void) | undefined;
 }) {
   return (
-    <header className={styles.enlarged}>
-      {onBack === undefined ? null : (
-        <button
-          type="button"
-          className={styles.back}
-          aria-label={text.back}
-          title={text.back}
-          onClick={onBack}
-        >
-          <ArrowLeft size={16} aria-hidden="true" />
-        </button>
-      )}
-      <h2 className={styles.enlargedName}>
-        {live ? text.title : nameOf(shot)}
-      </h2>
-    </header>
+    <PageTop
+      start={
+        onBack === undefined ? null : (
+          <PageBack label={text.back} onClick={onBack} />
+        )
+      }
+      middle={
+        <h2 className={styles.enlargedName}>
+          {live ? text.title : nameOf(shot)}
+        </h2>
+      }
+    />
   );
 }
 
@@ -230,19 +237,10 @@ function Gallery({
   onOpen: (shot: string) => void;
   onFail: (shot: string) => void;
 }) {
+  usePageScroll(scrollRef);
   return (
-    <div
-      className={grid.scroll}
-      data-slot="review-grid"
-      ref={(element) => {
-        if (element !== null) element.scrollTop = scrollRef.current;
-      }}
-      onScroll={(event) => {
-        scrollRef.current = event.currentTarget.scrollTop;
-      }}
-    >
-      <h2 className={grid.title}>{text.title}</h2>
-      <p className={grid.intro}>{text.intro}</p>
+    <div className={grid.gallery} data-slot="review-grid">
+      <StepHeading title={text.title} intro={text.intro} />
       {[...Map.groupBy(shots, screenKeyOf)].map(([key, states]) => (
         <section key={key} className={grid.screen}>
           <h3 className={grid.screenName}>
@@ -309,14 +307,6 @@ function Review({
     if (sent) onComment(NO_COMMENTS);
     return sent;
   };
-  useComposerBridge(
-    reviewComposerConfig({
-      pins,
-      submitting,
-      onClear: () => onComment(NO_COMMENTS),
-      onSend: sendPins,
-    }),
-  );
   const markFailed = (shot: string) =>
     setFailed((current) =>
       current.has(shot) ? current : new Set(current).add(shot),
@@ -333,43 +323,62 @@ function Review({
     setHash(next);
     setDevice(null);
   };
-  let page = (
-    <div className={`${styles.stage} ${live === "phone" ? grid.phone : ""}`}>
-      <PageFrame
-        files={{ ...files, url: files.url + effectiveHash }}
-        title={text.title}
-      />
-    </div>
+  // Showing the comments opens the first one's picture and its box, which scrolls into view. A second
+  // open on the same pin would close it, so a box already open there stays as it is.
+  const showComments = () => {
+    const first = comments.comments[0];
+    if (submitting || first === undefined) return;
+    open(hashOf(first.target));
+    const { writing } = comments;
+    if (writing?.kind === "open" && writing.id === first.id) return;
+    onComment(commented(comments, { kind: "open", id: first.id }));
+  };
+  useComposerBridge(
+    reviewComposerConfig({
+      comments,
+      submitting,
+      onShow: showComments,
+      onClear: () => onComment(NO_COMMENTS),
+      onSend: sendPins,
+    }),
   );
   const inGrid = shots !== undefined && effectiveHash === "";
-  if (inGrid)
-    page = (
-      <Gallery
-        fileUrl={files.url}
-        shots={shots}
-        failed={failed}
-        scrollRef={scrollRef}
-        onOpen={(shot) => open(hashOf(shot))}
-        onFail={markFailed}
-      />
-    );
-  else if (picture !== undefined && live === null)
-    page = (
-      <ShotStage
-        fileUrl={files.url}
-        picture={picture}
-        comments={comments}
-        submitting={submitting}
-        onComment={onComment}
-        onError={() => markFailed(picture)}
-      />
-    );
+  // The gallery is a page that scrolls; an opened screen, a picture or the live page, stands
+  // between the top row and the prompt box, and scrolls itself.
+  const page = inGrid ? (
+    <Gallery
+      fileUrl={files.url}
+      shots={shots}
+      failed={failed}
+      scrollRef={scrollRef}
+      onOpen={(shot) => open(hashOf(shot))}
+      onFail={markFailed}
+    />
+  ) : (
+    <PageBounded>
+      {picture !== undefined && live === null ? (
+        <ShotStage
+          fileUrl={files.url}
+          picture={picture}
+          comments={comments}
+          submitting={submitting}
+          onComment={onComment}
+          onError={() => markFailed(picture)}
+        />
+      ) : (
+        <div
+          className={`${styles.stage} ${live === "phone" ? grid.phone : ""}`}
+        >
+          <PageFrame
+            files={{ ...files, url: files.url + effectiveHash }}
+            title={text.title}
+          />
+        </div>
+      )}
+    </PageBounded>
+  );
   return (
-    <section
-      className={styles.review}
-      data-slot="mockup-review"
-      aria-label={text.title}
-    >
+    <section data-slot="mockup-review" aria-label={text.title}>
       {opened === undefined ? null : (
         <EnlargedHeader
           shot={opened}
@@ -380,7 +389,7 @@ function Review({
         />
       )}
       {page}
-      <div className={styles.dock} data-slot="review-dock">
+      <PageAside>
         <div
           className={styles.toolbar}
           data-slot="review-toolbar"
@@ -417,7 +426,7 @@ function Review({
             </a>
           </Button>
         </div>
-      </div>
+      </PageAside>
     </section>
   );
 }

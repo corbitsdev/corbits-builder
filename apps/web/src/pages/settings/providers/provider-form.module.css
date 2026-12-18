@@ -1,19 +1,8 @@
-.form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  /* Room for focus rings, which the scroll box would otherwise clip, without shifting the fields. */
-  margin: 0 -4px;
-  padding: 4px;
-}
-
-.form[data-rows] {
+/* Laid out as Settings rows, the rows stand flush, each keeping its own inset. */
+.rows {
   gap: 0;
 }
 
-.form[data-rows] > [data-slot="settings-row"] {
+.rows > [data-slot="settings-row"] {
   padding: var(--space-2) 0;
 }

@@ -12,7 +12,7 @@ import {
   recordedFor,
   type PublishTakeDown,
 } from "@corbits-builder/publish-contract";
-import { PUBLISH_GO_AHEAD, PUBLISH_GROUP } from "../go-ahead.ts";
+import { PUBLISH_ASKED, PUBLISH_GO_AHEAD, PUBLISH_GROUP } from "../go-ahead.ts";
 import { Input, Output } from "./schema.ts";
 
 // The removal action's own text says what goes and what happens to what people entered, so this
@@ -28,7 +28,6 @@ export const text = {
   nothing: "Nothing is published there now, so there's nothing to take down.",
   go: "Take it down",
   keep: "Keep it",
-  orWrite: "Or write below what you want instead.",
 };
 
 /** What a take-down by the offered plan would remove, as the person is shown it. */
@@ -118,8 +117,11 @@ export default defineSurface({
     },
   },
   // Agreeing to take the app down ends any go-ahead to publish it, so a later publish asks again.
+  // Keeping it ends the press that asked for the take-down, so the Publish tab stops showing it
+  // under way.
   writes: {
     [PUBLISH_TAKE_DOWN]: ({ agreed }) => agreed,
     [PUBLISH_GO_AHEAD]: ({ agreed }) => (agreed === null ? undefined : null),
+    [PUBLISH_ASKED]: ({ agreed }) => (agreed === null ? null : undefined),
   },
 });

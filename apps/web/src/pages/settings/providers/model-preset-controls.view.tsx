@@ -1,6 +1,6 @@
 import type { Effort, ModelPreset } from "@corbits-builder/schemas/models";
 import { Select } from "@corbits/react-ui";
-import { InfoTooltip } from "@corbits/react-ui/ui/tooltip";
+import { InfoTooltip } from "@corbits-builder/plugin-ui/tooltip";
 import { wording } from "../../../config.ts";
 import { QuietSelect } from "../../../components/primitives.tsx";
 import type { ModelFields } from "./custom-providers.types.ts";

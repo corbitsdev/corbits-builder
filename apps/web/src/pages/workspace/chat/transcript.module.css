@@ -11,6 +11,33 @@
   z-index: 2;
 }
 
+/* A small labelled chip rather than a big round button: tight around its arrow and words, on the
+   controls' surface, lifted off the lines it floats over by a soft shadow rather than an edge. */
+.thread > .toLatest {
+  gap: var(--space-1);
+  width: auto;
+  height: 24px;
+  padding: 0 var(--space-2) 0 6px;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--surface-card);
+  color: var(--wb-muted-foreground);
+  font-size: var(--font-size-ui);
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: var(--wb-floating-shadow);
+}
+
+.thread > .toLatest:hover {
+  background: var(--surface-fill);
+  color: var(--wb-foreground);
+}
+
+.thread > .toLatest svg {
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
+}
+
 /* The turns keep a chat's reading measure in the middle of a wide canvas, 48rem as the usual chat
    apps hold theirs, the width of a document's page; the prompt box runs to their text's edges. */
 .thread
@@ -50,6 +77,19 @@
   max-width: 100%;
 }
 
+/* With no turns the column fills the log on its own, so the gap before the empty reserve would
+   make it scroll. */
+.log:has(
+  > [data-slot="conversation-column"] > [data-slot="conversation-empty-state"]
+) {
+  gap: 0;
+}
+
+/* The empty state's title reads at the content size, a step above its description. */
+.log [data-slot="conversation-empty-state"] p:first-child {
+  font-size: var(--font-size-content);
+}
+
 /* A turn arriving. The newest row rises into place. The reserve under a
    settled turn is not a turn; animating it moves the measurement the
    reserve is computed from. A child director's row is an item too, but rises only with the turn
@@ -81,11 +121,24 @@
    history says they go, and its scroll bar thin in the strip kept for it at the right edge, past
    the header's controls. */
 [data-slot="chat-history"] .log {
+  /* The sheet is narrow and its own edge is the margin: the words start where it says, without the
+     page's gutters on top. */
+  --log-inline: 0px;
   padding-inline: calc(var(--log-inline) + var(--chat-start))
     calc(var(--log-inline) + var(--chat-end) - var(--chat-bar));
+  /* Lines below run into the box through the shared dock fade, a short ramp at the history's foot
+     rather than the room's reach over the whole dock; its room below the last line is the fade's,
+     not the log's bottom padding. The header fades lines scrolled up, in chat-sheet.module.css. */
+  padding-block-end: 0;
+  --dock-fade-reach: var(--space-6);
+  --dock-fade-clearance: var(--space-5);
   scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--wb-scrollbar) transparent;
+}
+
+[data-slot="chat-history"] .log [data-slot="conversation-column"] {
+  padding-inline: 0;
 }
 
 /* Where the bar can be drawn by hand it also starts below the header. The standard properties turn
@@ -112,53 +165,13 @@
   }
 }
 
-/* The sheet's fades: lines scrolled up go out under its header, and lines below run into the box,
-   rather than meeting either at a hard line. Clear of the scroll bar's strip, and only there. */
-.ends {
-  display: none;
-}
-
-[data-slot="chat-history"] .ends {
-  position: absolute;
-  inset: var(--chat-header) var(--chat-bar) 0 0;
-  z-index: 1;
-  display: block;
-  pointer-events: none;
-}
-
-.ends::before,
-.ends::after {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  opacity: 0;
-  transition: opacity var(--duration-micro) var(--ease-out);
-}
-
-.ends::before {
-  top: 0;
-  height: var(--space-3);
-  background: linear-gradient(to bottom, var(--wb-background), transparent);
-}
-
-.ends::after {
-  bottom: 0;
-  height: var(--space-6);
-  background: linear-gradient(to top, var(--wb-background), transparent);
-}
-
-.ends[data-above]::before,
-.ends[data-below]::after {
-  opacity: 1;
-}
-
 /* A note from the server starts where the messages start and is set at their size, so the eye stays
    on one edge and one size down the thread. Only its muted color sets it apart. */
 .notice {
   justify-content: flex-start;
   color: var(--wb-note-foreground);
-  font-size: var(--wb-message-size);
-  line-height: var(--wb-message-leading);
+  font-size: var(--font-size-content);
+  line-height: var(--line-height-content);
   text-align: start;
 }
 
@@ -167,7 +180,7 @@
   align-self: start;
   width: fit-content;
   padding-block: var(--space-1);
-  font-size: 0.875rem;
+  font-size: var(--font-size-ui);
   line-height: 1.25rem;
 }
 
@@ -191,8 +204,8 @@
 }
 
 .footer [data-slot="message-action"] > svg {
-  width: 14px;
-  height: 14px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
 }
 
 /* The copy action keeps its place and shows when the pointer is over the message or focus is in

@@ -11,6 +11,14 @@ export const IMPORTED_PROJECT_LEAD =
 export const megabytes = (bytes: number) =>
   `${String(Math.floor(bytes / 1_048_576))} MB`;
 
+// A file's size at a glance: bytes, KB or MB, a decimal only where it says something.
+export const fileSize = (bytes: number) => {
+  if (bytes < 1024) return `${String(bytes)} B`;
+  const [value, unit] =
+    bytes < 1_048_576 ? [bytes / 1024, "KB"] : [bytes / 1_048_576, "MB"];
+  return `${value < 10 ? value.toFixed(1) : String(Math.round(value))} ${unit}`;
+};
+
 // The words for a count: the first for one thing, else the second.
 export const forCount = (count: number, one: string, many: string) =>
   count === 1 ? one : many;

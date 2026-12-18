@@ -1,4 +1,4 @@
-import { forCount, megabytes } from "./shared.ts";
+import { fileSize, forCount, megabytes } from "./shared.ts";
 
 const ATTACH_FAULTS: Record<string, string> = {
   material_type_not_accepted: "That file type is not supported yet.",
@@ -13,7 +13,7 @@ const ATTACH_FAULTS: Record<string, string> = {
   coordinator_not_running:
     "Still starting up—wait a moment, then attach your files again.",
   artifact_write_refused:
-    "We could not attach those files. Check the supported file types and size limit, try again, or report this issue.",
+    "Those files could not be attached. Check the supported file types and size limit, try again, or report this issue.",
 };
 
 export const workspaceWording = {
@@ -29,6 +29,7 @@ export const workspaceWording = {
     dropFiles: "Drop files to attach them",
     noCoordinator: "Builder is not running for this project.",
     closeOverlay: "Close",
+    scrollToLatest: "Scroll to bottom",
     closeDesign: "Close design",
     closeOverlayHint: (label: string) => `${label} (Esc)`,
     tabStatus: (tab: string, status: string) => {
@@ -80,6 +81,7 @@ export const workspaceWording = {
     comments: (count: number) =>
       forCount(count, "1 comment", `${String(count)} comments`),
     commentsPlaceholder: "Add to your comments…",
+    message: "Message",
     showComments: (count: number) =>
       forCount(count, "Show the comment", `Show the ${String(count)} comments`),
     removeComments: (count: number) =>
@@ -148,6 +150,7 @@ export const workspaceWording = {
   },
   attach: {
     add: "Attach files",
+    size: fileSize,
     tooMany: (max: number) =>
       `You can attach up to ${String(max)} files at a time.`,
     tooLarge: (name: string, bytes: number) =>
@@ -156,7 +159,7 @@ export const workspaceWording = {
       `These files are too large together. They can add up to ${megabytes(bytes)}.`,
     duplicate: (name: string) => `${name} is already attached.`,
     notSent:
-      "We could not attach those files. Check the supported file types and size limit, try again, or report this issue.",
+      "Those files could not be attached. Check the supported file types and size limit, try again, or report this issue.",
     open: (name: string) => `Download ${name}`,
     fault: ATTACH_FAULTS,
   },
@@ -169,7 +172,7 @@ export const workspaceWording = {
   },
   comments: {
     field: "Comment",
-    placeholder: "Add a comment",
+    placeholder: "Add a comment…",
     save: "Save comment",
     edit: "Edit comment",
     remove: "Delete comment",
@@ -215,7 +218,7 @@ export const workspaceWording = {
     range: (older: number, newer: number) =>
       `v${String(older)} → v${String(newer)}`,
     showing: (shown: number, newest: number) =>
-      `Viewing v${String(shown)}. The latest version in your plan is v${String(newest)}.`,
+      `Viewing v${String(shown)}. The latest is v${String(newest)}.`,
     reading: (version: number) => `Reading v${String(version)}…`,
     readingForComparison: (version: number) =>
       `Reading v${String(version)} for comparison…`,
@@ -242,8 +245,6 @@ export const workspaceWording = {
     permissionMedia: "Camera and microphone",
     permissionLocation: "Location",
     permissionClipboard: "Clipboard",
-    permissionAllowed: "Allowed",
-    permissionBlocked: "Blocked",
   },
   message: {
     actions: "Message actions",
@@ -277,6 +278,7 @@ export const workspaceWording = {
     title: "A question for you",
     setAsideTitle: "Question",
     hide: "Hide",
+    seeAll: "See all options",
     position: (at: number, count: number) =>
       `${String(at)} of ${String(count)}`,
     pickOne: "Pick one",

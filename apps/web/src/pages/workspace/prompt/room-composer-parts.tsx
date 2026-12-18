@@ -8,12 +8,14 @@ import {
 } from "@corbits/react-ui";
 import { wording } from "../../../config.ts";
 import { navigate } from "../../../lib/routes.ts";
-import { Fault } from "../../../components/primitives.tsx";
+import { Button, Fault, uiIconClass } from "../../../components/primitives.tsx";
+import type { ComposerEditorToken } from "../../../components/composer/composer-editor.tsx";
 import { InBox, type BoxPorts } from "./box-ports.tsx";
 import type { ComposerAction } from "./box-submit.ts";
 import type { ScreenSend } from "../screens/question-outcome.tsx";
 import { ScreenAsk } from "../screens/questions-card.tsx";
 import type { StatusPillContent } from "./status-pill.tsx";
+import titles from "../card-title.module.css";
 import styles from "./prompt-box.module.css";
 
 /** The box the person writes to the coordinator in. */
@@ -22,7 +24,7 @@ export type RoomComposer = {
   onTextChange: (text: string) => void;
   onSend: () => void;
   placeholder: string;
-  inputRef: RefObject<HTMLTextAreaElement | null>;
+  inputRef: RefObject<HTMLElement | null>;
   busy: boolean;
   disabled: boolean;
   needsProvider: boolean;
@@ -103,7 +105,7 @@ function BoxToken({
         disabled={remove.disabled}
         onClick={remove.onRemove}
       >
-        <X size={12} aria-hidden="true" />
+        <X className={uiIconClass} aria-hidden="true" />
       </button>
     </span>
   );
@@ -133,7 +135,11 @@ export function withScreenSend(
   };
 }
 
-export function ComposerTokens({
+/**
+ * The comments the chip stands for: a document's drafts, else a screen's. They do not meet in
+ * practice, since a screen covers the page; if they did, the drafts win, as Send sends them first.
+ */
+function chippedComments({
   comments,
   commentsSending,
   onShowComments,
@@ -147,40 +153,127 @@ export function ComposerTokens({
   onRemoveComments: (() => void) | undefined;
   ports: BoxPorts;
   busy: boolean;
-}) {
-  return (
-    <>
-      {comments > 0 ? (
+}): {
+  count: number;
+  busy: boolean;
+  disabled: boolean;
+  onShow: (() => void) | undefined;
+  onRemove: (() => void) | undefined;
+} | null {
+  if (comments > 0)
+    return {
+      count: comments,
+      busy: commentsSending,
+      disabled: commentsSending,
+      onShow: onShowComments,
+      onRemove: onRemoveComments,
+    };
+  const screen = ports.comments;
+  if (screen === undefined || screen.count === 0) return null;
+  return {
+    count: screen.count,
+    busy: false,
+    disabled: busy || screen.disabled,
+    onShow: screen.onShow,
+    onRemove: screen.onRemove,
+  };
+}
+
+/** The chips a message carries, inline in its words: the comments, then a screen's picks. */
+export function composerTokens(sources: {
+  comments: number;
+  commentsSending: boolean;
+  onShowComments: (() => void) | undefined;
+  onRemoveComments: (() => void) | undefined;
+  ports: BoxPorts;
+  busy: boolean;
+}): ComposerEditorToken[] {
+  const { ports, busy } = sources;
+  const tokens: ComposerEditorToken[] = [];
+  const comments = chippedComments(sources);
+  if (comments !== null)
+    tokens.push({
+      id: "comments",
+      onRemove: comments.disabled ? undefined : comments.onRemove,
+      view: (
         <BoxToken
           show={{
-            name: wording.promptBox.showComments(comments),
-            busy: commentsSending,
-            onShow: onShowComments,
+            name: wording.promptBox.showComments(comments.count),
+            busy: comments.busy,
+            onShow: comments.onShow,
           }}
           remove={{
-            name: wording.promptBox.removeComments(comments),
-            disabled: commentsSending,
-            onRemove: onRemoveComments,
+            name: wording.promptBox.removeComments(comments.count),
+            disabled: comments.disabled,
+            onRemove: comments.onRemove,
           }}
         >
-          <MessageSquare size={12} aria-hidden="true" />
-          {wording.promptBox.comments(comments)}
+          <MessageSquare className={uiIconClass} aria-hidden="true" />
+          {wording.promptBox.comments(comments.count)}
         </BoxToken>
-      ) : null}
-      {ports.tokens?.map((token) => (
+      ),
+    });
+  for (const token of ports.tokens ?? []) {
+    const disabled = busy || token.disabled;
+    tokens.push({
+      id: `pick:${token.label}`,
+      onRemove: disabled ? undefined : token.onRemove,
+      view: (
         <BoxToken
-          key={token.label}
           show={null}
           remove={{
             name: wording.promptBox.removePick(token.label),
-            disabled: busy || token.disabled,
+            disabled,
             onRemove: token.onRemove,
           }}
         >
           {token.label}
         </BoxToken>
-      ))}
-    </>
+      ),
+    });
+  }
+  return tokens;
+}
+
+/** A fault that Settings resolves: its words, then the way to Settings beside the retry, drawn as
+    the fault's own retry is. */
+function SettingsFault({
+  onRetry,
+  children,
+}: {
+  onRetry: (() => void) | undefined;
+  children: string;
+}) {
+  return (
+    <div className={styles.settingsFault}>
+      <Fault>{children}</Fault>
+      <div className={styles.faultActions}>
+        <UiButton asChild size="sm" variant="outline">
+          <a
+            href={SETTINGS_MODELS_PATH}
+            onClick={(event) => {
+              if (
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey ||
+                event.button !== 0
+              )
+                return;
+              event.preventDefault();
+              navigate(SETTINGS_MODELS_PATH);
+            }}
+          >
+            {wording.action.openSettings}
+          </a>
+        </UiButton>
+        {onRetry === undefined ? null : (
+          <Button size="sm" variant="outline" onClick={onRetry}>
+            {wording.action.retry}
+          </Button>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -208,32 +301,13 @@ export function ComposerNotes({
       {sendFault === null &&
       conversationFault !== undefined &&
       conversationFault !== null ? (
-        <Fault onRetry={onRetryConversation}>
-          {conversationFault}
-          {needsSettingsLink(conversationFault) ? (
-            <>
-              {" "}
-              <a
-                href={SETTINGS_MODELS_PATH}
-                className="underline underline-offset-2 text-muted-foreground hover:text-foreground"
-                onClick={(event) => {
-                  if (
-                    event.metaKey ||
-                    event.ctrlKey ||
-                    event.shiftKey ||
-                    event.altKey ||
-                    event.button !== 0
-                  )
-                    return;
-                  event.preventDefault();
-                  navigate(SETTINGS_MODELS_PATH);
-                }}
-              >
-                {wording.action.openSettings}
-              </a>
-            </>
-          ) : null}
-        </Fault>
+        needsSettingsLink(conversationFault) ? (
+          <SettingsFault onRetry={onRetryConversation}>
+            {conversationFault}
+          </SettingsFault>
+        ) : (
+          <Fault onRetry={onRetryConversation}>{conversationFault}</Fault>
+        )
       ) : null}
       {suggestedReplies.length > 0 && !needsProvider ? (
         <div
@@ -242,15 +316,14 @@ export function ComposerNotes({
           aria-label={wording.promptBox.suggestedReplies}
         >
           {suggestedReplies.map((reply) => (
-            <UiButton
+            <Button
               key={reply}
-              type="button"
               variant="outline"
               size="sm"
               onClick={() => onReply(reply)}
             >
               {reply}
-            </UiButton>
+            </Button>
           ))}
         </div>
       ) : null}
@@ -283,7 +356,10 @@ export function ComposerPanelContent({
         {waiting}
       </InBox>
       {actionOnly && cardAsk !== null ? (
-        <p className={styles.cardAsk} data-slot="card-ask">
+        <p
+          className={`${titles.cardTitle} ${styles.cardAsk}`}
+          data-slot="card-ask"
+        >
           {cardAsk}
         </p>
       ) : null}
@@ -293,7 +369,7 @@ export function ComposerPanelContent({
           data-slot="comments-blocked"
           role="status"
         >
-          <MessageSquare size={14} aria-hidden="true" />
+          <MessageSquare className={uiIconClass} aria-hidden="true" />
           {commentsBlocked}
         </p>
       )}
@@ -331,7 +407,7 @@ export function ComposerToolbar({
           onClick={onEnableAi}
         >
           {wording.action.enableAi}
-          <Sparkles size={14} aria-hidden="true" />
+          <Sparkles className={uiIconClass} aria-hidden="true" />
         </UiButton>
       ) : (
         <>

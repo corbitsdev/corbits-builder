@@ -5,9 +5,8 @@
 }
 
 .label {
-  font-size: var(--wb-text-control);
-  line-height: var(--wb-text-control--line-height);
-  cursor: pointer;
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
 }
 
 .link {

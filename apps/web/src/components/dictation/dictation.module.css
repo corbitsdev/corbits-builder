@@ -14,14 +14,13 @@
   border-radius: 50%;
   background: transparent;
   color: var(--wb-muted-foreground);
-  cursor: pointer;
   flex: none;
   isolation: isolate;
 }
 
 .dictate svg {
-  width: 16px;
-  height: 16px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
 }
 
 .dictate:hover:not(:disabled) {
@@ -34,43 +33,32 @@
   opacity: 0.5;
 }
 
-/* Listening: pulsing concentric ring on the button itself (zero prompt box layout shift). */
+/* Listening: the neutral fill of a selected control, and one ring that spreads from the button as
+   the person presses it, so the start is felt without a colour or a pulse that keeps on. */
 .dictate[aria-pressed="true"] {
-  color: var(--wb-okay);
-  background: color-mix(in srgb, var(--wb-okay) 14%, var(--wb-card));
+  background: var(--wb-muted);
+  color: var(--wb-foreground);
 }
 
-.dictate[aria-pressed="true"]::before,
-.dictate[aria-pressed="true"]::after {
+.dictate[aria-pressed="true"]::before {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  border: 1.5px solid color-mix(in srgb, var(--wb-okay) 45%, transparent);
+  border: 1.5px solid color-mix(in srgb, currentColor 30%, transparent);
+  opacity: 0;
   pointer-events: none;
-  animation: dictate-pulse 1.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  animation: dictate-ring var(--duration-large) var(--wb-ease-out);
 }
 
-.dictate[aria-pressed="true"]::after {
-  animation-delay: 0.6s;
-}
-
-@keyframes dictate-pulse {
-  0% {
+@keyframes dictate-ring {
+  from {
     transform: scale(1);
-    opacity: 0.8;
+    opacity: 1;
   }
-  100% {
-    transform: scale(1.65);
-    opacity: 0;
-  }
-}
 
-@media (prefers-reduced-motion: reduce) {
-  .dictate[aria-pressed="true"]::before,
-  .dictate[aria-pressed="true"]::after {
-    animation: none;
-    inset: -3px;
-    opacity: 0.5;
+  to {
+    transform: scale(1.4);
+    opacity: 0;
   }
 }

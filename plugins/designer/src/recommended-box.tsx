@@ -1,3 +1,4 @@
+import { ScreenTag } from "@corbits-builder/plugin-ui/screen-card";
 import styles from "./recommended-box.module.css";
 
 type RecommendedBoxProps = {
@@ -10,9 +11,7 @@ type RecommendedBoxProps = {
 export function RecommendedBox({ id, label, reason }: RecommendedBoxProps) {
   return (
     <div id={id} className={styles.box} data-slot="recommended-box">
-      <span className={styles.badge} data-slot="recommended-badge">
-        {label}
-      </span>
+      <ScreenTag>{label}</ScreenTag>
       {reason !== undefined && <p className={styles.reason}>{reason}</p>}
     </div>
   );

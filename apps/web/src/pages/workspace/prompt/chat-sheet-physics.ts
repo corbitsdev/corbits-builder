@@ -7,9 +7,9 @@ const FLICK_PX_PER_MS = 0.55;
 const FLICK_WINDOW_MS = 90;
 const MAX_PX_PER_MS = 3;
 const RUBBER_PX = 72;
-const FADE_PX = 32;
 const EDGE_PX = 32;
-const SPRING = { stiffness: 260, damping: 32 };
+// Critically damped (damping = 2√stiffness), so it arrives quickly without overshooting.
+const SPRING = { stiffness: 900, damping: 60 };
 const STEP_S = 1 / 120;
 
 export type SheetRefs = {
@@ -44,29 +44,10 @@ export function measureOpenHeight(history: HTMLDivElement | null): number {
   return measured;
 }
 
-const historyOverflow = (history: HTMLElement, messages: HTMLElement | null) =>
-  history.getBoundingClientRect().top -
-  (messages?.getBoundingClientRect().top ?? 0);
-
 export function paintSheetFrame(refs: SheetRefs, next: number) {
   const history = refs.historyRef.current;
   if (history === null) return;
-  const messages = refs.messagesRef.current;
-  // The fade stops short of the newest line unless that line is only partly in. Measured before the
-  // new height is set so no frame forces a layout.
-  const newestTop =
-    messages?.lastElementChild?.getBoundingClientRect().top ?? 0;
-  const room = newestTop - history.getBoundingClientRect().top;
-  const fade = Math.max(
-    0,
-    Math.min(
-      FADE_PX,
-      historyOverflow(history, messages),
-      room > 0 ? room : FADE_PX,
-    ),
-  );
   history.style.height = `${String(next)}px`;
-  history.style.setProperty("--fade", `${String(fade)}px`);
   const presence = Math.min(1, Math.max(0, next) / EDGE_PX) ** 2;
   refs.edgeRef.current?.style.setProperty("opacity", String(presence));
   if (refs.gripRef.current !== null) {
@@ -77,7 +58,6 @@ export function paintSheetFrame(refs: SheetRefs, next: number) {
 
 export function clearSheetFrame(refs: SheetRefs) {
   refs.historyRef.current?.style.removeProperty("height");
-  refs.historyRef.current?.style.removeProperty("--fade");
   refs.edgeRef.current?.style.removeProperty("opacity");
   refs.gripRef.current?.style.removeProperty("opacity");
   refs.handleRef.current?.style.removeProperty("opacity");

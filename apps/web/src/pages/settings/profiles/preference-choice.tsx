@@ -6,6 +6,13 @@ import {
 } from "@corbits-builder/plugin-ui/choice-segments";
 import { clsx } from "clsx";
 import type { ReactNode } from "react";
+import blueprintDark from "../../../assets/app-icons/blueprint-dark.png";
+import blueprint from "../../../assets/app-icons/blueprint.png";
+import whiteoutDark from "../../../assets/app-icons/whiteout-dark.png";
+import whiteout from "../../../assets/app-icons/whiteout.png";
+import wireframeDark from "../../../assets/app-icons/wireframe-dark.png";
+import wireframe from "../../../assets/app-icons/wireframe.png";
+import type { AppIcon } from "../../../lib/desktop-bridge.ts";
 import styles from "./preference-choice.module.css";
 
 const PICTURES = {
@@ -55,5 +62,25 @@ function ThemePage({ dark, half = false }: { dark: boolean; half?: boolean }) {
       <span />
       <span />
     </span>
+  );
+}
+
+const APP_ICON_DRAWINGS: Record<AppIcon, { light: string; dark: string }> = {
+  blueprint: { light: blueprint, dark: blueprintDark },
+  whiteout: { light: whiteout, dark: whiteoutDark },
+  wireframe: { light: wireframe, dark: wireframeDark },
+};
+
+/**
+ * An app icon as the Dock draws it, which follows the system's appearance rather than the app's
+ * theme.
+ */
+export function AppIconPicture({ icon }: { icon: AppIcon }) {
+  const drawing = APP_ICON_DRAWINGS[icon];
+  return (
+    <picture className={styles.appIcon}>
+      <source srcSet={drawing.dark} media="(prefers-color-scheme: dark)" />
+      <img src={drawing.light} alt="" />
+    </picture>
   );
 }

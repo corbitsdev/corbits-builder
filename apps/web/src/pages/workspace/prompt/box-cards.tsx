@@ -1,8 +1,11 @@
 import type { PendingDocumentApproval } from "@corbits-builder/schemas/conversation";
 import { useComposerBridge } from "@corbits-builder/plugin-ui/composer-bridge";
 import { Markdown } from "@corbits-builder/plugin-ui/markdown";
-import { Button } from "@corbits/react-ui";
+import { Badge } from "@corbits/react-ui";
 import { wording } from "../../../config.ts";
+import { BookOpenText, ChevronUp } from "lucide-react";
+import { Button } from "../../../components/primitives.tsx";
+import titles from "../card-title.module.css";
 import styles from "./box-cards.module.css";
 
 export function ScreenCard({
@@ -22,15 +25,10 @@ export function ScreenCard({
       data-kind="screen"
     >
       <header className={styles.head}>
-        <p className={styles.ask}>{ask}</p>
+        <p className={`${titles.cardTitle} ${styles.ask}`}>{ask}</p>
         {onOpen === undefined ? null : (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className={styles.open}
-            onClick={onOpen}
-          >
+          <Button size="sm" variant="outline" onClick={onOpen}>
+            <ChevronUp aria-hidden="true" />
             {wording.promptBox.waiting.openScreen}
           </Button>
         )}
@@ -67,8 +65,9 @@ export function ApprovalCard({
   const accessibleLabel = approval.gated
     ? words.cardApproveLabel(docName)
     : words.cardLooksGoodLabel(docName);
-  const ask = words.cardHeading(docName, approval.version);
   const summary = approval.summary?.trim();
+  const showSummary =
+    onOpen !== undefined && summary !== undefined && summary !== "";
   const action = (
     <Button
       type="button"
@@ -90,20 +89,23 @@ export function ApprovalCard({
       data-kind="approval"
     >
       <header className={styles.head}>
-        <p className={styles.ask}>{ask}</p>
+        <p className={`${titles.cardTitle} ${styles.ask}`}>
+          {docName}{" "}
+          <Badge tone="neutral" className={styles.version}>
+            {words.cardVersion(approval.version)}
+          </Badge>
+          {showSummary ? (
+            <span className={styles.askNote}> {words.cardSummary}</span>
+          ) : null}
+        </p>
         {onOpen === undefined ? null : (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className={styles.open}
-            onClick={onOpen}
-          >
-            {wording.promptBox.waiting.openScreen}
+          <Button size="sm" variant="outline" onClick={onOpen}>
+            <BookOpenText aria-hidden="true" />
+            {words.cardRead}
           </Button>
         )}
       </header>
-      {onOpen !== undefined && summary !== undefined && summary !== "" ? (
+      {showSummary ? (
         <div className={styles.detail} data-slot="approval-summary">
           <Markdown source={summary} />
         </div>

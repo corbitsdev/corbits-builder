@@ -2,7 +2,7 @@ import { QuestionEntry } from "../screens/question-outcome.tsx";
 import { wording } from "../../../config.ts";
 import { WorkingText } from "../../../components/primitives.tsx";
 import { useEffect, useRef, type ReactNode } from "react";
-import { Check, Copy } from "lucide-react";
+import { ArrowDown, Check, Copy } from "lucide-react";
 import {
   Conversation,
   ConversationContent,
@@ -23,7 +23,8 @@ import {
   useConversation,
   useCopy,
 } from "@corbits/react-ui";
-import { Tooltip } from "@corbits/react-ui/ui/tooltip";
+import { dockFade } from "../dock-fade.ts";
+import { Tooltip } from "@corbits-builder/plugin-ui/tooltip";
 import { toast } from "sonner";
 import styles from "./transcript.module.css";
 import type { NamedDocument } from "../collaboration.ts";
@@ -322,7 +323,8 @@ export function RoomThread({
     >
       <ConversationContent
         aria-label={wording.conversation.label}
-        className={styles.log}
+        // The thread always meets the prompt box, on the page or in the chat sheet.
+        className={`${styles.log} ${dockFade}`}
       >
         {sections.map((section, position) => {
           if (section.kind === "person") {
@@ -369,14 +371,22 @@ export function RoomThread({
         ) : null}
         {children}
       </ConversationContent>
-      <ScrollEnds />
-      <ConversationScrollButton />
+      <LinesAbove />
+      <ConversationScrollButton
+        className={styles.toLatest}
+        aria-label={wording.conversation.scrollToLatest}
+      >
+        <ArrowDown aria-hidden="true" />
+        <span>{wording.conversation.scrollToLatest}</span>
+      </ConversationScrollButton>
     </Conversation>
   );
 }
 
-function ScrollEnds() {
-  const { atBottom, subscribeScroll } = useConversation();
+/** Marks, with data-above, when lines have scrolled up out of sight, for the chat sheet's header
+ *  to fade them under it. */
+function LinesAbove() {
+  const { subscribeScroll } = useConversation();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(
     () =>
@@ -385,12 +395,5 @@ function ScrollEnds() {
       ),
     [subscribeScroll],
   );
-  return (
-    <div
-      ref={ref}
-      className={styles.ends}
-      data-below={atBottom ? undefined : ""}
-      aria-hidden="true"
-    />
-  );
+  return <div ref={ref} hidden />;
 }

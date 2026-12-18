@@ -101,9 +101,7 @@ const meta = {
     sidebar: {
       open: true,
       drawer: false,
-      onToggleSidebar: fn(),
-      onHome: fn(),
-      onPreferences: fn(),
+      onDismiss: fn(),
     },
     idea: "",
     onIdeaChange: fn(),

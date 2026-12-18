@@ -1,6 +1,7 @@
-import { Button } from "@corbits/react-ui";
+import { Switch } from "@corbits/react-ui";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -14,7 +15,7 @@ import {
   Shield,
   Smartphone,
 } from "lucide-react";
-import { useState, type ReactNode, type Ref } from "react";
+import { useId, useState, type ReactNode, type Ref } from "react";
 import type { FilesAddress } from "@corbits-builder/schemas/artifact";
 import {
   ScreenshotPins,
@@ -25,6 +26,7 @@ import { PageFrame } from "@corbits-builder/plugin-ui/page-frame";
 import { wording } from "../../../config.ts";
 import { PaneBar, type PaneBarGroup } from "../pane-bar.tsx";
 import styles from "./device-preview.module.css";
+import { uiIconClass } from "../../../components/primitives.tsx";
 
 export type PreviewDevice = "desktop" | "phone";
 
@@ -216,7 +218,7 @@ function previewBarGroups(params: {
           {
             id: "screens",
             label: wording.preview.screens,
-            icon: <Layers size={16} aria-hidden="true" />,
+            icon: <Layers className={uiIconClass} aria-hidden="true" />,
             row: [
               {
                 id: "live",
@@ -245,7 +247,9 @@ function previewBarGroups(params: {
           {
             id: "comment-preview",
             label: wording.preview.comment,
-            icon: <MessageSquarePlus size={16} aria-hidden="true" />,
+            icon: (
+              <MessageSquarePlus className={uiIconClass} aria-hidden="true" />
+            ),
             active: placing,
             onSelect: onPlacing,
           },
@@ -257,7 +261,7 @@ function previewBarGroups(params: {
           {
             id: "permissions",
             label: wording.preview.permissions,
-            icon: <Shield size={16} aria-hidden="true" />,
+            icon: <Shield className={uiIconClass} aria-hidden="true" />,
             active: hasGrantedPermissions,
             onSelect: onPermissions,
           },
@@ -267,14 +271,14 @@ function previewBarGroups(params: {
       {
         id: "desktop",
         label: wording.preview.desktop,
-        icon: <Monitor size={16} aria-hidden="true" />,
+        icon: <Monitor className={uiIconClass} aria-hidden="true" />,
         active: device === "desktop",
         onSelect: () => onDevice("desktop"),
       },
       {
         id: "phone",
         label: wording.preview.phone,
-        icon: <Smartphone size={16} aria-hidden="true" />,
+        icon: <Smartphone className={uiIconClass} aria-hidden="true" />,
         active: device === "phone",
         onSelect: () => onDevice("phone"),
       },
@@ -286,7 +290,7 @@ function previewBarGroups(params: {
       {
         id: "expand",
         label: wording.preview.expand,
-        icon: <Maximize2 size={16} aria-hidden="true" />,
+        icon: <Maximize2 className={uiIconClass} aria-hidden="true" />,
         onSelect: onExpand,
       },
     ],
@@ -330,6 +334,7 @@ export function DevicePreview({
   const [failedShots, setFailedShots] =
     useState<ReadonlySet<string>>(EMPTY_FAILED);
   const [permissionsOpen, setPermissionsOpen] = useState(false);
+  const permissionsId = useId();
   const [permissions, setPermissions] =
     useState<PreviewPermissions>(DEFAULT_PERMISSIONS);
   const isLiveApp = "app" in page;
@@ -422,42 +427,40 @@ export function DevicePreview({
         })}
       />
       <Dialog open={permissionsOpen} onOpenChange={setPermissionsOpen}>
-        <DialogContent className="sm:max-w-sm">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>{wording.preview.permissionsTitle}</DialogTitle>
             <DialogDescription>
               {wording.preview.permissionsLead}
             </DialogDescription>
           </DialogHeader>
-          <div className="flex flex-col gap-3 pt-1">
-            {(
-              [
-                ["media", wording.preview.permissionMedia],
-                ["location", wording.preview.permissionLocation],
-                ["clipboard", wording.preview.permissionClipboard],
-              ] as const
-            ).map(([key, label]) => (
-              <div
-                key={key}
-                className="flex items-center justify-between gap-3 text-sm"
-              >
-                <span>{label}</span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={permissions[key] ? "primary" : "outline"}
-                  aria-pressed={permissions[key]}
-                  onClick={() =>
-                    setPermissions((prev) => ({ ...prev, [key]: !prev[key] }))
-                  }
-                >
-                  {permissions[key]
-                    ? wording.preview.permissionAllowed
-                    : wording.preview.permissionBlocked}
-                </Button>
-              </div>
-            ))}
-          </div>
+          <DialogBody>
+            <ul className={styles.permissions}>
+              {(
+                [
+                  ["media", wording.preview.permissionMedia],
+                  ["location", wording.preview.permissionLocation],
+                  ["clipboard", wording.preview.permissionClipboard],
+                ] as const
+              ).map(([key, label]) => (
+                <li key={key}>
+                  <label
+                    className={styles.permission}
+                    htmlFor={`${permissionsId}-${key}`}
+                  >
+                    {label}
+                    <Switch
+                      id={`${permissionsId}-${key}`}
+                      checked={permissions[key]}
+                      onCheckedChange={(on) =>
+                        setPermissions((prev) => ({ ...prev, [key]: on }))
+                      }
+                    />
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </DialogBody>
         </DialogContent>
       </Dialog>
       <Dialog open={expanded} onOpenChange={setExpanded}>

@@ -4,9 +4,9 @@ import type {
 } from "@corbits-builder/plugin-ui/screen";
 /**
  * The choice between the filed design concepts: every concept's mockup side
- * by side as it was filed, one picked, a comment on any. The answer names the picked
- * concept's design option, which the person approves later on review. Settles to one line in the
- * conversation once answered.
+ * by side as it was filed, one picked, and what to change in it written in the prompt box. The
+ * answer names the picked concept's design option, which the person approves later on review.
+ * Settles to one line in the conversation once answered.
  */
 import { Button } from "@corbits/react-ui";
 
@@ -14,9 +14,10 @@ import { useComposerBridge } from "@corbits-builder/plugin-ui/composer-bridge";
 import { ScreenActions } from "@corbits-builder/plugin-ui/screen-actions";
 import { ScreenSettled } from "@corbits-builder/plugin-ui/screen-card";
 import { Comparison } from "@corbits-builder/plugin-ui/comparison";
+import { PageFoot, usePageGround } from "@corbits-builder/plugin-ui/page";
 import { PageFrame } from "@corbits-builder/plugin-ui/page-frame";
 import { text } from "./definition.ts";
-import type { Comment, Input, Output } from "./schema.ts";
+import type { Input, Output } from "./schema.ts";
 import styles from "./view.module.css";
 
 export type Host = {
@@ -24,7 +25,6 @@ export type Host = {
 };
 
 type ChooseOutput = typeof Output.infer;
-const NONE: (typeof Comment.infer)[] = [];
 type Props = ScreenViewProps<
   typeof Input.infer,
   ChooseOutput,
@@ -79,37 +79,25 @@ function ConceptBody({ concept }: { concept: Concept }) {
 function chooseAnswer(
   concept: Concept,
   option: string,
-  comments: readonly (typeof Comment.infer)[],
   details?: string,
 ): ChooseOutput {
   return {
     concept: concept.label,
     option,
     version: concept.version,
-    comments: [
-      ...comments.map((comment) => ({
-        concept: comment.concept,
-        text: comment.text.trim(),
-      })),
-      ...(details === undefined
-        ? []
-        : [{ concept: concept.label, text: details }]),
-    ],
+    comments:
+      details === undefined ? [] : [{ concept: concept.label, text: details }],
   };
 }
 
 function ConceptComparison({
   concepts,
   picked,
-  comments,
   onChoose,
-  onComment,
 }: {
   concepts: readonly Concept[];
   picked: Concept | undefined;
-  comments: readonly (typeof Comment.infer)[];
   onChoose: (concept: Concept) => void;
-  onComment: (concept: string, words: string) => void;
 }) {
   return (
     <Comparison
@@ -118,14 +106,6 @@ function ConceptComparison({
       onChoose={(label) => {
         const concept = concepts.find((item) => item.label === label);
         if (concept !== undefined) onChoose(concept);
-      }}
-      comments={{
-        label: text.comment,
-        maxLength: 1000,
-        text: Object.fromEntries(
-          comments.map((item) => [item.concept, item.text]),
-        ),
-        onChange: onComment,
       }}
       items={concepts.map((concept) => ({
         id: concept.label,
@@ -139,7 +119,6 @@ function ConceptComparison({
 
 function useConceptPrompt(
   picked: Concept | undefined,
-  comments: readonly (typeof Comment.infer)[],
   onSubmit: (answer: ChooseOutput) => Promise<boolean>,
 ) {
   return useComposerBridge({
@@ -156,7 +135,6 @@ function useConceptPrompt(
               chooseAnswer(
                 picked,
                 picked.approval.option,
-                comments,
                 details === "" ? undefined : details,
               ),
             );
@@ -169,12 +147,10 @@ function useConceptPrompt(
 function ForwardButton({
   picked,
   usable,
-  comments,
   onSubmit,
 }: {
   picked: Concept | undefined;
   usable: boolean;
-  comments: readonly (typeof Comment.infer)[];
   onSubmit: (answer: ChooseOutput) => Promise<boolean>;
 }) {
   return (
@@ -184,7 +160,7 @@ function ForwardButton({
       disabled={!usable}
       onClick={() => {
         if (picked !== undefined && "option" in picked.approval)
-          void onSubmit(chooseAnswer(picked, picked.approval.option, comments));
+          void onSubmit(chooseAnswer(picked, picked.approval.option));
       }}
     >
       {picked === undefined ? text.choose : text.use(picked.label)}
@@ -198,35 +174,21 @@ function Choose({
   onDraft,
   onSubmit,
 }: ChooseProps) {
-  const comments = draft.comments ?? NONE;
   const picked = host.designConcepts.find(
     (concept) => concept.label === draft.concept,
   );
+  usePageGround("frame");
   // With the prompt box beneath the page, the forward action stands where Send does.
-  const bridge = useConceptPrompt(picked, comments, onSubmit);
+  const bridge = useConceptPrompt(picked, onSubmit);
   const renderPrimaryAction = bridge?.renderPrimaryAction ?? null;
   const hostsPrimaryAction = renderPrimaryAction !== null;
-  const comment = (concept: string, words: string) => {
-    const others = comments.filter((item) => item.concept !== concept);
-    onDraft({
-      comments:
-        words.trim().length === 0
-          ? others
-          : [...others, { concept, text: words }],
-    });
-  };
   const usable = picked !== undefined && "option" in picked.approval;
   const note =
     picked !== undefined && "unavailable" in picked.approval
       ? picked.approval.unavailable
       : undefined;
   const forward = (
-    <ForwardButton
-      picked={picked}
-      usable={usable}
-      comments={comments}
-      onSubmit={onSubmit}
-    />
+    <ForwardButton picked={picked} usable={usable} onSubmit={onSubmit} />
   );
 
   return (
@@ -235,28 +197,26 @@ function Choose({
       data-slot="design-choice"
       aria-label={text.title}
     >
-      <div className={styles.stage}>
-        {input.note === undefined ? null : (
-          <p className={styles.note}>{input.note}</p>
-        )}
-        <ConceptComparison
-          concepts={host.designConcepts}
-          picked={picked}
-          comments={comments}
-          onChoose={(concept) =>
-            onDraft({ concept: concept.label, version: concept.version })
-          }
-          onComment={comment}
-        />
-      </div>
+      {input.note === undefined ? null : (
+        <p className={styles.note}>{input.note}</p>
+      )}
+      <ConceptComparison
+        concepts={host.designConcepts}
+        picked={picked}
+        onChoose={(concept) =>
+          onDraft({ concept: concept.label, version: concept.version })
+        }
+      />
       {/* With the forward action in the prompt box, the bar stands only to say why a pick can't
-          be used, so no empty strip is left under the concepts. */}
+          be used, so no empty bar floats over the concepts. */}
       {!hostsPrimaryAction || note !== undefined ? (
-        <div className={styles.bar}>
-          <ScreenActions note={note}>
-            {!hostsPrimaryAction ? forward : null}
-          </ScreenActions>
-        </div>
+        <PageFoot>
+          <div className={styles.bar}>
+            <ScreenActions note={note}>
+              {!hostsPrimaryAction ? forward : null}
+            </ScreenActions>
+          </div>
+        </PageFoot>
       ) : null}
       {/* In the box it stands only once it can be used; until then the box's own Send waits. */}
       {renderPrimaryAction?.(usable ? forward : null)}

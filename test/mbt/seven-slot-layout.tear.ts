@@ -26,10 +26,7 @@ import {
 } from "../../apps/web/src/pages/workspace/room/overlay.ts";
 import { railStorageKey } from "../../apps/web/src/pages/workspace/sidebar/rail-key.ts";
 
-type ProbeKind =
-  | "state-and-decision"
-  | "entries-without-state"
-  | "invalid-slot";
+type ProbeKind = "state-and-decision" | "status-without-state" | "invalid-slot";
 
 type LayoutOutcome =
   | "none"
@@ -198,19 +195,15 @@ function runNegativePlacementProbe(probe: ProbeKind): boolean {
       );
       return false;
     }
-    if (probe === "entries-without-state") {
+    if (probe === "status-without-state") {
       surfacePlacement(
         {
           slot: "rail",
           input: EmptySchema,
           output: EmptySchema,
-          entries: {
-            "top-right": {
-              status: () => undefined,
-            },
-          },
+          status: () => undefined,
         },
-        "probe:entries-without-state",
+        "probe:status-without-state",
       );
       return false;
     }
@@ -602,7 +595,7 @@ export default test<LayoutAction, undefined, { layout: typeof layoutHost }>({
           kind: "probe-invalid-placement" as const,
           probe: g.element<ProbeKind>([
             "state-and-decision",
-            "entries-without-state",
+            "status-without-state",
             "invalid-slot",
           ]),
         }),

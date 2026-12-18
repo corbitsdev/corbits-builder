@@ -33,6 +33,7 @@ const SERVER_FOLDERS = [
   "core",
   "credentials",
   "db",
+  "diagnostics",
   "plugins",
   "projects",
   "settings",
@@ -88,6 +89,8 @@ module.exports = {
           "\\.json$",
           // Entry points the server or the sandbox starts as processes, and scripts an agent runs.
           "^apps/server/src/main\\.ts$",
+          // The script Electron runs in each desktop window before the page.
+          "^apps/desktop/src/preload\\.ts$",
           "^packages/isolation/src/(shim|sandbox-run)\\.ts$",
           "^plugins/[^/]+/skills/",
           "^plugins/[^/]+/src/links\\.ts$",
@@ -357,7 +360,7 @@ module.exports = {
       to: {
         path: "^packages/schemas/src/",
         pathNot:
-          "^packages/schemas/src/(activity|app-files|artifact|conversation|invitation|models|plan|plugin-settings|preferences|project|project-import|project-status|questions|repository-import|settings)\\.ts$",
+          "^packages/schemas/src/(activity|app-files|artifact|conversation|diagnostics|invitation|models|plan|plugin-settings|preferences|project|project-import|project-status|questions|repository-import|settings)\\.ts$",
       },
     },
     {

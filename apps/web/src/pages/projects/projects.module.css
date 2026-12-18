@@ -6,7 +6,10 @@
   width: 100%;
   min-height: 100%;
   margin: 0 auto;
-  padding: var(--space-6);
+  /* Centred in the window, not just the space under the header: the eye measures from the window's
+     top edge, so the page gives the header's height back at its foot. */
+  padding: var(--space-6) var(--space-6)
+    calc(var(--space-6) + var(--shell-header-height));
 }
 
 /* The prompt is the page: centered in the pane's height, a reading width
@@ -40,61 +43,23 @@
   width: 100%;
   max-width: 52rem;
   min-width: 0;
-  min-height: min(72vh, 640px);
-  justify-content: center;
   margin: 0 auto;
 }
 
-.head {
-  display: grid;
-  gap: var(--space-2);
+/* The heading stands a little further from the prompt than the prompt from what follows it. */
+.newProject > [data-slot="entry-heading"] {
   margin-bottom: var(--space-4);
-  text-align: center;
-}
-
-.head h1 {
-  margin: 0;
-  font-size: clamp(1.75rem, 1.2rem + 2vw, 2.5rem);
-  font-weight: 700;
-  line-height: 1.1;
-  letter-spacing: -0.015em;
-  text-wrap: balance;
-}
-
-.head p {
-  margin: 0;
-  font-size: 1.0625rem;
-  color: var(--wb-muted-foreground);
-  text-wrap: balance;
 }
 
 .actions {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-4);
-}
-
-.actions [data-slot="button"] {
-  font-size: 0.75rem;
-  color: var(--wb-muted-foreground);
-  text-decoration-color: color-mix(
-    in srgb,
-    var(--wb-muted-foreground) 45%,
-    transparent
-  );
-  transition:
-    color 150ms var(--wb-ease-out),
-    text-decoration-color 150ms var(--wb-ease-out);
-}
-
-.actions [data-slot="button"]:hover:not(:disabled) {
-  color: var(--wb-foreground);
-  text-decoration-color: var(--wb-foreground);
+  gap: var(--space-2);
 }
 
 .actions [role="status"] {
-  font-size: 0.8125rem;
+  font-size: var(--font-size-ui);
   color: var(--wb-muted-foreground);
 }
 
@@ -115,11 +80,11 @@
   gap: var(--space-4);
 }
 
-/* The row's heading is a heading: the words' own size and color, a step heavier. */
+/* The row's heading is a heading: the words' own size and color, at the titles' weight. */
 .recentTitle {
   margin: 0;
-  font-size: var(--text-sm);
-  font-weight: 600;
+  font-size: var(--font-size-ui);
+  font-weight: 500;
   line-height: 20px;
   color: var(--wb-foreground);
 }
@@ -140,21 +105,21 @@
 .importActions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
 }
 
 .folderNotes {
-  margin: 8px 0 0;
+  margin: var(--space-2) 0 0;
   padding-inline-start: 1.25em;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-ui);
   color: var(--wb-muted-foreground);
 }
 
 .folderFiles {
   display: grid;
-  gap: 4px;
-  margin-top: 12px;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
 }
 
 .folderFiles > p {

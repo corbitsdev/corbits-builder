@@ -5,6 +5,7 @@ import { QuestionOutcomes } from "../screens/question-outcome.tsx";
  */
 import { EnableAiDialog } from "../../model-setup.tsx";
 import { ProjectMenu } from "../../project-menu.tsx";
+import { TabActions } from "../../../components/shell-header/tab-actions.tsx";
 import { useLiveApp } from "../app/live-app.model.ts";
 import { LiveAppView } from "../app/live-app.view.tsx";
 import { SpaceScreen } from "../screens/plugin-screens.tsx";
@@ -14,7 +15,7 @@ import {
   type ReadyRoomProps,
   type StageWorkspaceProps,
 } from "./room-gate.model.ts";
-import { ROOM_NARROW_QUERY, useSidebar } from "../../../lib/sidebar-setting.ts";
+import { useSidebar } from "../../../lib/sidebar-setting.ts";
 import { composerKey, useUnsent } from "../../../lib/unsent.ts";
 import { RoomFault, RoomSkeleton } from "./room-skeleton.tsx";
 import { RoomView } from "./room.view.tsx";
@@ -29,7 +30,7 @@ import { WrittenDocumentView } from "../documents/written-document.view.tsx";
 /** The room shows its loading or fault state until its first read is in hand. */
 export function StageWorkspace(props: StageWorkspaceProps) {
   const gate = useRoomGate(props);
-  const sidebar = useSidebar(ROOM_NARROW_QUERY);
+  const sidebar = useSidebar();
   const [draft, setDraft] = useUnsent(composerKey(props.projectId));
   if (gate.state === "loading")
     return (
@@ -40,9 +41,7 @@ export function StageWorkspace(props: StageWorkspaceProps) {
         sidebar={{
           open: sidebar.open,
           drawer: sidebar.drawer,
-          onToggleSidebar: sidebar.toggle,
-          onHome: props.onNewProject,
-          onPreferences: () => props.onOpenSettings("preferences"),
+          onDismiss: sidebar.leave,
         }}
       />
     );
@@ -73,25 +72,20 @@ function ReadyRoom(props: ReadyRoomProps) {
         pluginSpace={
           spaceScreen === null ? null : <SpaceScreen {...spaceScreen} />
         }
-        projectMenu={
-          projectMenu === null
-            ? undefined
-            : (trigger, placement) => (
-                <ProjectMenu
-                  {...projectMenu}
-                  trigger={trigger}
-                  side="bottom"
-                  {...placement}
-                  align="start"
-                />
-              )
-        }
         paneParts={{
           liveApp: liveApp === null ? null : <LiveApp {...liveApp} />,
           writtenDocument: (page) => <WrittenDocument {...page} />,
           pluginPane: (pane) => <SpaceScreen {...pane} />,
         }}
       />
+      {/* The project's menu opens from its tab in the shell's header. */}
+      {projectMenu === null ? null : (
+        <TabActions
+          menu={(trigger, placement) => (
+            <ProjectMenu {...projectMenu} trigger={trigger} {...placement} />
+          )}
+        />
+      )}
       <EnableAiDialog {...enableAi} />
     </QuestionOutcomes>
   );

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ProjectRead } from "@corbits-builder/plugin";
+import { fakeProjectRead } from "@corbits-builder/plugin/testing";
 import {
   applyRoundDecisions,
   createRound,
@@ -17,18 +18,11 @@ function fakeProject(options: {
   settings?: Record<string, unknown>;
   now?: number;
 }): ProjectRead {
-  return {
+  return fakeProjectRead({
     value: (name: string) => options.values?.[name] ?? null,
     setting: (key: string) => options.settings?.[key],
-    facts: new Set(),
-    plan: [],
-    planned: [],
     now: options.now ?? Date.parse("2026-06-01T12:00:00.000Z"),
-    coordinator: { working: false },
-    runs: [],
-    asking: [],
-    plans: () => [],
-  };
+  });
 }
 
 describe("stakeholder-approvals rounds", () => {

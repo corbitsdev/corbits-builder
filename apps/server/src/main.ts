@@ -21,6 +21,7 @@ import {
   writeServerRuntime,
 } from "./db/server-runtime.ts";
 import { Store } from "./db/store.ts";
+import { mountDiagnostics } from "./diagnostics/diagnostics.ts";
 import { serveFiles } from "./projects/files.ts";
 import { Projects } from "./projects/projects.ts";
 import { mountTransfer } from "./projects/transfer.ts";
@@ -78,6 +79,14 @@ const { server } = await startServer(
     projects = new Projects(store, settings, dataDirectory, forwarder);
     projects.mount(router);
     mountTransfer(router, store, settings, dataDirectory, projects.core());
+    mountDiagnostics(router, {
+      store,
+      settings,
+      vault,
+      credentials: pluginCredentials,
+      dataDirectory,
+      core: projects.core(),
+    });
   },
 );
 const origin = advertisedOrigin(server.url);

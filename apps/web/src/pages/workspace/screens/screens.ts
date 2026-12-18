@@ -124,7 +124,8 @@ export function pluginTabs(room: PluginScreensRoom) {
           host: room.supplies,
         },
       },
-      entries: screen.entries,
+      topRight: entry.placement.topRight,
+      status: screen.status,
     });
   }
   return { tabs, rereadIn };

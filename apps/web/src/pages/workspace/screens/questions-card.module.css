@@ -1,26 +1,32 @@
+/* Everything in the tray keeps the surfaces' one step from its edges and from each other: the
+   choices, the typing row below and the Hide button, their corners nested in the tray's. The words,
+   which have no edge of their own, line up with the choices' radios instead. */
 .inBox {
+  --tray-words: calc(var(--surface-step) + 12px);
+
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4) var(--space-2);
+  gap: var(--surface-step);
+  padding: var(--surface-step);
 }
 
 .boxHeader {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  min-height: 28px;
+  min-height: 32px;
+  padding-inline-start: calc(var(--tray-words) - var(--surface-step));
 }
 
 .topic {
   display: flex;
   flex: 1 1 0;
   align-items: center;
-  gap: 6px;
+  gap: var(--surface-step);
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  font-size: 0.75rem;
+  font-size: var(--font-size-ui);
   font-weight: 500;
   line-height: 1rem;
   color: var(--wb-muted-foreground);
@@ -28,21 +34,9 @@
   white-space: nowrap;
 }
 
-.topic svg {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--wb-action);
-}
-
+/* The question in the words' line; it reads as every card's title does (card-title.module.css). */
 .boxQuestion {
-  margin: 0 0 var(--space-1);
-  font-size: 1rem;
-  font-weight: 600;
-  line-height: 1.5rem;
-  letter-spacing: -0.005em;
-  color: var(--wb-foreground);
-  text-wrap: pretty;
+  padding: 2px calc(var(--tray-words) - var(--surface-step)) var(--space-1);
 }
 
 .boxHeader > .boxQuestion {
@@ -50,16 +44,9 @@
   margin: 0;
 }
 
-/* A question with nothing to pick reads at the size of the words, ruled off from the typing row. */
+/* A question with nothing to pick stands just clear of the typing row. */
 .inBox:has(.lone) {
   padding-bottom: var(--space-1);
-  border-bottom: 1px solid var(--wb-divider);
-}
-
-.lone {
-  font-size: var(--text-sm);
-  line-height: 20px;
-  letter-spacing: normal;
 }
 
 .step {
@@ -67,6 +54,19 @@
   flex: none;
   align-items: center;
   gap: var(--space-2);
+}
+
+/* The question on the header's own line takes the room the topic would, and the header's inset. */
+.inHeader {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
+}
+
+/* A control that is its mark alone is square. */
+.iconOnly {
+  width: var(--control-height-sm);
+  padding: 0;
 }
 
 .headerControls {
@@ -91,7 +91,7 @@
   height: 4px;
   border-radius: 999px;
   background: var(--wb-border);
-  transition: background-color 200ms var(--ease-out);
+  transition: background-color var(--duration-standard) var(--wb-ease-out);
 }
 
 .progress li[data-state="done"] {
@@ -131,21 +131,19 @@
   border-radius: 999px;
   background: none;
   color: var(--wb-foreground);
-  cursor: pointer;
 }
 
 .stepBack:hover {
-  background: color-mix(in oklab, var(--wb-foreground) 6%, transparent);
+  background: var(--surface-highlight);
 }
 
 .stepBack:focus-visible {
-  outline: 2px solid var(--wb-action);
   outline-offset: 1px;
 }
 
 .stepBack svg {
-  width: 14px;
-  height: 14px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
 }
 
 /* While the card takes no input its choices fade back, as a screen's do. */
@@ -183,149 +181,18 @@
   content: " · ";
 }
 
+/* The shared choice rows (plugin-ui's ChoiceRow), a hair apart. */
 .choices {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--row-gap);
 }
 
-/* Each answer is a tile of its own, so the choices read apart at a glance; a picked one takes the
-   action blue on its edge and a wash of it inside. */
-.choice {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  padding: 10px var(--space-3);
-  border: 1px solid var(--wb-border);
-  border-radius: var(--radius-lg);
-  background: var(--wb-card);
-  font-size: 0.875rem;
-  line-height: 1.25rem;
-  color: var(--wb-foreground);
-  cursor: pointer;
-  transition:
-    border-color 120ms ease,
-    background-color 120ms ease;
-}
-
-.choice:hover {
-  border-color: var(--wb-border-strong);
-  background: color-mix(in oklab, var(--wb-foreground) 2%, var(--wb-card));
-}
-
-.choice[data-checked] {
-  border-color: var(--wb-action);
-  background: var(--wb-selected);
-}
-
-.choice[data-checked] .choiceLabel {
-  font-weight: 500;
-}
-
-/* The radio or checkbox shows focus on its whole tile. */
-.choice:has(input:focus-visible) {
-  outline: 2px solid var(--wb-ring);
-  outline-offset: 1px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .choice {
-    transition: none;
-  }
-}
-
-.question:disabled .choice {
-  opacity: 0.6;
-  cursor: default;
-}
-
-/* The control itself, drawn to the label's first line: a box that fills with the action blue and
-   takes a white tick, or a ring whose center the blue closes in on. */
-.mark {
-  position: relative;
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  /* Centered on the label's first line. */
-  margin-top: 2px;
-}
-
-.mark input {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  border: 1px solid var(--wb-border-strong);
-  background: var(--wb-background);
-  appearance: none;
-  transition:
-    border-color 120ms ease,
-    background-color 120ms ease,
-    border-width 120ms ease;
-}
-
-.mark input[type="checkbox"] {
-  border-radius: 4px;
-}
-
-.mark input[type="radio"] {
-  border-radius: 50%;
-}
-
-.mark input:focus-visible {
-  outline: none;
-}
-
-.mark input[type="checkbox"]:checked {
-  border-color: var(--wb-action);
-  background: var(--wb-action);
-}
-
-.mark input[type="radio"]:checked {
-  border: 5px solid var(--wb-action);
-}
-
-.mark svg {
-  position: absolute;
-  width: 12px;
-  height: 12px;
-  color: var(--wb-action-foreground);
-  stroke-width: 3;
-  pointer-events: none;
-  scale: 0;
-  transition: scale 120ms ease;
-}
-
-.mark input:checked + svg {
-  scale: 1;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mark input,
-  .mark svg {
-    transition: none;
-  }
-}
-
-.choiceText {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
+/* A recommended option's tag beside its words. */
 .choiceLabel {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-}
-
-.choiceDescription {
-  font-size: 0.8125rem;
-  line-height: 1.125rem;
-  color: var(--wb-muted-foreground);
 }
 
 /* Why the answers did not send, just above the buttons that send them again. */
@@ -343,8 +210,8 @@
 /* What the person wrote back, in their bubble at the messages' size. */
 .reply {
   margin: 0;
-  font-size: var(--wb-message-size);
-  line-height: var(--wb-message-leading);
+  font-size: var(--font-size-content);
+  line-height: var(--line-height-content);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }

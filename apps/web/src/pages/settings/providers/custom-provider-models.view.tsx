@@ -1,7 +1,5 @@
-import { clsx } from "clsx";
 import type { ModelPreset } from "@corbits-builder/schemas/models";
 import { wording } from "../../../config.ts";
-import { Button as UiButton } from "@corbits/react-ui";
 import {
   Dialog,
   DialogContent,
@@ -10,13 +8,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@corbits/react-ui/ui/dialog";
-import { InfoTooltip } from "@corbits/react-ui/ui/tooltip";
+import { InfoTooltip } from "@corbits-builder/plugin-ui/tooltip";
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button, QuietState } from "../../../components/primitives.tsx";
 import { ProviderFormBody } from "./provider-form.tsx";
 import { ProviderPicker } from "./provider-picker.view.tsx";
 import {
+  SettingsIconButton,
   SettingsInput,
   SettingsRow,
   SettingsRowValue,
@@ -68,7 +67,7 @@ export function ProviderDialog(props: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
-  description: string;
+  description?: string | undefined;
   busy: boolean;
   canCancelWhileBusy?: boolean | undefined;
   ready: boolean;
@@ -85,7 +84,10 @@ export function ProviderDialog(props: {
   return (
     <Dialog open={props.open} onOpenChange={onOpenChange}>
       <DialogContent
-        className={clsx(styles.dialogContent, props.wide && styles.dialogWide)}
+        data-width={props.wide ? "wide" : undefined}
+        {...(props.description === undefined
+          ? { "aria-describedby": undefined }
+          : {})}
         {...(props.focusDialog
           ? {
               onOpenAutoFocus: (event: Event) => {
@@ -97,10 +99,11 @@ export function ProviderDialog(props: {
       >
         <DialogHeader>
           <DialogTitle>{props.title}</DialogTitle>
-          <DialogDescription>{props.description}</DialogDescription>
+          {props.description === undefined ? null : (
+            <DialogDescription>{props.description}</DialogDescription>
+          )}
         </DialogHeader>
         <form
-          className={styles.dialogForm}
           onSubmit={(event) => {
             event.preventDefault();
             props.onSubmit();
@@ -109,7 +112,7 @@ export function ProviderDialog(props: {
           <ProviderFormBody rows={props.rows ?? false}>
             {props.children}
           </ProviderFormBody>
-          <DialogFooter className={styles.dialogFooter}>
+          <DialogFooter>
             <Button
               variant="ghost"
               disabled={busy && !props.canCancelWhileBusy}
@@ -303,19 +306,17 @@ export function CustomProviderModelsView({
           onChange={(next, immediate) => onModelChange(index, next, immediate)}
           onCommit={onModelCommit}
         >
-          <UiButton
-            variant="ghost"
-            size="icon"
+          <SettingsIconButton
             aria-label={copy.custom.removeModel(model.id)}
             disabled={models.length === 1}
             onClick={() => onRemoveModel(index)}
           >
             <X aria-hidden="true" />
-          </UiButton>
+          </SettingsIconButton>
         </ModelRow>
       ))}
       <SettingsRow>
-        <Button variant="ghost" onClick={onAddModel}>
+        <Button variant="ghost" size="sm" onClick={onAddModel}>
           {copy.custom.addModel}
         </Button>
       </SettingsRow>

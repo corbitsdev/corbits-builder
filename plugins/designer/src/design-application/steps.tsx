@@ -1,10 +1,15 @@
 import { Button } from "@corbits/react-ui";
-import { ArrowLeft } from "lucide-react";
+import {
+  commented,
+  type CommentEvent,
+} from "@corbits-builder/plugin-ui/comments";
 import {
   useComposerBridge,
   type PromptAsk,
+  type PromptComments,
   type PromptToken,
 } from "@corbits-builder/plugin-ui/composer-bridge";
+import { PageBack } from "@corbits-builder/plugin-ui/page";
 import type { InspirationCard } from "../aesthetic/schema.ts";
 import { Scorecard } from "../aesthetic/scorecard.tsx";
 import { AestheticStep } from "../aesthetic/step.tsx";
@@ -17,6 +22,7 @@ import {
   overridesOf,
   sendOn,
   slidersOf,
+  unsentComments,
   withInspirationImages,
   withoutInspirationImages,
   type Draft,
@@ -25,8 +31,8 @@ import {
 import { ColorStep, TypographyStep } from "./look-steps.tsx";
 import type { Output, Step } from "./schema.ts";
 import { stepBoxOf } from "./step-box.ts";
+import { StepHeading } from "../step-heading.tsx";
 import styles from "./steps.module.css";
-import viewStyles from "./view.module.css";
 
 export type Part = {
   inspiration?: readonly InspirationCard[] | undefined;
@@ -45,6 +51,44 @@ export function sendTo({ submit, setDraft }: Part, sent: Sent | undefined) {
   if ("answer" in sent) return submit(sent.answer);
   setDraft(sent.draft);
   return true;
+}
+
+/** The scorecard's saved comments, for the prompt box's comments chip. */
+export function scorecardComments({
+  step,
+  draft,
+  setDraft,
+  submitting,
+  inspiration,
+}: Props): PromptComments | undefined {
+  if (step !== "scorecard") return undefined;
+  const overrides = draft.overrides ?? overridesOf(inspiration);
+  const { comments } = overrides;
+  const first = comments.comments[0];
+  if (first === undefined) return undefined;
+  // The layer hands back read-only lists; the saved value is plain arrays.
+  const change = (event: CommentEvent) => {
+    const next = commented(comments, event);
+    setDraft({
+      overrides: {
+        ...overrides,
+        comments: { comments: [...next.comments], writing: next.writing },
+      },
+    });
+  };
+  const { writing } = comments;
+  return {
+    count: comments.comments.length,
+    disabled: submitting,
+    // Opening the first comment's box scrolls it into view and focuses its field. A second open on
+    // the same pin would close it, so a box already open there stays as it is.
+    onShow: () => {
+      if (submitting) return;
+      if (writing?.kind === "open" && writing.id === first.id) return;
+      change({ kind: "open", id: first.id });
+    },
+    onRemove: () => change({ kind: "clear" }),
+  };
 }
 
 export function DesignStep(props: Props) {
@@ -73,6 +117,7 @@ export function DesignStep(props: Props) {
   const bridge = useComposerBridge({
     ask,
     tokens: chips,
+    comments: scorecardComments(props),
     placeholder: box.placeholder,
     send: (words) => sendTo(props, sendOn(active, words)),
     sendLabel: box.label,
@@ -86,7 +131,11 @@ export function DesignStep(props: Props) {
         renderForward?.(
           <Button
             type="button"
-            disabled={submitting || box.chip !== undefined || writing !== null}
+            disabled={
+              submitting ||
+              unsentComments(active).length > 0 ||
+              writing !== null
+            }
             onClick={() =>
               setDraft({ ...active, ...openingOn(active, "color") })
             }
@@ -94,33 +143,18 @@ export function DesignStep(props: Props) {
             {text.steps.scorecard.forward}
           </Button>,
         )}
-      <Button
-        type="button"
-        size="icon"
-        variant="ghost"
-        className={styles.back}
-        aria-label={text.back}
-        title={text.back}
-        onClick={() => setDraft(backFrom(draft))}
-      >
-        <ArrowLeft size={18} aria-hidden="true" />
-      </Button>
       <StepBody {...props} />
     </div>
   );
 }
 
-function Heading({
-  words,
-}: {
-  words: { eyebrow: string; title: string; intro: string };
-}) {
+/** The way back from a step, for the page's top row. */
+export function DesignStepBack({
+  draft,
+  setDraft,
+}: Pick<Props, "draft" | "setDraft">) {
   return (
-    <header className={styles.header}>
-      <p className={styles.eyebrow}>{words.eyebrow}</p>
-      <h2 className={viewStyles.heading}>{words.title}</h2>
-      <p className={styles.intro}>{words.intro}</p>
-    </header>
+    <PageBack label={text.back} onClick={() => setDraft(backFrom(draft))} />
   );
 }
 
@@ -129,36 +163,54 @@ function StepBody({ inspiration, step, draft, setDraft, submitting }: Props) {
   if (step === "color")
     return (
       <>
-        <Heading words={text.steps.color} />
+        <StepHeading
+          eyebrow={text.steps.color.eyebrow}
+          title={text.steps.color.title}
+          intro={text.steps.color.intro}
+        />
         <ColorStep {...look} />
       </>
     );
   if (step === "typography")
     return (
       <>
-        <Heading words={text.steps.typography} />
+        <StepHeading
+          eyebrow={text.steps.typography.eyebrow}
+          title={text.steps.typography.title}
+          intro={text.steps.typography.intro}
+        />
         <TypographyStep {...look} />
       </>
     );
   const sliders = slidersOf(draft);
   if (step === "scorecard")
     return (
-      <Scorecard
-        sliders={sliders.values}
-        value={withInspirationImages(
-          draft.overrides ?? overridesOf(inspiration),
-          inspiration,
-        )}
-        onChange={(overrides) =>
-          setDraft({ overrides: withoutInspirationImages(overrides) })
-        }
-        disabled={submitting}
-      />
+      <>
+        <StepHeading
+          eyebrow={text.steps.scorecard.eyebrow}
+          title={text.scorecardTitle}
+        />
+        <Scorecard
+          sliders={sliders.values}
+          value={withInspirationImages(
+            draft.overrides ?? overridesOf(inspiration),
+            inspiration,
+          )}
+          onChange={(overrides) =>
+            setDraft({ overrides: withoutInspirationImages(overrides) })
+          }
+          disabled={submitting}
+        />
+      </>
     );
   const words = text.steps.sliders;
   return (
     <>
-      <Heading words={words} />
+      <StepHeading
+        eyebrow={words.eyebrow}
+        title={words.title}
+        intro={words.intro}
+      />
       <AestheticStep
         title={words.feel}
         suggestion={words.suggestion}

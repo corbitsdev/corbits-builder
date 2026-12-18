@@ -1,19 +1,9 @@
-import { Check, Copy, MessageSquare, Plus, Unplug } from "lucide-react";
-import { Button, SidebarItem, useCopy } from "@corbits/react-ui";
-import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@corbits/react-ui/ui/dialog";
+import { Plus, Unplug } from "lucide-react";
+import { SidebarItem } from "@corbits/react-ui";
 import type { LucideIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { wording } from "../../config.ts";
-import { buildDiagnosticSummary } from "../../lib/diagnostics.ts";
-import { SidebarHeader } from "../sidebar-header/sidebar-header.tsx";
+import { SidebarFooter } from "../sidebar-shell/sidebar-footer.tsx";
 import {
   SidebarScroll,
   SidebarShell,
@@ -25,58 +15,41 @@ import type { WorkspaceSidebarViewProps } from "./workspace-sidebar.types.ts";
 export type { WorkspaceSidebarViewProps } from "./workspace-sidebar.types.ts";
 
 export function WorkspaceSidebarView({
-  name,
   open,
   drawer,
-  current,
   needsProvider,
   recent,
-  onToggleSidebar,
+  onDismiss,
   onNewProject,
   onConnectModel,
   onOpenProject,
-  onPreferences,
-  onAbout,
-  onFeedback,
+  feedback,
 }: WorkspaceSidebarViewProps) {
   return (
     <SidebarShell
       label={wording.shell.sidebar}
       open={open}
       drawer={drawer}
-      onToggle={onToggleSidebar}
-      header={
-        <SidebarHeader
-          title={name}
-          onHome={onNewProject}
-          onPreferences={onPreferences}
-        />
-      }
-      more={
-        <SidebarSurface>
-          <SidebarScroll>
-            <WorkspaceRows
-              current={current}
-              needsProvider={needsProvider}
-              recent={recent}
-              onNewProject={onNewProject}
-              onConnectModel={onConnectModel}
-              onOpenProject={onOpenProject}
-            />
-          </SidebarScroll>
-          <SidebarFooter
-            {...(onAbout === undefined ? {} : { onAbout })}
-            {...(onFeedback === undefined ? {} : { onFeedback })}
+      onDismiss={onDismiss}
+    >
+      <SidebarSurface>
+        <SidebarScroll>
+          <WorkspaceRows
+            needsProvider={needsProvider}
+            recent={recent}
+            onNewProject={onNewProject}
+            onConnectModel={onConnectModel}
+            onOpenProject={onOpenProject}
           />
-        </SidebarSurface>
-      }
-    />
+        </SidebarScroll>
+        <SidebarFooter feedback={feedback} />
+      </SidebarSurface>
+    </SidebarShell>
   );
 }
 
 /** What starts or resumes work: a new project, connecting a model, and the projects last worked on. */
 function WorkspaceRows({
-  current,
   needsProvider,
   recent,
   onNewProject,
@@ -84,22 +57,12 @@ function WorkspaceRows({
   onOpenProject,
 }: Omit<
   WorkspaceSidebarViewProps,
-  | "name"
-  | "open"
-  | "drawer"
-  | "onToggleSidebar"
-  | "onPreferences"
-  | "onAbout"
-  | "onFeedback"
+  "open" | "drawer" | "onDismiss" | "feedback"
 >) {
   return (
     <>
       <ul className={styles.rows}>
-        <Row
-          icon={Plus}
-          current={current === "newProject"}
-          onClick={onNewProject}
-        >
+        <Row icon={Plus} onClick={onNewProject}>
           {wording.shell.newProject}
         </Row>
         {needsProvider ? (
@@ -120,7 +83,9 @@ function WorkspaceRows({
                   title={project.title}
                   onClick={() => onOpenProject(project.id)}
                 >
-                  {project.title}
+                  <span className={styles.projectName} data-overflow="fade">
+                    {project.title}
+                  </span>
                 </button>
               </li>
             ))}
@@ -131,15 +96,13 @@ function WorkspaceRows({
   );
 }
 
-/** One of the sidebar's own rows, at the size of the plan's; marked while its page is on screen. */
+/** One of the sidebar's own rows, at the size of the plan's. */
 function Row({
   icon: Icon,
-  current = false,
   onClick,
   children,
 }: {
   icon: LucideIcon;
-  current?: boolean;
   onClick: () => void;
   children: ReactNode;
 }) {
@@ -149,143 +112,9 @@ function Row({
       className={styles.row}
       icon={<Icon aria-hidden="true" />}
     >
-      <button
-        type="button"
-        aria-current={current ? "page" : undefined}
-        onClick={onClick}
-      >
+      <button type="button" onClick={onClick}>
         {children}
       </button>
     </SidebarItem>
-  );
-}
-
-/** Quiet version readout and technical feedback entry point at the foot of the sidebar. */
-function SidebarFooter({
-  onAbout,
-  onFeedback,
-}: {
-  onAbout?: () => void;
-  onFeedback?: () => void;
-}) {
-  const [feedbackOpen, setFeedbackOpen] = useState(false);
-  const [diagnostics, setDiagnostics] = useState("");
-  const [copyFailed, setCopyFailed] = useState(false);
-  const { copied: versionCopied, copy: copyVersion } = useCopy();
-  const { copied: diagnosticsCopied, copy: copyDiagnostics } = useCopy();
-
-  const handleVersionClick = () => {
-    if (onAbout !== undefined) {
-      onAbout();
-      return;
-    }
-    void copyVersion(`Builder v${__BUILDER_VERSION__}`);
-  };
-
-  const handleFeedbackClick = () => {
-    if (onFeedback !== undefined) {
-      onFeedback();
-      return;
-    }
-    setDiagnostics(buildDiagnosticSummary());
-    setCopyFailed(false);
-    setFeedbackOpen(true);
-  };
-
-  const handleCopyDiagnostics = () => {
-    void (async () => {
-      const ok = await copyDiagnostics(diagnostics);
-      setCopyFailed(!ok);
-    })();
-  };
-
-  return (
-    <footer className={styles.footer} data-slot="workspace-sidebar-footer">
-      <button
-        type="button"
-        className={styles.version}
-        title={
-          onAbout !== undefined
-            ? `Builder v${__BUILDER_VERSION__} — open About`
-            : `Copy Builder v${__BUILDER_VERSION__}`
-        }
-        onClick={handleVersionClick}
-      >
-        {versionCopied ? "Copied" : `v${__BUILDER_VERSION__}`}
-      </button>
-      <button
-        type="button"
-        className={styles.feedback}
-        aria-label="Share technical feedback"
-        onClick={handleFeedbackClick}
-      >
-        <MessageSquare aria-hidden="true" />
-        <span>Feedback</span>
-      </button>
-      <FeedbackDialog
-        open={feedbackOpen}
-        onOpenChange={setFeedbackOpen}
-        diagnostics={diagnostics}
-        copied={diagnosticsCopied}
-        copyFailed={copyFailed}
-        onCopy={handleCopyDiagnostics}
-      />
-    </footer>
-  );
-}
-
-function FeedbackDialog({
-  open,
-  onOpenChange,
-  diagnostics,
-  copied,
-  copyFailed,
-  onCopy,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  diagnostics: string;
-  copied: boolean;
-  copyFailed: boolean;
-  onCopy: () => void;
-}) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={styles.dialog}>
-        <DialogHeader>
-          <DialogTitle>Share technical feedback</DialogTitle>
-          <DialogDescription>
-            Copy these details and include what you were trying to do when
-            reporting an issue to the Corbits team.
-          </DialogDescription>
-        </DialogHeader>
-        <DialogBody>
-          <pre className={styles.diagnostics}>{diagnostics}</pre>
-          {copyFailed ? (
-            <p className={styles.dialogError} role="alert">
-              Clipboard access failed. Select and copy the details above
-              manually.
-            </p>
-          ) : null}
-        </DialogBody>
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-          >
-            Close
-          </Button>
-          <Button type="button" variant="primary" onClick={onCopy}>
-            {copied ? (
-              <Check aria-hidden="true" />
-            ) : (
-              <Copy aria-hidden="true" />
-            )}
-            <span>{copied ? "Copied" : "Copy diagnostics"}</span>
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }

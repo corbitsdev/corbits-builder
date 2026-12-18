@@ -1,5 +1,5 @@
 import { text } from "./definition.ts";
-import { NO_OVERRIDES, unsentComments, type Draft } from "./guided.ts";
+import { unsentComments, type Draft } from "./guided.ts";
 import { pairingById, paletteById } from "./palettes-and-pairings.ts";
 import { CLEARED, isPicked, type Step } from "./schema.ts";
 
@@ -18,15 +18,12 @@ export function stepBoxOf(step: Step, draft: Draft): StepBox {
   }
   const { placeholder } = text.steps[step];
   const box = { question: undefined, label: null, placeholder };
+  // The scorecard's comments show in the box's comments chip, as a document's do, so the step
+  // adds no chip of its own; with comments to send, Send says so.
   if (step === "scorecard") {
-    const count = unsentComments(draft).length;
-    if (count === 0) return { ...box, chip: undefined, clear: {} };
-    const { send, comments } = text.steps.scorecard;
-    const { overrides = NO_OVERRIDES } = draft;
-    const clear = {
-      overrides: { ...overrides, comments: NO_OVERRIDES.comments },
-    };
-    return { ...box, label: send, chip: comments(count), clear };
+    const label =
+      unsentComments(draft).length === 0 ? null : text.steps.scorecard.send;
+    return { ...box, label, chip: undefined, clear: {} };
   }
   // The pick shows as the chosen card, but the person's ideas show only in this chip. Dropping
   // the ideas goes back to the question that asks for them.

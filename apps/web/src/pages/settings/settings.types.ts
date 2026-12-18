@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import type { ThemeMode } from "@corbits/react-ui";
 import type { SettingsTab } from "../../config.ts";
+import type { FeedbackDialogViewProps } from "../../components/feedback-dialog/feedback-dialog.types.ts";
+import type { AppIcon } from "../../lib/desktop-bridge.ts";
 
 /** The sections that read the server for themselves, each drawn only while its tab is open. */
 export type SettingsSlots = {
@@ -11,9 +13,16 @@ export type SettingsSlots = {
   plugins: ReactNode;
 };
 
+export type AppIconProps = {
+  icon: AppIcon;
+  onIconChange: (icon: AppIcon) => void;
+};
+
 export type AppearanceProps = {
   theme: ThemeMode;
   onThemeChange: (theme: ThemeMode) => void;
+  /** The desktop app's icon; null in a browser, which has none to pick, and the row is left out. */
+  appIcon: AppIconProps | null;
 };
 
 export type AccountProps = {
@@ -38,4 +47,6 @@ export type SettingsViewProps = SettingsSlots & {
   showAccount?: boolean;
   /** Where Settings was opened; the arrow and Escape return there. */
   back?: { to: string; onBack: () => void };
+  /** The workspace's technical feedback form, the one the workspace sidebar opens too. */
+  feedback: FeedbackDialogViewProps;
 };

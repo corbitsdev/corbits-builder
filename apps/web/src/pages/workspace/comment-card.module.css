@@ -26,19 +26,23 @@
   border-color: var(--wb-border-strong);
 }
 
-/* While it is written the box is the field: raised as the pane is, so it reads as the one in hand. */
+/* While it is written the box is the field: lifted off the page with the soft, wide shadow of
+   what the person is in, so it reads as the one in hand by height rather than by a darker edge. */
 .card[data-state="writing"] {
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
-  box-shadow: var(--wb-pane-shadow);
+  border-color: var(--wb-border);
+  box-shadow: var(--wb-raised-shadow);
 }
 
 .card:has([aria-invalid="true"]) {
   border-color: var(--wb-destructive);
 }
 
+/* A note in the margin, a size under the page's text, so it reads as said about the page rather
+   than as more of it; the box it is written in matches. */
 .comment {
   margin: 0;
-  font-size: 0.875rem;
+  font-size: var(--font-size-ui);
   line-height: 20px;
   color: var(--wb-foreground);
   overflow-wrap: anywhere;
@@ -55,8 +59,18 @@
   padding: 2px;
   border-radius: var(--radius-md);
   background: var(--wb-background);
-  /* The words they cover fade into them instead of stopping at an edge. */
-  box-shadow: -16px 0 12px -4px var(--wb-background);
+}
+
+/* The words they cover fade into them through the shared ramp instead of stopping at an edge. */
+.actions::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 100%;
+  width: var(--space-4);
+  background: var(--wb-background);
+  mask-image: linear-gradient(to left, var(--wb-fade-ramp));
+  pointer-events: none;
 }
 
 /* Where there is a pointer they wait until the card or its passage is pointed at, or the card is
@@ -86,8 +100,8 @@
 
 .iconButton svg,
 .save svg {
-  width: 14px;
-  height: 14px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
 }
 
 .writing {
@@ -129,7 +143,7 @@
   border: 0;
   background: none;
   resize: none;
-  font-size: 0.875rem;
+  font-size: var(--font-size-ui);
   line-height: 20px;
   color: var(--wb-foreground);
   overflow-wrap: anywhere;

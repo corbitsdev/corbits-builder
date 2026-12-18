@@ -355,6 +355,21 @@ export class Vault {
       : undefined;
   }
 
+  /**
+   * Every secret the vault holds, active or revoked, in every workspace, opened: what a debug bundle
+   * is scrubbed of. For the host only.
+   */
+  async secretValues(): Promise<string[]> {
+    const values: string[] = [];
+    for (const row of this.data.credentials) {
+      const aad = `${row.tenantId}:${row.id}`;
+      if (row.sealed !== "") values.push(await this.open(row.sealed, aad));
+      if (row.sealedRefresh)
+        values.push(await this.open(row.sealedRefresh, `${aad}:refresh`));
+    }
+    return values;
+  }
+
   /** The active credential a tenant has under a name, as the credential routes resolve it. */
   held(tenantId: string, name: string): CredentialRow | undefined {
     return this.data.credentials.find(

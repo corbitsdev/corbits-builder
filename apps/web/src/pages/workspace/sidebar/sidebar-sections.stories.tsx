@@ -9,14 +9,27 @@ const meta = {
     sections: [
       {
         id: "app",
-        label: "Live app",
-        icon: "monitor-play",
+        label: "Preview",
+        icon: { sidebar: "monitor-play" },
+        status: "success",
+        group: "live",
+        selected: false,
+      },
+      // A plugin surface with a status: its label, its icon and a dot in its tone.
+      {
+        id: "plugin-publish-published",
+        label: "Publish changes",
+        ariaLabel: "Publish: Publish changes",
+        icon: { status: "upload" },
+        status: "warning",
+        group: "live",
         selected: false,
       },
       {
         id: "user_manual",
         label: "User manual",
-        icon: "book-open",
+        icon: { sidebar: "book-open" },
+        group: "more",
         selected: false,
       },
     ],
@@ -39,11 +52,59 @@ export const Default: Story = {};
 export const Selected: Story = {
   args: {
     sections: [
-      { id: "app", label: "Live app", icon: "monitor-play", selected: true },
+      {
+        id: "app",
+        label: "Live app",
+        icon: { sidebar: "monitor-play" },
+        selected: true,
+      },
       {
         id: "user_manual",
         label: "User manual",
-        icon: "book-open",
+        icon: { sidebar: "book-open" },
+        selected: false,
+      },
+    ],
+  },
+};
+
+/**
+ * Every plugin surface has a row: with a status, where it stands; without one, its tab's name and
+ * the mark of a plugin's tab.
+ */
+export const PluginStatuses: Story = {
+  args: {
+    sections: [
+      {
+        id: "plugin-publish-published",
+        label: "Published",
+        icon: { status: "check" },
+        status: "success",
+        group: "live",
+        selected: true,
+      },
+      {
+        id: "plugin-server-status",
+        label: "Take-down failed",
+        icon: { status: "alert" },
+        status: "destructive",
+        group: "live",
+        selected: false,
+      },
+      {
+        id: "plugin-host-keep",
+        label: "Keep your app",
+        icon: { status: "upload" },
+        status: "needs_you",
+        group: "live",
+        selected: false,
+      },
+      {
+        id: "plugin-stakeholder-approvals-rounds",
+        label: "Approvals",
+        icon: { status: undefined },
+        status: "neutral",
+        group: "live",
         selected: false,
       },
     ],

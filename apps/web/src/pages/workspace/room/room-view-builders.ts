@@ -5,6 +5,7 @@ import type { RoomThreadContent } from "../chat/transcript.tsx";
 import { withMaterialImages } from "../chat/visible-chat.ts";
 import type { ArtifactPaneContent } from "../pane/artifact-pane.tsx";
 import type { PaneDocument } from "../pane/pane-documents.ts";
+import { statusTone } from "../screens/surface-status.ts";
 import { screenShowsTab } from "./overlay.ts";
 import type { TabStatus } from "./room.view.tsx";
 
@@ -130,18 +131,27 @@ export function buildDocumentPane(args: {
   };
 }
 
+/**
+ * What the room lists at its top right: a corner surface, by its status or else its tab's name,
+ * drawn as its row in the project sidebar is. Every plugin tab has that row too, so the top right
+ * adds a second way in, never the only one.
+ */
 export function buildTopRight(
   tabs: NonNullable<ArtifactPaneContent["plugins"]>,
   openProject: (tab: string) => void,
 ): TabStatus[] {
-  return tabs.flatMap(({ value, label, entries }) =>
-    entries
-      .filter(({ place }) => place === "top-right")
-      .map(({ status }) => ({
-        ...status,
-        tab: label,
-        onOpen: () => openProject(value),
-      })),
+  return tabs.flatMap(({ value, label, topRight, status }) =>
+    topRight
+      ? [
+          {
+            tab: label,
+            label: status?.label ?? label,
+            icon: status?.icon,
+            tone: statusTone(status),
+            onOpen: () => openProject(value),
+          },
+        ]
+      : [],
   );
 }
 

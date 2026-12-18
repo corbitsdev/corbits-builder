@@ -83,6 +83,7 @@ const mine: ProfileRow = {
 const list: NonNullable<ProfilesViewProps["list"]> = {
   profiles: [claude, gpt, grok, mine],
   notice: null,
+  busy: false,
   onNew: fn(),
   onEdit: fn(),
   onDelete: fn(),

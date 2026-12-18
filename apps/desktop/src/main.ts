@@ -1,38 +1,131 @@
+import { readFileSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   app,
   BrowserWindow,
   dialog,
+  ipcMain,
   Menu,
+  nativeImage,
+  nativeTheme,
   shell,
   type MenuItemConstructorOptions,
+  type NativeImage,
 } from "electron";
-import { bunExecutable } from "./environment.ts";
+import {
+  APP_ICON_CHANNEL,
+  DEFAULT_APP_ICON,
+  isAppIcon,
+  type AppIcon,
+} from "./app-icon.ts";
+import { COMMAND_CHANNEL, type DesktopCommand } from "./commands.ts";
+import { bunExecutable, interfaceOverride } from "./environment.ts";
 import { isAppURL, opensExternally } from "./navigation.ts";
 import { startSidecar, type Sidecar } from "./sidecar.ts";
+import { WINDOW_RADIUS_SWITCH, windowCornerRadius } from "./window-corner.ts";
 
 // dist/main.js sits in apps/desktop; the server runs from the repository's source tree.
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
+const PRELOAD = fileURLToPath(new URL("preload.cjs", import.meta.url));
+const ICONS = fileURLToPath(new URL("../assets/icons/", import.meta.url));
+
+// --neutral-50, the light page in the app (apps/web/src/styles.css), so a window opens on the
+// page's own color rather than a white flash.
+const PAGE_COLOR = "#fbf9f9";
+// On macOS the shell's header is the title bar, --shell-header-height (44px) in
+// apps/web/src/styles.css. The 14pt traffic lights are centred in its height and stand as far in
+// from the window's left as from its top.
+const TRAFFIC_LIGHT_INSET = (44 - 14) / 2;
+const TRAFFIC_LIGHTS = { x: TRAFFIC_LIGHT_INSET, y: TRAFFIC_LIGHT_INSET };
 
 /** The server this app started, from the moment it spawns; unset for a server someone else runs. */
 let sidecar: Sidecar | undefined;
-/** The server's origin, kept while it restarts so same-origin links stay in the app. */
+/** The origin the windows load, kept while the server restarts so same-origin links stay in the app. */
 let origin: string | undefined;
 let quitting = false;
+let appIcon: AppIcon = DEFAULT_APP_ICON;
 
 function log(line: string): void {
   process.stdout.write(`${line}\n`);
 }
 
+// The pick is the app's own, so it stays in the app's folder: the server's data folder is not the
+// app's to write.
+function appIconFile(): string {
+  return join(app.getPath("userData"), "app-icon.json");
+}
+
+function readAppIcon(): AppIcon {
+  try {
+    const stored: unknown = JSON.parse(readFileSync(appIconFile(), "utf8"));
+    if (
+      typeof stored === "object" &&
+      stored !== null &&
+      "icon" in stored &&
+      isAppIcon(stored.icon)
+    )
+      return stored.icon;
+  } catch {
+    // Nothing picked yet.
+  }
+  return DEFAULT_APP_ICON;
+}
+
+/** The picked icon in the system's appearance, as the Dock draws its own icons. */
+function appIconImage(): NativeImage {
+  const variant = nativeTheme.shouldUseDarkColors ? "-dark" : "";
+  return nativeImage.createFromPath(join(ICONS, `${appIcon}${variant}.png`));
+}
+
+function showAppIcon(): void {
+  const image = appIconImage();
+  if (process.platform === "darwin") app.dock?.setIcon(image);
+  else
+    for (const window of BrowserWindow.getAllWindows()) window.setIcon(image);
+}
+
+ipcMain.handle(APP_ICON_CHANNEL.get, () => appIcon);
+ipcMain.handle(APP_ICON_CHANNEL.set, async (_event, icon: unknown) => {
+  if (!isAppIcon(icon))
+    throw new Error(`There is no app icon named ${String(icon)}.`);
+  appIcon = icon;
+  showAppIcon();
+  try {
+    await writeFile(appIconFile(), JSON.stringify({ icon }));
+  } catch (cause) {
+    // The icon still shows until the app quits.
+    log(`The app icon could not be kept: ${String(cause)}`);
+  }
+});
+
 function openWindow(url: string): void {
   const window = new BrowserWindow({
     width: 1280,
     height: 860,
+    // Below this the sidebar and a room beside it no longer both fit, and the prompt box with its
+    // chat sheet open would cover most of what it is about.
+    minWidth: 800,
+    minHeight: 600,
     title: "Builder",
+    // Windows and Linux show it on the window; macOS shows the Dock's.
+    icon: appIconImage(),
+    ...(process.platform === "darwin" && {
+      titleBarStyle: "hiddenInset",
+      backgroundColor: PAGE_COLOR,
+      trafficLightPosition: TRAFFIC_LIGHTS,
+    }),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      preload: PRELOAD,
+      ...(process.platform === "darwin" && {
+        additionalArguments: [
+          `${WINDOW_RADIUS_SWITCH}${String(windowCornerRadius(process.getSystemVersion()))}`,
+        ],
+      }),
     },
   });
   void window.loadURL(url);
@@ -79,6 +172,12 @@ async function launch(): Promise<void> {
     app.quit();
     return;
   }
+  // The ready URL, local_token included, at the interface's origin when one is set.
+  const ui = interfaceOverride(app.isPackaged);
+  if (ui !== undefined) {
+    entryURL.protocol = ui.protocol;
+    entryURL.host = ui.host;
+  }
   origin = entryURL.origin;
   const windows = BrowserWindow.getAllWindows();
   if (windows.length === 0) {
@@ -104,10 +203,38 @@ async function serverStopped(detail: string): Promise<void> {
   else app.quit();
 }
 
+/** Asks the window in front, or else any open window, to run a command. */
+function sendCommand(command: DesktopCommand): void {
+  const target =
+    BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+  target?.webContents.send(COMMAND_CHANNEL, command);
+}
+
 function installMenu(): void {
   const mac = process.platform === "darwin";
+  const settings: MenuItemConstructorOptions = {
+    label: "Settings…",
+    accelerator: "CmdOrCtrl+,",
+    click: () => sendCommand("openPreferences"),
+  };
+  const appMenu: MenuItemConstructorOptions = {
+    role: "appMenu",
+    submenu: [
+      { role: "about" },
+      { type: "separator" },
+      settings,
+      { type: "separator" },
+      { role: "services" },
+      { type: "separator" },
+      { role: "hide" },
+      { role: "hideOthers" },
+      { role: "unhide" },
+      { type: "separator" },
+      { role: "quit" },
+    ],
+  };
   const template: MenuItemConstructorOptions[] = [
-    ...(mac ? [{ role: "appMenu" } as const] : []),
+    ...(mac ? [appMenu] : []),
     {
       label: "File",
       submenu: [
@@ -116,6 +243,7 @@ function installMenu(): void {
           accelerator: "CmdOrCtrl+N",
           click: openNewWindow,
         },
+        ...(mac ? [] : [{ type: "separator" as const }, settings]),
         { type: "separator" },
         mac ? { role: "close" } : { role: "quit" },
       ],
@@ -127,7 +255,7 @@ function installMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-// Only the server's origin loads in an app window. Every other address, such as a plugin's OAuth
+// Only the windows' own origin loads in an app window. Every other address, such as a plugin's OAuth
 // sign-in or a published page, opens in the system browser.
 app.on("web-contents-created", (_event, contents) => {
   const allowed = (url: string) =>
@@ -178,6 +306,9 @@ if (app.requestSingleInstanceLock()) {
   });
   // Not a top-level await: Electron emits ready only once the ESM entry has finished evaluating.
   app.on("ready", () => {
+    appIcon = readAppIcon();
+    showAppIcon();
+    nativeTheme.on("updated", showAppIcon);
     installMenu();
     void launch();
   });

@@ -40,11 +40,7 @@ const RECENT_PROJECTS = 5;
 export const NO_PROVIDERS: ModelProvider[] = [];
 
 /** What the home fold rests on; `refresh` re-reads all of it at once. */
-export const FOLD_READS = [
-  keys.modelCatalog,
-  keys.projects,
-  keys.workspaces,
-] as const;
+export const FOLD_READS = [keys.modelCatalog, keys.projects] as const;
 
 export type View = "projects" | "library" | "project" | "settings" | "invite";
 
@@ -133,14 +129,6 @@ export function isServerOffline(
   );
 }
 
-function writeSettingsUrl(tab?: SettingsTab): void {
-  if (typeof window === "undefined" || tab === undefined) return;
-  const url = new URL(window.location.href);
-  url.searchParams.set("view", "settings");
-  url.searchParams.set("tab", tab);
-  window.history.replaceState(window.history.state, "", url);
-}
-
 function clearSettingsUrl(): void {
   const url = new URL(window.location.href);
   for (const key of ["view", "tab", "focus"]) url.searchParams.delete(key);
@@ -151,13 +139,6 @@ function clearSettingsUrl(): void {
 export function useAppNavigation(args: { onResetErrors: () => void }) {
   const { onResetErrors } = args;
   const [shownView, setShownView] = useState<View>(initialView);
-  const [settingsTab, setSettingsTab] = useState<SettingsTab | undefined>(
-    undefined,
-  );
-  const [focusPreference, setFocusPreference] = useState<string | undefined>(
-    undefined,
-  );
-  const [focusSeq, setFocusSeq] = useState(0);
   const [settingsFrom, setSettingsFrom] = useState<SettingsOrigin>(() =>
     projectInUrl() ? "project" : "projects",
   );
@@ -182,29 +163,19 @@ export function useAppNavigation(args: { onResetErrors: () => void }) {
     setShownView(next);
   };
 
-  const openSettings = (
-    selectedProject: string | null,
-    tab?: SettingsTab,
-    focusId?: string,
-  ) => {
+  /** Opens Settings, on `tab` when given; an open Settings page picks its own tab. */
+  const openSettings = (selectedProject: string | null, tab?: SettingsTab) => {
     if (view !== "settings" && view !== "invite") setSettingsFrom(view);
-    setView("settings", selectedProject);
-    writeSettingsUrl(tab);
-    setSettingsTab(tab);
-    setFocusPreference(focusId);
-    if (tab !== undefined || focusId !== undefined) {
-      setFocusSeq((seq) => seq + 1);
+    if (tab !== undefined) {
+      const url = new URL(window.location.href);
+      url.searchParams.set("tab", tab);
+      window.history.replaceState(window.history.state, "", url);
     }
-  };
-
-  const closeSettings = () => {
-    clearSettingsUrl();
-    setSettingsTab(undefined);
-    setFocusPreference(undefined);
+    setView("settings", selectedProject);
   };
 
   const leaveSettings = (selectedProject: string | null) => {
-    closeSettings();
+    clearSettingsUrl();
     setView(settingsFrom, selectedProject);
   };
 
@@ -213,7 +184,7 @@ export function useAppNavigation(args: { onResetErrors: () => void }) {
       openSettings(selectedProject);
       return;
     }
-    if (view === "settings") closeSettings();
+    if (view === "settings") clearSettingsUrl();
     setView(next, selectedProject);
   };
 
@@ -221,9 +192,6 @@ export function useAppNavigation(args: { onResetErrors: () => void }) {
     view,
     urlProject,
     urlInvite,
-    settingsTab,
-    focusPreference,
-    focusSeq,
     settingsFrom,
     setShownView,
     openSettings,

@@ -109,6 +109,8 @@
   /* On the gray ground the page is a sheet of paper raised on it. On dark the ground is black, as
      the page color is, so the sheet takes the first raised step. */
   [data-ground="grey"] .reader {
+    --dock-fade-color: var(--wb-frame);
+
     background: var(--wb-frame);
   }
 
@@ -182,16 +184,24 @@
 }
 
 /* The contents' toggle and file actions wrap within the side rail so extra buttons such as
-   Approve never overflow into the document heading. They never take the selection's highlight. */
+   Approve never overflow into the document heading. */
 .bar,
 .files {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
   max-width: 100%;
-  user-select: none;
+}
+
+/* The contents arrow keeps its place at the start of the row; what does not fit beside it wraps
+   within the file controls, never below the arrow. */
+.bar {
+  align-items: flex-start;
+}
+
+.files {
+  flex-wrap: wrap;
 }
 
 /* Three labeled buttons overrun the column, so the toggle is a disclosure arrow, named for a
@@ -202,7 +212,9 @@
   aspect-ratio: 1;
 }
 
-.file.contentsToggle {
+/* The folding arrow beside the list is quiet, with no edge; the contents button that stands in for
+   it on a narrow page is a button like Download beside it, edge and all. */
+.file.contentsToggle:not(.contentsMenu) {
   border-color: transparent;
 }
 
@@ -220,17 +232,25 @@
   }
 }
 
-/* Small and quiet: outlined as lightly as the prompt box, so it reads as something to press
-   without pulling the eye from the page. */
+/* The contents button stands in for the folding arrow only where the contents give way. It shows
+   a contents mark rather than an arrow, so it stays still while its menu is open. */
+.file.contentsMenu {
+  display: none;
+}
+
+.contentsMenu[aria-expanded="true"] > svg {
+  rotate: none;
+}
+
+/* The app's small outline button, its words quiet until pressed near, so it reads as something to
+   press without pulling the eye from the page. An icon alone takes the icon side's padding on both
+   sides. */
 .file {
-  gap: 6px;
-  height: 1.75rem;
-  padding-inline: 10px;
-  border: 1px solid var(--wb-border);
-  background: transparent;
   color: var(--wb-muted-foreground);
-  font-size: 0.8125rem;
-  font-weight: 500;
+}
+
+.file:not(:has(> span), .contentsToggle) {
+  padding-inline: var(--space-2);
 }
 
 .file:hover,
@@ -238,26 +258,21 @@
   color: var(--wb-foreground);
 }
 
-.file > svg {
-  width: 14px;
-  height: 14px;
-}
-
 .fileNote {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
   height: 1.75rem;
-  padding-inline: var(--space-2);
+  /* Without an edge it needs no inset; the row's gap sets it apart. */
   color: var(--wb-muted-foreground);
-  font-size: 0.8125rem;
+  font-size: var(--font-size-ui);
   font-weight: 500;
   white-space: nowrap;
 }
 
 .fileNote > svg {
-  width: 14px;
-  height: 14px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
 }
 
 /* The document set on the page: the sheet sets the measure, and every block keeps the same small
@@ -265,7 +280,7 @@
 .sheet [data-slot="prose"] {
   max-width: none;
   margin-inline: 0;
-  font-size: 1rem;
+  font-size: var(--font-size-content);
   line-height: 1.625;
 }
 
@@ -384,13 +399,6 @@
   width: clamp(var(--card-min), 100% - var(--inset), var(--card-width));
 }
 
-/* A passage's underline takes up its comment, so it reads as something to press. Without room for
-   cards beside the page, the card opens from the underline. The mark's button is there for the
-   keyboard alone: the underline already shows the passage to the eye. */
-.sheet[data-pointing] {
-  cursor: pointer;
-}
-
 .mark {
   position: absolute;
   right: 4px;
@@ -457,31 +465,66 @@
   background-color: color-mix(in oklab, var(--wb-action) 10%, transparent);
 }
 
-/* The contents need 10rem to read without breaking a word; with the side's 3rem of padding on each
-   side of the 48rem page, that is a 74rem reader. Narrower, they give way, and Download and Share
-   stand above the page instead. */
-@container (width < 74rem) {
+/* Where the contents and the margin only just fit beside the page, or the margin alone does, they
+   draw in to it: the page
+   keeps its line length but its own gutter narrows, and the contents stand a step nearer, so
+   neither sits stranded out from the words. */
+@container (width < 90rem) {
+  .layout {
+    --document-page-gutter: var(--space-6);
+    --sheet-width: calc(768px - 2 * (64px - var(--space-6)));
+  }
+}
+
+@container (74rem <= width < 90rem) {
   .side {
-    grid-column: 2;
+    padding-right: var(--space-6);
+  }
+}
+
+/* The contents need 10rem to read without breaking a word; with the side's 3rem of padding on each
+   side of the 48rem page, that is a 74rem reader. Narrower, the list gives way, and the arrow,
+   Download and Share stand above the page instead, the arrow opening the contents as a menu. */
+@container (width < 74rem) {
+  /* At the surface's left, as far in as the close button stands from its right, and staying there
+     as the page scrolls under it, as the close button does. The row lets presses through to the
+     page beside its buttons. */
+  .side {
+    grid-column: 1 / -1;
     grid-row: 1;
-    position: static;
+    position: sticky;
+    top: var(--document-controls-top);
+    z-index: 2;
+    pointer-events: none;
+    flex-direction: row;
     align-items: flex-start;
     margin-top: 0;
-    padding: 0 0 var(--space-3);
+    padding: 0 var(--room-actions-end) var(--space-3);
   }
 
   .side > * {
     width: auto;
+    pointer-events: auto;
   }
 
   .side > [data-slot="document-contents"],
-  .contentsToggle {
+  .contentsToggle:not(.contentsMenu) {
     display: none;
+  }
+
+  .file.contentsMenu {
+    display: inline-flex;
   }
 
   .column,
   .margin {
     grid-row: 2;
+  }
+
+  /* The buttons' row already holds the page clear of the top, so the title drops only a step
+     below it. A sheet of paper keeps its own margin. */
+  .sheet:not([data-ground="grey"] *) {
+    padding-top: var(--space-4);
   }
 }
 

@@ -333,7 +333,7 @@ function StepLine({ id, state, failedWhileWaiting, startedAt }: StepLineProps) {
       );
     case "needs_you":
       return (
-        <span className={styles.doing} data-tone="you">
+        <span className={styles.doing}>
           {failedWhileWaiting
             ? words.stepNow.stoppedNeedsReview
             : words.stepNow.needsYou}

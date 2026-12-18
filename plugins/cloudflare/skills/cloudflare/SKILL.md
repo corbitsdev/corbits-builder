@@ -32,7 +32,7 @@ The `cloudflare` credential takes Cloudflare's paths, such as `/client/v4/accoun
 
 **Take down.** `DELETE /client/v4/accounts/<account>/workers/scripts/<script>` from `cloudflare.site`, with the person's own token.
 
-**Record** in out/values.json. Publish: `publish.release` `{ "target": "cloudflare", url, version, at }`, plus `"replaceable": false` in a temporary account; `cloudflare.site`; in their own account, `publish.keep` and `cloudflare.terms` as `null`. Take-down: `publish.release` and `publish.keep` as `null`.
+**Record** in out/values.json. Publish: `publish.release` `{ "target": "cloudflare", url, version, at }`, `version` the saved app's version as the number your prompt gives, plus `"replaceable": false` in a temporary account; `cloudflare.site`; in their own account, `publish.keep` and `cloudflare.terms` as `null`. Take-down: `publish.release` and `publish.keep` as `null`.
 
 **Report** in out/document.md: the address as a link; in a temporary account, that they keep the app from the Publish tab in time and need that account for later changes; for an app with sign-in, to make their own account first. The keep link and tokens stay out.
 

@@ -7,13 +7,13 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { Check, MessageCircleQuestionMark } from "lucide-react";
-import { Button } from "@corbits/react-ui";
+import { List, PanelBottomClose } from "lucide-react";
 import {
   ScreenTag,
   SettledAnswers,
   SettledFrame,
 } from "@corbits-builder/plugin-ui/screen-card";
+import { ChoiceRow } from "@corbits-builder/plugin-ui/choice-row";
 import type { PromptAsk } from "@corbits-builder/plugin-ui/composer-bridge";
 import type { PromptQuestion } from "@corbits-builder/schemas/conversation";
 import { wording } from "../../../config.ts";
@@ -28,6 +28,8 @@ import {
   type FacedQuestion,
   type Question,
 } from "./questions-model.ts";
+import { Button } from "../../../components/primitives.tsx";
+import titles from "../card-title.module.css";
 import styles from "./questions-card.module.css";
 
 export type QuestionRule = { readonly id: string; readonly words: ReactNode };
@@ -99,30 +101,6 @@ export function ClosedQuestions({ asks }: { asks: readonly string[] }) {
   );
 }
 
-function OptionText({
-  label,
-  description,
-  recommends,
-}: Question["options"][number] & { recommends: boolean }) {
-  const words: ReactNode =
-    recommends && isRecommended(label) ? (
-      <>
-        {shownLabel(label)}
-        <ScreenTag tone="ok">{text.recommended}</ScreenTag>
-      </>
-    ) : (
-      label
-    );
-  return (
-    <span className={styles.choiceText}>
-      <span className={styles.choiceLabel}>{words}</span>
-      {description === "" ? null : (
-        <span className={styles.choiceDescription}>{description}</span>
-      )}
-    </span>
-  );
-}
-
 function QuestionOptionRow({
   option,
   index,
@@ -140,24 +118,27 @@ function QuestionOptionRow({
   recommends: boolean;
   onPick: (index: number) => void;
 }) {
+  const { label, description } = option;
   return (
-    <label className={styles.choice} data-checked={checked ? "" : undefined}>
-      <span className={styles.mark}>
-        <input
-          type={multi ? "checkbox" : "radio"}
-          name={multi ? undefined : name}
-          checked={checked}
-          aria-keyshortcuts={String(index + 1)}
-          onChange={() => onPick(index)}
-          onClick={(event) => {
-            event.currentTarget.focus();
-            if (!multi && checked) onPick(index);
-          }}
-        />
-        {multi ? <Check aria-hidden="true" /> : null}
-      </span>
-      <OptionText {...option} recommends={recommends} />
-    </label>
+    <ChoiceRow
+      type={multi ? "checkbox" : "radio"}
+      name={multi ? undefined : name}
+      checked={checked}
+      keyShortcut={String(index + 1)}
+      onChange={() => onPick(index)}
+      onPickAgain={() => onPick(index)}
+      label={
+        recommends && isRecommended(label) ? (
+          <span className={styles.choiceLabel}>
+            {shownLabel(label)}
+            <ScreenTag tone="ok">{text.recommended}</ScreenTag>
+          </span>
+        ) : (
+          label
+        )
+      }
+      description={description === "" ? undefined : description}
+    />
   );
 }
 
@@ -185,48 +166,50 @@ export function QuestionFace({
   onHide?: (() => void) | undefined;
 }) {
   const multi = question.multiple;
-  const untitled = question.header === "";
-  const lone = untitled && question.options.length === 0;
+  const lone = question.header === "" && question.options.length === 0;
   const hasControls = step !== undefined || onHide !== undefined;
-  const heading = (
+  const heading = lone
+    ? `${titles.cardTitle} ${styles.boxQuestion} ${styles.lone}`
+    : `${titles.cardTitle} ${styles.boxQuestion}`;
+  // With no topic to head it, the question itself takes the header's line, beside its controls.
+  const questionInHeader = question.header === "";
+  const questionHeading = (
     <h3
-      className={
-        lone ? `${styles.boxQuestion} ${styles.lone}` : styles.boxQuestion
-      }
+      className={questionInHeader ? `${heading} ${styles.inHeader}` : heading}
     >
       {question.question}
     </h3>
   );
   return (
     <>
-      <header className={styles.boxHeader}>
-        {untitled ? (
-          heading
-        ) : (
-          <p className={styles.topic}>
-            <MessageCircleQuestionMark aria-hidden="true" />
-            {question.header}
-          </p>
-        )}
-        {hasControls ? (
-          <div className={styles.headerControls}>
-            {step}
-            {onHide === undefined ? null : (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={disabled}
-                onClick={onHide}
-                data-slot="skip-question"
-              >
-                {text.hide}
-              </Button>
-            )}
-          </div>
-        ) : null}
-      </header>
-      {untitled ? null : heading}
+      {(questionInHeader || !lone || hasControls) && (
+        <header className={styles.boxHeader}>
+          {questionInHeader ? (
+            questionHeading
+          ) : (
+            <p className={styles.topic}>{lone ? null : question.header}</p>
+          )}
+          {hasControls ? (
+            <div className={styles.headerControls}>
+              {step}
+              {onHide === undefined ? null : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className={styles.iconOnly}
+                  aria-label={text.hide}
+                  title={text.hide}
+                  disabled={disabled === true}
+                  onClick={onHide}
+                >
+                  <PanelBottomClose aria-hidden="true" />
+                </Button>
+              )}
+            </div>
+          ) : null}
+        </header>
+      )}
+      {questionInHeader ? null : questionHeading}
       <div ref={ref} className={styles.thread}>
         <fieldset
           key={name}
@@ -351,18 +334,15 @@ export function ScreenAsk({
         data-collapsed=""
       >
         <header className={styles.boxHeader}>
-          <p className={styles.topic}>
-            <MessageCircleQuestionMark aria-hidden="true" />
-            {ask.topic || ask.question}
-          </p>
+          <p className={styles.topic}>{ask.topic || ask.question}</p>
           <Button
-            type="button"
             size="sm"
             variant="outline"
             disabled={ask.disabled}
             onClick={() => setHiddenFor(null)}
           >
-            {wording.promptBox.waiting.openScreen}
+            <List aria-hidden="true" />
+            {text.seeAll}
           </Button>
         </header>
       </section>

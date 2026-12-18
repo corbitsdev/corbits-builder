@@ -25,8 +25,6 @@ export const text = {
   comment: "Comment",
   cancel: "Cancel",
   remove: "Remove",
-  comments: (count: number) =>
-    count === 1 ? "1 comment" : `${String(count)} comments`,
   commentsPlaceholder: "Add to your comments…",
   sendChanges: "Make changes",
   commentLine: (shot: string, x: number, y: number, words: string) =>

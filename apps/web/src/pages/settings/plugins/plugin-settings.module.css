@@ -1,51 +1,3 @@
-.tableWrap {
-  container-type: inline-size;
-  border: 1px solid var(--wb-border);
-  border-radius: var(--radius-panel);
-  background: var(--wb-card);
-  overflow-x: auto;
-}
-
-.table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 14px;
-}
-
-.table thead th {
-  padding: var(--space-2) var(--space-4);
-  border-bottom: 1px solid var(--wb-divider);
-  background: var(--wb-canvas);
-  color: var(--wb-muted-foreground);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 16px;
-  text-align: left;
-  white-space: nowrap;
-}
-
-.table thead th.configHead {
-  text-align: right;
-}
-
-.tableRow {
-  border-bottom: 1px solid var(--wb-divider);
-  transition: background-color 120ms ease;
-}
-
-.tableRow:last-child {
-  border-bottom: 0;
-}
-
-.tableRow:hover {
-  background: color-mix(in srgb, var(--wb-muted) 35%, transparent);
-}
-
-.tableRow td {
-  padding: var(--space-3) var(--space-4);
-  vertical-align: middle;
-}
-
 .pluginCell {
   min-width: 220px;
 }
@@ -57,46 +9,11 @@
   gap: var(--space-2);
 }
 
-.pluginName {
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 20px;
-  color: var(--wb-foreground);
-}
-
-.pluginNameButton {
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm, 4px);
-  background: none;
-  color: var(--wb-foreground);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 20px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.pluginNameButton:hover {
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.pluginNameButton:focus-visible {
-  outline: 2px solid var(--wb-ring);
-  outline-offset: 2px;
-}
-
-.pluginDesc {
-  margin: 2px 0 0;
-  font-size: 13px;
-  line-height: 1.4;
-  color: var(--wb-muted-foreground);
-}
-
+/* A plugin's name opens its settings: a quiet control, as tall as the smallest one, whose words
+   stay level with the description under them. Its row already takes the calm highlight under the
+   pointer, so the name takes the fill, a step past it. */
 .rowStatus {
-  font-size: 12px;
+  font-size: var(--font-size-ui);
 }
 
 .rowProblem {
@@ -112,47 +29,26 @@
 }
 
 .configCell {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  justify-content: flex-end;
   gap: var(--space-3);
   white-space: nowrap;
 }
 
 .configSummary {
-  font-size: 13px;
+  font-size: var(--font-size-ui);
   color: var(--wb-muted-foreground);
 }
 
-.dialogContent {
-  width: min(640px, calc(100vw - 32px));
-  max-width: 640px;
+/* A list's label line, then its saved entries under it. */
+.listField {
+  display: grid;
+  gap: var(--space-2);
 }
 
-.dialogBody {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  max-height: 65vh;
-  overflow-y: auto;
-}
-
-.dialogFields {
-  display: flex;
-  flex-direction: column;
-  margin-top: var(--space-1);
-  padding-top: var(--space-1);
-  border-top: 1px solid var(--wb-divider);
-}
-
-.dialogFooter {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
+/* What the plugin still needs sits at the start of the actions' band; Done keeps the end. */
 .dialogStatus {
+  margin-inline-end: auto;
   display: inline-flex;
   align-items: center;
   min-height: 20px;
@@ -168,7 +64,10 @@
   container-type: inline-size;
   display: flex;
   flex-direction: column;
-  padding-bottom: var(--space-3);
+}
+
+.list:has(> .rows:empty) {
+  display: none;
 }
 
 .rows {
@@ -217,8 +116,8 @@
 
 /* The column names read like a setting row's name. */
 .columns {
-  font-weight: 600;
-  font-size: 14px;
+  font-weight: 400;
+  font-size: var(--font-size-ui);
   line-height: 20px;
 }
 
@@ -231,9 +130,8 @@
   background: none;
   color: inherit;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--font-size-ui);
   text-align: left;
-  cursor: pointer;
 }
 
 .saved:focus-visible {
@@ -255,10 +153,6 @@
   display: none;
 }
 
-.cell > [data-slot="settings-input"][aria-invalid="true"] {
-  border-color: var(--wb-destructive);
-}
-
 /* A box's problem hangs under it in room the row keeps, so Remove stays level with the boxes. */
 .cell {
   position: relative;
@@ -276,7 +170,8 @@
   padding-bottom: var(--space-5);
 }
 
-/* Too narrow for a line per row: each row stacks into a block of labeled boxes, ruled apart. */
+/* Too narrow for a line per row: each row stacks into a block of labeled boxes, set apart by space
+   rather than a rule, the gap between blocks well beyond the gap between a block's boxes. */
 @container (max-width: 640px) {
   .row {
     align-items: flex-start;
@@ -287,7 +182,7 @@
   }
 
   .row + .row {
-    border-top: 1px solid var(--wb-divider);
+    padding-top: var(--space-5);
   }
 
   .cells {
@@ -310,9 +205,9 @@
 
   .textLabel {
     display: block;
-    font-size: var(--wb-text-control);
+    font-size: var(--font-size-ui);
     font-weight: 500;
-    line-height: var(--wb-text-control--line-height);
+    line-height: var(--line-height-ui);
     color: var(--wb-muted-foreground);
   }
 
@@ -325,42 +220,17 @@
   }
 }
 
-@media (max-width: 560px) {
-  .tableWrap {
-    overflow-x: visible;
-  }
-
-  .table thead {
-    display: none;
-  }
-
-  .table,
-  .table tbody {
-    display: block;
-  }
-
-  .tableRow {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--space-2) var(--space-3);
-    padding: var(--space-3) var(--space-4);
-  }
-
-  .tableRow td {
-    display: block;
-    padding: 0;
-  }
-
+@media (max-width: 640px) {
   .pluginCell {
     min-width: 0;
   }
 
-  .tableRow td:last-child {
+  .configColumn {
     grid-column: 1 / -1;
   }
 
   .configCell {
+    display: flex;
     justify-content: space-between;
     white-space: normal;
     flex-wrap: wrap;

@@ -30,6 +30,9 @@ export type SecretGroup = {
   secrets: readonly SavedSecret[];
 };
 
+/** The header a secret goes in unless the person names another. */
+export const DEFAULT_SECRET_HEADER = "Authorization";
+
 export type UserSecret = {
   id: string;
   name: string;

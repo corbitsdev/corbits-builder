@@ -6,7 +6,7 @@ import {
   useAttachments,
 } from "@corbits/react-ui";
 import { toast } from "sonner";
-import { wording, type SettingsTab } from "../../config.ts";
+import { wording } from "../../config.ts";
 import { attachMaterials } from "../../api/artifacts.ts";
 import { ProductApiError, refusalBody } from "../../api/transport.ts";
 import {
@@ -18,7 +18,7 @@ import { sendMessage } from "../../api/conversation.ts";
 import { createProject } from "../../api/projects.ts";
 import { distinctlyNamed } from "../../lib/distinct-names.ts";
 import { humanFault } from "../../lib/human-fault.ts";
-import { ROOM_NARROW_QUERY, useSidebar } from "../../lib/sidebar-setting.ts";
+import { useSidebar } from "../../lib/sidebar-setting.ts";
 import { composerKey, moveUnsent, useUnsent } from "../../lib/unsent.ts";
 import { useNewProjectProfiles } from "./new-project-profiles.model.ts";
 import { useProjectImports } from "./project-imports.model.ts";
@@ -29,10 +29,23 @@ import { libraryProject } from "./project-library.model.ts";
 import type { ProjectMenuHost } from "../project-menu.model.ts";
 import type { NoticeAction } from "../../lib/notice.ts";
 
+/** A project on its way: created on the server, not yet there to open. */
+export type StartingProject = {
+  title: string;
+  /** Leaves the start for the prompt; the project is still created, and keeps its tab. */
+  leave: () => void;
+};
+
 export type ProjectsProps = {
   onOpen: (projectId: string, openingMessage?: string) => void;
+  /**
+   * The start on screen as it begins, and null once it ends or is left. Stable, as a state setter
+   * is: the page reports through it as it goes away.
+   */
+  onStarting: (start: StartingProject | null) => void;
+  /** A project the page started now exists, whether or not the person waited for it. */
+  onCreated: (projectId: string) => void;
   onChanged: () => void;
-  onOpenSettings: (tab?: SettingsTab) => void;
   /** No model provider holds a usable key, so a project cannot start yet. */
   needsProvider: boolean;
   /** Every project the person can see; the ones last worked on show as cards under the prompt. */
@@ -159,24 +172,30 @@ type ProjectStartParams = {
   onConnectProvider: () => void;
   onChanged: () => void;
   onOpen: (projectId: string, openingMessage?: string) => void;
+  onStarting: ProjectsProps["onStarting"];
+  onCreated: ProjectsProps["onCreated"];
 };
 
 function useProjectStart(params: ProjectStartParams) {
   const shownStart = useRef<symbol | null>(null);
   // A project whose files failed to upload; the next start goes on with it.
   const unsentProject = useRef<string | null>(null);
+  const { onStarting } = params;
   useEffect(
     () => () => {
+      if (shownStart.current === null) return;
       shownStart.current = null;
+      onStarting(null);
     },
-    [],
+    [onStarting],
   );
-  const leaveStart = () => {
+  const leave = () => {
     shownStart.current = null;
     unsentProject.current = null;
     params.setIdea("");
     params.clearAttachments();
     params.setActivity("idle");
+    params.onStarting(null);
   };
   const start = async () => {
     if (params.activity !== "idle" || shownStart.current !== null) return;
@@ -210,6 +229,7 @@ function useProjectStart(params: ProjectStartParams) {
     const hasStagedFiles = stagedFiles.length > 0;
     const firstLine = opening.split("\n")[0]?.trim() ?? "";
     const title = firstLine.length > 0 ? firstLine : opening;
+    params.onStarting({ title, leave });
     const resumed = unsentProject.current;
     let projectId = resumed;
     try {
@@ -219,6 +239,7 @@ function useProjectStart(params: ProjectStartParams) {
           ...(params.profile === undefined ? {} : { profile: params.profile }),
         })
       ).projectId;
+      if (resumed === null) params.onCreated(projectId);
       if (hasStagedFiles)
         await attachMaterials(projectId, stagedFiles, opening);
       else if (resumed !== null) await sendMessage(projectId, opening);
@@ -242,10 +263,11 @@ function useProjectStart(params: ProjectStartParams) {
       if (shownStart.current === shown) {
         shownStart.current = null;
         params.setActivity("idle");
+        params.onStarting(null);
       }
     }
   };
-  return { start, leaveStart };
+  return { start };
 }
 
 type ProjectsModelResult = {
@@ -268,7 +290,7 @@ export function useProjects(props: ProjectsProps): ProjectsModelResult {
   const [followUp, setFollowUp] = useUnsent(STARTING_KEY);
   const [activity, setActivity] =
     useState<ProjectsViewProps["activity"]>("idle");
-  const sidebar = useSidebar(ROOM_NARROW_QUERY);
+  const sidebar = useSidebar();
   const [connecting, setConnecting] = useState(false);
   const profiles = useNewProjectProfiles();
   const [picked, setPicked] = useState<string>();
@@ -278,7 +300,7 @@ export function useProjects(props: ProjectsProps): ProjectsModelResult {
     recent.map((project) => project.id),
     true,
   );
-  const { start, leaveStart } = useProjectStart({
+  const { start } = useProjectStart({
     idea,
     setIdea,
     attachments: staged.files,
@@ -290,6 +312,8 @@ export function useProjects(props: ProjectsProps): ProjectsModelResult {
     onConnectProvider: () => setConnecting(true),
     onChanged: props.onChanged,
     onOpen: props.onOpen,
+    onStarting: props.onStarting,
+    onCreated: props.onCreated,
   });
   const imports = useProjectImports({
     profile,
@@ -304,12 +328,7 @@ export function useProjects(props: ProjectsProps): ProjectsModelResult {
       sidebar: {
         open: sidebar.open,
         drawer: sidebar.drawer,
-        onToggleSidebar: sidebar.toggle,
-        onHome: leaveStart,
-        onPreferences: () => {
-          leaveStart();
-          props.onOpenSettings("preferences");
-        },
+        onDismiss: sidebar.leave,
       },
       idea,
       onIdeaChange: setIdea,

@@ -1,90 +1,38 @@
-.review {
-  box-sizing: border-box;
-  position: relative;
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  padding-block-start: var(--room-top-clearance, 0px);
-}
-
-.enlarged {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-}
-
 .enlargedName {
   margin: 0;
-  font-size: 1rem;
+  font-size: var(--font-size-ui);
   font-weight: 500;
-  color: var(--wb-foreground);
-}
-
-.back {
-  display: inline-grid;
-  place-items: center;
-  width: 2.25rem;
-  height: 2.25rem;
-  border: 1px solid var(--wb-border);
-  border-radius: var(--radius-control);
-  background: var(--wb-background);
   color: var(--wb-foreground);
 }
 
 .note {
   margin: 0;
-  font-size: 0.8125rem;
-  line-height: 1.4;
   color: var(--wb-muted-foreground);
 }
 
-/* The preview fills the stage while the floating action bar hovers over it. A live page cannot
-   scroll past the prompt box, so it ends above it. */
+/* The live page fills the frame the page gives it. */
 .stage {
-  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
-  margin-block-end: var(--box-height, 0px);
 }
 
 .stage > [data-slot="page-frame"] {
   flex: 1;
 }
 
-/* Desktop: vertical floating pill bar docked along the right edge. */
-.dock {
-  position: absolute;
-  top: calc(var(--room-top-clearance, 0px) + var(--space-3));
-  right: var(--space-4);
-  bottom: calc(var(--box-height, 0px) + var(--space-4));
-  left: var(--space-4);
-  z-index: 3;
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: flex-end;
-  pointer-events: none;
-}
-
-.dock > * {
-  pointer-events: auto;
-}
-
+/* A floating pill of the page's actions, laid out along the page's aside: down its side, or across
+   its foot on a narrow page. It floats as a menu does: the shared lift on the menus' surface. */
 .toolbar {
   display: flex;
-  flex-direction: column;
+  flex-direction: inherit;
   align-items: center;
-  gap: 2px;
+  gap: var(--row-gap);
   flex-shrink: 0;
-  padding: 4px;
-  border: 1px solid var(--wb-border);
+  padding: var(--space-1);
   border-radius: 999px;
-  background: var(--wb-background);
-  box-shadow: var(--wb-shadow);
+  background: var(--surface-overlay);
+  box-shadow: var(--wb-floating-shadow);
 }
 
 .toolButton {
@@ -96,19 +44,6 @@
   color: var(--wb-foreground);
 }
 
-/* Mobile: horizontal floating pill docked right above the bottom prompt box. */
-@media (max-width: 768px) {
-  .dock {
-    top: calc(var(--room-top-clearance, 0px) + var(--space-3));
-    right: var(--space-3);
-    bottom: calc(var(--box-height, 0px) + var(--space-3));
-    left: var(--space-3);
-    flex-direction: column;
-    align-items: center;
-    justify-content: flex-end;
-  }
-
-  .toolbar {
-    flex-direction: row;
-  }
+.toolButton:hover:not([aria-pressed="true"]) {
+  background: var(--surface-highlight);
 }

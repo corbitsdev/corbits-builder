@@ -1,14 +1,17 @@
 import { useState, type ComponentProps, type ReactNode } from "react";
-import { Button as UiButton } from "@corbits/react-ui";
+import { Button as UiButton, Input } from "@corbits/react-ui";
 import {
   Menu,
-  MenuContent,
   MenuItem,
   MenuSeparator,
   MenuTrigger,
 } from "@corbits/react-ui/ui/menu";
 import { Ellipsis } from "lucide-react";
-import { DangerMenuItem, dataFlag } from "../../components/primitives.tsx";
+import {
+  DangerMenuItem,
+  MenuPanel,
+  MenuTooltip,
+} from "../../components/primitives.tsx";
 import styles from "./settings-row.module.css";
 
 /** A row's left column: its name in bold, then its hint, or one line per hint in a list. */
@@ -64,13 +67,10 @@ export function SettingsRowValue({ children }: { children: ReactNode }) {
 
 /**
  * One setting: its name and hint on the left, its control on the right. A row without a label
- * or hint is a bare action row. Code finds a row by its `data-slot`, and a highlighted one by
- * `data-highlighted`.
+ * or hint is a bare action row. Code finds a row by its `data-slot`.
  */
 export function SettingsRow({
   id,
-  highlighted = false,
-  layout = "spread",
   label,
   aside,
   hint,
@@ -78,10 +78,6 @@ export function SettingsRow({
   children,
 }: {
   id?: string;
-  highlighted?: boolean;
-  /** `spread` pushes the control to the far edge; `columns` starts it in a column of its own,
-   * so a group's controls line up under each other. */
-  layout?: "spread" | "columns";
   label?: ReactNode;
   /** A muted note beside the label, such as where the setting is kept. */
   aside?: ReactNode;
@@ -92,13 +88,7 @@ export function SettingsRow({
   children?: ReactNode;
 }) {
   return (
-    <div
-      id={id}
-      className={styles.row}
-      data-slot="settings-row"
-      data-highlighted={dataFlag(highlighted)}
-      data-layout={layout}
-    >
+    <div id={id} className={styles.row} data-slot="settings-row">
       {(label !== undefined || hint !== undefined) && (
         <SettingsRowKey
           label={label}
@@ -112,19 +102,32 @@ export function SettingsRow({
   );
 }
 
-/** The text input of a Settings row; `token` is the narrow one a model's columns use. */
+/**
+ * The text field of a Settings row: the library's field at the row's small control height, so it
+ * lines up with the small buttons beside it; `token` is the narrow one a model's columns use.
+ */
 export function SettingsInput({
   size,
   ...props
-}: Omit<ComponentProps<"input">, "className" | "size"> & {
+}: Omit<ComponentProps<typeof Input>, "className" | "size"> & {
   size?: "token";
 }) {
+  return <Input {...props} className={styles.input} data-size={size} />;
+}
+
+/** A row's icon-only action, such as its options menu: the small button, square and ghosted. */
+export function SettingsIconButton(
+  props: Omit<
+    ComponentProps<typeof UiButton>,
+    "variant" | "size" | "className"
+  > & { "aria-label": string },
+) {
   return (
-    <input
+    <UiButton
       {...props}
-      className={styles.input}
-      data-slot="settings-input"
-      data-size={size}
+      variant="ghost"
+      size="sm"
+      className={styles.iconAction}
     />
   );
 }
@@ -183,16 +186,13 @@ export function SettingsRowActions({
       }}
     >
       <MenuTrigger asChild>
-        <UiButton
-          variant="ghost"
-          size="icon"
-          aria-label={label}
-          autoFocus={autoFocus}
-        >
-          <Ellipsis aria-hidden="true" />
-        </UiButton>
+        <MenuTooltip label={label}>
+          <SettingsIconButton aria-label={label} autoFocus={autoFocus}>
+            <Ellipsis aria-hidden="true" />
+          </SettingsIconButton>
+        </MenuTooltip>
       </MenuTrigger>
-      <MenuContent align="end">
+      <MenuPanel align="end">
         {onEdit !== undefined && (
           <>
             <MenuItem disabled={busy || !editable} onSelect={onEdit}>
@@ -202,7 +202,7 @@ export function SettingsRowActions({
           </>
         )}
         {danger}
-      </MenuContent>
+      </MenuPanel>
     </Menu>
   );
 }

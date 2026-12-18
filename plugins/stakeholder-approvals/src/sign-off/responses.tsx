@@ -1,5 +1,5 @@
 import { Button, Textarea } from "@corbits/react-ui";
-import { Tooltip } from "@corbits/react-ui/ui/tooltip";
+import { Tooltip } from "@corbits-builder/plugin-ui/tooltip";
 import { ChevronDown, Download } from "lucide-react";
 import type { ProjectDocuments } from "@corbits-builder/plugin-ui/screen";
 import { ScreenActions } from "@corbits-builder/plugin-ui/screen-actions";

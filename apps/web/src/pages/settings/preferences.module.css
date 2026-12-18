@@ -1,64 +1,39 @@
-.tipTrigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--wb-muted-foreground);
-  transition: color 150ms var(--wb-ease-out);
-}
-
-.tipTrigger:hover,
-.tipTrigger:focus-visible {
-  color: var(--wb-foreground);
-}
-
-.tipTrigger svg {
-  width: 15px;
-  height: 15px;
-}
-
 .tipContent {
   max-width: min(380px, calc(100vw - 32px));
   width: max-content;
-  padding: 12px 14px;
+  padding: var(--space-3);
   border-radius: var(--radius-lg);
   box-shadow: var(--wb-raised-shadow);
-  font-size: 0.75rem;
+  font-size: var(--font-size-ui);
   line-height: 1.45;
 }
 
+/* The example prompt over its answers, set apart by space rather than a rule. */
 .tipCard {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-3);
 }
 
 .tipPrompt {
   margin: 0;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--wb-border);
   color: var(--wb-muted-foreground);
 }
 
 .tipPrompt strong {
-  font-weight: 600;
+  font-weight: 500;
   color: var(--wb-foreground);
 }
 
 .tipRows {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 8px 12px;
+  gap: var(--space-2) var(--space-3);
   margin: 0;
 }
 
 .tipKey {
-  font-weight: 600;
+  font-weight: 500;
   color: var(--wb-foreground);
   white-space: nowrap;
 }

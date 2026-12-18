@@ -21,16 +21,13 @@ import {
   type ReadyPlanStepBuilder,
   type Refused,
   type Removes,
-  type ScreenStatus,
   type Shown,
   type Starter,
   type SurfaceActionBuilder,
+  type SurfaceStatus,
   type ValueDeclaration,
 } from "@corbits-builder/plugin";
-import type {
-  EntryPlace,
-  ReadyPlanOffer,
-} from "@corbits-builder/schemas/project";
+import type { ReadyPlanOffer } from "@corbits-builder/schemas/project";
 import { type } from "arktype";
 import {
   checkFacts,
@@ -89,10 +86,7 @@ export type SurfaceAction = ActionBase & {
   builder: SurfaceActionBuilder;
   state?: (project: ProjectRead) => unknown;
   changesAt?: (project: ProjectRead) => number | undefined;
-  entries: readonly {
-    place: EntryPlace;
-    status: (state: unknown) => ScreenStatus | undefined;
-  }[];
+  status?: (state: unknown) => SurfaceStatus | undefined;
   fromProject?: (input: unknown, project: ProjectRead) => unknown;
   refusal: (input: unknown, project: ProjectValues) => string | undefined;
   answer: (output: unknown) =>
@@ -158,6 +152,8 @@ export type Catalog = {
   appStarters: ReadonlyMap<string, StarterFiles>;
   skills: ReadonlyMap<string, CatalogSkill>;
   pluginSettings: ReadonlyMap<string, Settings>;
+  // Each installed plugin's version by handle, as its package.json gives it.
+  versions: ReadonlyMap<string, string>;
 };
 
 export const startsAgent = (
@@ -259,6 +255,7 @@ function validateSurfaceDefinition(
     );
   for (const part of [
     "state",
+    "status",
     "changesAt",
     "fromProject",
     "settles",
@@ -292,14 +289,14 @@ function installSurface(
     installing,
   );
   for (const [value] of writes) installing.protects.add(value);
-  const { entries } = surfacePlacement(screen, name);
+  // Placing it refuses a slot, status or decision the host cannot show; the room places it itself.
+  surfacePlacement(screen, name);
   const installed: SurfaceAction = {
     kind: "surface",
     plugin: handle,
     action,
     name,
     builder,
-    entries,
     when: screen.describe.when,
     unless: screen.describe.unless,
     description: screen.describe.summary,
@@ -330,6 +327,7 @@ function installSurface(
     canDecline: screen.declines !== undefined,
   };
   if (screen.state) installed.state = screen.state;
+  if (screen.status) installed.status = screen.status;
   if (screen.changesAt) installed.changesAt = screen.changesAt;
   if (screen.settlesOnMaterials)
     installed.settlesOnMaterials = screen.settlesOnMaterials;
@@ -705,6 +703,7 @@ export async function loadCatalog(found: readonly Found[]): Promise<Catalog> {
   const factText = factWords(manifests, FACTS);
   const { starters, packages, appStarters, skills } =
     await loadAssets(manifests);
+  const versions = await pluginVersions(manifests);
   const directors = manifests.map(({ builder, about, actions }) =>
     directorPlugin(builder, actions, about, {
       known: FACTS,
@@ -751,7 +750,22 @@ export async function loadCatalog(found: readonly Found[]): Promise<Catalog> {
     appStarters,
     skills,
     pluginSettings,
+    versions,
   };
+}
+
+async function pluginVersions(
+  manifests: readonly { found: Found; builder: { handle: string } }[],
+): Promise<Map<string, string>> {
+  const versions = new Map<string, string>();
+  for (const { found, builder } of manifests) {
+    if (!(await found.has("package.json"))) continue;
+    const { version } = JSON.parse(await found.text("package.json")) as {
+      version?: unknown;
+    };
+    if (typeof version === "string") versions.set(builder.handle, version);
+  }
+  return versions;
 }
 
 export const PLUGINS_FOLDER = join(

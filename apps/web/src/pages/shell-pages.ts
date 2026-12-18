@@ -1,12 +1,19 @@
 import type { ComponentProps } from "react";
 import type { ModelProvider } from "@corbits-builder/schemas/models";
-import { productName, wording, type SettingsTab } from "../config.ts";
+import type {
+  Feedback,
+  FeedbackDialogViewProps,
+} from "../components/feedback-dialog/feedback-dialog.types.ts";
+import { wording } from "../config.ts";
 import { notify } from "../lib/notice.ts";
 import type { ServerUser } from "../api/auth.ts";
 import type { ProjectSummary } from "../api/types.ts";
 import { needsModelSetup } from "./model-setup.model.ts";
 import type { ProjectLibraryProps } from "./projects/project-library.model.ts";
-import type { ProjectsProps } from "./projects/projects.model.ts";
+import type {
+  ProjectsProps,
+  StartingProject,
+} from "./projects/projects.model.ts";
 import type { SettingsProps } from "./settings/settings.model.ts";
 import type { StageWorkspace } from "./workspace/room/index.tsx";
 import type { AppViewProps, ProjectLoadFailureProps } from "../App.view.tsx";
@@ -38,13 +45,13 @@ export type ShellPageArgs = {
   openingMessage: string | undefined;
   settledMissId: string | null;
   activeUser: ServerUser | null;
-  settingsTab: SettingsTab | undefined;
-  focusPreference: string | undefined;
-  focusSeq: number;
   settingsFrom: SettingsOrigin;
+  /** The technical feedback form, which Settings opens too. */
+  feedback: FeedbackDialogViewProps;
   onOpenProject: (projectId: string, openingMessage?: string) => void;
+  onStarting: (start: StartingProject | null) => void;
+  onCreated: (projectId: string) => void;
   onRefresh: () => void;
-  onOpenSettings: (tab?: SettingsTab, focusId?: string) => void;
   onLeaveSettings: () => void;
   onNavigate: (next: View) => void;
   onProjectError: (cause: unknown) => void;
@@ -63,7 +70,6 @@ function buildProjectPage(args: ShellPageArgs): ShellPage {
     onNavigate,
     onRefresh,
     onProjectError,
-    onOpenSettings,
   } = args;
   if (selected === null) return { name: "noProject" };
   if (settledMissId === selected && openProjectSummary === null) {
@@ -92,7 +98,6 @@ function buildProjectPage(args: ShellPageArgs): ShellPage {
           }),
       onChanged: onRefresh,
       onProjectError,
-      onOpenSettings,
       onNewProject: () => onNavigate("projects"),
       ...(openingMessage !== undefined ? { openingMessage } : {}),
     },
@@ -105,8 +110,9 @@ export function buildShellPage(args: ShellPageArgs): ShellPage | null {
       name: "newProject",
       props: {
         onOpen: args.onOpenProject,
+        onStarting: args.onStarting,
+        onCreated: args.onCreated,
         onChanged: args.onRefresh,
-        onOpenSettings: args.onOpenSettings,
         needsProvider: args.providersLoaded && needsModelSetup(args.providers),
         projects: args.projects,
         onOpenLibrary: () => args.onNavigate("library"),
@@ -134,17 +140,11 @@ export function buildShellPage(args: ShellPageArgs): ShellPage | null {
     return {
       name: "settings",
       props: {
+        feedback: args.feedback,
         onChanged: args.onRefresh,
         user: args.activeUser,
         onUserChanged: args.onUserChanged,
         onSignOut: args.onSignOut,
-        ...(args.settingsTab !== undefined
-          ? { requestedTab: args.settingsTab }
-          : {}),
-        ...(args.focusPreference !== undefined
-          ? { focusPreference: args.focusPreference }
-          : {}),
-        focusSeq: args.focusSeq,
         back: {
           to: settingsBackLabel(
             args.settingsFrom,
@@ -160,13 +160,9 @@ export function buildShellPage(args: ShellPageArgs): ShellPage | null {
 }
 
 export function buildShellSidebar(args: {
-  workspaces:
-    | { openId: string; list: readonly { id: string; name: string }[] }
-    | undefined;
   sidebar: {
     open: boolean;
     drawer: boolean;
-    toggle: () => void;
     leave: () => void;
   };
   providersLoaded: boolean;
@@ -175,10 +171,9 @@ export function buildShellSidebar(args: {
   onNavigate: (next: View) => void;
   onConnectModel: () => void;
   onOpenProject: (projectId: string) => void;
-  onOpenSettings: (tab?: SettingsTab, focusId?: string) => void;
+  feedback: Feedback;
 }): AppViewProps["sidebar"] {
   const {
-    workspaces,
     sidebar,
     providersLoaded,
     providers,
@@ -186,17 +181,15 @@ export function buildShellSidebar(args: {
     onNavigate,
     onConnectModel,
     onOpenProject,
-    onOpenSettings,
+    feedback,
   } = args;
   return {
-    name:
-      workspaces?.list.find((workspace) => workspace.id === workspaces.openId)
-        ?.name ?? productName,
+    feedback,
     open: sidebar.open,
     drawer: sidebar.drawer,
     needsProvider: providersLoaded && needsModelSetup(providers),
     recent: recentProjects(projects),
-    onToggleSidebar: sidebar.toggle,
+    onDismiss: sidebar.leave,
     onNewProject: () => {
       sidebar.leave();
       onNavigate("projects");
@@ -208,18 +201,6 @@ export function buildShellSidebar(args: {
     onOpenProject: (projectId) => {
       sidebar.leave();
       onOpenProject(projectId);
-    },
-    onProjects: () => {
-      sidebar.leave();
-      onNavigate("library");
-    },
-    onSettings: () => {
-      sidebar.leave();
-      onOpenSettings();
-    },
-    onPreferences: () => {
-      sidebar.leave();
-      onOpenSettings("preferences");
     },
   };
 }

@@ -60,7 +60,6 @@ export function useInvitationAccept({
       }
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: keys.workspaces });
       void queryClient.invalidateQueries({ queryKey: keys.projects });
       void queryClient.invalidateQueries({
         queryKey: keys.invitation(invitationId),

@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
-import { Button as UiButton } from "@corbits/react-ui";
 import { wording } from "../../../config.ts";
-import { Fault } from "../../../components/primitives.tsx";
+import { Button, Fault } from "../../../components/primitives.tsx";
 import type { BoxPorts } from "./box-ports.tsx";
 import { ApprovalCard, ScreenCard } from "./box-cards.tsx";
 import { QuestionsCard } from "../screens/questions-card.tsx";
@@ -70,8 +69,7 @@ function ArchivedDock({
     <div className={styles.archived}>
       <div className={styles.caution}>
         <p>{wording.archivedProject.notice}</p>
-        <UiButton
-          type="button"
+        <Button
           size="sm"
           variant="outline"
           disabled={restoring}
@@ -80,7 +78,7 @@ function ArchivedDock({
           {restoring
             ? wording.archivedProject.restoring
             : wording.archivedProject.restore}
-        </UiButton>
+        </Button>
       </div>
       {fault === null ? null : <Fault>{fault}</Fault>}
     </div>

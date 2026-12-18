@@ -1,23 +1,22 @@
 import { wording, type SettingsTab } from "../../config.ts";
-import {
-  Button as UiButton,
-  Section,
-  Select,
-  Tabs,
-  useCopy,
-  type ThemeMode,
-} from "@corbits/react-ui";
-import { Tooltip } from "@corbits/react-ui/ui/tooltip";
-import { ArrowLeft, Check, Copy } from "lucide-react";
-import { useEffect, useState } from "react";
-import { buildDiagnosticSummary } from "../../lib/diagnostics.ts";
+import { Select, type ThemeMode } from "@corbits/react-ui";
+import { Tooltip } from "@corbits-builder/plugin-ui/tooltip";
+import { ArrowLeft, MessageSquare } from "lucide-react";
+import { useEffect } from "react";
+import { FeedbackDialogView } from "../../components/feedback-dialog/feedback-dialog.view.tsx";
+import type { FeedbackDialogViewProps } from "../../components/feedback-dialog/feedback-dialog.types.ts";
 import { SettingsRow, SettingsRowValue } from "./settings-row.tsx";
 import {
   SettingsGroup,
+  SettingsPage,
   SettingsSectionBody,
-  SettingsSubhead,
 } from "./settings-section.tsx";
-import { PictureChoice, ThemePicture } from "./profiles/preference-choice.tsx";
+import {
+  AppIconPicture,
+  PictureChoice,
+  ThemePicture,
+} from "./profiles/preference-choice.tsx";
+import { APP_ICONS, type AppIcon } from "../../lib/desktop-bridge.ts";
 import { Button, KeyHint } from "../../components/primitives.tsx";
 import type {
   AccountProps,
@@ -42,6 +41,12 @@ const THEME_OPTIONS = (["light", "system", "dark"] as const).map((mode) => ({
   picture: <ThemePicture mode={mode} />,
 }));
 
+const APP_ICON_OPTIONS = APP_ICONS.map((icon) => ({
+  id: icon,
+  label: wording.settings.appearance.appIcons[icon],
+  picture: <AppIconPicture icon={icon} />,
+}));
+
 export function SettingsView({
   tab,
   onTabChange,
@@ -55,6 +60,7 @@ export function SettingsView({
   showCollaborators = false,
   showAccount = true,
   back,
+  feedback,
 }: SettingsViewProps) {
   useEscapeBack(back?.onBack);
   const visibleTabs = SETTINGS_TABS.filter((item) => {
@@ -72,17 +78,17 @@ export function SettingsView({
     if (active === "plugins") return plugins;
     if (active === "secrets") return secrets;
     if (active === "account") return <Account account={account} />;
-    if (active === "about") return <About />;
+    if (active === "about") return <About feedback={feedback} />;
     return (
-      <>
+      <SettingsPage title={wording.settings.tab.preferences}>
         <Appearance {...appearance} />
         {preferences}
-      </>
+      </SettingsPage>
     );
   };
   return (
     <div className={styles.page} data-slot="settings-page">
-      <header className={styles.header}>
+      <nav className={styles.menu} aria-label={wording.settings.sections}>
         {back ? (
           <Tooltip
             label={
@@ -92,43 +98,53 @@ export function SettingsView({
               />
             }
           >
-            <UiButton
+            <button
               type="button"
-              variant="ghost"
-              size="icon"
-              className={styles.back}
-              aria-label={wording.settings.backTo(back.to)}
+              className={styles.item}
               aria-keyshortcuts="Escape"
               onClick={back.onBack}
+              data-slot="settings-back"
             >
               <ArrowLeft aria-hidden="true" />
-            </UiButton>
+              {wording.settings.back}
+            </button>
           </Tooltip>
         ) : null}
-        <h1>{wording.settings.title}</h1>
-      </header>
-      <div className={styles.mobileTabs}>
-        <Select
-          aria-label={wording.settings.sections}
-          value={tab}
-          onChange={(event) => handleSelectTab(event.target.value)}
-        >
+        <h1 className={styles.title}>{wording.settings.title}</h1>
+        <ul className={styles.items}>
           {visibleTabs.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.label}
-            </option>
+            <li key={item.id}>
+              <button
+                type="button"
+                className={styles.item}
+                aria-current={item.id === tab ? "page" : undefined}
+                onClick={() => onTabChange(item.id)}
+              >
+                {item.label}
+              </button>
+            </li>
           ))}
-        </Select>
-      </div>
-      <Tabs
-        tabs={visibleTabs}
-        active={tab}
-        onChange={onTabChange}
-        label={wording.settings.sections}
-        className={styles.tabs ?? ""}
+        </ul>
+        <div className={styles.mobileTabs}>
+          <Select
+            aria-label={wording.settings.sections}
+            value={tab}
+            onChange={(event) => handleSelectTab(event.target.value)}
+          >
+            {visibleTabs.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </Select>
+        </div>
+      </nav>
+      <section
+        className={styles.content}
+        aria-label={visibleTabs.find((item) => item.id === tab)?.label}
       >
-        {renderTabContent}
-      </Tabs>
+        {renderTabContent(tab)}
+      </section>
     </div>
   );
 }
@@ -162,12 +178,11 @@ function useEscapeBack(onBack: (() => void) | undefined) {
   }, [onBack]);
 }
 
-function Appearance({ theme, onThemeChange }: AppearanceProps) {
+function Appearance({ theme, onThemeChange, appIcon }: AppearanceProps) {
   const copy = wording.settings.appearance;
   return (
-    <SettingsGroup title={copy.section} lead={copy.lead}>
+    <SettingsGroup title={copy.section}>
       <SettingsRow
-        layout="columns"
         label={copy.theme}
         hint={copy.themeHint}
         htmlFor="settings-theme"
@@ -180,6 +195,21 @@ function Appearance({ theme, onThemeChange }: AppearanceProps) {
           onChoose={(mode) => onThemeChange(mode as ThemeMode)}
         />
       </SettingsRow>
+      {appIcon === null ? null : (
+        <SettingsRow
+          label={copy.appIcon}
+          hint={copy.appIconHint}
+          htmlFor="settings-app-icon"
+        >
+          <PictureChoice
+            id="settings-app-icon"
+            label={copy.appIcon}
+            options={APP_ICON_OPTIONS}
+            choice={appIcon.icon}
+            onChoose={(icon) => appIcon.onIconChange(icon as AppIcon)}
+          />
+        </SettingsRow>
+      )}
     </SettingsGroup>
   );
 }
@@ -188,41 +218,43 @@ function Appearance({ theme, onThemeChange }: AppearanceProps) {
  * password-change endpoints, so there are no controls for them. */
 function Account({ account }: { account: AccountProps | null }) {
   const copy = wording.settings.account;
-  if (account === null) {
-    return (
-      <SettingsGroup title={copy.section}>
-        <SettingsRow label={copy.signedOut} />
-      </SettingsGroup>
-    );
-  }
   return (
-    <SettingsGroup title={copy.section}>
-      <SettingsRow label={copy.name}>
-        <SettingsRowValue>{account.name}</SettingsRowValue>
-      </SettingsRow>
-      <SettingsRow label={copy.email}>
-        <SettingsRowValue>{account.email}</SettingsRowValue>
-      </SettingsRow>
-      {account.onSignOut ? (
-        <SettingsRow label={copy.session}>
-          <Button
-            variant="outline"
-            loading={account.signingOut}
-            onClick={account.onSignOut}
-          >
-            {wording.action.signOut}
-          </Button>
-        </SettingsRow>
-      ) : null}
-    </SettingsGroup>
+    <SettingsPage title={wording.settings.tab.account}>
+      <SettingsSectionBody>
+        {account === null ? (
+          <SettingsRow label={copy.signedOut} />
+        ) : (
+          <>
+            <SettingsRow label={copy.name}>
+              <SettingsRowValue>{account.name}</SettingsRowValue>
+            </SettingsRow>
+            <SettingsRow label={copy.email}>
+              <SettingsRowValue>{account.email}</SettingsRowValue>
+            </SettingsRow>
+            {account.onSignOut ? (
+              <SettingsRow label={copy.session}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  loading={account.signingOut}
+                  onClick={account.onSignOut}
+                >
+                  {wording.action.signOut}
+                </Button>
+              </SettingsRow>
+            ) : null}
+          </>
+        )}
+      </SettingsSectionBody>
+    </SettingsPage>
   );
 }
 
-function About() {
+function About({ feedback }: { feedback: FeedbackDialogViewProps }) {
   const copy = wording.settings.about;
 
   return (
-    <Section title={copy.section} description={copy.lead}>
+    <SettingsPage title={wording.settings.tab.about} lead={copy.lead}>
       <SettingsSectionBody>
         <SettingsRow label={copy.version} hint={copy.versionHint}>
           <SettingsRowValue>
@@ -231,8 +263,21 @@ function About() {
             >{`v${__BUILDER_VERSION__}`}</code>
           </SettingsRowValue>
         </SettingsRow>
-        <AboutFeedback />
-        <SettingsSubhead>{copy.openSource}</SettingsSubhead>
+      </SettingsSectionBody>
+      <SettingsGroup title={copy.feedback}>
+        <SettingsRow label={copy.feedbackLabel} hint={copy.feedbackHint}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => feedback.onOpenChange(true)}
+          >
+            <MessageSquare aria-hidden="true" />
+            {wording.feedback.open}
+          </Button>
+        </SettingsRow>
+        <FeedbackDialogView {...feedback} />
+      </SettingsGroup>
+      <SettingsGroup title={copy.openSource}>
         <SettingsRow label={copy.openSourceLabel} hint={copy.openSourceLead}>
           <SettingsRowValue>
             <a
@@ -244,44 +289,7 @@ function About() {
             </a>
           </SettingsRowValue>
         </SettingsRow>
-      </SettingsSectionBody>
-    </Section>
-  );
-}
-
-function AboutFeedback() {
-  const copy = wording.settings.about;
-  const { copied, copy: copyText } = useCopy();
-  const [copyFailed, setCopyFailed] = useState(false);
-  const diagnostics = buildDiagnosticSummary();
-
-  const handleCopyDiagnostics = () => {
-    void (async () => {
-      const ok = await copyText(diagnostics);
-      setCopyFailed(!ok);
-    })();
-  };
-
-  return (
-    <>
-      <SettingsSubhead>{copy.feedback}</SettingsSubhead>
-      <SettingsRow label={copy.feedbackLabel} hint={copy.feedbackHint}>
-        <Button variant="outline" size="sm" onClick={handleCopyDiagnostics}>
-          {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-          {copied ? copy.copied : copy.copyDiagnostics}
-        </Button>
-      </SettingsRow>
-      <details className={styles.diagnosticsDisclosure}>
-        <summary className={styles.diagnosticsSummary}>
-          View diagnostics
-        </summary>
-        <pre className={styles.diagnostics}>{diagnostics}</pre>
-      </details>
-      {copyFailed ? (
-        <p className={styles.copyError} role="alert">
-          {copy.copyDiagnosticsFailed}
-        </p>
-      ) : null}
-    </>
+      </SettingsGroup>
+    </SettingsPage>
   );
 }

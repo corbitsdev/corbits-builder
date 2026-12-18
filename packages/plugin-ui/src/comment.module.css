@@ -12,7 +12,7 @@
   background: var(--wb-action);
   color: var(--wb-action-foreground);
   font: inherit;
-  font-size: 0.75rem;
+  font-size: var(--font-size-code);
   font-weight: 700;
   line-height: 1;
   box-shadow:
@@ -21,12 +21,8 @@
   /* Growing keeps the tip where it is. */
   transform-origin: bottom left;
   transition:
-    transform 150ms cubic-bezier(0.23, 1, 0.32, 1),
-    box-shadow 150ms ease;
-}
-
-button.pin {
-  cursor: pointer;
+    transform var(--duration-micro) var(--wb-ease-out),
+    box-shadow var(--duration-micro) var(--wb-ease-out);
 }
 
 .pin[data-state="new"],
@@ -58,86 +54,36 @@ button.pin {
   outline-offset: 3px;
 }
 
+/* A box in hand floats as a menu does: the shared lift on the menus' surface, with no edge of its
+   own. Its field is the interface's field, and its buttons the small ones a dialog's foot takes. */
 .box {
   box-sizing: border-box;
   width: 320px;
   max-width: 100%;
-  padding: 10px;
-  border: 1px solid var(--wb-border);
-  border-radius: 12px;
-  background: var(--wb-card);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+  padding: var(--space-2);
+  border-radius: var(--radius-lg);
+  background: var(--surface-overlay);
+  box-shadow: var(--wb-floating-shadow);
 }
 
 .field {
   display: block;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 63px;
-  margin: 0;
-  padding: 10px 12px;
-  border: 2px solid var(--wb-action);
-  border-radius: 10px;
-  background: var(--wb-card);
-  color: var(--wb-foreground);
-  font: inherit;
-  font-size: 0.875rem;
-  line-height: 1.25rem;
+  min-height: calc(2lh + var(--space-4) + 2px);
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
   resize: none;
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--wb-action) 18%, transparent);
-}
-
-.field:focus {
-  outline: none;
 }
 
 .actions {
   display: flex;
   justify-content: flex-end;
-  gap: var(--space-2);
-  margin-top: 10px;
-}
-
-.remove,
-.cancel,
-.save {
-  height: 32px;
-  padding: 0 var(--space-4);
-  border: 0;
-  border-radius: 16px;
-  font: inherit;
-  font-size: 0.875rem;
-  font-weight: 500;
-  cursor: pointer;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
 }
 
 .remove {
   margin-right: auto;
-  background: transparent;
   color: var(--wb-destructive);
-}
-
-.cancel {
-  background: transparent;
-  color: var(--wb-muted-foreground);
-}
-
-.save {
-  background: var(--wb-action);
-  color: var(--wb-action-foreground);
-}
-
-.save:disabled {
-  background: var(--wb-muted);
-  color: var(--wb-muted-foreground);
-  cursor: default;
-}
-
-.remove:focus-visible,
-.cancel:focus-visible,
-.save:focus-visible {
-  outline: 2px solid var(--wb-ring);
-  outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {

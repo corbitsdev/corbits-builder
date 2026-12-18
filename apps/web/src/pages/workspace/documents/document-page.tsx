@@ -5,6 +5,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
+import { dockFade } from "../dock-fade.ts";
 import type { DocumentSection } from "./document-contents.tsx";
 import type { PaneBarGroup } from "../pane-bar.tsx";
 import {
@@ -142,7 +143,7 @@ export function DocumentPage(props: DocumentPageProps) {
   return (
     <div
       ref={scroller}
-      className={styles.reader}
+      className={`${styles.reader} ${dockFade}`}
       style={PAGE_STYLE}
       data-slot="document-page"
       onScroll={() => {

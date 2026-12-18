@@ -1,0 +1,211 @@
+/* One row over every page, on the shell's page color; the surfaces under it set the pages apart, so
+   it needs no line of its own. Its height is the token the desktop app centres the traffic lights
+   in. */
+.header {
+  /* The tab's own buttons: a box the content icon's size, with the code icon in it, hovering a step
+     past the tab's highlight they stand on, and pressing another. */
+  --tab-button: var(--icon-size-content);
+  --tab-button-hover: var(--neutral-200);
+  --tab-button-press: var(--neutral-300);
+
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--shell-header-height);
+  padding-inline: var(--space-2);
+  background: var(--wb-background);
+}
+
+/* Dark lifts toward the words, so its steps past the tab's highlight are lighter. */
+:global(:root.dark) .header {
+  --tab-button-hover: var(--neutral-750);
+  --tab-button-press: var(--neutral-700);
+}
+
+/* In the desktop app the header is the title bar: the window is dragged by it, its start is the
+   traffic lights', and what is pressed in it opts out of the drag. */
+:root[data-title-bar="hidden-inset"] .header {
+  padding-inline-start: var(--traffic-lights-width);
+  -webkit-app-region: drag;
+}
+
+:root[data-title-bar="hidden-inset"] :is(.button, .tab, .tabActions) {
+  -webkit-app-region: no-drag;
+}
+
+/* The sidebar's toggle's place after Home, kept on every page, so the tabs never move when a page
+   with a sidebar comes or goes. */
+.sidebarSlot {
+  display: flex;
+  flex: none;
+  width: var(--control-height-sm);
+}
+
+.button {
+  flex: none;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  color: var(--wb-muted-foreground);
+}
+
+/* Under the pointer and on the page it is for, a button takes the calm highlight, as a tab does. */
+.button:is(:hover, [aria-current="page"]) {
+  background: var(--surface-highlight);
+  color: var(--wb-foreground);
+}
+
+.button svg {
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
+}
+
+.tabs {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+
+/* The tabs share the row and narrow as more open; past their least width the row scrolls. */
+.list {
+  display: flex;
+  align-items: center;
+  gap: var(--row-gap);
+  height: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tab {
+  position: relative;
+  display: flex;
+  flex: 0 1 12rem;
+  align-items: center;
+  min-width: 6rem;
+  height: var(--control-height-sm);
+  border-radius: var(--radius-control);
+  color: var(--wb-muted-foreground);
+  transition:
+    background-color var(--duration-micro) var(--wb-ease-out),
+    color var(--duration-micro) var(--wb-ease-out);
+}
+
+/* The tab under the pointer and the open one take the calm highlight; the open one is where you
+   are, so it is set apart by its weight and its buttons, not by a louder fill. */
+@media (hover: hover) and (pointer: fine) {
+  .tab:hover {
+    background: var(--surface-highlight);
+    color: var(--wb-foreground);
+  }
+}
+
+.tab[data-selected] {
+  anchor-name: --selected-tab;
+  background: var(--surface-highlight);
+  color: var(--wb-foreground);
+}
+
+/* The whole tab presses; the close sits over its end, and the label stops short of it. */
+.trigger {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding-inline: var(--space-3) calc(var(--space-2) + var(--tab-button));
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
+  text-align: start;
+  cursor: default;
+}
+
+.trigger:focus-visible {
+  outline: 2px solid var(--wb-ring);
+  outline-offset: -2px;
+}
+
+.tab[data-selected] .trigger {
+  font-weight: 500;
+}
+
+.label {
+  display: block;
+}
+
+/* The tab's own buttons, its close and the selected tab's actions, one rule so they cannot drift. */
+.tabButton {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--tab-button);
+  height: var(--tab-button);
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--wb-muted-foreground);
+  transition:
+    background-color var(--duration-micro) var(--wb-ease-out),
+    color var(--duration-micro) var(--wb-ease-out);
+}
+
+.tabButton svg {
+  width: var(--icon-size-code);
+  height: var(--icon-size-code);
+}
+
+.tabButton:is(:hover, [aria-expanded="true"]) {
+  background: var(--tab-button-hover);
+  color: var(--wb-foreground);
+}
+
+.tabButton:active {
+  background: var(--tab-button-press);
+}
+
+/* The close sits over the tab's end, shown on the selected tab and the one under the pointer, as a
+   browser's. */
+.tab > .tabButton {
+  position: absolute;
+  inset-inline-end: var(--space-1);
+  opacity: 0;
+}
+
+.tab:is(:hover, [data-selected]) > .tabButton {
+  opacity: 1;
+}
+
+/* The selected tab's actions stand after the tablist, which holds only tabs, and are drawn over the
+   tab's end, just before its close, which the label then stops short of too. Without anchoring they
+   stay after the tabs. */
+.tabActions {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.tabActions:empty {
+  display: none;
+}
+
+@supports (anchor-name: --selected-tab) {
+  .tabActions {
+    position: absolute;
+    position-anchor: --selected-tab;
+    top: anchor(top);
+    bottom: anchor(bottom);
+    right: calc(
+      anchor(right) + var(--space-1) + var(--tab-button) + var(--row-gap)
+    );
+    /* Hidden with the tab when the tabs scroll it out of sight. */
+    position-visibility: anchors-visible;
+  }
+
+  .header:has(.tabActions:not(:empty)) .tab[data-selected] .trigger {
+    padding-inline-end: calc(
+      var(--space-2) + 2 * var(--tab-button) + var(--row-gap)
+    );
+  }
+}

@@ -1,6 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
 import type { AttachmentItem, PromptInputModelOption } from "@corbits/react-ui";
-import type { MarkWays } from "../../components/sidebar-header/sidebar-header.tsx";
 import type { LibraryProject } from "./project-cards.tsx";
 
 export type StartingRoomProps = {
@@ -8,10 +7,10 @@ export type StartingRoomProps = {
   opening: string;
   status: string;
   draft: { value: string; onValueChange: (value: string) => void };
-  sidebar: MarkWays & {
+  sidebar: {
     open: boolean;
     drawer: boolean;
-    onToggleSidebar: () => void;
+    onDismiss: () => void;
   };
 };
 
@@ -36,14 +35,11 @@ export type FolderReading = {
 export type ProjectsViewProps = {
   /** What the page is busy with; the prompt and both imports wait until it is idle. */
   activity: "idle" | "starting" | "importing";
-  /**
-   * The sidebar as the person keeps it, for the room a starting project opens into. Leaving from
-   * its menu lets the project finish without opening it.
-   */
-  sidebar: MarkWays & {
+  /** The sidebar as the person keeps it, for the room a starting project opens into. */
+  sidebar: {
     open: boolean;
     drawer: boolean;
-    onToggleSidebar: () => void;
+    onDismiss: () => void;
   };
   /** The idea in the prompt box. */
   idea: string;

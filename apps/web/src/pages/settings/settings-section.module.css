@@ -1,3 +1,59 @@
+/* A tab's groups stand apart by the content column's own gap; the header takes one step more, so
+   it reads as the page's title rather than the first group's. */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+/* The title shares a line with the actions; the lead runs the page's width beneath both. */
+.pageHead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-2);
+}
+
+/* The one size outside the interface's three: a tab's title stands a size over its groups'
+   headings, as a document's title does over its text, so the page reads before its groups. */
+.pageHead > h2 {
+  font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: var(--text-xl--line-height);
+  letter-spacing: var(--tracking-tight);
+  color: var(--wb-foreground);
+}
+
+.pageHead > p {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: var(--font-size-ui);
+  line-height: 1.5;
+  color: var(--wb-muted-foreground);
+}
+
+.pageActions,
+.groupActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+@media (max-width: 560px) {
+  .pageHead {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Under the lead, a step clear of it. */
+  .pageActions {
+    grid-row: 3;
+    margin-top: var(--space-2);
+  }
+}
+
 .group {
   display: flex;
   flex-direction: column;
@@ -16,10 +72,10 @@
   padding-bottom: var(--space-1);
 }
 
-.groupHead > h2 {
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.5;
+.groupHead > h3 {
+  font-size: var(--font-size-content);
+  font-weight: 600;
+  line-height: var(--line-height-ui);
   letter-spacing: -0.01em;
 }
 
@@ -29,9 +85,15 @@
 
 .groupHead > p {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-size-ui);
   line-height: 1.4;
-  color: var(--muted-foreground);
+  color: var(--wb-muted-foreground);
+}
+
+/* A group's actions hold the end of its heading's line. */
+.groupActions {
+  align-self: center;
+  margin-inline-start: auto;
 }
 
 .body {
@@ -47,12 +109,6 @@
 }
 
 .body > p {
-  font-size: 13px;
-  color: var(--muted-foreground);
-}
-
-.subhead {
-  margin: var(--space-2) 0 0;
-  font-size: 13.5px;
-  font-weight: 600;
+  font-size: var(--font-size-ui);
+  color: var(--wb-muted-foreground);
 }

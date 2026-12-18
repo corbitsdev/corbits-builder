@@ -8,7 +8,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { Maximize2, X } from "lucide-react";
+import { PanelBottomOpen, X } from "lucide-react";
 import { wording } from "../../../config.ts";
 import { StatusPill, type StatusPillContent } from "./status-pill.tsx";
 import {
@@ -16,6 +16,7 @@ import {
   type ChatSheetState,
 } from "./chat-sheet-motion.ts";
 import styles from "./chat-sheet.module.css";
+import { uiIconClass } from "../../../components/primitives.tsx";
 
 export type { ChatSheetState };
 
@@ -103,7 +104,7 @@ function ChatSheetHistory({
             title={copy.chat.fullScreen}
             onClick={onFullScreen}
           >
-            <Maximize2 size={14} aria-hidden="true" />
+            <PanelBottomOpen className={uiIconClass} aria-hidden="true" />
           </button>
         )}
         <button
@@ -113,7 +114,7 @@ function ChatSheetHistory({
           title={copy.chat.putBack}
           onClick={(event) => onPutBack(event.detail !== 0)}
         >
-          <X size={14} aria-hidden="true" />
+          <X className={uiIconClass} aria-hidden="true" />
         </button>
       </header>
       <div
@@ -212,6 +213,7 @@ export function ChatSheet(props: ChatSheetProps & { box: ReactNode }) {
       className={styles.sheet}
       data-slot="chat-sheet"
       data-state={motion.sheetState}
+      data-toward={motion.toward}
       data-held={motion.held ? "" : undefined}
     >
       <div

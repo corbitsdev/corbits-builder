@@ -1,4 +1,7 @@
 .files {
+  /* Closer than the app's own rows: a project's files read as one short list under the plan. */
+  --sidebar-row-height: 1.75rem;
+
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
@@ -12,10 +15,16 @@
   list-style: none;
 }
 
+/* The rows' hair apart, a folder's files from it as from each other. */
+.file + .file,
+.file > .tree {
+  margin-top: var(--row-gap);
+}
+
 /* A folder's arrow points down while its files show. */
 .arrow {
-  width: 12px;
-  height: 12px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
   color: var(--wb-muted-foreground);
   transition: rotate var(--duration-micro) var(--ease-out);
 }
@@ -45,26 +54,24 @@
   padding-inline-end: var(--space-2);
   border-radius: var(--radius-md);
   color: var(--wb-foreground);
-  font-size: var(--text-sm);
-  line-height: var(--text-sm--line-height);
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
   cursor: default;
 }
 
-.row[data-opens] {
-  cursor: pointer;
-}
-
-.row[data-opens]:hover {
-  background: var(--wb-muted);
+/* Hover and the file on the page take the calm highlight: the file is where you are, not a choice
+   waiting on you, so it is not the action's blue. */
+.row[data-opens]:hover,
+.file[aria-current] > .row[data-opens] {
+  background: var(--surface-highlight);
 }
 
 .file[aria-current] > .row[data-opens] {
-  background: var(--wb-selected);
   font-weight: 500;
 }
 
 .file:focus-visible > .row {
-  outline: 2px solid var(--wb-action);
+  outline: 2px solid var(--wb-ring);
   outline-offset: -2px;
 }
 
@@ -72,19 +79,18 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 14px;
-  height: 14px;
-  cursor: pointer;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
 }
 
 .arrowBox > .arrow {
-  width: 14px;
-  height: 14px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
 }
 
 .icon {
   flex: none;
-  width: 14px;
-  height: 14px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
   color: var(--wb-muted-foreground);
 }

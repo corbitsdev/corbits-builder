@@ -73,7 +73,7 @@
 .tip {
   max-width: 18rem;
   color: var(--wb-foreground);
-  font-size: 0.8125rem;
+  font-size: var(--font-size-ui);
   font-weight: 400;
   line-height: 1.45;
   text-transform: none;
@@ -86,7 +86,7 @@
   gap: var(--space-1);
   padding: 0 var(--space-2);
   color: var(--wb-muted-foreground);
-  font-size: 0.75rem;
+  font-size: var(--font-size-ui);
   font-weight: 500;
   white-space: nowrap;
 }

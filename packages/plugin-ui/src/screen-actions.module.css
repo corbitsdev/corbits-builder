@@ -22,13 +22,13 @@
 }
 
 .note {
-  font-size: var(--wb-text-control);
-  line-height: var(--wb-text-control--line-height);
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
   color: var(--wb-muted-foreground);
 }
 
 /* The confirmation's question, at the buttons' size, so the row keeps its height as it opens. */
 .ask {
-  font-size: 0.875rem;
+  font-size: var(--font-size-ui);
   white-space: nowrap;
 }

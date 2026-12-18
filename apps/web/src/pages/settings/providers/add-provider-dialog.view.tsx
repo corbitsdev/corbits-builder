@@ -17,12 +17,11 @@ const copy = wording.providers;
 
 function heading(step: AddProviderStep): {
   title: string;
-  description: string;
+  description?: string;
 } {
   if (step.kind === "endpoint")
     return { title: copy.custom.addTitle, description: copy.custom.addLead };
-  if (step.kind === "pick")
-    return { title: copy.dialogTitle, description: copy.dialogLead };
+  if (step.kind === "pick") return { title: copy.dialogTitle };
   return {
     title:
       step.provider === null
@@ -72,13 +71,7 @@ function OAuthActionRow({
   );
 }
 
-function keyFieldLabel(step: AddProviderStep): string {
-  const provider =
-    step.kind === "pick"
-      ? step.chosenLabel
-      : step.kind === "key"
-        ? step.provider
-        : null;
+function keyFieldLabel(provider: string | null): string {
   return provider ? copy.keyFor(provider) : copy.key;
 }
 
@@ -98,6 +91,8 @@ function ApiKeyField({
       <DialogFieldLabel htmlFor="provider-key">{label}</DialogFieldLabel>
       <PasswordInput
         id="provider-key"
+        // The key is all this step asks for, so it takes the caret as the step opens.
+        autoFocus
         autoComplete="off"
         spellCheck={false}
         value={value}
@@ -123,7 +118,7 @@ export function AddProviderDialogView(props: AddProviderDialogViewProps) {
       tests={!isLoginChoice}
       submitLabel={loginSubmitLabel(step)}
       onSubmit={props.onSubmit}
-      onBack={step.kind === "endpoint" ? step.onBack : undefined}
+      onBack={step.kind === "pick" ? undefined : step.onBack}
       wide={step.kind === "endpoint" || step.kind === "pick"}
     >
       {fault === null ? null : <Banner tone="error" title={fault} />}
@@ -166,14 +161,15 @@ export function AddProviderDialogView(props: AddProviderDialogViewProps) {
       ) : null}
       {step.kind === "endpoint" ? (
         <CustomProviderFormView {...step.form} disabled={busy} />
-      ) : isLoginChoice ? null : (
+      ) : null}
+      {step.kind === "key" ? (
         <ApiKeyField
-          label={keyFieldLabel(step)}
+          label={keyFieldLabel(step.provider)}
           value={apiKey}
           disabled={busy}
           onChange={onApiKeyChange}
         />
-      )}
+      ) : null}
     </ProviderDialog>
   );
 }

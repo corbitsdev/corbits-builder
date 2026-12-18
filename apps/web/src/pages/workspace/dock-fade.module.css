@@ -1,0 +1,78 @@
+/* Where what runs on behind the room's prompt box meets it, it thins out over a short eased ramp
+   just above the box's edge rather than meeting the box at a hard line, and from that edge down
+   lies under a wash of the ground nearly, not wholly, solid, so a little of it still shows: the
+   ground masked by the shared fade ramp, and below the ramp at its fullest. No blur: Electron
+   drops a mask on anything that blurs what is behind it. It stands inside the
+   scroller, as its last box, held to the foot of the view: it spans the content's width, so the
+   scroll bar runs on beside it, and taking no room of its own beyond the clearance, it moves
+   nothing. Whatever the scroller lays its children out in, a block, a column or a grid, it takes
+   the full width.
+
+   Set on the element or any ancestor:
+   --dock-fade-color      the ground it stands on; the page's color unless set.
+   --dock-fade-reach      how far up from the foot it reaches; unless set, a ramp above where the
+                          box's edge begins, a step inside the dock the room measures. 0px for none.
+   --dock-fade-clearance  a scroller's room below its content, given here rather than as its bottom
+                          padding, which would lie under the fade and hold it up off the foot. */
+.scroller::after {
+  --ramp: var(--space-5);
+  --reach: var(
+    --dock-fade-reach,
+    calc(var(--dock-height, 0px) - var(--space-2) + var(--ramp))
+  );
+  --ground: var(--dock-fade-color, var(--wb-background));
+
+  content: "";
+  z-index: 1;
+  pointer-events: none;
+  background: var(--ground);
+  mask-image:
+    linear-gradient(to top, var(--wb-fade-ramp)),
+    linear-gradient(rgb(0 0 0 / var(--wb-fade-full)));
+  mask-position:
+    left 0 bottom calc(var(--reach) - var(--ramp)),
+    left 0 bottom 0;
+  /* With no reach, the solid part has no height rather than a negative one, which is invalid. */
+  mask-size:
+    100% var(--ramp),
+    100% max(0px, var(--reach) - var(--ramp));
+  mask-repeat: no-repeat;
+  position: sticky;
+  inset-block-end: 0;
+  display: block;
+  flex: none;
+  align-self: stretch;
+  justify-self: stretch;
+  height: calc(var(--reach) + var(--dock-fade-clearance, 0px));
+  margin-block-start: calc(-1 * var(--reach));
+}
+
+/* A scroller whose content fits has nothing running on behind the box, and its fade would stand
+   off the foot, after the content; it shows only while the scroller can scroll. */
+@supports (animation-timeline: scroll()) {
+  .scroller::after {
+    opacity: 0;
+    animation: shown linear both;
+    animation-timeline: scroll();
+  }
+}
+
+@keyframes shown {
+  from,
+  to {
+    opacity: 1;
+  }
+}
+
+/* What fades its own foot inside a scroller is nearer the box than the scroller's foot, which then
+   stands aside rather than laying a second wash over it; and a bounded page ends above the box at
+   a hard edge, with nothing running behind the box to fade. */
+.scroller:has(.scroller, [data-page="bounded"])::after {
+  content: none;
+}
+
+@media print {
+  .scroller::after {
+    content: none;
+  }
+}

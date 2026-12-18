@@ -1,6 +1,6 @@
 import type { ProjectDocuments } from "@corbits-builder/plugin-ui/screen";
 import { zip } from "@corbits/zip";
-import { useState, type ComponentProps } from "react";
+import { useState, type ComponentProps, type CSSProperties } from "react";
 import { PACKAGE_KIND } from "../resources.tsx";
 import type {
   ReviewerInput,
@@ -194,7 +194,8 @@ function roundsFor(asked: readonly RoundReviewer[]): Round[] {
   ];
 }
 
-// The room's main pane: it scrolls, and the screen fills it.
+// The prompt box's tray, where the screen stands: it scrolls, and the screen fills it. The tray lies
+// half a step off the white, so a highlight in it is the fill, as the prompt box sets it.
 function SignOffInPane({
   saved,
   named,
@@ -229,11 +230,14 @@ function SignOffInPane({
   };
   return (
     <div
-      style={{
-        height: "100dvh",
-        overflow: "auto",
-        background: "var(--wb-background)",
-      }}
+      style={
+        {
+          height: "100dvh",
+          overflow: "auto",
+          background: "var(--surface-half-step)",
+          "--surface-highlight": "var(--surface-fill)",
+        } as CSSProperties
+      }
     >
       <SignOffScreen {...props} />
     </div>

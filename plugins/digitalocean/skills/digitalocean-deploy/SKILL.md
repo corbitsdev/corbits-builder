@@ -42,6 +42,6 @@ Layout, which live.sh reads:
 
 **Take down, keeping the server.** `systemctl disable --now builder-app` and remove `current`; the data stays for a later publish.
 
-**Record** in out/values.json: `publish.release` as `{ target, "url": "http://<address>/", version, at }` with the target your prompt names, or `null` after a take-down.
+**Record** in out/values.json: `publish.release` as `{ target, "url": "http://<address>/", version, at }` with the target your prompt names and `version` the saved app's version as the number your prompt gives, or `null` after a take-down.
 
 **Report** in out/document.md: the address as a link; that plain http waits for https before passwords or payments; for an app with sign-in, to make their own account first and change any demo account. After a take-down that keeps the server, their provider bills for it until they cancel.

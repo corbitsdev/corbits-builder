@@ -153,6 +153,13 @@ export class PluginCredentials {
     );
   }
 
+  /** The private halves of keys given out and not yet connected, which the vault does not hold yet. */
+  async issuedSecrets(): Promise<string[]> {
+    return Promise.all(
+      this.kept.issued.map((key) => this.vault.open(key.sealedPrivateKey)),
+    );
+  }
+
   /** Whether the tenant holds the credential a plugin's action needs, by its stored name. */
   has(tenantId: string, name: string): boolean {
     return this.vault.held(tenantId, name) !== undefined;

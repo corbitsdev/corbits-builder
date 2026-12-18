@@ -1,5 +1,5 @@
 import { type } from "arktype";
-import { ArtifactKindWrite, DocumentContent } from "./artifact.ts";
+import { APP_KIND, ArtifactKindWrite, DocumentContent } from "./artifact.ts";
 import { ProfileId } from "./models.ts";
 
 export const ProjectId = type(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/);
@@ -93,27 +93,24 @@ export const ProjectShipReceipt = type({
 });
 export type ProjectShipReceipt = typeof ProjectShipReceipt.infer;
 
-// The icons a screen's status may lead with, by name, so a plugin can pick one without drawing it;
-// the room draws each.
-export const ScreenStatusIcon = type(
-  "'cloud-upload' | 'cloud-sync' | 'cloud-check' | 'cloud-alert' | 'cloud-off'",
+// The icons a surface's status may lead with, named for what they mean, so a plugin can pick one
+// without drawing it; the room draws each.
+export const SurfaceStatusIcon = type(
+  "'upload' | 'sync' | 'check' | 'alert' | 'off'",
 );
-export type ScreenStatusIcon = typeof ScreenStatusIcon.infer;
-// Where a screen shown on its own stands, in a word or two, which the room shows at the place that
-// declares it and opens the screen from. mark draws the plan's mark for a step in that state; icon
-// leads the word; tone colors the dot after it, in place of the dot a needs_you mark would draw.
-export const ScreenStatus = type({
+export type SurfaceStatusIcon = typeof SurfaceStatusIcon.infer;
+// Where a surface shown on its own stands, in a word or two, which the room shows wherever it lists
+// the surface and opens it from. label names its subject as well as where it stands, as "Publish
+// failed" does, because it stands in for the surface's name there. icon leads the label. tone is how
+// much it asks of the person, from neutral to failed, and draws the dot after the label; neutral when
+// absent.
+export const SurfaceStatus = type({
   "+": "reject",
   label: "string > 0",
-  "mark?": "'needs_you' | 'failed' | 'done'",
-  "icon?": ScreenStatusIcon,
-  "tone?": "'neutral' | 'warning' | 'success'",
+  "icon?": SurfaceStatusIcon,
+  "tone?": "'neutral' | 'success' | 'warning' | 'needs_you' | 'failed'",
 });
-export type ScreenStatus = typeof ScreenStatus.infer;
-// Where a screen shown on its own may stand, which says where it stands and opens it.
-export const ENTRY_PLACES = ["top-right"] as const;
-export const EntryPlace = type.enumerated(...ENTRY_PLACES);
-export type EntryPlace = typeof EntryPlace.infer;
+export type SurfaceStatus = typeof SurfaceStatus.infer;
 export const ShownScreen = type({
   "+": "reject",
   plugin: "string > 0",
@@ -122,12 +119,8 @@ export const ShownScreen = type({
   // How many milliseconds after this read the clock alone changes the state, so the reader reads
   // it again then.
   "changesIn?": "number > 0",
-  // Where it stands, at each entry place that shows it.
-  entries: type({
-    "+": "reject",
-    place: EntryPlace,
-    status: ScreenStatus,
-  }).array(),
+  // Where it stands, when its surface declares a status and has one now.
+  "status?": SurfaceStatus,
 });
 export type ShownScreen = typeof ShownScreen.infer;
 // What the person reads before agreeing to an action that removes what a plan made: what goes, and
@@ -214,7 +207,7 @@ export const EXPORT_SECTIONS: readonly ExportSection[] = [
   "build",
 ];
 export function exportSection(kind: string): ExportSection {
-  if (kind === "app") return "build";
+  if (kind === APP_KIND) return "build";
   if (kind === "design" || kind === "design_option") return "design";
   return "planning";
 }

@@ -4,6 +4,7 @@ import {
   Dialog,
   DialogBody,
   DialogContent,
+  DialogFieldLabel,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -16,6 +17,7 @@ import {
 } from "@corbits/react-ui/ui/menu";
 import { useId, useState, type ReactNode } from "react";
 import { Button, Fault, Field, MenuPanel } from "../components/primitives.tsx";
+import styles from "./project-menu.module.css";
 import type {
   ExportDialogViewProps,
   ProjectMenuViewProps,
@@ -126,15 +128,17 @@ export function ExportDialogView({
             <p role="status">{wording.exportProject.loading}</p>
           ) : null}
           {failure === null ? null : <Fault>{failure}</Fault>}
-          {sections.map(({ section, available, chosen }) => (
-            <Checkbox
-              key={section}
-              label={wording.exportProject.sections[section]}
-              checked={chosen}
-              disabled={!available}
-              onCheckedChange={(checked) => onChoose(section, checked)}
-            />
-          ))}
+          <div className={styles.sections}>
+            {sections.map(({ section, available, chosen }) => (
+              <Checkbox
+                key={section}
+                label={wording.exportProject.sections[section]}
+                checked={chosen}
+                disabled={!available}
+                onCheckedChange={(checked) => onChoose(section, checked)}
+              />
+            ))}
+          </div>
         </DialogBody>
         <DialogFooter>
           <Button onClick={onClose}>{wording.action.cancel}</Button>
@@ -168,7 +172,9 @@ export function RenameDialogView({
         </DialogHeader>
         <DialogBody>
           <Field>
-            <label htmlFor={nameId}>{wording.renameProject.name}</label>
+            <DialogFieldLabel htmlFor={nameId}>
+              {wording.renameProject.name}
+            </DialogFieldLabel>
             <Input
               id={nameId}
               autoFocus

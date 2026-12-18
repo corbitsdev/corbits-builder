@@ -38,7 +38,8 @@
     "test:e2e": "bun test test/e2e",
     "knip": "knip --no-progress",
     "check": "s=0; bun run typecheck || s=1; bun run lint || s=1; bun run boundaries || s=1; exit $s",
-    "desktop": "bun run --cwd apps/desktop start"
+    "desktop": "bun run --cwd apps/desktop start",
+    "desktop:dev": "bun run --cwd apps/desktop dev"
   },
   "devDependencies": {
     "@anomaly/tear": "^0.3.1",

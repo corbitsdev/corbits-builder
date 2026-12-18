@@ -1,10 +1,13 @@
 import { type, type Type } from "arktype";
 import type { DescribedField as Field } from "@corbits-builder/schemas/described-schema";
-import type { RunStatus } from "@corbits-builder/schemas/artifact";
 import type {
-  EntryPlace,
+  ArtifactListItem,
+  RunStatus,
+} from "@corbits-builder/schemas/artifact";
+import type {
   ReadyPlanOffer,
   Removes,
+  SurfaceStatus,
 } from "@corbits-builder/schemas/project";
 import type {
   PlanStepStateName,
@@ -13,7 +16,7 @@ import type {
 } from "@corbits-builder/schemas/plan";
 import { DirectorInstruction } from "@corbits-builder/schemas/activity";
 import type { Fact, Workspace } from "./manifest.ts";
-import type { Decision, SurfaceEntry, UiSlot } from "./slots.ts";
+import type { Decision, UiSlot } from "./slots.ts";
 
 // One field of an input or answer that is wrong: its problem, then what it takes.
 export type WrongField = {
@@ -56,8 +59,8 @@ type SurfaceSays<In, Out> = {
 // A filed artifact at the version the person was shown, such as a document they approved.
 export type Shown = { artifactId: string; version: number };
 
-// A plan step as a surface reads it: where it stands, without its input or the person's marks.
-type PlanStepRead = Pick<
+/** A plan step as a surface reads it: where it stands, without its input or the person's marks. */
+export type PlanStepRead = Pick<
   PlanViewChild,
   "id" | "title" | "plugin" | "action" | "state"
 > & {
@@ -65,14 +68,20 @@ type PlanStepRead = Pick<
   summary: PlanViewChild["summary"];
 };
 
-// A run the coordinator started for a plugin director, as a surface reads it.
-type RunRead = {
+/** A run the coordinator started for a plugin director, as a surface reads it. */
+export type RunRead = {
   plugin: string;
   action: string;
   status: RunStatus;
   startedAt: string;
   endedAt: string | undefined;
 };
+
+/** A saved artifact at its latest version, without its content, as the server keeps it. */
+export type ArtifactRead = Pick<
+  ArtifactListItem,
+  "artifactId" | "kind" | "version" | "filedAt" | "approvedVersion"
+>;
 
 export type ProjectRead = {
   value(name: string): unknown;
@@ -85,8 +94,14 @@ export type ProjectRead = {
     finished: boolean;
   }[];
   now: number;
-  coordinator: { working: boolean };
+  /**
+   * working: the coordinator has a waking message, from the person or a note such as a run's report,
+   * that it has not finished with. settledAt: when, as an ISO time, it last finished with all of
+   * them; absent before it ever did.
+   */
+  coordinator: { working: boolean; settledAt?: string };
   runs: readonly RunRead[];
+  artifacts: readonly ArtifactRead[];
   asking: readonly { plugin: string; action: string }[];
   plans(group: string): readonly ReadyPlanOffer[];
 };
@@ -133,7 +148,12 @@ export type Surface<In, Out, Prepared, Resources = unknown> = {
     Prepared,
     Resources
   >;
-  entries?: Partial<Record<EntryPlace, SurfaceEntry<Prepared>>>;
+  /**
+   * Where the surface stands, from its state, in a word or two; only a stateful surface in a
+   * main-pane slot has one. The host decides where it shows, by the surface's slot, and opens the
+   * surface from there.
+   */
+  status?: (state: Prepared) => SurfaceStatus | undefined;
   state?: (project: ProjectRead) => Prepared | undefined;
   changesAt?: (project: ProjectRead) => number | undefined;
   fromProject?: (input: Type<In>["infer"], project: ProjectRead) => Prepared;

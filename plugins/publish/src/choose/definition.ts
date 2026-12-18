@@ -7,7 +7,6 @@ export const text = {
   plans: "Places to publish",
   choose: "Continue",
   none: "There's nowhere to publish to yet.",
-  orWrite: "Or write below what you want instead.",
 };
 
 export default defineSurface({

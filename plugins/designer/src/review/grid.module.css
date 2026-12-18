@@ -1,33 +1,22 @@
-/* Both views scroll clear of the prompt box over their foot and the floating bar at their side. */
-.scroll,
+/* Both views stand clear of the floating bar at their side. The page already holds them clear of
+   the room's controls at the top. */
+.gallery,
 .shotScroll {
-  flex: 1;
-  min-height: 0;
-  padding: var(--space-12) min(64px, 8%)
-    calc(var(--space-6) + var(--box-height, 0px));
-  overflow-y: auto;
+  padding-inline: min(64px, 8%);
 }
 
-.scroll {
+.gallery {
   container-type: inline-size;
 }
 
-.scroll > * {
+.gallery > * {
   max-width: 920px;
   margin-inline: auto;
 }
 
-.title {
-  margin-block: 0 var(--space-3);
-  font-size: 2rem;
-  font-weight: 600;
-  color: var(--wb-foreground);
-}
-
-.intro {
-  margin-block: 0 var(--space-8);
-  font-size: 0.9375rem;
-  color: var(--wb-muted-foreground);
+/* The designer's page heading, as every guided step has it, then each screen a section under it. */
+.gallery > [data-slot="step-heading"] {
+  margin-block-end: var(--space-8);
 }
 
 .screen + .screen {
@@ -39,14 +28,14 @@
   align-items: baseline;
   gap: var(--space-2);
   margin-block: 0 var(--space-3);
-  font-size: 1.375rem;
-  font-weight: 600;
+  font-size: 1rem;
+  font-weight: 500;
   color: var(--wb-foreground);
 }
 
 .count {
-  font-size: 0.875rem;
-  font-weight: 500;
+  font-size: var(--font-size-ui);
+  font-weight: 400;
   color: var(--wb-muted-foreground);
 }
 
@@ -65,20 +54,28 @@
   }
 }
 
+/* A tile is a calm step off the page with no edge; under the pointer it takes the highlight. */
 .tile {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
   width: 100%;
   padding: var(--space-2) var(--space-2) var(--space-3);
-  border: 1px solid var(--wb-border);
+  border: 0;
   border-radius: var(--radius-tile);
-  background: var(--wb-card);
+  background: var(--surface-half-step);
   text-align: start;
+  transition: background-color var(--duration-micro) var(--wb-ease-out);
 }
 
 .tile:hover {
-  border-color: var(--wb-border-strong);
+  background: var(--surface-highlight);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile {
+    transition: none;
+  }
 }
 
 /* Holds each picture's place before it loads, so Back returns to the same scroll position. */
@@ -102,14 +99,16 @@
 
 .tileName {
   padding-inline: var(--space-2);
-  font-size: 0.9375rem;
-  font-weight: 600;
+  font-size: var(--font-size-ui);
   color: var(--wb-foreground);
 }
 
+/* The opened picture scrolls in the page's frame when it is taller than the frame. */
 .shotScroll {
+  flex: 1;
+  min-height: 0;
   container-type: size;
-  padding-block-start: var(--space-4);
+  overflow-y: auto;
 }
 
 /* Pins are placed by percent of this box, so it takes the picture's exact size. */
@@ -131,12 +130,4 @@
 .phone {
   width: min(390px, 100%);
   margin-inline: auto;
-}
-
-/* The floating bar moves to the foot here, above the prompt box. */
-@media (max-width: 768px) {
-  .scroll,
-  .shotScroll {
-    padding-block-end: calc(64px + var(--box-height, 0px));
-  }
 }

@@ -1,11 +1,24 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { createRef, useState } from "react";
-import { fn } from "storybook/test";
+import { Button } from "@corbits/react-ui";
+import { Download, Monitor, Smartphone } from "lucide-react";
+import {
+  PageAside,
+  PageBack,
+  PageBounded,
+  PageFoot,
+  PageTop,
+} from "@corbits-builder/plugin-ui/page";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { ShellHeaderView } from "../../../components/shell-header/shell-header.view.tsx";
 import { wording } from "../../../config.ts";
+import { useSidebar } from "../../../lib/sidebar-setting.ts";
 import thread, { Thinking } from "../chat/transcript.stories.tsx";
 import type { PaneDocument } from "../pane/pane-documents.ts";
 import { composer, question, working } from "../prompt/prompt-box.fixtures.ts";
 import planTimeline from "../sidebar/plan-timeline.stories.tsx";
+import type { SidebarSection } from "../sidebar/sidebar-sections.tsx";
+import { ScreenCard } from "@corbits-builder/plugin-ui/screen-card";
 import { RoomView, type RoomViewProps } from "./room.view.tsx";
 
 const brief: PaneDocument = {
@@ -20,7 +33,6 @@ function Room(args: RoomViewProps) {
   const { dock, sidebar } = args;
   const [text, setText] = useState(dock.kind === "composer" ? dock.text : "");
   const [projectOpen, setProjectOpen] = useState(args.layout.projectOpen);
-  const [sidebarOpen, setSidebarOpen] = useState(sidebar.open);
   return (
     <div style={{ height: "100vh", display: "flex", flexDirection: "column" }}>
       <RoomView
@@ -37,8 +49,6 @@ function Room(args: RoomViewProps) {
         }
         sidebar={{
           ...sidebar,
-          open: sidebarOpen,
-          onToggleSidebar: () => setSidebarOpen(!sidebarOpen),
           files:
             sidebar.files === undefined
               ? undefined
@@ -61,12 +71,9 @@ const layout: RoomViewProps["layout"] = {
 };
 
 const sidebar: RoomViewProps["sidebar"] = {
-  project: "Bakery orders",
   open: true,
   drawer: false,
-  onToggleSidebar: fn(),
-  onHome: fn(),
-  onPreferences: fn(),
+  onDismiss: fn(),
   plan: planTimeline.args,
 };
 
@@ -129,6 +136,71 @@ export const NewProject: Story = {
 };
 
 export const Conversation: Story = {};
+
+/** With the sidebar hidden from the header, the page's surface takes the whole width. */
+export const SidebarHidden: Story = {
+  args: { sidebar: { ...sidebar, open: false } },
+};
+
+/** The room's sidebar as the room keeps it, from the setting the header's toggle shares. */
+function RoomWithSetting(args: RoomViewProps) {
+  const setting = useSidebar();
+  return (
+    <Room
+      {...args}
+      sidebar={{
+        ...args.sidebar,
+        open: setting.open,
+        drawer: setting.drawer,
+        onDismiss: setting.leave,
+      }}
+    />
+  );
+}
+
+/** The header's toggle, on the same setting, as the shell draws it over the room. */
+function HeaderToggle() {
+  const setting = useSidebar();
+  return (
+    <ShellHeaderView
+      current={null}
+      tabs={[]}
+      selectedTab={null}
+      startingTab={null}
+      sidebarToggle={{ open: setting.open, onToggle: setting.toggle }}
+      onHome={fn()}
+      onSettings={fn()}
+      onSelectTab={fn()}
+      onCloseTab={fn()}
+    />
+  );
+}
+
+/**
+ * On a narrow window the sidebar is a drawer lifted over the page's surface, put away until the
+ * header's toggle opens the one the room draws.
+ */
+export const SidebarDrawer: Story = {
+  globals: { viewport: { value: "mobile1" } },
+  render: (args) => (
+    <>
+      <HeaderToggle />
+      <RoomWithSetting {...args} />
+    </>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const plan = wording.projectShell.plan;
+    // The drawer's state outlives a story's rerun, so the play starts from one put away.
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(canvas.getByText(plan)).not.toBeVisible());
+    await userEvent.click(
+      canvas.getByRole("button", { name: wording.shell.showSidebar }),
+    );
+    // It fades in.
+    await waitFor(() => expect(canvas.getByText(plan)).toBeVisible());
+  },
+};
 
 export const CoordinatorThinking: Story = {
   args: {
@@ -216,6 +288,62 @@ export const ProjectOpenFailed: Story = {
   },
 };
 
+// A plugin surface's status as the room shows it: its row in the sidebar's Live group, for every
+// plugin surface, whatever its slot.
+const previewRow = {
+  id: "app",
+  label: "Preview",
+  icon: { sidebar: "monitor-play" },
+  status: "success",
+  group: "live",
+  selected: false,
+} as const;
+
+const withLiveRows = (...rows: readonly SidebarSection[]) => ({
+  ...withBrief,
+  sidebar: {
+    ...withBrief.sidebar,
+    sections: { sections: [previewRow, ...rows], onOpen: fn() },
+  },
+});
+
+/** A stage surface, such as the Publish tab: its status shows in the sidebar only. */
+export const PluginStatusInSidebar: Story = {
+  args: withLiveRows({
+    id: "plugin-publish-published",
+    label: "Publish changes",
+    ariaLabel: "Publish: Publish changes",
+    icon: { status: "upload" },
+    status: "warning",
+    group: "live",
+    selected: false,
+  }),
+};
+
+/** A corner surface: its status shows in the sidebar and, as a button, at the room's top right. */
+export const CornerSurfaceStatus: Story = {
+  args: {
+    ...withLiveRows({
+      id: "plugin-sync-status",
+      label: "Synced",
+      ariaLabel: "Sync: Synced",
+      icon: { status: "sync" },
+      status: "neutral",
+      group: "live",
+      selected: false,
+    }),
+    topRight: [
+      {
+        tab: "Sync",
+        label: "Synced",
+        icon: "sync",
+        tone: "neutral",
+        onOpen: fn(),
+      },
+    ],
+  },
+};
+
 export const Archived: Story = {
   args: {
     conversation: { thread: thread.args, empty: "archived" },
@@ -224,3 +352,124 @@ export const Archived: Story = {
 };
 
 export const Dark: Story = { globals: { mode: "dark" } };
+
+/**
+ * A plugin's surface as its page lays it out: Back and a step's eyebrow in the top row level with
+ * the close button, a pill of actions at the side, which joins the foot on a narrow page, and a bar
+ * floating above the prompt box.
+ */
+function SamplePage({ bounded }: { bounded: boolean }) {
+  const card = {
+    height: "12rem",
+    border: "1px solid var(--wb-border)",
+    borderRadius: "var(--radius-panel)",
+  };
+  return (
+    <>
+      <PageTop
+        start={<PageBack label="Back" onClick={fn()} />}
+        middle={bounded ? "Checkout — Empty cart" : "Step 2 of 3"}
+      />
+      {bounded ? (
+        <PageBounded>
+          <div style={{ flex: 1, overflow: "auto", background: "#fff" }}>
+            <div style={{ height: "80rem", margin: "var(--space-4)" }}>
+              A page that scrolls itself.
+            </div>
+          </div>
+        </PageBounded>
+      ) : (
+        <div
+          style={{
+            display: "grid",
+            gap: "var(--space-4)",
+            maxWidth: "48rem",
+            margin: "0 auto",
+            padding: "0 var(--space-6)",
+          }}
+        >
+          <h2 style={{ margin: 0, textAlign: "center" }}>
+            How should people move around your app?
+          </h2>
+          {Array.from({ length: 6 }, (_, index) => (
+            <div key={index} style={card} />
+          ))}
+          <p style={{ margin: 0 }}>The last row, clear of the box.</p>
+        </div>
+      )}
+      <PageAside>
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "inherit",
+            padding: "4px",
+            border: "1px solid var(--wb-border)",
+            borderRadius: "999px",
+            background: "var(--wb-background)",
+          }}
+        >
+          <Button size="icon" variant="ghost" aria-label="Desktop">
+            <Monitor size={16} aria-hidden="true" />
+          </Button>
+          <Button size="icon" variant="ghost" aria-label="Phone">
+            <Smartphone size={16} aria-hidden="true" />
+          </Button>
+          <Button size="icon" variant="ghost" aria-label="Download">
+            <Download size={16} aria-hidden="true" />
+          </Button>
+        </div>
+      </PageAside>
+      {bounded ? null : (
+        <PageFoot>
+          <Button size="sm" variant="outline">
+            Compare both
+          </Button>
+        </PageFoot>
+      )}
+    </>
+  );
+}
+
+const samplePage = {
+  space: { key: "sample", title: "Decide layout", place: "page", shows: null },
+} satisfies Partial<RoomViewProps>;
+
+/** A flow page: it scrolls behind the prompt box, its last row clear of the box and the foot. */
+export const PluginPageFlow: Story = {
+  args: { ...samplePage, pluginSpace: <SamplePage bounded={false} /> },
+};
+
+/** A bounded page: it stands between the top row and the prompt box, and scrolls itself. */
+export const PluginPageBounded: Story = {
+  args: { ...samplePage, pluginSpace: <SamplePage bounded /> },
+};
+
+/** On a narrow page the side's actions join the foot. */
+export const PluginPageNarrow: Story = {
+  globals: { viewport: { value: "mobile1" } },
+  args: {
+    ...samplePage,
+    sidebar: { ...sidebar, open: false },
+    pluginSpace: <SamplePage bounded={false} />,
+  },
+};
+
+/** A screen placed in a dialog: the app's shared dialog over the room, the screen's own title in it. */
+export const PluginModal: Story = {
+  args: {
+    space: {
+      key: "connect",
+      title: "Connect your server",
+      place: "modal",
+      shows: null,
+    },
+    pluginSpace: (
+      <ScreenCard title="Connect your server">
+        <p style={{ margin: 0 }}>
+          Rent a server with Ubuntu or Debian from any hosting provider, and
+          give them the key below.
+        </p>
+      </ScreenCard>
+    ),
+  },
+};

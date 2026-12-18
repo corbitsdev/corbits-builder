@@ -1,23 +1,20 @@
-import type {
-  MarkWays,
-  TitleMenu,
-} from "../../../components/sidebar-header/sidebar-header.tsx";
+import type { Feedback } from "../../../components/feedback-dialog/feedback-dialog.types.ts";
 import type { FilesListProps } from "./files-list.tsx";
 import type { PlanTimelineProps } from "./plan-timeline.tsx";
 import type { SidebarSectionsProps } from "./sidebar-sections.tsx";
 
-export type ProjectSidebarViewProps = MarkWays & {
-  project: string;
-  /** The project's own menu, opened from its name; absent, the name is only shown. */
-  menu?: TitleMenu | undefined;
-  /** Collapsed, the sidebar holds the name and the plan alone. */
+export type ProjectSidebarViewProps = {
+  /** Shown; hidden, the page takes the sidebar's room. */
   open: boolean;
   /** The window is too narrow for the sidebar beside the page, so the open sidebar lies over it. */
   drawer: boolean;
-  onToggleSidebar: () => void;
+  /** Puts the open drawer away. */
+  onDismiss: () => void;
   plan: PlanTimelineProps;
   /** The project's files; absent, there is no Files group. */
   files?: FilesListProps | undefined;
   /** The project's sections, each a card of its own under the files; absent, there are none. */
   sections?: SidebarSectionsProps | undefined;
+  /** The technical feedback form for this project; absent while the project is still opening. */
+  feedback?: Feedback | undefined;
 };

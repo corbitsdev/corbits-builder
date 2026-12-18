@@ -243,6 +243,45 @@ export const LongText: Story = {
   },
 };
 
+const manyLines =
+  "Make the summary shorter and say who it is for, and keep each comment's point.\nThen add a section on how the counter staff take a phone order today, what they write down, where the paper goes, and what happens on a busy Saturday when two people call at once.\nKeep the tone plain.";
+
+export const MultiLineText: Story = {
+  args: { dock: { ...composer, text: manyLines } },
+};
+
+/** The comments ride the first line: the words go on after the chip and wrap back under it. */
+export const CommentsWithLongText: Story = {
+  args: { dock: { ...commenting, text: manyLines } },
+  play: async ({ canvasElement }) => {
+    const editor = canvasElement.querySelector<HTMLElement>(
+      '[data-slot="composer-editor"]',
+    );
+    await expect(editor).not.toBeNull();
+    const chip = within(editor!).getByRole("button", {
+      name: wording.promptBox.showComments(3),
+    });
+    const words = within(editor!).getByText(manyLines.split("\n")[0]!);
+    // The words start on the chip's line, and the next line goes back under it.
+    const chipBox = chip.getBoundingClientRect();
+    const lineBoxes = Array.from(words.getClientRects());
+    const first = lineBoxes[0]!;
+    const next = lineBoxes.find((box) => box.top > first.bottom - 1);
+    await expect(first.left).toBeGreaterThan(chipBox.right);
+    await expect(Math.abs(first.top - chipBox.top)).toBeLessThan(4);
+    await expect(next?.left).toBeLessThanOrEqual(chipBox.left + 1);
+    // Backspace at the start of the words takes the chip away, as its own remove button does.
+    await userEvent.click(words);
+    const range = document.createRange();
+    range.setStart(words.firstChild!, 0);
+    range.collapse(true);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
+    await userEvent.keyboard("{Backspace}");
+    await expect(commenting.onRemoveComments).toHaveBeenCalled();
+  },
+};
+
 export const AttachRefused: Story = {
   args: {
     dock: {

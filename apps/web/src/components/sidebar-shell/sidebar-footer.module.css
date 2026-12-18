@@ -1,0 +1,52 @@
+/* Set off from the rows above by space alone, no rule; its buttons stay level with the rows of the
+   part it sits in. */
+.footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  margin-block-start: var(--space-2);
+}
+
+.version,
+.feedback {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 1.5rem;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--wb-muted-foreground);
+  /* A size under the rows above, as the sidebar's headings are: a quiet aside, not a row. */
+  font-size: var(--font-size-code);
+  line-height: var(--line-height-ui);
+}
+
+.version {
+  font-family: var(--wb-font-mono);
+}
+
+.feedback {
+  font-family: inherit;
+}
+
+.feedback > svg {
+  flex: none;
+  width: var(--icon-size-code);
+  height: var(--icon-size-code);
+}
+
+.version:hover,
+.feedback:hover {
+  background: var(--surface-highlight);
+  color: var(--wb-foreground);
+}
+
+.version:focus-visible,
+.feedback:focus-visible {
+  outline: 2px solid var(--wb-ring);
+  outline-offset: -2px;
+}

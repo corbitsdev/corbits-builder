@@ -29,10 +29,11 @@
   margin-inline-start: auto;
 }
 
-/* One segmented control: a muted track, with the pressed item lifted out of it. The track's
-   corners are one step rounder than an item's less the padding, so the curves are concentric. */
+/* One segmented control: a muted track, with the pressed item lifted out of it. Small buttons a step
+   in from its edge make it as tall as a regular button beside it, and its corners are an item's
+   plus that step, so the curves are concentric. */
 .track {
-  --track-inset: 3px;
+  --track-inset: var(--space-1);
 
   display: inline-flex;
   flex-wrap: wrap;
@@ -44,23 +45,23 @@
 
 .filter,
 .viewButton {
-  height: 30px;
+  height: var(--control-height-sm);
   border: 0;
   border-radius: calc(var(--radius-lg) - var(--track-inset));
   background: transparent;
   box-shadow: none;
   color: var(--wb-muted-foreground);
-  font-size: var(--wb-text-control);
+  font-size: var(--font-size-ui);
   font-weight: 400;
 }
 
 .filter {
-  gap: 6px;
+  gap: var(--space-2);
   padding: 0 var(--space-3);
 }
 
 .viewButton {
-  width: 32px;
+  width: var(--control-height-sm);
 }
 
 .filter:hover,
@@ -69,17 +70,18 @@
   color: var(--wb-foreground);
 }
 
+/* The pressed item keeps its weight: a filter is as wide as its words, so turning heavier would push
+   the ones after it along. */
 .filter[aria-pressed="true"],
 .viewButton[aria-pressed="true"] {
   background: var(--wb-background);
   box-shadow: var(--wb-shadow);
   color: var(--wb-foreground);
-  font-weight: 500;
 }
 
 .count {
   color: var(--wb-muted-foreground);
-  font-size: 0.75rem;
+  font-size: var(--font-size-ui);
   font-variant-numeric: tabular-nums;
 }
 
@@ -93,25 +95,19 @@
   color: var(--wb-foreground);
 }
 
-.newProject {
-  height: 36px;
-  border-radius: var(--radius-control);
-}
-
 .note {
   margin: 0;
   color: var(--wb-muted-foreground);
 }
 
-/* An empty stage holds the space the cards would fill, outlined like a place for them, so the page
-   doesn't fall away under the toolbar. */
+/* An empty stage holds the space the cards would fill, a surface step down from the page, so the
+   page doesn't fall away under the toolbar. */
 .emptyPanel {
   display: grid;
   place-items: center;
   min-height: 20rem;
-  border: 1px dashed var(--wb-border-strong);
   border-radius: var(--radius-panel);
-  background: color-mix(in srgb, var(--wb-muted) 30%, transparent);
+  background: var(--surface-half-step);
 }
 
 .emptyActions {
@@ -120,11 +116,6 @@
   justify-content: center;
   gap: var(--space-2);
   margin-top: var(--space-2);
-}
-
-.show {
-  height: 36px;
-  border-radius: var(--radius-control);
 }
 
 .grid {
@@ -136,18 +127,23 @@
   list-style: none;
 }
 
+/* A card stands one surface up from the page: the overlay surface on a soft hairline and the
+   resting shadow. Under the pointer or focus it lifts a little: a firmer hairline and a shadow that
+   reaches further, so the card in hand is plain without the rest shouting. */
 .card {
   position: relative;
   overflow: hidden;
-  border: 1px solid var(--wb-border);
   border-radius: var(--radius-panel);
-  background: var(--wb-card);
-  transition: border-color 120ms ease;
+  background: var(--surface-overlay);
+  box-shadow:
+    0 0 0 0.5px var(--wb-border),
+    var(--wb-shadow);
+  transition: box-shadow var(--duration-micro) var(--wb-ease-out);
 }
 
 .card:hover,
 .card:focus-within {
-  border-color: var(--wb-border-strong);
+  box-shadow: var(--wb-floating-shadow);
 }
 
 .cardOpen {
@@ -160,7 +156,6 @@
   color: inherit;
   font: inherit;
   text-align: left;
-  cursor: pointer;
 }
 
 .cardOpen:focus-visible {
@@ -177,10 +172,7 @@
 }
 
 .cardTitle {
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-weight: 500;
 }
 
 .cardMeta {
@@ -190,7 +182,7 @@
   gap: 6px;
   padding-right: var(--space-6);
   color: var(--wb-muted-foreground);
-  font-size: var(--text-xs);
+  font-size: var(--font-size-ui);
   line-height: 1rem;
 }
 
@@ -198,10 +190,16 @@
   padding-right: 0;
 }
 
+/* A small square at the card's foot, as tight as the tab's own buttons, since the card's name
+   beside it is what the person reads. */
 .cardMenu {
   position: absolute;
   right: var(--space-2);
   bottom: var(--space-2);
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: var(--radius-control);
 }
 
 /* As a tile the cover is shown whole, at a shape that gives a design's first page room. */
@@ -248,7 +246,7 @@
 .grid[data-view="rows"] .cardMeta {
   flex-wrap: nowrap;
   padding-right: 0;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-ui);
   white-space: nowrap;
 }
 

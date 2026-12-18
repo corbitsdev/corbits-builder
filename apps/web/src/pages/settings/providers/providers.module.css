@@ -4,100 +4,15 @@
   gap: var(--space-5);
 }
 
-.header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--space-3) var(--space-4);
-}
-
-.headerText {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  flex: 1 1 0;
-  min-width: 0;
-}
-
-@media (max-width: 560px) {
-  .header {
-    flex-wrap: wrap;
-    align-items: flex-start;
-  }
-
-  .headerText {
-    flex: 1 1 100%;
-  }
-}
-
-.title {
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: -0.015em;
-  color: var(--wb-foreground);
-}
-
-.lead {
-  margin: 0;
-  max-width: 60ch;
-  font-size: 0.8125rem;
-  line-height: 1.5;
-  color: var(--wb-muted-foreground);
-}
-
-.headerActions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  flex: none;
-}
-
-.providerList {
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--wb-border);
-  border-radius: var(--radius-lg);
-  background: var(--wb-card);
-  box-shadow: var(--wb-shadow);
-  overflow: hidden;
-}
-
+/* A connected provider is a row of the Settings table: its frame, rules and highlight come from
+   there, and its inset is a table cell's. */
 .providerRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  width: 100%;
   min-height: 56px;
   padding: var(--space-3) var(--space-4);
-  border: 0;
-  background: transparent;
-  color: var(--wb-foreground);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition:
-    background-color 150ms var(--wb-ease-out),
-    color 150ms var(--wb-ease-out);
-}
-
-.providerRow + .providerRow,
-.providerRow + .customRowWrap,
-.customRowWrap + .customRowWrap,
-.customRowWrap + .providerRow {
-  border-top: 1px solid var(--wb-divider);
-}
-
-.providerRow:hover:not(:disabled) {
-  background: var(--wb-canvas);
-}
-
-.providerRow:focus-visible {
-  outline: 2px solid var(--wb-ring);
-  outline-offset: -2px;
 }
 
 .providerRow:disabled {
@@ -112,24 +27,6 @@
   min-width: 0;
 }
 
-/* Every provider mark sits in the same square, so names line up whatever the mark's shape. */
-.rowLogo {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 32px;
-  height: 32px;
-  border: 1px solid var(--wb-border);
-  border-radius: var(--radius-md);
-  background: var(--wb-canvas);
-  color: var(--wb-foreground);
-}
-
-.rowLogo > [data-slot="provider-logo"] {
-  width: 18px;
-  height: 18px;
-}
-
 .rowText {
   display: flex;
   flex-direction: column;
@@ -137,10 +34,11 @@
   min-width: 0;
 }
 
+/* Regular, as a Settings table's names are. */
 .rowName {
   overflow: hidden;
-  font-size: 0.875rem;
-  font-weight: 500;
+  font-size: var(--font-size-ui);
+  font-weight: 400;
   line-height: 1.35;
   color: var(--wb-foreground);
   text-overflow: ellipsis;
@@ -149,7 +47,7 @@
 
 .rowSource {
   overflow: hidden;
-  font-size: 0.75rem;
+  font-size: var(--font-size-ui);
   line-height: 1.35;
   color: var(--wb-muted-foreground);
   text-overflow: ellipsis;
@@ -162,20 +60,22 @@
   gap: var(--space-1);
   flex: none;
   color: var(--wb-muted-foreground);
-  font-size: 0.8125rem;
+  font-size: var(--font-size-ui);
   line-height: 1.35;
 }
 
 .rowAction {
-  transition: color 150ms var(--wb-ease-out);
+  transition: color var(--duration-micro) var(--wb-ease-out);
 }
 
 .rowChevron {
   flex: none;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
   opacity: 0.6;
   transition:
-    transform 150ms var(--wb-ease-out),
-    opacity 150ms var(--wb-ease-out);
+    transform var(--duration-micro) var(--wb-ease-out),
+    opacity var(--duration-micro) var(--wb-ease-out);
 }
 
 .providerRow:hover:not(:disabled) .rowAction {
@@ -206,16 +106,10 @@
 
 .emptyGroupLabel {
   margin: 0;
-  font-size: 0.75rem;
+  font-size: var(--font-size-ui);
   font-weight: 500;
   line-height: 1.4;
   color: var(--wb-muted-foreground);
-}
-
-.divider {
-  margin: 0;
-  border: 0;
-  border-top: 1px solid var(--wb-divider);
 }
 
 .quickGrid {
@@ -236,21 +130,20 @@
   gap: var(--space-2);
   padding: var(--space-3);
   border: 1px solid var(--wb-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-panel);
   background: var(--wb-card);
   color: var(--wb-foreground);
   font: inherit;
   text-align: left;
-  cursor: pointer;
   transition:
-    border-color 150ms var(--wb-ease-out),
-    background-color 150ms var(--wb-ease-out),
-    transform 120ms var(--wb-ease-out);
+    background-color var(--duration-micro) var(--wb-ease-out),
+    transform var(--duration-micro) var(--wb-ease-out);
 }
 
+/* A tile is framed as the Settings table is, and the pointer brings it the table's calm highlight
+   rather than a firmer edge. */
 .quickCard:hover:not(:disabled) {
-  border-color: var(--wb-border-strong);
-  background: var(--wb-canvas);
+  background: var(--surface-highlight);
 }
 
 .quickCard:active:not(:disabled) {
@@ -282,32 +175,20 @@
 }
 
 .quickTitle {
-  font-size: 0.875rem;
+  font-size: var(--font-size-ui);
   font-weight: 500;
   line-height: 1.35;
   color: var(--wb-foreground);
 }
 
-/* Hints line up under the name, past the logo square and its gap. */
+/* Hints line up under the name, past the mark and its gap. */
 .quickHint {
-  padding-left: calc(32px + var(--space-3));
-  font-size: 0.75rem;
+  padding-left: calc(var(--icon-size-content) + var(--space-3));
+  font-size: var(--font-size-ui);
   line-height: 1.45;
   color: var(--wb-muted-foreground);
 }
 
-.routingDialog {
-  display: flex;
-  flex-direction: column;
-  width: calc(100vw - 32px);
-  max-width: 720px;
-  max-height: 85vh;
-  overflow: hidden;
-}
-
 .routingBody {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
   padding-top: var(--space-3);
 }

@@ -61,7 +61,7 @@ function WaitingStage({
       </p>
       {faultLine}
       <div className={styles.actions}>
-        <Button type="button" variant="outline" onClick={onCancel}>
+        <Button size="sm" type="button" variant="outline" onClick={onCancel}>
           {text.cancel}
         </Button>
         {/* If the browser blocked the new tab, the person can open the link themselves. */}
@@ -100,6 +100,7 @@ function SignedOutStage({
       {faultLine}
       <div className={styles.actions}>
         <Button
+          size="sm"
           type="button"
           aria-describedby={`${id}-hint`}
           disabled={stage.starting}
@@ -145,10 +146,11 @@ function SignedInStage({
       )}
       {faultLine}
       <div className={styles.actions}>
-        <Button type="button" disabled={busy} onClick={stage.onUse}>
+        <Button size="sm" type="button" disabled={busy} onClick={stage.onUse}>
           {text.use}
         </Button>
         <Button
+          size="sm"
           type="button"
           variant="outline"
           disabled={busy}
@@ -159,6 +161,7 @@ function SignedInStage({
         {/* Disconnecting takes a second, deliberate press. */}
         <ConfirmButton
           variant="ghost"
+          size="sm"
           disabled={busy}
           confirmLabel={text.confirmDisconnect}
           onConfirm={stage.onDisconnect}

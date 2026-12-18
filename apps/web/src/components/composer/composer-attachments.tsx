@@ -2,7 +2,6 @@ import { useRef, type RefObject } from "react";
 import { Plus } from "lucide-react";
 import {
   Attachment,
-  AttachmentInfo,
   AttachmentPreview,
   AttachmentRemove,
   Attachments,
@@ -11,6 +10,8 @@ import {
 } from "@corbits/react-ui";
 import { wording } from "../../config.ts";
 import styles from "./composer.module.css";
+import { uiIconClass } from "../primitives.tsx";
+import { FileIcon, fileKind } from "../file-icon.tsx";
 
 export function ComposerAttachmentStrip({
   files,
@@ -18,7 +19,7 @@ export function ComposerAttachmentStrip({
   onRemove,
 }: {
   files: readonly AttachmentItem[];
-  inputRef: RefObject<HTMLTextAreaElement | null>;
+  inputRef: RefObject<HTMLElement | null>;
   onRemove: (id: string) => void;
 }) {
   if (files.length === 0) return null;
@@ -32,13 +33,44 @@ export function ComposerAttachmentStrip({
       >
         {files.map((item) => (
           <Attachment key={item.id} data={item}>
-            <AttachmentPreview />
-            <AttachmentInfo />
+            {isPicture(item) ? <AttachmentPreview /> : <FileFace item={item} />}
             <AttachmentRemove onClick={() => onRemove(item.id)} />
           </Attachment>
         ))}
       </Attachments>
     </div>
+  );
+}
+
+const isPicture = (item: AttachmentItem) => {
+  const kind = fileKind(item.name, item.mediaType);
+  return kind === "image" || kind === "video";
+};
+
+/** The folder a file was dropped from, when the drop carried it; else its size. */
+function fileNote(item: AttachmentItem): string {
+  const parts = item.file?.webkitRelativePath.split("/") ?? [];
+  const folder = parts.length > 1 ? parts.at(-2) : undefined;
+  return folder ?? wording.attach.size(item.size);
+}
+
+/** A picture or a video shows itself, and needs no name. Any other file shows the mark for its
+ * kind, without the extension its name already says, then its name and where it came from. */
+function FileFace({ item }: { item: AttachmentItem }) {
+  return (
+    <>
+      <span className={styles.attachmentIcon} aria-hidden="true">
+        <FileIcon
+          name={item.name}
+          mediaType={item.mediaType}
+          className={uiIconClass}
+        />
+      </span>
+      <span className={styles.attachmentText}>
+        <span className={styles.attachmentName}>{item.name}</span>
+        <span className={styles.attachmentNote}>{fileNote(item)}</span>
+      </span>
+    </>
   );
 }
 
@@ -70,7 +102,7 @@ export function ComposerAttachButton({
         title={wording.attach.add}
         onClick={() => fileInputRef.current?.click()}
       >
-        <Plus size={16} aria-hidden="true" />
+        <Plus className={uiIconClass} aria-hidden="true" />
       </PromptInputButton>
     </>
   );

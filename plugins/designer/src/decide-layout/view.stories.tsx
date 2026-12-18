@@ -81,6 +81,7 @@ function RoomComposerFrame({ children }: { children: ReactNode }) {
       setOffer: null,
       setAsk: null,
       setTokens,
+      setComments: null,
     }),
     [renderPrimaryAction],
   );
@@ -94,16 +95,24 @@ function RoomComposerFrame({ children }: { children: ReactNode }) {
           background: "var(--wb-background)",
         }}
       >
-        <div style={{ flex: 1, overflow: "auto" }}>{children}</div>
+        <div
+          style={{ flex: 1, overflow: "auto", paddingTop: "var(--space-8)" }}
+        >
+          {children}
+        </div>
+        {/* A neutral stand-in for the room's prompt box: a box risen off the page's foot, holding
+            the screen's chips and the place its action goes. */}
         <footer
           style={{
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
             gap: "var(--space-3)",
-            padding: "var(--space-3) var(--space-6)",
-            borderTop: "1px solid var(--wb-border)",
-            background: "var(--wb-surface)",
+            margin: "0 var(--space-4) var(--space-4)",
+            padding: "var(--space-2) var(--space-3)",
+            borderRadius: "var(--radius-xl)",
+            background: "var(--surface-overlay)",
+            boxShadow: "var(--wb-risen-shadow)",
           }}
         >
           <div
@@ -121,13 +130,13 @@ function RoomComposerFrame({ children }: { children: ReactNode }) {
                 disabled={token.disabled}
                 onClick={token.onRemove}
                 style={{
-                  padding: "0.25rem 0.625rem",
-                  border: "1px solid var(--wb-border)",
+                  minHeight: "var(--control-height-sm)",
+                  padding: "0 var(--space-2)",
+                  border: 0,
                   borderRadius: "var(--radius-control)",
-                  background: "var(--wb-background)",
+                  background: "var(--surface-fill)",
                   color: "var(--wb-foreground)",
-                  fontSize: "0.8125rem",
-                  cursor: token.disabled ? "default" : "pointer",
+                  fontSize: "var(--font-size-ui)",
                 }}
               >
                 {token.label}
@@ -185,6 +194,7 @@ function DecideLayoutInPane({
       style={{
         height: "100dvh",
         overflow: "auto",
+        paddingTop: "var(--space-8)",
         background: "var(--wb-background)",
       }}
     >

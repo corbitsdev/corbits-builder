@@ -1,4 +1,3 @@
-import { Star } from "lucide-react";
 import type { Axis, Position } from "./schema.ts";
 import { AestheticSlider } from "./slider.tsx";
 import styles from "./step.module.css";
@@ -31,10 +30,7 @@ export function AestheticStep<Id extends string>({
     <section className={styles.step} data-slot="aesthetic-step">
       <div className={styles.heading}>
         <h3 className={styles.title}>{title}</h3>
-        <p className={styles.suggestion}>
-          <Star size={12} color="var(--wb-action)" aria-hidden />
-          {suggestion}
-        </p>
+        <p className={styles.suggestion}>{suggestion}</p>
       </div>
       <div className={styles.sliders}>
         {axes.map((axis) => (

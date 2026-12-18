@@ -4,35 +4,27 @@
   gap: var(--space-4);
 }
 
-.setup hgroup {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.setup h1 {
-  margin: 0;
-  font-size: 1.875rem;
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: -0.015em;
-  text-wrap: balance;
-}
-
-.setup hgroup p,
 .later p {
   margin: 0;
   color: var(--wb-muted-foreground);
-  font-size: 0.875rem;
+  font-size: var(--font-size-ui);
   line-height: 1.5;
 }
 
-/* No cursor here: the global button rules give an enabled tile the hand and a
-   disabled one not-allowed. */
+/* Each provider is a tile lifted a surface off the ground it stands on, the page or a dialog,
+   rather than outlined; under the pointer it settles a half step toward the fill. No cursor here:
+   the global button rules give an enabled tile the hand and a disabled one not-allowed. */
 .tiles > button {
   gap: var(--space-2);
   min-height: 7.5rem;
   padding: var(--space-4);
+  border: 0;
   border-radius: var(--radius-md);
+  background: var(--surface-overlay);
+}
+
+.tiles > button:hover:not(:disabled) {
+  background: color-mix(in oklch, var(--surface-overlay), var(--surface-fill));
 }
 
 .tiles > button svg {
@@ -41,10 +33,9 @@
   color: var(--wb-foreground);
 }
 
-.divider {
-  margin: 0;
-  border: 0;
-  border-top: 1px solid var(--wb-border);
+/* The subscriptions and the API keys are two groups, set apart by space rather than a rule. */
+.tiles + .tiles {
+  margin-top: var(--space-2);
 }
 
 .later {

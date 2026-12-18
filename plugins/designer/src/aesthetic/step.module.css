@@ -1,9 +1,13 @@
+/* A tray half a step off the page holding white cards, as the prompt box holds what waits on the
+   person: one quiet step of fill, a hairline round each card, and corners that nest. */
 .step {
+  --tray-inset: var(--space-3);
+  --tray-card-radius: 12px;
   display: grid;
-  gap: var(--space-4);
-  padding: var(--space-5);
-  border-radius: calc(var(--radius-panel) + 6px);
-  background: var(--wb-frame);
+  gap: var(--space-3);
+  padding: var(--tray-inset);
+  border-radius: calc(var(--tray-card-radius) + var(--tray-inset));
+  background: var(--surface-half-step);
 }
 
 .heading {
@@ -12,24 +16,21 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2) var(--space-3);
+  /* The title stands over the cards' words. */
+  padding: var(--space-1) 0 0 18px;
 }
 
 .title {
   margin: 0;
   font-size: 1rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 
+/* A quiet line on where the sliders start, not a control: no pill, no mark. */
 .suggestion {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
   margin: 0;
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--wb-border);
-  border-radius: 999px;
-  background: var(--wb-card);
-  font-size: 0.75rem;
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
   color: var(--wb-muted-foreground);
 }
 

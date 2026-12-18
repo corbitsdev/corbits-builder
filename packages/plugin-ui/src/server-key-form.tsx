@@ -149,10 +149,15 @@ function SavedServerView({
       <div className={form.group}>
         {faultLine}
         <div className={form.actions}>
-          <Button type="button" onClick={stage.onUse}>
+          <Button size="sm" type="button" onClick={stage.onUse}>
             {text.useSaved}
           </Button>
-          <Button type="button" variant="outline" onClick={stage.onAnother}>
+          <Button
+            size="sm"
+            type="button"
+            variant="outline"
+            onClick={stage.onAnother}
+          >
             {text.another}
           </Button>
         </div>
@@ -218,6 +223,7 @@ function NewServerForm({
         <div className={form.actions}>
           {/* The button stays enabled while saving, to keep its color; the fieldset stops input. */}
           <Button
+            size="sm"
             type="submit"
             disabled={
               stage.publicKey === undefined || stage.address.trim() === ""
@@ -226,6 +232,7 @@ function NewServerForm({
             {stage.saving ? text.saving : text.save}
           </Button>
           <Button
+            size="sm"
             type="button"
             variant="outline"
             disabled={stage.saving}

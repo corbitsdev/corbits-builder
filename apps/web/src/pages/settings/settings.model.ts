@@ -1,9 +1,19 @@
 import { wording, type SettingsTab } from "../../config.ts";
 import { useTheme } from "@corbits/react-ui";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { getServerFeatures, type ServerUser } from "../../api/auth.ts";
-import type { SettingsSlots, SettingsViewProps } from "./settings.types.ts";
+import type { FeedbackDialogViewProps } from "../../components/feedback-dialog/feedback-dialog.types.ts";
+import {
+  desktopBridge,
+  useDesktopCommand,
+  type AppIcon,
+} from "../../lib/desktop-bridge.ts";
+import type {
+  AppIconProps,
+  SettingsSlots,
+  SettingsViewProps,
+} from "./settings.types.ts";
 
 export type SettingsProps = {
   onChanged: () => void;
@@ -11,11 +21,10 @@ export type SettingsProps = {
   user?: ServerUser | null;
   onUserChanged?: (user: ServerUser) => void;
   onSignOut?: () => Promise<void>;
-  requestedTab?: SettingsTab | "profiles";
-  focusPreference?: string;
-  focusSeq?: number;
   /** Where Settings was opened, to return to. */
   back?: { to: string; onBack: () => void };
+  /** The workspace's technical feedback form, which About opens. */
+  feedback: FeedbackDialogViewProps;
 };
 
 function isSettingsTab(value: string | null): value is SettingsTab {
@@ -46,31 +55,15 @@ function writeSearch(edit: (search: URLSearchParams) => void): void {
 
 /** Keeps the open tab in the address bar while Settings is shown, and takes
  * back on leaving only the parameters it added. */
-function useTabInUrl(
-  requestedTab?: SettingsTab | "profiles",
-  focusPreference?: string,
-  focusSeq?: number,
-): [SettingsTab, (tab: SettingsTab) => void] {
-  const normalizedRequested = normalizeTab(requestedTab);
-  const requestKey = `${normalizedRequested ?? ""}:${focusPreference ?? ""}:${focusSeq ?? 0}`;
-  let defaultTab: SettingsTab;
-  if (normalizedRequested !== undefined) defaultTab = normalizedRequested;
-  else if (focusPreference !== undefined) defaultTab = "preferences";
-  else defaultTab = tabInUrl();
-  const [picked, setPicked] = useState<{
-    key: string;
-    tab: SettingsTab;
-  } | null>(null);
-  let activeTab = defaultTab;
-  if (picked?.key === requestKey) activeTab = picked.tab;
-  const setActiveTab = (tab: SettingsTab) =>
-    setPicked({ key: requestKey, tab });
+function useTabInUrl(): [SettingsTab, (tab: SettingsTab) => void] {
+  const [picked, setPicked] = useState<SettingsTab | null>(null);
+  const activeTab = picked ?? tabInUrl();
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
-    const onPopState = () => setPicked({ key: requestKey, tab: tabInUrl() });
+    const onPopState = () => setPicked(tabInUrl());
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [requestKey]);
+  }, []);
   useEffect(() => {
     const addedView =
       typeof window !== "undefined" &&
@@ -87,24 +80,46 @@ function useTabInUrl(
       search.set("view", "settings");
       search.set("tab", activeTab);
     });
-  }, [activeTab, focusPreference, focusSeq]);
-  return [activeTab, setActiveTab];
+  }, [activeTab]);
+  return [activeTab, setPicked];
+}
+
+const APP_ICON_QUERY_KEY = ["desktop", "appIcon"] as const;
+
+/** The desktop app's icon, once its main process has said which; null in a browser. */
+function useAppIcon(): AppIconProps | null {
+  const queryClient = useQueryClient();
+  // A local, so the check below narrows it inside the handler too.
+  const bridge = desktopBridge;
+  const query = useQuery({
+    queryKey: APP_ICON_QUERY_KEY,
+    queryFn: async () => (await bridge?.appIcon.get()) ?? null,
+    enabled: bridge !== undefined,
+    staleTime: Infinity,
+    meta: { persist: false },
+  });
+  const icon = query.data ?? null;
+  if (bridge === undefined || icon === null) return null;
+  return {
+    icon,
+    onIconChange: (next: AppIcon) => {
+      queryClient.setQueryData(APP_ICON_QUERY_KEY, next);
+      void bridge.appIcon.set(next);
+    },
+  };
 }
 
 export function useSettings({
   user = null,
   onSignOut,
-  requestedTab,
-  focusPreference,
-  focusSeq = 0,
   back,
+  feedback,
 }: SettingsProps): Omit<SettingsViewProps, keyof SettingsSlots> {
-  const [activeTab, setActiveTab] = useTabInUrl(
-    requestedTab,
-    focusPreference,
-    focusSeq,
-  );
+  const [activeTab, setActiveTab] = useTabInUrl();
+  // Cmd+, in the desktop app, while Settings is already open.
+  useDesktopCommand("openPreferences", () => setActiveTab("preferences"));
   const { mode, setMode } = useTheme();
+  const appIcon = useAppIcon();
   const features = useQuery({
     queryKey: ["server-features"],
     queryFn: getServerFeatures,
@@ -127,6 +142,7 @@ export function useSettings({
     }
   };
   return {
+    feedback,
     tab: resolvedTab,
     onTabChange: setActiveTab,
     showCollaborators,
@@ -134,6 +150,7 @@ export function useSettings({
     appearance: {
       theme: mode,
       onThemeChange: setMode,
+      appIcon,
     },
     ...(back !== undefined ? { back } : {}),
     account: user && {

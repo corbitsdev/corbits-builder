@@ -1,7 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { PromptComments } from "@corbits-builder/plugin-ui/composer-bridge";
 import { wording } from "../../../config.ts";
 import type { BoxPorts } from "./box-ports.tsx";
+import { composerTokens } from "./room-composer-parts.tsx";
 import {
   RoomComposerView,
   type RoomComposerViewProps,
@@ -59,6 +61,8 @@ const screenPorts = (label: string | null): BoxPorts => ({
   setAsk: () => {},
   tokens: [{ label: "1 pick", disabled: false, onRemove: () => {} }],
   setTokens: () => {},
+  comments: undefined,
+  setComments: () => {},
   screenSend: undefined,
   setScreenSend: () => {},
 });
@@ -97,4 +101,77 @@ describe("the end of the composer's row", () => {
     expect(html).toContain(wording.action.enableAi);
     expect(html).not.toContain('data-slot="prompt-input-submit"');
   });
+});
+
+const ignore = () => undefined;
+
+function portsWith(comments: PromptComments | undefined): BoxPorts {
+  return {
+    setActionsAt: ignore,
+    toRow: () => null,
+    placeholder: undefined,
+    setPlaceholder: ignore,
+    offer: undefined,
+    setOffer: ignore,
+    ask: undefined,
+    setAsk: ignore,
+    tokens: undefined,
+    setTokens: ignore,
+    comments,
+    setComments: ignore,
+    screenSend: undefined,
+    setScreenSend: ignore,
+  };
+}
+
+const NO_DRAFTS = {
+  comments: 0,
+  commentsSending: false,
+  onShowComments: undefined,
+  onRemoveComments: undefined,
+  busy: false,
+};
+
+test("a screen's comments show as the comments chip", () => {
+  const onRemove = mock(ignore);
+  const [chip] = composerTokens({
+    ...NO_DRAFTS,
+    ports: portsWith({ count: 2, disabled: false, onShow: ignore, onRemove }),
+  });
+  expect(renderToStaticMarkup(chip?.view)).toContain(
+    wording.promptBox.comments(2),
+  );
+  chip?.onRemove?.();
+  expect(onRemove).toHaveBeenCalledTimes(1);
+});
+
+test("a document's comment drafts take the chip over a screen's comments", () => {
+  const tokens = composerTokens({
+    ...NO_DRAFTS,
+    comments: 1,
+    ports: portsWith({
+      count: 3,
+      disabled: false,
+      onShow: ignore,
+      onRemove: ignore,
+    }),
+  });
+  expect(tokens).toHaveLength(1);
+  expect(renderToStaticMarkup(tokens[0]?.view)).toContain(
+    wording.promptBox.comments(1),
+  );
+});
+
+test("a screen's comments cannot be removed while the box is busy", () => {
+  const [chip] = composerTokens({
+    ...NO_DRAFTS,
+    busy: true,
+    ports: portsWith({
+      count: 2,
+      disabled: false,
+      onShow: ignore,
+      onRemove: ignore,
+    }),
+  });
+  expect(chip?.onRemove).toBeUndefined();
 });

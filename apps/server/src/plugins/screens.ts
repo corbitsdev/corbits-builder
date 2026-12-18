@@ -47,6 +47,7 @@ export function projectRead(
       ? step.steps.map((child) => ({ ...child, plan: step.plan }))
       : [{ ...step, plan: undefined }],
   );
+  const settledAt = project.settledAt();
   return {
     value: (name) =>
       !includePrivate && session.isPrivateValue(name)
@@ -71,7 +72,10 @@ export function projectRead(
       finished,
     })),
     now: Date.now(),
-    coordinator: { working: project.busy() },
+    coordinator: {
+      working: project.busy(),
+      ...(settledAt === undefined ? {} : { settledAt }),
+    },
     runs: project.data.runs.map(
       ({ plugin, action, status, startedAt, endedAt }) => ({
         plugin,
@@ -81,6 +85,15 @@ export function projectRead(
         endedAt,
       }),
     ),
+    artifacts: session
+      .listed()
+      .map(({ artifactId, kind, version, filedAt, approvedVersion }) => ({
+        artifactId,
+        kind,
+        version,
+        filedAt,
+        ...(approvedVersion === undefined ? {} : { approvedVersion }),
+      })),
     asking: session.openScreens(),
     plans: (group) => offers.filter(({ groups }) => groups.includes(group)),
   };
@@ -101,21 +114,13 @@ export function shownScreens(
   settings?: ResolvedPluginSettings,
 ): ShownScreen[] {
   return session.catalog.shown.flatMap(
-    ({ plugin, action, state, changesAt, entries }) => {
+    ({ plugin, action, state, changesAt, status }) => {
       const scoped = forPlugin(read, settings, plugin);
       const drawn = tried(`${plugin}/${action}`, () => state(scoped));
       if (drawn === undefined) return [];
-      const shown: ShownScreen = {
-        plugin,
-        action,
-        state: drawn,
-        entries: entries.flatMap(({ place, status }) => {
-          const stands = tried(`${plugin}/${action} (${place})`, () =>
-            status(drawn),
-          );
-          return stands === undefined ? [] : [{ place, status: stands }];
-        }),
-      };
+      const shown: ShownScreen = { plugin, action, state: drawn };
+      const stands = tried(`${plugin}/${action} status`, () => status?.(drawn));
+      if (stands !== undefined) shown.status = stands;
       const changes = tried(`${plugin}/${action} changesAt`, () =>
         changesAt?.(scoped),
       );

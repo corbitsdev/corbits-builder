@@ -126,7 +126,9 @@ export function ProjectCards({
                 onNear={() => onCoverNear(project.id)}
               />
               <span className={styles.cardBody}>
-                <span className={styles.cardTitle}>{project.title}</span>
+                <span className={styles.cardTitle} data-overflow="fade">
+                  {project.title}
+                </span>
                 <span className={styles.cardMeta}>
                   {stages ? (
                     <Badge tone={STAGE_TONE[project.stage]}>

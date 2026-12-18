@@ -1,5 +1,5 @@
 import { Input } from "@corbits/react-ui";
-import { Tooltip } from "@corbits/react-ui/ui/tooltip";
+import { Tooltip } from "@corbits-builder/plugin-ui/tooltip";
 import { Search, X } from "lucide-react";
 import { useRef, useState, type KeyboardEvent } from "react";
 import { wording } from "../../../config.ts";
@@ -7,8 +7,9 @@ import type {
   ProviderPickerChoice,
   ProviderPickerGroup,
 } from "./add-provider-dialog.types.ts";
-import { ProviderLogo } from "./provider-logos.tsx";
+import { ProviderMark } from "./provider-logos.tsx";
 import styles from "./custom-providers.module.css";
+import { uiIconClass } from "../../../components/primitives.tsx";
 
 export type { ProviderPickerChoice };
 
@@ -82,9 +83,7 @@ function PickerTile({
       onKeyDown={onKeyDown}
     >
       <span className={styles.cardHead}>
-        <span className={styles.cardLogo}>
-          <ProviderLogo providerId={provider.id} />
-        </span>
+        <ProviderMark providerId={provider.id} />
         <span className={styles.tileLabel}>{provider.label}</span>
       </span>
       {layout === "apis" ? (
@@ -107,7 +106,7 @@ function SearchField({
 }) {
   return (
     <div className={styles.searchWrap}>
-      <Search aria-hidden="true" size={14} className={styles.searchIcon} />
+      <Search aria-hidden="true" className={styles.searchIcon} />
       <Input
         type="search"
         value={value}
@@ -121,11 +120,11 @@ function SearchField({
         <button
           type="button"
           className={styles.searchClear}
-          aria-label="Clear search"
+          aria-label={copy.clearSearch}
           disabled={disabled}
           onClick={() => onChange("")}
         >
-          <X aria-hidden="true" size={13} />
+          <X aria-hidden="true" className={uiIconClass} />
         </button>
       ) : null}
     </div>

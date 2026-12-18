@@ -174,6 +174,7 @@ function resolveProfileList(args: {
       tiers: tierBindings(data, profile.tiers),
     })),
     notice: !active && data.unresolved ? data.unresolved.message : null,
+    busy,
     onNew: () => {
       setSaveError(null);
       setEditor({

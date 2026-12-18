@@ -170,7 +170,6 @@ function Sheet({
   const anchor = (id: string) => `${base}scorecard-${id}`;
   return (
     <div className={styles.scorecard} data-slot="aesthetic-scorecard">
-      <h2 className={styles.title}>{text.scorecardTitle}</h2>
       <nav className={styles.chips} aria-label={text.sliders}>
         {sections.map((section) => (
           <button

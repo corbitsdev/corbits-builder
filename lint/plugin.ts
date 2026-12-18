@@ -7,6 +7,7 @@ import noHostCapabilityProbe from "./rules/no-host-capability-probe.ts";
 import noPlanStateCheck from "./rules/no-plan-state-check.ts";
 import noPluginBoundaryEscape from "./rules/no-plugin-boundary-escape.ts";
 import noRenderStateLatch from "./rules/no-render-state-latch.ts";
+import noRoomVariables from "./rules/no-room-variables.ts";
 import noSyncEffectSetState from "./rules/no-sync-effect-set-state.ts";
 import noToolReplay from "./rules/no-tool-replay.ts";
 import pluginStructure from "./rules/plugin-structure.ts";
@@ -27,6 +28,7 @@ export default {
     "no-plan-state-check": noPlanStateCheck,
     "no-plugin-boundary-escape": noPluginBoundaryEscape,
     "no-render-state-latch": noRenderStateLatch,
+    "no-room-variables": noRoomVariables,
     "no-sync-effect-set-state": noSyncEffectSetState,
     "no-tool-replay": noToolReplay,
     "plugin-structure": pluginStructure,

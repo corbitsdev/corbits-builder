@@ -1,3 +1,6 @@
+import { diagnosticLog } from "../lib/diagnostic-log.ts";
+import { parseRefusal } from "./types.ts";
+
 export function serverOrigin(): string {
   return typeof window === "undefined" ? "" : window.location.origin;
 }
@@ -73,15 +76,43 @@ export async function apiFetch(
 ): Promise<Response> {
   const headers = new Headers(init.headers);
   if (!headers.has("Accept")) headers.set("Accept", "application/json");
-  const response = await fetch(serverUrl(path), {
-    ...init,
-    headers,
-    cache: "no-store",
-    credentials: serverCredentials(),
-  });
+  const method = init.method ?? "GET";
+  let response: Response;
+  try {
+    response = await fetch(serverUrl(path), {
+      ...init,
+      headers,
+      cache: "no-store",
+      credentials: serverCredentials(),
+    });
+  } catch (cause) {
+    // A request the caller gave up on is no failure of the server's.
+    if (!(cause instanceof DOMException && cause.name === "AbortError"))
+      diagnosticLog.failedRequest({ method, url: path, status: 0 });
+    throw cause;
+  }
   if (response.status === 401) notifyUnauthorized();
-  if (!response.ok) throw new ProductApiError(response);
+  if (!response.ok) {
+    const refusal = new ProductApiError(response);
+    void logRefusal(method, path, refusal);
+    throw refusal;
+  }
   return response;
+}
+
+// The refusal's code, read from a copy so the caller still reads the body itself.
+async function logRefusal(
+  method: string,
+  path: string,
+  refusal: ProductApiError,
+) {
+  const { code } = parseRefusal(await refusalBody(refusal));
+  diagnosticLog.failedRequest({
+    method,
+    url: path,
+    status: refusal.response.status,
+    ...(code === undefined ? {} : { code }),
+  });
 }
 
 /** JSON request against the server origin. */
@@ -109,8 +140,9 @@ export async function downloadArchive(
   path: string,
   fallback: string,
   signal?: AbortSignal,
+  init: RequestInit = {},
 ): Promise<{ filename: string; archive: Blob }> {
-  const response = await apiFetch(path, signal ? { signal } : {});
+  const response = await apiFetch(path, signal ? { ...init, signal } : init);
   const disposition = response.headers.get("content-disposition") ?? "";
   const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
   const plain = /filename="([^"]*)"/i.exec(disposition)?.[1];

@@ -1,5 +1,5 @@
 import { wording } from "../../../config.ts";
-import { Input, Section, Switch } from "@corbits/react-ui";
+import { Input, Switch } from "@corbits/react-ui";
 import {
   Dialog,
   DialogContent,
@@ -15,12 +15,17 @@ import {
   Banner,
   Button,
   Field,
+  FieldLine,
   QuietSelect,
   QuietState,
 } from "../../../components/primitives.tsx";
 import { ProviderFormBody } from "../providers/provider-form.tsx";
-import { SettingsRow, SettingsRowValue } from "../settings-row.tsx";
-import { SettingsSectionBody } from "../settings-section.tsx";
+import {
+  SettingsRow,
+  SettingsRowActions,
+  SettingsRowValue,
+} from "../settings-row.tsx";
+import { SettingsGroup, SettingsSectionBody } from "../settings-section.tsx";
 import type {
   EditorTier,
   ProfileEditorProps,
@@ -40,7 +45,7 @@ function profileSubtitle(profile: ProfileRow) {
 
 function ProfileDetailSection({ profile }: { profile: ProfileRow }) {
   return (
-    <Section title={copy.detail(profile.label)}>
+    <SettingsGroup title={copy.detail(profile.label)}>
       <SettingsSectionBody>
         {profile.tiers.map((tier) => (
           <SettingsRow
@@ -54,7 +59,7 @@ function ProfileDetailSection({ profile }: { profile: ProfileRow }) {
           </SettingsRow>
         ))}
       </SettingsSectionBody>
-    </Section>
+    </SettingsGroup>
   );
 }
 
@@ -67,23 +72,29 @@ export function ProfilesView({
   const [viewing, setViewing] = useState<string | null>(null);
   if (list === null)
     return (
-      <Section title={copy.section} description={copy.lead}>
-        {profilesFault ? <Banner tone="error" title={profilesFault} /> : null}
-        {choiceFault ? <Banner tone="error" title={choiceFault} /> : null}
-      </Section>
+      <SettingsGroup title={copy.section} lead={copy.lead}>
+        <SettingsSectionBody>
+          {profilesFault ? <Banner tone="error" title={profilesFault} /> : null}
+          {choiceFault ? <Banner tone="error" title={choiceFault} /> : null}
+        </SettingsSectionBody>
+      </SettingsGroup>
     );
 
-  const { profiles, notice, onNew, onEdit, onDelete, onUse } = list;
+  const { profiles, notice, busy, onNew, onEdit, onDelete, onUse } = list;
   const viewed =
     profiles.find((profile) => profile.id === viewing) ??
     profiles.find((profile) => profile.active);
 
   return (
     <>
-      <Section
+      <SettingsGroup
         title={copy.section}
-        description={copy.lead}
-        action={<Button onClick={onNew}>{copy.newProfile}</Button>}
+        lead={copy.lead}
+        actions={
+          <Button variant="outline" size="sm" onClick={onNew}>
+            {copy.newProfile}
+          </Button>
+        }
       >
         <SettingsSectionBody>
           {notice ? <Banner title={notice} /> : null}
@@ -94,22 +105,10 @@ export function ProfilesView({
               hint={profileSubtitle(profile)}
             >
               <SettingsRowValue>
-                {profile.own ? (
-                  <>
-                    <Button variant="ghost" onClick={() => onEdit(profile.id)}>
-                      {copy.edit}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      onClick={() => onDelete(profile.id)}
-                    >
-                      {copy.delete}
-                    </Button>
-                  </>
-                ) : null}
                 {profile.id === viewed?.id ? null : (
                   <Button
                     variant="ghost"
+                    size="sm"
                     onClick={() => setViewing(profile.id)}
                   >
                     {copy.show}
@@ -119,14 +118,33 @@ export function ProfilesView({
                   <QuietState tone="success">{copy.active}</QuietState>
                 ) : null}
                 {!profile.active && profile.runnable ? (
-                  <Button onClick={() => onUse(profile.id)}>{copy.use}</Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => onUse(profile.id)}
+                  >
+                    {copy.use}
+                  </Button>
+                ) : null}
+                {profile.own ? (
+                  <SettingsRowActions
+                    label={copy.options(profile.label)}
+                    editLabel={copy.edit}
+                    dangerLabel={copy.delete}
+                    confirmLabel={copy.confirmDelete}
+                    editable
+                    busy={busy}
+                    onEdit={() => onEdit(profile.id)}
+                    onConfirm={() => onDelete(profile.id)}
+                  />
                 ) : null}
               </SettingsRowValue>
             </SettingsRow>
           ))}
           {choiceFault ? <Banner tone="error" title={choiceFault} /> : null}
         </SettingsSectionBody>
-      </Section>
+      </SettingsGroup>
       {viewed ? <ProfileDetailSection profile={viewed} /> : null}
       {editor ? <ProfileEditor {...editor} /> : null}
     </>
@@ -148,7 +166,9 @@ function TierFieldset({
 }) {
   return (
     <fieldset className={styles.role} disabled={saving}>
-      <legend>{copy.tier(tier.id)}</legend>
+      <legend>
+        <DialogFieldLabel>{copy.tier(tier.id)}</DialogFieldLabel>
+      </legend>
       <QuietSelect
         aria-label={copy.provider(copy.tier(tier.id))}
         value={tier.provider ?? CHOOSE}
@@ -281,7 +301,6 @@ function ProfileEditor(props: ProfileEditorProps) {
           <DialogDescription>{copy.editorLead}</DialogDescription>
         </DialogHeader>
         <form
-          className={styles.dialogForm}
           onSubmit={(event) => {
             event.preventDefault();
             onSave();
@@ -301,7 +320,7 @@ function ProfileEditor(props: ProfileEditorProps) {
               />
             ))}
             {replacing ? (
-              <Field>
+              <FieldLine>
                 <DialogFieldLabel htmlFor="profile-replace-default">
                   {copy.replaceDefault(replacing)}
                 </DialogFieldLabel>
@@ -311,7 +330,7 @@ function ProfileEditor(props: ProfileEditorProps) {
                   disabled={saving}
                   onCheckedChange={onMakeDefaultChange}
                 />
-              </Field>
+              </FieldLine>
             ) : null}
           </ProviderFormBody>
           <DialogFooter>

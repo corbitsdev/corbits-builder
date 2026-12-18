@@ -15,6 +15,10 @@ export const text = {
     // Several blocks can share a card, so each link's name says which document it opens.
     openNamed: (title: string) => `Read the full document: ${title}`,
   },
+  settled: {
+    answered: (choices: number) =>
+      choices > 1 ? `Answered · ${String(choices)} choices` : "Answered",
+  },
   screenActions: {
     unsent: (accept: string) => `${accept} without sending what you typed?`,
     keep: "Keep reviewing",

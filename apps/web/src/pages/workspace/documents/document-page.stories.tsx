@@ -61,7 +61,7 @@ function MarginNote({ place }: { place: PassagePlace }) {
         border: "1px solid var(--wb-border)",
         borderRadius: "var(--radius-lg)",
         background: "var(--wb-background)",
-        fontSize: "0.8125rem",
+        fontSize: "var(--font-size-ui)",
       }}
     >
       {note}
@@ -99,6 +99,24 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Filed: Story = {};
+
+/* Approved, the note takes Share's place; the contents arrow keeps its place at the row's start. */
+export const Approved: Story = {
+  args: {
+    files: [
+      {
+        id: "approved",
+        label: wording.documentApproval.approvedLabel(
+          1,
+          "2026-12-16T09:30:00Z",
+        ),
+        text: wording.documentApproval.approved(1),
+        note: true,
+      },
+      ...markdownFiles.filter(({ id }) => id === "download"),
+    ],
+  },
+};
 
 export const PassageSelected: Story = { args: { passages: SELECTED } };
 
@@ -166,6 +184,21 @@ export const Narrow: Story = {
       </div>
     ),
   ],
+};
+
+/* Too narrow for the contents beside the page, the arrow beside Download opens them as a menu. */
+export const NarrowContentsMenu: Story = {
+  ...Narrow,
+  play: async ({ canvasElement }) => {
+    const toggle = within(canvasElement).getByRole("button", {
+      name: wording.documentViewer.contentsToggle,
+    });
+    await userEvent.click(toggle);
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(
+      await within(canvasElement.ownerDocument.body).findByRole("menu"),
+    ).toBeVisible();
+  },
 };
 
 export const Dark: Story = { globals: { mode: "dark" } };

@@ -1,97 +1,61 @@
-import { FolderOpen, Settings } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
-import { Button as UiButton, useCopy } from "@corbits/react-ui";
-import { productName, wording } from "./config.ts";
+import { useCopy } from "@corbits/react-ui";
+import { wording } from "./config.ts";
 import styles from "./App.module.css";
-import { Banner, Button, Mark } from "./components/primitives.tsx";
+import { Banner, Button } from "./components/primitives.tsx";
+import { Ridgeline } from "./components/ridgeline/ridgeline.tsx";
+import { ShellHeaderView } from "./components/shell-header/shell-header.view.tsx";
+import { TabActionsSlot } from "./components/shell-header/tab-actions.tsx";
 import { WorkspaceSidebarView } from "./components/workspace-sidebar/workspace-sidebar.view.tsx";
 import type { AppViewProps, BootViewProps, ServerHealth } from "./App.types.ts";
 
 export type { AppViewProps, BootViewProps, ServerHealth } from "./App.types.ts";
 
-function CornerHeader({
-  current,
-  home,
-  sidebar,
-}: Pick<AppViewProps, "current" | "sidebar"> & { home: boolean }) {
-  return (
-    <>
-      <UiButton
-        type="button"
-        variant="ghost"
-        size="sm"
-        className={styles.brand}
-        aria-label={wording.shell.home}
-        aria-current={home ? "page" : undefined}
-        onClick={sidebar.onNewProject}
-      >
-        <Mark size={22} />
-        <span>{productName}</span>
-      </UiButton>
-      <nav className={styles.corner} aria-label={wording.shell.corner}>
-        {sidebar.recent.length > 3 || current === "library" ? (
-          <UiButton
-            type="button"
-            variant="ghost"
-            size="sm"
-            className={styles.cornerLink}
-            aria-current={current === "library" ? "page" : undefined}
-            onClick={sidebar.onProjects}
-          >
-            <FolderOpen aria-hidden="true" />
-            {wording.shell.projects}
-          </UiButton>
-        ) : null}
-        <UiButton
-          type="button"
-          variant="ghost"
-          size="sm"
-          className={styles.cornerLink}
-          aria-current={current === "settings" ? "page" : undefined}
-          onClick={sidebar.onSettings}
-        >
-          <Settings aria-hidden="true" />
-          {wording.projectShell.settings}
-        </UiButton>
-      </nav>
-    </>
-  );
-}
-
 export function AppView({
   current,
   roomOpen,
   sidebar,
+  header,
   server,
   setupFault,
   page,
 }: AppViewProps) {
   const home = current === "newProject";
-  const corner = home || current === "library" || current === "settings";
+  const bare = home || current === "library" || current === "settings";
+  // State, not a ref, so the page draws into the selected tab's slot as soon as it is there.
+  const [tabActions, setTabActions] = useState<HTMLDivElement | null>(null);
   return (
     <div
       className={styles.app}
       data-room={roomOpen ? "" : undefined}
-      data-bare={corner ? "" : undefined}
+      data-bare={bare ? "" : undefined}
     >
-      {roomOpen || corner ? null : (
-        <WorkspaceSidebarView
-          {...sidebar}
-          current={current === "project" ? null : current}
-        />
-      )}
+      <ShellHeaderView
+        {...header}
+        current={
+          // The starting project's tab is the one selected, though its page is still home's.
+          home && header.startingTab === null
+            ? "home"
+            : current === "settings"
+              ? "settings"
+              : null
+        }
+        tabActionsRef={setTabActions}
+      />
+
+      {roomOpen || bare ? null : <WorkspaceSidebarView {...sidebar} />}
 
       <main className={styles.canvas}>
         {/* Floats over the page, so it stands outside the page's own column. */}
         <ServerNotice server={server} />
-        {corner ? (
-          <CornerHeader current={current} home={home} sidebar={sidebar} />
-        ) : null}
         <div
           className={styles.canvasBody}
           data-fill={current === "project" ? "" : undefined}
-          // The home page lays itself out around the corner; any other page starts below it.
-          data-below-corner={corner && !home ? "" : undefined}
+          // A project's room, open or starting from Home, draws its own surfaces.
+          data-surface={
+            roomOpen || header.startingTab !== null ? undefined : "page"
+          }
         >
           {server.state === "answering" && setupFault ? (
             <Banner tone="error" title={wording.workspace.setupIncomplete}>
@@ -99,7 +63,7 @@ export function AppView({
             </Banner>
           ) : null}
 
-          {page}
+          <TabActionsSlot value={tabActions}>{page}</TabActionsSlot>
         </div>
       </main>
     </div>
@@ -137,9 +101,7 @@ const BOOT_MESSAGES = {
 export function BootView({ wait }: BootViewProps) {
   return (
     <div className={styles.bootScreen} role="status" aria-live="polite">
-      <span className={styles.bootMark} aria-hidden="true">
-        <Mark size={44} />
-      </span>
+      <Ridgeline size={160} />
       <p className={styles.bootMessage}>{BOOT_MESSAGES[wait]}</p>
     </div>
   );

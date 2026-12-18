@@ -6,7 +6,7 @@ import {
   NoProjectOpen,
   ProjectLoadFailure,
 } from "./App.view.tsx";
-import { productName, wording } from "./config.ts";
+import { wording } from "./config.ts";
 import library from "./pages/projects/project-library.stories.tsx";
 import { ProjectLibraryView } from "./pages/projects/project-library.view.tsx";
 import projects from "./pages/projects/projects.stories.tsx";
@@ -22,7 +22,6 @@ const meta = {
     current: null,
     roomOpen: false,
     sidebar: {
-      name: "Acme product team",
       open: true,
       drawer: false,
       needsProvider: false,
@@ -31,13 +30,20 @@ const meta = {
         { id: "walks", title: "Dog walking bookings" },
         { id: "rota", title: "Café staff rota" },
       ],
-      onToggleSidebar: fn(),
+      onDismiss: fn(),
       onNewProject: fn(),
       onConnectModel: fn(),
       onOpenProject: fn(),
-      onProjects: fn(),
+    },
+    header: {
+      tabs: [],
+      selectedTab: null,
+      startingTab: null,
+      sidebarToggle: { open: true, onToggle: fn() },
+      onHome: fn(),
       onSettings: fn(),
-      onPreferences: fn(),
+      onSelectTab: fn(),
+      onCloseTab: fn(),
     },
     server: { state: "answering" },
     setupFault: null,
@@ -52,32 +58,85 @@ export const SignedIn: Story = {};
 
 export const SignedInDark: Story = { globals: { mode: "dark" } };
 
-/** The new project page stands alone: no sidebar, the mark in one corner and Settings in the other. */
+/** Home, the library and Settings have no sidebar, so the header has no toggle for one. */
+const noSidebar = { ...meta.args.header, sidebarToggle: null };
+
+const openTabs = [
+  { id: "bakery", title: "Bakery orders" },
+  { id: "walks", title: "Dog walking bookings" },
+  { id: "rota", title: "Café staff rota" },
+];
+
+/** The new project page stands alone under the header: no sidebar, Home marked, no tab chosen. */
 export const Home: Story = {
   args: {
     current: "newProject",
+    header: noSidebar,
     page: <ProjectsView {...projects.args} />,
   },
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByText(productName)).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: wording.shell.home }),
+    ).toHaveAttribute("aria-current", "page");
     await expect(
       canvas.queryByRole("complementary", { name: "Workspace" }),
     ).toBeNull();
-    await userEvent.click(canvas.getByRole("button", { name: "Settings" }));
-    await expect(args.sidebar.onSettings).toHaveBeenCalled();
+    await expect(
+      canvas.queryByRole("button", { name: wording.shell.hideSidebar }),
+    ).toBeNull();
+    await userEvent.click(
+      canvas.getByRole("button", { name: wording.shell.settings }),
+    );
+    await expect(args.header.onSettings).toHaveBeenCalled();
   },
 };
 
+/** Projects open as tabs; the one on screen is chosen, and its room fills the page below. */
+export const OpenProjectTabs: Story = {
+  args: {
+    current: "project",
+    roomOpen: true,
+    header: { ...meta.args.header, tabs: openTabs, selectedTab: "walks" },
+  },
+};
+
+/** In a project the header's toggle, before Home, shows and hides the room's sidebar. */
+export const SidebarToggle: Story = {
+  args: {
+    current: "project",
+    roomOpen: true,
+    header: { ...meta.args.header, tabs: openTabs, selectedTab: "walks" },
+  },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByRole("button", {
+        name: wording.shell.hideSidebar,
+      }),
+    ).toBeVisible();
+  },
+};
+
+/** In the desktop app the header is the title bar, the traffic lights at its start. */
+export const DesktopShell: Story = {
+  args: {
+    current: "newProject",
+    header: { ...noSidebar, tabs: openTabs },
+    page: <ProjectsView {...projects.args} />,
+  },
+  globals: { shell: "desktop" },
+};
+
 export const HomeDark: Story = {
-  args: { current: "newProject" },
+  args: { current: "newProject", header: noSidebar },
   globals: { mode: "dark" },
 };
 
-/** The Projects page keeps the new project page's corner and no sidebar. */
+/** The Projects page, like the new project page, has no sidebar. */
 export const Library: Story = {
   args: {
     current: "library",
+    header: noSidebar,
     page: <ProjectLibraryView {...library.args} />,
   },
 };
@@ -85,12 +144,13 @@ export const Library: Story = {
 export const Settings: Story = {
   args: {
     current: "settings",
+    header: noSidebar,
     page: <SettingsView {...settings.args} />,
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
-      canvas.getByRole("button", { name: "Settings" }),
+      canvas.getByRole("button", { name: wording.shell.settings }),
     ).toHaveAttribute("aria-current", "page");
   },
 };
@@ -104,8 +164,15 @@ export const RoomOpen: Story = {
   args: { current: "project", roomOpen: true },
 };
 
-export const SidebarCollapsed: Story = {
-  args: { sidebar: { ...meta.args.sidebar, open: false } },
+export const SidebarHidden: Story = {
+  args: {
+    current: "project",
+    sidebar: { ...meta.args.sidebar, open: false },
+    header: {
+      ...meta.args.header,
+      sidebarToggle: { open: false, onToggle: fn() },
+    },
+  },
 };
 
 export const NarrowDrawer: Story = {

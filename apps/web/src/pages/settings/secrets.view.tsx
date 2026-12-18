@@ -1,17 +1,25 @@
+import { clsx } from "clsx";
 import { useState } from "react";
-import { Badge, EmptyState, Section } from "@corbits/react-ui";
+import { Badge, EmptyState } from "@corbits/react-ui";
 import { Plus } from "lucide-react";
 import { wording } from "../../config.ts";
-import { Banner, Button, QuietState } from "../../components/primitives.tsx";
+import {
+  Banner,
+  Button,
+  QuietState,
+  uiIconClass,
+} from "../../components/primitives.tsx";
 import { AddSecretDialog, ReplaceSecret } from "./secrets-dialogs.tsx";
 import { SettingsRowActions } from "./settings-row.tsx";
-import { SettingsSectionBody } from "./settings-section.tsx";
-import type {
-  SavedSecret,
-  SecretGroup,
-  SecretsSectionViewProps,
-  UserSecret,
+import { SettingsPage, SettingsSectionBody } from "./settings-section.tsx";
+import {
+  DEFAULT_SECRET_HEADER,
+  type SavedSecret,
+  type SecretGroup,
+  type SecretsSectionViewProps,
+  type UserSecret,
 } from "./secrets.types.ts";
+import table from "./settings-table.module.css";
 import styles from "./secrets.module.css";
 
 const copy = wording.secrets;
@@ -66,14 +74,14 @@ export function SecretsSectionView({
   };
 
   return (
-    <Section
+    <SettingsPage
       title={wording.settings.tab.secrets}
-      description={copy.lead}
-      action={
+      lead={copy.lead}
+      actions={
         canManage ? (
-          <Button variant="primary" size="sm" onClick={openDialog}>
-            <Plus aria-hidden="true" />
-            Add secret
+          <Button variant="outline" size="sm" onClick={openDialog}>
+            <Plus aria-hidden="true" className={uiIconClass} />
+            {copy.add}
           </Button>
         ) : undefined
       }
@@ -123,7 +131,7 @@ export function SecretsSectionView({
           onClose={closeDialog}
         />
       ) : null}
-    </Section>
+    </SettingsPage>
   );
 }
 
@@ -155,15 +163,15 @@ function SecretsTable({
   onRevoke: (id: string) => void;
 }) {
   return (
-    <div className={styles.tableWrap}>
-      <table className={styles.table} aria-label="Secrets">
+    <div className={table.tableWrap}>
+      <table className={table.table} aria-label={wording.settings.tab.secrets}>
         <thead>
           <tr>
-            <th scope="col">Name</th>
-            <th scope="col">Tag</th>
-            <th scope="col">Host / Scope</th>
-            <th scope="col" className={styles.actionsHead}>
-              Actions
+            <th scope="col">{copy.nameColumn}</th>
+            <th scope="col">{copy.tagColumn}</th>
+            <th scope="col">{copy.scopeColumn}</th>
+            <th scope="col" className={table.alignEnd}>
+              {copy.actionsColumn}
             </th>
           </tr>
         </thead>
@@ -212,7 +220,9 @@ function SecretsTable({
 function userSecretDescription(secret: UserSecret): string | null {
   const parts = [
     secret.description,
-    secret.headerName !== "Authorization" ? `Header: ${secret.headerName}` : "",
+    secret.headerName !== DEFAULT_SECRET_HEADER
+      ? copy.header(secret.headerName)
+      : "",
   ].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : null;
 }
@@ -231,15 +241,15 @@ function UserSecretTableRow({
   const description = userSecretDescription(secret);
   const host = secret.allowedHost?.trim() ?? "";
   return (
-    <tr className={styles.tableRow}>
+    <tr className={table.tableRow}>
       <td className={styles.nameCell}>
-        <span className={styles.secretName}>{secret.name}</span>
+        <span className={table.name}>{secret.name}</span>
         {description !== null ? (
-          <p className={styles.secretDesc}>{description}</p>
+          <p className={table.description}>{description}</p>
         ) : null}
       </td>
       <td className={styles.tagCell}>
-        <Badge tone="neutral">App</Badge>
+        <Badge tone="neutral">{copy.appTag}</Badge>
       </td>
       <td className={styles.scopeCell}>
         {host !== "" ? (
@@ -248,14 +258,14 @@ function UserSecretTableRow({
           <span>{copy.noHostConfigured}</span>
         )}
       </td>
-      <td className={styles.actionsCell}>
+      <td className={clsx(table.alignEnd, styles.actionsCell)}>
         {canManage ? (
           <div className={styles.actionsInner}>
             <SettingsRowActions
               label={copy.options(secret.name)}
               editLabel=""
-              dangerLabel="Delete"
-              confirmLabel="Delete secret"
+              dangerLabel={copy.delete}
+              confirmLabel={copy.confirmDelete}
               editable={false}
               busy={deletingId !== null}
               onConfirm={() => onDelete(secret.id)}
@@ -272,7 +282,7 @@ function pluginSecretDescription(
   project: string | null,
 ): string | null {
   const parts: string[] = [];
-  if (project !== null) parts.push(`Project: ${project}`);
+  if (project !== null) parts.push(copy.project(project));
   if (secret.account !== null && !secret.signedOut) {
     parts.push(copy.signedInAs(secret.account));
   }
@@ -310,11 +320,11 @@ function PluginSecretTableRow({
   const host = secret.usedBy?.host ?? null;
 
   return (
-    <tr className={styles.tableRow}>
+    <tr className={table.tableRow}>
       <td className={styles.nameCell}>
-        <span className={styles.secretName}>{secret.label}</span>
+        <span className={table.name}>{secret.label}</span>
         {description !== null ? (
-          <p className={styles.secretDesc}>{description}</p>
+          <p className={table.description}>{description}</p>
         ) : null}
       </td>
       <td className={styles.tagCell}>
@@ -338,7 +348,7 @@ function PluginSecretTableRow({
           ) : null}
         </div>
       </td>
-      <td className={styles.actionsCell}>
+      <td className={clsx(table.alignEnd, styles.actionsCell)}>
         {canManage ? (
           <div className={styles.actionsInner}>
             <SettingsRowActions

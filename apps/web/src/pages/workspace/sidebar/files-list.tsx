@@ -4,7 +4,8 @@ import {
   type ComponentProps,
   type KeyboardEvent,
 } from "react";
-import { ChevronRight, File, Folder, Palette } from "lucide-react";
+import { ChevronRight, Folder, Palette } from "lucide-react";
+import { FileIcon } from "../../../components/file-icon.tsx";
 import { wording } from "../../../config.ts";
 import { SidebarScroll } from "../../../components/sidebar-shell/sidebar-shell.tsx";
 import { SidebarHeading } from "./sidebar-heading.tsx";
@@ -279,8 +280,15 @@ function FileItem(props: FileItemProps) {
     file.opens === "design" ||
     (file.opens?.startsWith("design:") ?? false) ||
     (file.opens?.startsWith("design_option") ?? false);
-  const Icon = holds ? Folder : isDesign ? Palette : File;
   const { name } = file;
+  const iconProps = { className: styles.icon, "aria-hidden": true } as const;
+  const icon = holds ? (
+    <Folder {...iconProps} />
+  ) : isDesign ? (
+    <Palette {...iconProps} />
+  ) : (
+    <FileIcon name={name} {...iconProps} />
+  );
   return (
     <li
       role="treeitem"
@@ -303,7 +311,7 @@ function FileItem(props: FileItemProps) {
         {chevrons ? (
           <FolderChevron holds={holds} onToggle={() => onFold(key)} />
         ) : null}
-        {icons ? <Icon className={styles.icon} aria-hidden="true" /> : null}
+        {icons ? icon : null}
         <span className={rowStyles.name}>{name}</span>
       </span>
       {expanded ? (

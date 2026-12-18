@@ -9,10 +9,7 @@ import { CheckCircle2, CircleHelp, CirclePause } from "lucide-react";
 import { GateBlock } from "@corbits/react-ui";
 import form from "./form.module.css";
 import styles from "./screen-card.module.css";
-
-const SettledEnded = createContext<"answered" | "closed" | "waiting" | null>(
-  null,
-);
+import { text } from "./text.ts";
 
 export function ScreenCard({
   title,
@@ -124,6 +121,11 @@ export function ScreenHelp({
   );
 }
 
+/** How the frame around some answers ended; answers outside a frame are a person's answer too. */
+const SettledEnded = createContext<"answered" | "closed" | "waiting" | null>(
+  null,
+);
+
 /**
  * A question that takes no more answers, or one this interface cannot draw: a heading that says
  * which, then what was asked and answered. Untitled, what was asked and answered says it alone.
@@ -179,25 +181,23 @@ export function SettledFrame({
   );
 }
 
-/** Each thing asked with its answer; an answer that is an absence is muted so it never reads as one. */
+/**
+ * Each thing asked with its answer; an answer that is an absence is muted so it never reads as one.
+ * Answered, they open with a quiet line that says so, and how many choices it took.
+ */
 export function SettledAnswers({
   answers,
 }: {
   answers: readonly { asked: string; answer: string; absent?: boolean }[];
 }) {
   const ended = useContext(SettledEnded);
-  const showHeader = ended === null || ended === "answered";
   return (
     <>
-      {showHeader ? (
-        <div className={styles.answersHeader}>
+      {ended === null || ended === "answered" ? (
+        <p className={styles.answersHeader}>
           <CheckCircle2 className={styles.answersMark} aria-hidden />
-          <span>
-            {answers.length > 1
-              ? `Answered · ${String(answers.length)} choices`
-              : "Answered"}
-          </span>
-        </div>
+          {text.settled.answered(answers.length)}
+        </p>
       ) : null}
       <dl className={styles.answers}>
         {answers.map(({ asked, answer, absent }, index) => (

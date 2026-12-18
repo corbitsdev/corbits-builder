@@ -3,8 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import type { PlanView } from "@corbits-builder/schemas/plan";
 import type { MenuProject, ProjectMenuHost } from "../../project-menu.model.ts";
 import type { PaneDocument } from "../pane/pane-documents.ts";
-import { wording, type SettingsTab } from "../../../config.ts";
-import { ROOM_NARROW_QUERY, useSidebar } from "../../../lib/sidebar-setting.ts";
+import { wording } from "../../../config.ts";
+import { useSidebar } from "../../../lib/sidebar-setting.ts";
+import { useFeedbackDialog } from "../../../components/feedback-dialog/feedback-dialog.model.ts";
 import { liveAppQuery } from "../app/live-app.model.ts";
 import type { FilesListProps } from "./files-list.tsx";
 import {
@@ -18,24 +19,20 @@ import type { PluginTab } from "../screens/plugin-screens.tsx";
 import type {
   SidebarSection,
   SidebarSectionsProps,
-  SidebarStatusTone,
 } from "./sidebar-sections.tsx";
+import { statusTone, type StatusTone } from "../screens/surface-status.ts";
 import { LIVE_TAB, MANUAL_TAB } from "../tab-follow.ts";
 
 const words = wording.projectShell;
 
-/** Where the sidebar leads outside the room. */
-export type SidebarWays = {
-  onOpenSettings: (tab?: SettingsTab) => void;
-  onNewProject: () => void;
-};
-
-export type ProjectSidebarInput = SidebarWays & {
+export type ProjectSidebarInput = {
   title: string;
   /** The project as its menu reads it; absent until the project list has it. */
   project: MenuProject | undefined;
   onProjectChanged: () => void;
   onProjectError: (cause: unknown) => void;
+  /** Leaves the room for the home page, once the project is archived or deleted. */
+  onNewProject: () => void;
   plan: PlanView["steps"];
   /** The filed documents the project view shows. */
   documents: readonly PaneDocument[];
@@ -54,11 +51,11 @@ export function useProjectSidebar(
   input: ProjectSidebarInput,
 ): {
   sidebar: ProjectSidebarViewProps;
-  /** The project's own menu, opened from its name; null until the project list has it. */
+  /** The project's own menu, opened from its tab; null until the project list has it. */
   projectMenu: ProjectMenuHost | null;
 } {
   const { projectId } = session;
-  const frame = useSidebar(ROOM_NARROW_QUERY);
+  const frame = useSidebar();
   const app = useQuery({ ...liveAppQuery(projectId), enabled: input.appShown });
   const outline = projectOutline({
     plan: input.plan,
@@ -72,14 +69,13 @@ export function useProjectSidebar(
   };
   // The step opened from the plan, apart from the file on the page, so neither marks the other.
   const [step, setStep] = useState<string | null>(null);
+  const feedback = useFeedbackDialog(projectId);
   return {
     sidebar: {
-      project: input.title,
+      feedback,
       open: frame.open,
       drawer: frame.drawer,
-      onToggleSidebar: frame.toggle,
-      onHome: input.onNewProject,
-      onPreferences: () => input.onOpenSettings("preferences"),
+      onDismiss: frame.leave,
       plan: {
         plan: outline.plan,
         selected: session.shown === null ? null : step,
@@ -125,7 +121,7 @@ function filesProps(
   };
 }
 
-function appStatusTone(app: OutlineAppState): SidebarStatusTone {
+function appStatusTone(app: OutlineAppState): StatusTone {
   switch (app) {
     case "running":
       return "success";
@@ -137,15 +133,6 @@ function appStatusTone(app: OutlineAppState): SidebarStatusTone {
     case "not_built":
       return "neutral";
   }
-}
-
-function pluginTabStatusTone(tab: PluginTab): SidebarStatusTone {
-  const status = tab.entries[0]?.status;
-  if (status === undefined) return "neutral";
-  if (status.mark === "failed") return "destructive";
-  if (status.tone !== undefined) return status.tone;
-  if (status.mark === "needs_you") return "needs_you";
-  return "neutral";
 }
 
 /** Live surfaces (Preview and active plugin tabs) plus the user manual. */
@@ -162,27 +149,31 @@ function sectionsProps(args: {
     sections.push({
       id: LIVE_TAB,
       label: words.preview,
-      icon: "monitor-play",
+      icon: { sidebar: "monitor-play" },
       status: appStatusTone(app),
       group: "live",
       selected: shown === LIVE_TAB,
     });
   }
-  for (const tab of pluginTabs) {
+  // Every plugin tab has its row here, the same for every plugin: where it stands when its surface
+  // says, otherwise its name, drawn as the top right draws it.
+  for (const { value, label, status } of pluginTabs) {
+    const said = status?.label ?? label;
     sections.push({
-      id: tab.value,
-      label: tab.label,
-      icon: "globe",
-      status: pluginTabStatusTone(tab),
+      id: value,
+      label: said,
+      ariaLabel: wording.conversation.tabStatus(label, said),
+      icon: { status: status?.icon },
+      status: statusTone(status),
       group: "live",
-      selected: shown === tab.value,
+      selected: shown === value,
     });
   }
   if (app !== "not_built" && manualShown) {
     sections.push({
       id: MANUAL_TAB,
       label: words.userManual,
-      icon: "book-open",
+      icon: { sidebar: "book-open" },
       group: "more",
       selected: shown === MANUAL_TAB,
     });

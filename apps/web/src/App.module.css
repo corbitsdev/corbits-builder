@@ -1,11 +1,12 @@
+/* The header is a row of its own across the window, so nothing under it allows for its height. */
 .app {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   /* The window is the app. Nothing scrolls but the one region meant to. */
   height: 100vh;
   overflow: hidden;
-  /* The page's ground, as in a project's room; the sidebar paints its own. */
+  /* The shell's page, which the header stands on and every page's surface stands in from. */
   background: var(--wb-background);
 }
 
@@ -16,9 +17,22 @@
   min-width: 0;
 }
 
+.app > [data-slot="shell-header"] {
+  grid-column: 1 / -1;
+}
+
+/* Outside a project the sidebar stands in from the window's edges as a project's room sets it,
+   and the page's surface beside it keeps its own inset as the gap. */
+.app > [data-slot="project-sidebar"] {
+  --gap: 0px;
+  --offset: var(--surface-step);
+
+  margin-block: 0 var(--surface-step);
+}
+
 /* ---- Canvas ---- */
 
-/* Flush, as in a project's room: the page is the ground the sidebar stands on too. */
+/* The room under the header, which a page's surface, or a project's room, fills. */
 .canvas {
   grid-column: 2;
   display: flex;
@@ -38,63 +52,24 @@
   grid-column: 1;
 }
 
-/* With nothing beside it, the page is centered in the window. */
+/* With nothing beside it, the page is centered under the header; the home page in its height too.
+   Safe, so a window shorter than the page scrolls from its top. */
 .app[data-bare] .canvasBody {
   justify-content: center;
 }
 
-/* The corner of the pages without a sidebar: Settings, quiet as the room's own top row. */
-.canvas {
-  position: relative;
-}
-
-/* Level with the corner's buttons, across the page from them. */
-/* A ghost button, like Settings across from it. Its padding comes off the left offset, so the mark
-   doesn't move. */
-.brand {
-  position: absolute;
-  top: var(--space-4);
-  left: var(--space-2);
-  z-index: 1;
-  gap: var(--space-2);
-  height: 2rem;
-  padding-inline: var(--space-2);
-  font-size: inherit;
-  font-weight: 600;
-}
-
-.corner {
-  position: absolute;
-  top: var(--space-4);
-  right: var(--space-3);
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.cornerLink {
-  color: var(--wb-muted-foreground);
-}
-
-.cornerLink:is(:hover, [aria-current="page"]) {
-  color: var(--wb-foreground);
+.app[data-bare] .canvasBody:has(> [data-slot="home-page"]) {
+  align-content: safe center;
 }
 
 .app[data-room] .canvasBody {
   background: transparent;
 }
 
-/* Collapsed, the sidebar leaves its title card and its toggle over the page's corner, so the page
-   starts below them. */
-.app:has(> [data-slot="project-sidebar"]:not([data-open])) .canvasBody {
-  padding-block-start: calc(
-    2.25rem + 2 * var(--space-1) + 2px + 3 * var(--space-2) + 1.75rem
-  );
-}
-
-.canvasBody[data-below-corner] {
-  padding-block-start: 4.5rem;
+/* A page's surface is set in from the window and from the header. A project's room, starting or
+   open, draws its own. */
+.canvasBody[data-surface="page"] {
+  margin: 0 var(--surface-step) var(--surface-step);
 }
 
 /* Everything beside the sidebar. Scrolls, except where a surface fills instead. The scroller
@@ -162,8 +137,7 @@
   border-radius: 0;
 }
 
-/* A project starting from the new project page fills the canvas as its room will, without the
-   page's corner links, which the room does not have. */
+/* A project starting from the new project page fills the canvas as its room will. */
 .canvasBody:has(> [data-slot="starting-room"]) {
   display: flex;
   flex-direction: column;
@@ -175,10 +149,6 @@
   flex: 1;
 }
 
-.canvas:has([data-slot="starting-room"]) > :is(.brand, .corner) {
-  display: none;
-}
-
 /* The home page runs edge to edge; its banner keeps the page's inset. */
 .canvasBody:has(> [data-slot="home-page"]) {
   padding: 0;
@@ -187,23 +157,6 @@
 
 .canvasBody:has(> [data-slot="home-page"]) > [data-slot="banner"] {
   margin: var(--space-4) var(--space-6) 0;
-}
-
-@media (max-width: 640px) {
-  .canvas {
-    padding: var(--space-4) var(--space-4) var(--space-8);
-  }
-
-  .canvas:has(> .canvasBody[data-fill]) {
-    padding: 0;
-  }
-
-  /* The canvas's own padding already holds part of the corner's room, and the new project page
-     is too tall here to center beside the corner, so every page without a sidebar starts below
-     it. */
-  .app[data-bare] .canvasBody {
-    padding-block-start: 3.5rem;
-  }
 }
 
 /* A failed project load: calm and centered, not a raw red box. */
@@ -229,7 +182,7 @@
 .loadFailureTitle {
   margin: 0;
   font-size: 1rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .loadFailureActions {
@@ -245,21 +198,19 @@
 }
 
 .loadFailureDetails summary {
-  cursor: pointer;
   color: var(--wb-muted-foreground);
-  font-size: 0.8125rem;
+  font-size: var(--font-size-ui);
 }
 
 .loadFailureDetails pre {
   margin: var(--space-2) 0;
   padding: var(--space-3);
-  border: 1px solid var(--wb-border-strong);
   border-radius: var(--radius-panel);
-  background: var(--wb-card);
+  background: var(--surface-fill);
   white-space: pre-wrap;
   word-break: break-word;
   font-family: var(--wb-font-mono);
-  font-size: 0.8125rem;
+  font-size: var(--font-size-code);
 }
 
 /* The server is out of reach: a compact pill over the top of the window, in the foreground's own
@@ -277,14 +228,14 @@
   border-radius: 9999px;
   background: var(--wb-foreground);
   color: var(--wb-background);
-  box-shadow: 0 4px 14px rgb(0 0 0 / 0.14);
-  font-size: var(--text-xs);
+  box-shadow: var(--wb-raised-shadow);
+  font-size: var(--font-size-ui);
   font-weight: 500;
-  line-height: var(--text-xs--line-height);
+  line-height: var(--line-height-ui);
   white-space: nowrap;
   pointer-events: none;
   translate: -50% 0;
-  animation: serverNoticeIn 200ms var(--ease-out);
+  animation: serverNoticeIn var(--duration-standard) var(--ease-out);
 }
 
 .serverRing {
@@ -324,30 +275,11 @@
   padding: var(--space-6);
 }
 
-.bootMark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  animation: boot-breathe 2s var(--wb-ease-out) infinite;
-}
-
 .bootMessage {
   margin: 0;
   max-width: 32ch;
   text-align: center;
-  font-size: 0.75rem;
+  font-size: var(--font-size-ui);
   line-height: 1.5;
   color: var(--wb-muted-foreground);
-}
-
-@keyframes boot-breathe {
-  0%,
-  100% {
-    opacity: 0.65;
-    transform: translateY(0) scale(0.96);
-  }
-  50% {
-    opacity: 1;
-    transform: translateY(-3px) scale(1.03);
-  }
 }

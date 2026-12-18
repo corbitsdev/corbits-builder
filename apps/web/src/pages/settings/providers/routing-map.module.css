@@ -4,16 +4,6 @@
   gap: var(--space-3);
 }
 
-.card {
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--wb-border);
-  border-radius: var(--radius-lg);
-  background: var(--wb-card);
-  box-shadow: var(--wb-shadow);
-  overflow: hidden;
-}
-
 .header {
   display: flex;
   align-items: center;
@@ -22,6 +12,7 @@
   gap: var(--space-2) var(--space-4);
   min-height: 56px;
   padding: var(--space-3) var(--space-4);
+  /* The one rule in the frame: it sets the header off from the map it heads, as a table's head is. */
   border-bottom: 1px solid var(--wb-divider);
 }
 
@@ -33,14 +24,14 @@
 }
 
 .headerTitle {
-  font-size: 0.875rem;
+  font-size: var(--font-size-ui);
   font-weight: 500;
   line-height: 1.35;
   color: var(--wb-foreground);
 }
 
 .headerHint {
-  font-size: 0.75rem;
+  font-size: var(--font-size-ui);
   line-height: 1.4;
   color: var(--wb-muted-foreground);
 }
@@ -56,7 +47,6 @@
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-4);
-  background: var(--wb-canvas);
 }
 
 .colHeads {
@@ -67,7 +57,7 @@
 
 .colLabel {
   margin: 0;
-  font-size: 0.75rem;
+  font-size: var(--font-size-ui);
   font-weight: 500;
   line-height: 1.4;
   color: var(--wb-muted-foreground);
@@ -93,6 +83,8 @@
   overflow: visible;
 }
 
+/* A route's line darkens to the supporting text's gray while its ends are in view: the link is
+   shown by contrast, not by the action's blue. */
 .curve {
   fill: none;
   stroke: var(--wb-border-strong);
@@ -100,13 +92,13 @@
   stroke-linecap: round;
   opacity: 0.8;
   transition:
-    stroke 150ms var(--wb-ease-out),
-    stroke-width 150ms var(--wb-ease-out),
-    opacity 150ms var(--wb-ease-out);
+    stroke var(--duration-micro) var(--wb-ease-out),
+    stroke-width var(--duration-micro) var(--wb-ease-out),
+    opacity var(--duration-micro) var(--wb-ease-out);
 }
 
 .curve[data-active="true"] {
-  stroke: var(--wb-action);
+  stroke: var(--wb-muted-foreground);
   stroke-width: 1.75;
   opacity: 1;
 }
@@ -118,12 +110,12 @@
 .anchorDot {
   fill: var(--wb-border-strong);
   transition:
-    fill 150ms var(--wb-ease-out),
-    opacity 150ms var(--wb-ease-out);
+    fill var(--duration-micro) var(--wb-ease-out),
+    opacity var(--duration-micro) var(--wb-ease-out);
 }
 
 .anchorDot[data-active="true"] {
-  fill: var(--wb-action);
+  fill: var(--wb-muted-foreground);
   opacity: 1;
 }
 
@@ -147,28 +139,27 @@
   grid-column: 3;
 }
 
+/* Nodes stand half a step off the table's ground, with no edge or shadow of their own; the one
+   under the pointer, and the nodes its line reaches, take the table's calm highlight. */
 .routeNode,
 .providerNode {
   width: 100%;
-  border: 1px solid var(--wb-border);
-  border-radius: var(--radius-md);
-  background: var(--wb-card);
-  box-shadow: var(--wb-shadow);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--surface-half-step);
   color: var(--wb-foreground);
   font: inherit;
   text-align: left;
-  cursor: pointer;
   transition:
-    border-color 150ms var(--wb-ease-out),
-    background-color 150ms var(--wb-ease-out),
-    transform 120ms var(--wb-ease-out);
+    background-color var(--duration-micro) var(--wb-ease-out),
+    transform var(--duration-micro) var(--wb-ease-out);
 }
 
 .routeNode {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  padding: 10px 12px;
+  padding: var(--space-2) var(--space-3);
 }
 
 .providerNode {
@@ -177,15 +168,14 @@
   justify-content: space-between;
   gap: var(--space-2);
   min-height: 48px;
-  padding: var(--space-2) 12px var(--space-2) var(--space-2);
+  padding: var(--space-2) var(--space-3);
 }
 
 .routeNode:hover,
 .routeNode[data-active="true"],
 .providerNode:hover,
 .providerNode[data-highlighted="true"] {
-  border-color: color-mix(in srgb, var(--wb-action) 55%, var(--wb-border));
-  background: var(--wb-selected);
+  background: var(--surface-highlight);
 }
 
 .routeNode:active,
@@ -209,30 +199,20 @@
 
 .routeModel {
   overflow: hidden;
-  font-size: 0.8125rem;
-  font-weight: 500;
+  font-size: var(--font-size-ui);
+  font-weight: 400;
   line-height: 1.35;
   color: var(--wb-foreground);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* A route's effort is a fact beside its name, in the small size and the supporting gray. */
 .effortBadge {
   flex: none;
-  padding: 1px 8px;
-  border: 1px solid var(--wb-border);
-  border-radius: 999px;
-  background: var(--wb-canvas);
   color: var(--wb-muted-foreground);
-  font-size: 0.6875rem;
-  font-weight: 500;
+  font-size: var(--font-size-code);
   line-height: 1.45;
-}
-
-.routeNode[data-active="true"] .effortBadge {
-  border-color: color-mix(in srgb, var(--wb-action) 40%, var(--wb-border));
-  background: var(--wb-card);
-  color: var(--wb-foreground);
 }
 
 .routeSub {
@@ -240,7 +220,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  font-size: 0.75rem;
+  font-size: var(--font-size-ui);
   line-height: 1.35;
   color: var(--wb-muted-foreground);
 }
@@ -254,24 +234,25 @@
 .inlineProvider {
   display: none;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1);
   flex: none;
   color: var(--wb-muted-foreground);
-  font-size: 0.75rem;
+  font-size: var(--font-size-ui);
 }
 
+/* Inside the gray line under a route's name, the mark shrinks to that line. */
 .inlineProviderLogo {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 14px;
-  height: 14px;
+  width: var(--icon-size-code);
+  height: var(--icon-size-code);
   color: var(--wb-foreground);
 }
 
 .inlineProviderLogo > [data-slot="provider-logo"] {
-  width: 14px;
-  height: 14px;
+  width: 100%;
+  height: 100%;
 }
 
 .providerIdentity {
@@ -281,51 +262,22 @@
   min-width: 0;
 }
 
-.providerLogo {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--wb-border);
-  border-radius: var(--radius-md);
-  background: var(--wb-canvas);
-  color: var(--wb-foreground);
-}
-
-.providerLogo > [data-slot="provider-logo"] {
-  width: 16px;
-  height: 16px;
-}
-
 .providerLabel {
   overflow: hidden;
-  font-size: 0.8125rem;
-  font-weight: 500;
+  font-size: var(--font-size-ui);
+  font-weight: 400;
   line-height: 1.35;
   color: var(--wb-foreground);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* How many routes reach a provider, in the small size and the supporting gray, as an effort is. */
 .providerCount {
-  display: inline-grid;
-  place-items: center;
   flex: none;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: var(--wb-canvas);
   color: var(--wb-muted-foreground);
-  font-size: 0.6875rem;
-  font-weight: 500;
+  font-size: var(--font-size-code);
   font-variant-numeric: tabular-nums;
-}
-
-.providerNode[data-highlighted="true"] .providerCount {
-  background: var(--wb-card);
-  color: var(--wb-foreground);
 }
 
 .banners {

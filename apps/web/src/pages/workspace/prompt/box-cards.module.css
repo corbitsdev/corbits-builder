@@ -1,7 +1,9 @@
+/* On the tray's 6px step, as a waiting question is: the button 6px from the tray's edges, the words
+   in line with a question's. */
 .card {
   display: grid;
   gap: var(--space-1);
-  padding: var(--space-4) var(--space-4) 14px;
+  padding: 6px;
 }
 
 .head {
@@ -13,21 +15,40 @@
 .ask {
   flex: 1 1 0;
   min-width: 0;
-  margin: 0;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  line-height: 20px;
-  overflow-wrap: anywhere;
+  padding-inline-start: 12px;
 }
 
+/* The version is a fact about the document rather than part of its name: a small tag beside it,
+   on the name's line. */
+.version {
+  vertical-align: 1px;
+  /* Snug to its words: it takes no line height from the heading it sits in. */
+  padding-block: 1px;
+  line-height: 14px;
+  /* A version is written v1, not V1, whatever the library's badges do with their words. */
+  text-transform: none;
+}
+
+/* What the white box below holds, said quietly after the document's name. */
+.askNote {
+  color: var(--wb-muted-foreground);
+  font-weight: 400;
+}
+
+/* The shorthand is content, so it sits in a white box of its own, edged and rounded as the typing
+   row below it, on the same step from the tray's edges; its words start in line with the title. */
 .detail {
   margin-top: var(--space-1);
+  padding: 12px;
+  border-radius: calc(var(--radius-xl) - var(--surface-step));
+  background: var(--surface-overlay);
+  box-shadow: 0 0 0 0.5px var(--wb-border);
   max-height: 8.5rem;
   overflow-y: auto;
   overscroll-behavior: contain;
   color: var(--wb-muted-foreground);
-  font-size: var(--text-sm);
-  line-height: 20px;
+  font-size: var(--font-size-content);
+  line-height: 24px;
   overflow-wrap: anywhere;
 }
 
@@ -57,17 +78,9 @@
 }
 
 .detail [data-slot="prose"] li + li {
-  margin-top: 2px;
+  margin-top: var(--space-1);
 }
 
 .detail [data-slot="prose"] li::marker {
   color: var(--wb-muted-foreground);
-}
-
-/* The pill shape of the row's buttons; a way to the screen, not the step forward. */
-.open {
-  flex: none;
-  height: 32px;
-  padding-inline: 14px;
-  border-radius: 9999px;
 }

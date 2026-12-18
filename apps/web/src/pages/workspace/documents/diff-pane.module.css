@@ -4,7 +4,7 @@
 
 .lines {
   font-family: var(--wb-font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-code);
   white-space: pre-wrap;
   margin: 0;
 }

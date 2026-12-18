@@ -12,9 +12,7 @@ const meta = {
     sidebar: {
       open: true,
       drawer: false,
-      onToggleSidebar: fn(),
-      onHome: fn(),
-      onPreferences: fn(),
+      onDismiss: fn(),
     },
   },
   decorators: [
@@ -53,14 +51,12 @@ export const OpeningNewProject: Story = {
   },
 };
 
-export const LoadingSidebarCollapsed: Story = {
+export const LoadingSidebarHidden: Story = {
   args: {
     sidebar: {
       open: false,
       drawer: false,
-      onToggleSidebar: fn(),
-      onHome: fn(),
-      onPreferences: fn(),
+      onDismiss: fn(),
     },
   },
 };

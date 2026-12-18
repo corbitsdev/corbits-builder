@@ -1,5 +1,5 @@
 import { Component, type ComponentType, type ReactNode } from "react";
-import type { ShownScreen } from "@corbits-builder/schemas/project";
+import type { SurfaceStatus } from "@corbits-builder/plugin";
 import {
   ScreenQuestion,
   type ListedHostProps,
@@ -10,7 +10,9 @@ export type PluginTab = {
   value: string;
   label: string;
   pane: Extract<SpaceScreenProps, { kind: "plugin" }>;
-  entries: ShownScreen["entries"];
+  // The room also lists it at its top right, besides its row in the project sidebar.
+  topRight: boolean;
+  status: SurfaceStatus | undefined;
 };
 
 /** One plugin's screen that fails to draw shows nothing, and the room around it carries on. */

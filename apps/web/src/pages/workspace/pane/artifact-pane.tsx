@@ -1,4 +1,3 @@
-import { FileText } from "lucide-react";
 import {
   useEffect,
   useEffectEvent,
@@ -9,6 +8,9 @@ import {
 } from "react";
 import { wording } from "../../../config.ts";
 import { Panel, PanelContent, PanelPane, panelTabIds } from "@corbits/react-ui";
+import { dockFade } from "../dock-fade.ts";
+import { PluginPage } from "../screens/plugin-page.tsx";
+import { InlineNote } from "../../../components/primitives.tsx";
 import styles from "./artifact-pane.module.css";
 import {
   DeliverableBody,
@@ -163,7 +165,7 @@ function DocumentTabPane({
   return (
     <PanelPane
       value={item.id}
-      {...(current && fillsPane(state) ? { className: FILL_PANE } : {})}
+      className={current && fillsPane(state) ? FILL_PANE : dockFade}
       id={ids.pane}
     >
       <DeliverableBody
@@ -217,11 +219,7 @@ function ArtifactPaneBody({
   if (documents.length === 0 && openId === null) {
     return (
       <div className={styles.content}>
-        <div className={styles.empty}>
-          <FileText size={28} aria-hidden="true" />
-          <h2>{wording.documentPane.emptyTitle}</h2>
-          <p>{wording.documentPane.emptyLead}</p>
-        </div>
+        <InlineNote>{wording.documentPane.empty}</InlineNote>
       </div>
     );
   }
@@ -262,9 +260,10 @@ function ArtifactPaneBody({
         <PanelPane
           key={tab.value}
           value={tab.value}
+          className={styles.surface}
           id={panelTabIds(TAB_PREFIX, tab.value).pane}
         >
-          {pluginPane(tab.pane)}
+          <PluginPage>{pluginPane(tab.pane)}</PluginPage>
         </PanelPane>
       ))}
     </PanelContent>

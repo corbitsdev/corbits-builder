@@ -1,6 +1,7 @@
 import { MessageSquare } from "lucide-react";
 import { wording } from "../../../config.ts";
 import styles from "./document-contents.module.css";
+import { uiIconClass } from "../../../components/primitives.tsx";
 
 export type DocumentSection = {
   /** The heading's anchor on the page. */
@@ -47,7 +48,7 @@ export function DocumentContents({
               <span className={styles.name}>{section.title}</span>
               {section.commented ? (
                 <MessageSquare
-                  size={14}
+                  className={uiIconClass}
                   aria-label={words.commented}
                   role="img"
                 />

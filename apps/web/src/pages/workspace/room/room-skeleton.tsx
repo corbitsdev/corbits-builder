@@ -3,19 +3,19 @@ import {
   MessageContent,
   PromptInput,
   PromptInputSubmit,
-  PromptInputTextarea,
   PromptInputToolbar,
   ShimmerText,
 } from "@corbits/react-ui";
 import { useEffect, useRef } from "react";
 import { Composer } from "../../../components/composer/composer.tsx";
+import {
+  ComposerEditor,
+  type ComposerEditorToken,
+} from "../../../components/composer/composer-editor.tsx";
+import { focusAtEnd } from "../../../components/composer/typing-field.ts";
 import { Fault } from "../../../components/primitives.tsx";
 import { wording } from "../../../config.ts";
 import { ProjectSidebarView } from "../sidebar/project-sidebar.view.tsx";
-import {
-  SidebarHeader,
-  type MarkWays,
-} from "../../../components/sidebar-header/sidebar-header.tsx";
 import {
   SidebarShell,
   SidebarSurface,
@@ -29,25 +29,24 @@ const PLAN_ROWS = ["72%", "58%", "80%", "50%", "66%"];
 
 const nothing = () => {};
 
-type SkeletonSidebarProps = MarkWays & {
+const NO_TOKENS: readonly ComposerEditorToken[] = [];
+
+type SkeletonSidebarProps = {
   open: boolean;
   drawer: boolean;
-  onToggleSidebar: () => void;
+  onDismiss: () => void;
 };
 
 function SkeletonSidebar({
-  title,
   sidebar,
   opening,
 }: {
-  title: string;
   sidebar: SkeletonSidebarProps;
   opening: string | undefined;
 }) {
   if (opening !== undefined) {
     return (
       <ProjectSidebarView
-        project={title}
         {...sidebar}
         plan={{
           plan: [],
@@ -63,27 +62,19 @@ function SkeletonSidebar({
       label={wording.projectShell.sidebar}
       open={sidebar.open}
       drawer={sidebar.drawer}
-      onToggle={sidebar.onToggleSidebar}
-      header={
-        <SidebarHeader
-          title={title}
-          onHome={sidebar.onHome}
-          onPreferences={sidebar.onPreferences}
-        />
-      }
-      surfaces={
-        <SidebarSurface>
-          <ul className={styles.plan} aria-hidden="true">
-            {PLAN_ROWS.map((width, index) => (
-              <li key={index} className={styles.step}>
-                <span className={styles.dot} />
-                <span className={styles.bar} style={{ width }} />
-              </li>
-            ))}
-          </ul>
-        </SidebarSurface>
-      }
-    />
+      onDismiss={sidebar.onDismiss}
+    >
+      <SidebarSurface>
+        <ul className={styles.plan} aria-hidden="true">
+          {PLAN_ROWS.map((width, index) => (
+            <li key={index} className={styles.step}>
+              <span className={styles.dot} />
+              <span className={styles.bar} style={{ width }} />
+            </li>
+          ))}
+        </ul>
+      </SidebarSurface>
+    </SidebarShell>
   );
 }
 
@@ -126,26 +117,18 @@ export function RoomSkeleton({
   draft?: { value: string; onValueChange: (value: string) => void } | undefined;
 }) {
   const said = status ?? wording.message.projectLoading(title);
-  const boxRef = useRef<HTMLTextAreaElement>(null);
+  const boxRef = useRef<HTMLElement>(null);
   // A project just started was being typed about a moment ago, so the cursor stays in the box.
   const takesCursor = draft !== undefined && opening !== undefined;
   useEffect(() => {
     const box = boxRef.current;
-    if (!takesCursor || box === null) return;
-    box.focus();
-    box.setSelectionRange(box.value.length, box.value.length);
+    if (takesCursor && box !== null) focusAtEnd(box);
   }, [takesCursor]);
   return (
     <StageView aria-busy="true">
       <div className={styles.room} data-slot="room-skeleton">
         <RoomFrame
-          sidebar={
-            <SkeletonSidebar
-              title={title}
-              sidebar={sidebar}
-              opening={opening}
-            />
-          }
+          sidebar={<SkeletonSidebar sidebar={sidebar} opening={opening} />}
         >
           <div className={styles.main}>
             {opening === undefined ? (
@@ -168,12 +151,17 @@ export function RoomSkeleton({
                   disabled={draft === undefined}
                   aria-hidden={draft === undefined ? "true" : undefined}
                 >
-                  {/* The room's own box, so nothing in it changes when the room arrives. What is
-                    opening is read out by the line above, not written into the box: a project's
-                    name can be the person's whole first message. */}
-                  <PromptInputTextarea
-                    ref={boxRef}
+                  {/* The room's own box and editor, so nothing in it changes when the room arrives.
+                    What is opening is read out by the line above, not written into the box: a
+                    project's name can be the person's whole first message. */}
+                  <ComposerEditor
+                    value={draft === undefined ? "" : draft.value}
+                    onValueChange={draft?.onValueChange ?? nothing}
                     placeholder={wording.composer.reply}
+                    label={wording.promptBox.message}
+                    tokens={NO_TOKENS}
+                    disabled={draft === undefined}
+                    inputRef={boxRef}
                   />
                   <PromptInputToolbar>
                     <PromptInputSubmit className="ms-auto" />

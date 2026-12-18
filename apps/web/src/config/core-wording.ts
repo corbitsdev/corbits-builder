@@ -141,7 +141,6 @@ export const coreWording = {
     frameTitle: "The running preview",
     loading: "Loading preview…",
     readFailed: "Could not load the preview. Try again.",
-    notBuiltTitle: "Anything that runs appears here",
     notBuilt:
       "Your app preview will appear here as soon as the first build is ready.",
     phase: {
@@ -156,7 +155,6 @@ export const coreWording = {
       "Your app could not start right now. Check the output below, ask in chat to fix it, or report this issue.",
     restarts: "It starts again when its files next change.",
     lastOutput: "Its last output",
-    unavailableTitle: "No preview here",
     unavailable: "Preview of your app is not available right now.",
     openInNewTab: "Open in a new tab",
     download: "Download the code",
@@ -195,9 +193,9 @@ export const coreWording = {
   /** The pane beside the conversation where documents open. */
   documentPane: {
     label: "Documents",
-    emptyTitle: "What you make appears here",
-    emptyLead:
-      "Chat on the left to get started. Your documents, designs, and previews will appear here as they are ready.",
+    /** The pane before anything is filed in it. */
+    empty:
+      "Your documents, designs and previews appear here as they are ready.",
     /** Before a document is there to read. */
     nothing: "Nothing to read yet.",
     reading: "Reading the document…",
@@ -227,8 +225,11 @@ export const coreWording = {
     cardLooksGood: "Looks good",
     cardApproveLabel: (document: string) => `Approve ${document}`,
     cardLooksGoodLabel: (document: string) => `Looks good: ${document}`,
-    cardHeading: (document: string, version: number) =>
-      `${document} v${String(version)}`,
+    /** The version, as a tag beside the document's name. */
+    cardVersion: (version: number) => `v${String(version)}`,
+    /** Beside the heading when the card shows the document's shorthand. */
+    cardSummary: "summary",
+    cardRead: "Read full document",
     failed:
       "Could not save your changes just now—your draft is still intact. Try again, or report this issue if it keeps happening.",
   },
@@ -319,15 +320,15 @@ export const coreWording = {
     recent: "Recent",
     recentProjects: "Recent projects",
     allProjects: "All projects",
-    home: `${productName} home`,
-    corner: "Workspace and account",
+    home: "Home",
+    showSidebar: "Show sidebar",
+    hideSidebar: "Hide sidebar",
+    sidebarShortcut: { mac: "⌘\\", other: "Ctrl+\\" },
+    openProjects: "Open projects",
+    closeTab: (title: string) => `Close ${title}`,
+    projectActions: "Project actions",
   },
   projectShell: {
-    openSidebar: "Open the sidebar",
-    closeSidebar: "Close the sidebar",
-    sidebarMore: "More",
-    sidebarLess: "Less",
-    shortcut: { mac: "⌘\\", other: "Ctrl+\\" },
     sidebar: "Project",
     stepState: {
       to_do: "to do",
@@ -350,8 +351,6 @@ export const coreWording = {
     preview: "Preview",
     userManual: "User manual",
     files: "Files",
-    menu: "Menu",
-    backToProjects: "Back to projects",
     settings: "Settings",
   },
   projectLoadFailure: {
@@ -425,5 +424,37 @@ export const coreWording = {
   },
   room: {
     modalFallbackTitle: "Dialog",
+  },
+  feedback: {
+    open: "Share technical feedback",
+    button: "Feedback",
+    lead: "Download a bundle that helps the Corbits team investigate an issue.",
+    expected: "What was the desired outcome?",
+    expectedPlaceholder:
+      "Describe what you were doing and what was the desired or expected outcome",
+    happened: "What actually happened?",
+    happenedPlaceholder:
+      "Describe the problem, bug or incorrect behavior you've encountered instead",
+    details: "Details",
+    detailsTip:
+      "Details contain versions, ids, run states and recent errors. No secrets or transcripts are included, and they're safe to paste anywhere.",
+    openedAt: (time: string) => `Form opened ${time}`,
+    reading: "Reading the server's state…",
+    readFailed:
+      "The server state could not be read. Debug bundle is unavailable.",
+    recentErrors: (count: number) =>
+      count === 1
+        ? "Includes 1 recent error."
+        : `Includes ${String(count)} recent errors.`,
+    copy: "Copy details",
+    copied: "Copied",
+    copyFailed: "Could not copy. Select the details above and copy them.",
+    copyEnvironment: "Copy the environment details",
+    copyVersion: "Copy the version",
+    version: (version: string) => `Builder v${version}`,
+    bundle: "Download debug bundle",
+    bundleNote: "Secret values are removed from the bundle.",
+    bundleFailed: "The debug bundle could not be made.",
+    bundleDenied: "Only workspace owners and admins can download the bundle.",
   },
 } as const;

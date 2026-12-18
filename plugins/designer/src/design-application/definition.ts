@@ -39,8 +39,10 @@ export type Prepared = {
 };
 
 export const text = {
+  eyebrow: "Look",
   title: "Quick designs",
   intro: "Here are some quick designs that could suit your app.",
+  scheme: { label: "Preview color mode", light: "Light", dark: "Dark" },
   addDetails: "Add more details…",
   describe: "Or describe what you have in mind…",
   use: (design: string) => `Use ${design}`,
@@ -61,11 +63,11 @@ export const text = {
       placeholder: "It's also important to me that…",
     },
     scorecard: {
+      eyebrow: "Design scorecard",
       forward: "Looks right",
       send: "Send comments",
       sent: "Sent scorecard comments",
       placeholder: "Add more details…",
-      comments: (n: number) => (n === 1 ? "1 comment" : `${n} comments`),
     },
     color: {
       eyebrow: "Look",
@@ -129,11 +131,14 @@ export const text = {
       guided: {
         label: "Help me come up with a design",
         description: "Answer a few quick questions to shape your look.",
+        chip: "Help me design",
       },
       inspiration: {
         label: "I have some inspiration",
         description:
           "Paste links, drop in screenshots or describe what you like.",
+        chip: "Use my inspiration",
+        placeholder: "Add more details about your inspiration…",
       },
     },
   },

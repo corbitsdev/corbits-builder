@@ -1,7 +1,6 @@
-import { useContext } from "react";
+import { useContext, type ReactNode } from "react";
 import type { ScreenViewProps } from "@corbits-builder/plugin-ui/screen";
 import { Button } from "@corbits/react-ui";
-import { ArrowLeft } from "lucide-react";
 import {
   ComposerBridgeProvider,
   useComposerBridge,
@@ -11,8 +10,10 @@ import {
   ComposerWords,
   ScreenActions,
 } from "@corbits-builder/plugin-ui/screen-actions";
+import { PageBack, PageTop } from "@corbits-builder/plugin-ui/page";
 import { SettledAnswers } from "@corbits-builder/plugin-ui/screen-card";
 import type { Recommendation } from "../choice-cards.tsx";
+import { StepHeading } from "../step-heading.tsx";
 import type { Advice, Recommended } from "./advise.ts";
 import {
   chosen,
@@ -39,6 +40,8 @@ type Answer = typeof Output.infer;
 type Props = ScreenViewProps<typeof Input.infer, Answer, Advice>;
 
 type AskProps<Id extends string> = {
+  /** The way back to the step before, when there is one. */
+  back?: ReactNode;
   ask: string;
   options: readonly LayoutOption<Id>[];
   recommended: Recommendation<Id>;
@@ -48,6 +51,8 @@ type AskProps<Id extends string> = {
   onPick: (pick: Id) => void;
   onRemove: () => void;
   onSend: (pick: Id, words: string) => boolean | Promise<boolean>;
+  /** Whether an option's diagram has detail worth opening large. */
+  enlargeable: boolean;
 };
 
 const NAVIGATION_OPTIONS: readonly LayoutOption<LofiNavigation>[] = [
@@ -120,22 +125,6 @@ function Settled({ answer }: { answer: Answer }) {
   return <SettledAnswers answers={answers} />;
 }
 
-function BackButton({ onClick }: { onClick: () => void }) {
-  return (
-    <Button
-      type="button"
-      size="icon"
-      variant="ghost"
-      className={styles.back}
-      aria-label={text.back}
-      title={text.back}
-      onClick={onClick}
-    >
-      <ArrowLeft size={18} aria-hidden="true" />
-    </Button>
-  );
-}
-
 function DecideLayout(props: Props) {
   const {
     prepared: { data: asked },
@@ -164,27 +153,33 @@ function DecideLayout(props: Props) {
         onPick={(navigation) => props.setDraft(pickedOn(draft, { navigation }))}
         onRemove={() => props.setDraft({ navigation: REMOVED })}
         onSend={(navigation, words) => send({ navigation }, words)}
+        // A sidebar or a top bar reads whole at the card's size.
+        enlargeable={false}
       />
     );
   else if (asked.records !== null)
     question = (
-      <>
-        {asked.navigation !== null && (
-          <BackButton onClick={() => props.setDraft({ step: "navigation" })} />
-        )}
-        <Ask
-          key="records"
-          ask={text.records.ask}
-          options={recordsOptions(recordsNavigation(asked, draft))}
-          recommended={recommendation(asked.records)}
-          picked={shownPick(draft.records, asked.records.id)}
-          actionLabel={text.confirm}
-          submitting={submitting}
-          onPick={(records) => props.setDraft(pickedOn(draft, { records }))}
-          onRemove={() => props.setDraft({ records: REMOVED })}
-          onSend={(records, words) => send({ records }, words)}
-        />
-      </>
+      <Ask
+        key="records"
+        back={
+          asked.navigation === null ? undefined : (
+            <PageBack
+              label={text.back}
+              onClick={() => props.setDraft({ step: "navigation" })}
+            />
+          )
+        }
+        ask={text.records.ask}
+        options={recordsOptions(recordsNavigation(asked, draft))}
+        recommended={recommendation(asked.records)}
+        picked={shownPick(draft.records, asked.records.id)}
+        actionLabel={text.confirm}
+        submitting={submitting}
+        onPick={(records) => props.setDraft(pickedOn(draft, { records }))}
+        onRemove={() => props.setDraft({ records: REMOVED })}
+        onSend={(records, words) => send({ records }, words)}
+        enlargeable
+      />
     );
   return (
     <section
@@ -198,6 +193,7 @@ function DecideLayout(props: Props) {
 }
 
 function Ask<Id extends string>({
+  back,
   ask,
   options,
   recommended,
@@ -207,6 +203,7 @@ function Ask<Id extends string>({
   onPick,
   onRemove,
   onSend,
+  enlargeable,
 }: AskProps<Id>) {
   const bridge = useComposerBridge(
     layoutComposerConfig({ options, picked, submitting, onRemove }),
@@ -243,17 +240,19 @@ function Ask<Id extends string>({
     );
   return (
     <>
-      <header className={styles.header}>
-        <p className={styles.eyebrow}>{text.eyebrow}</p>
-        <h2 className={styles.title}>{ask}</h2>
-        <p className={styles.intro}>{text.hint}</p>
-      </header>
       <LayoutQuestion
+        above={
+          <>
+            <PageTop start={back} />
+            <StepHeading eyebrow={text.eyebrow} title={ask} intro={text.hint} />
+          </>
+        }
         words={wordsFor(ask)}
         options={options}
         selectedId={picked}
         recommended={recommended}
         onSelect={onPick}
+        enlargeable={enlargeable}
       />
       {footer}
     </>

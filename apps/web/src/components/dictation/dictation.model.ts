@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { wording } from "../../config.ts";
+import { typingField, type TypingField } from "../composer/typing-field.ts";
 
 type RecognitionResultEvent = {
   results: ArrayLike<ArrayLike<{ transcript: string }>>;
@@ -79,7 +80,7 @@ function stopRecognition(
 
 function createConfiguredRecognition(
   Recognizer: new () => Recognition,
-  box: HTMLTextAreaElement,
+  box: TypingField,
   handlers: {
     isCurrent: (recognition: Recognition) => boolean;
     onTranscript: (value: string, caret: number) => void;
@@ -133,7 +134,7 @@ function cancelCaretFrame(caretFrameRef: { current: number | null }) {
 
 function createSessionRecognition(args: {
   Recognizer: new () => Recognition;
-  box: HTMLTextAreaElement;
+  box: TypingField;
   sessionId: number;
   sessionRef: { current: Recognition | null };
   sessionIdRef: { current: number };
@@ -208,7 +209,7 @@ export function useDictation({
 
   const start = () => {
     const Recognizer = getRecognizer();
-    const box = wrapper.current?.querySelector("textarea") ?? null;
+    const box = typingField(wrapper.current);
     if (Recognizer === undefined || box === null) return;
     if (sessionRef.current !== null) resetSession("abort");
     const sessionId = sessionIdRef.current + 1;

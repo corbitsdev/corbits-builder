@@ -8,6 +8,7 @@ import {
 } from "react";
 import { ComposerWords } from "@corbits-builder/plugin-ui/screen-actions";
 import { wording } from "../../../config.ts";
+import { typingField } from "../../../components/composer/typing-field.ts";
 import {
   ArtifactPane,
   type ArtifactPaneContent,
@@ -16,10 +17,7 @@ import {
 import { InBox, useBoxPorts } from "../prompt/box-ports.tsx";
 import { PluginSpace } from "../screens/plugin-space.tsx";
 import { ActionOnly } from "../screens/screen-question.tsx";
-import {
-  ProjectSidebarView,
-  type ProjectSidebarViewProps,
-} from "../sidebar/project-sidebar.view.tsx";
+import { ProjectSidebarView } from "../sidebar/project-sidebar.view.tsx";
 import {
   decides,
   RoomDockView,
@@ -53,7 +51,6 @@ export type RoomSlots = {
   rail?: ReactNode;
   modal?: ReactNode;
   onDismissModal?: (() => void) | undefined;
-  projectMenu?: ProjectSidebarViewProps["menu"];
 };
 
 export type RoomViewProps = RoomContent & RoomSlots;
@@ -150,10 +147,10 @@ function resolveRoomDockContent(args: {
 
 function RoomConversationPane({
   conversation,
-  entriesShown,
+  topRightShown,
 }: {
   conversation: RoomContent["conversation"];
-  entriesShown: boolean;
+  topRightShown: boolean;
 }) {
   return (
     <section
@@ -162,7 +159,7 @@ function RoomConversationPane({
     >
       <div
         className={styles.conversation}
-        data-entries={entriesShown ? "" : undefined}
+        data-top-right={topRightShown ? "" : undefined}
       >
         <RoomThread {...conversation.thread}>
           <EmptyConversation empty={conversation.empty} />
@@ -257,7 +254,8 @@ export function RoomView(props: RoomViewProps) {
       ? {
           typed: dock.text,
           clear: (sent: string) => {
-            if (dock.inputRef.current?.value === sent) dock.onTextChange("");
+            if (typingField(dock.inputRef.current)?.value === sent)
+              dock.onTextChange("");
           },
         }
       : null;
@@ -269,7 +267,7 @@ export function RoomView(props: RoomViewProps) {
     setCoverEpoch((count) => count + 1);
     spaceState.fullScreen();
   };
-  const entriesShown =
+  const topRightShown =
     layout.projectReady && !covered && props.topRight.length > 0;
   const chatStart = covered
     ? {
@@ -317,9 +315,7 @@ export function RoomView(props: RoomViewProps) {
         {closeButton}
       </div>
     ) : undefined;
-  const sidebarNode = (
-    <ProjectSidebarView {...sidebar} menu={props.projectMenu} />
-  );
+  const sidebarNode = <ProjectSidebarView {...sidebar} />;
   return (
     <StageView aria-label={wording.conversation.of(title)}>
       <RoomFrame
@@ -333,7 +329,7 @@ export function RoomView(props: RoomViewProps) {
         <div ref={mainRef} className={styles.main} data-slot="room-main">
           <RoomConversationPane
             conversation={conversation}
-            entriesShown={entriesShown}
+            topRightShown={topRightShown}
           />
           <RoomOverlayLayers
             projectReady={layout.projectReady}

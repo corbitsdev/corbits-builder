@@ -1,0 +1,22 @@
+/* The details sit as a field does: on the sheet's own white, edged by the quiet border, and scroll
+   inside themselves so the questions above stay in view. */
+.details {
+  max-height: 14rem;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  overflow: auto;
+  border: 1px solid var(--wb-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-overlay);
+  color: var(--wb-foreground);
+  font-family: var(--wb-font-mono);
+  font-size: var(--font-size-code);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.details:focus-visible {
+  outline: 2px solid var(--wb-ring);
+  outline-offset: -1px;
+}

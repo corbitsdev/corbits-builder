@@ -52,8 +52,8 @@
   pointer-events: auto;
 }
 
-/* Anchored onto the box's top edge with its own fill so scrolling document text
-   never shows behind the grip bar. */
+/* Anchored onto the box's top edge, in the box's own edge and fill, so it reads as part of the box
+   and scrolling document text never shows behind the grip bar. */
 .grip > [data-slot="pull-handle"] {
   height: 15px;
   margin-bottom: -1px;
@@ -61,9 +61,17 @@
   border: 1px solid var(--wb-border);
   border-bottom: 0;
   border-radius: var(--radius-md) var(--radius-md) 0 0;
-  background: var(--wb-card);
-  box-shadow: 0 -1px 2px
-    color-mix(in srgb, var(--wb-foreground) 4%, transparent);
+  background: var(--surface-overlay);
+}
+
+/* The tab is the box's own top, so it takes the box's fill: the tray's half step while something
+   waits on the person. */
+.sheet:has(
+    [data-slot="composer-box"] > [data-slot="composer-panel"]:not([hidden])
+  )
+  > .grip
+  > [data-slot="pull-handle"] {
+  background: var(--surface-half-step);
 }
 
 .grip > [data-slot="pill"] {
@@ -108,32 +116,74 @@
   inset: -10px -8px;
 }
 
-/* Focus is blue, as every ring in the box is; the library's ring is the brand orange. */
 .handle:focus-visible {
-  outline: 2px solid var(--wb-action);
   outline-offset: 2px;
 }
 
+/* The bar is two halves meeting in its middle, flat at rest. Pointed at, they tip a hair into a
+   chevron for where pressing goes: up on the closed tray's handle, which opens the sheet, and down
+   on the open sheet's, which puts it back. The halves overlap a little so the joint stays whole. */
 .bar {
+  --bar-color: var(--wb-border-strong);
+  --bar-tip: 0deg;
+  position: relative;
   width: 32px;
   height: 4px;
+  transition: width var(--duration-micro);
+}
+
+.bar::before,
+.bar::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: calc(50% + 1px);
+  height: 100%;
   border-radius: 2px;
-  background: var(--wb-border-strong);
+  background: var(--bar-color);
   transition:
-    width var(--duration-micro),
+    rotate var(--duration-micro) var(--ease-out),
     background-color var(--duration-micro);
+}
+
+.bar::before {
+  left: 0;
+  transform-origin: calc(100% - 2px) 50%;
+  rotate: calc(-1 * var(--bar-tip));
+}
+
+.bar::after {
+  right: 0;
+  transform-origin: 2px 50%;
+  rotate: var(--bar-tip);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .handle:hover .bar {
+    --bar-color: var(--wb-muted-foreground);
     width: 40px;
-    background: var(--wb-muted-foreground);
+  }
+
+  .grip .handle:hover .bar {
+    --bar-tip: 8deg;
+  }
+
+  .handleRow .handle:hover .bar {
+    --bar-tip: -8deg;
   }
 }
 
 .handle[data-state="dragging"] .bar {
+  --bar-color: var(--wb-foreground);
+  --bar-tip: 0deg;
   width: 40px;
-  background: var(--wb-foreground);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar::before,
+  .bar::after {
+    transition: none;
+  }
 }
 
 /* Out over the sheet's right margin, its 11px, so the conversation's scroll bar can stand at the
@@ -142,6 +192,8 @@
 .history {
   /* the band the header covers, which the scroll bar starts below; */
   --chat-header: 24px;
+  /* how far the header rises over the history's top edge, to sit concentric with the corner; */
+  --chat-rise: 2px;
   /* where the words go from either edge, level with the words in the box below: its 14px inset
      and 1px edge, and on the right the margin reached over; */
   --chat-start: calc(14px + 1px);
@@ -154,7 +206,10 @@
   flex-direction: column;
   min-height: 0;
   max-height: min(60vh, 560px);
-  overflow: hidden;
+  /* The header's controls stand a hair above its top edge, and their focus rings further, so the
+     clip reaches out that far. What scrolls inside clips itself. */
+  overflow: clip;
+  overflow-clip-margin: var(--space-2);
 }
 
 .history[hidden] {
@@ -162,11 +217,11 @@
 }
 
 /* Between closed and open the history is given its height a frame at a time and is pinned to the
-   box, so the newest line shows first. Whatever does not fit fades out under the top edge rather
-   than being cut by it. */
+   box, so the newest line shows first. Whatever does not fit goes out under the header's fill and
+   fade, the same as once it lands, so nothing changes as it settles; the clip holds to its edge, as no control's ring needs room while it moves. */
 .sheet[data-state="moving"] .history {
   justify-content: flex-end;
-  mask-image: linear-gradient(to bottom, transparent, #000 var(--fade, 0px));
+  overflow-clip-margin: 0px;
 }
 
 .sheet[data-state="moving"] .messages {
@@ -189,10 +244,14 @@
 /* No heading: the messages under it are plainly the chat, so the header holds only its controls.
    It lies over the thread's own top inset, which a full page keeps for reading, so the first line
    starts right under it; lines scrolled up are hidden behind its fill rather than cut half way. */
+/* Its controls sit in the sheet's rounded corner, concentric with it: the last one's round face,
+   half the corner's radius, is centered on the corner's own center, 12px in from the top and the
+   right. The header rises a hair over the history's top edge to get there. */
 .header {
   position: absolute;
-  inset: 0 0 auto;
-  z-index: 1;
+  inset: calc(-1 * var(--chat-rise)) 0 auto;
+  /* Over the thread's own fade, so a control's focus ring is never washed by it. */
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -200,17 +259,45 @@
   gap: var(--space-2);
   flex: none;
   height: var(--chat-header);
-  padding: 0 calc(var(--space-2) + 11px) 0 var(--space-4);
+  padding: 0 calc(var(--space-2) + 3px) 0 var(--space-4);
 }
 
-/* The fill stops short of the scroll bar, which runs on beside the header untouched. */
+/* Behind the controls the sheet's color holds nearly, not wholly, solid, as the fade into the
+   prompt box ends, turning whole only at the history's top edge so lines are never seen sliced by
+   it. The fade below carries on from it. It stops short of the
+   scroll bar, which runs on beside the header untouched. */
 .header::before {
   content: "";
   position: absolute;
   inset: 0 var(--chat-bar) 0 0;
   z-index: -1;
-  background: var(--wb-background);
+  background: linear-gradient(
+    to top,
+    color-mix(in oklch, var(--wb-background) var(--wb-fade-full), transparent),
+    var(--wb-background)
+  );
   pointer-events: none;
+}
+
+/* Below the header, lines scrolled up thin out from its near-solid fill, eased. The fade hangs off
+   the header, which never moves in the history, so it is there all through the sheet opening, and
+   stays once it lands; at rest it shows only while there are lines above to fade. */
+.header::after {
+  content: "";
+  position: absolute;
+  inset: 100% var(--chat-bar) auto 0;
+  z-index: -1;
+  height: var(--space-5);
+  background: var(--wb-background);
+  mask-image: linear-gradient(to bottom, var(--wb-fade-ramp));
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--duration-micro) var(--ease-out);
+}
+
+.sheet[data-state="moving"] .header::after,
+.history:has([data-above]) .header::after {
+  opacity: 1;
 }
 
 .icon {

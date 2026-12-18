@@ -1,20 +1,13 @@
 .scorecard {
+  --tray-inset: var(--space-3);
+  --tray-card-radius: 18px;
   display: grid;
-  gap: calc(var(--space-12) + var(--space-1));
+  gap: var(--space-8);
   box-sizing: border-box;
   width: min(100%, 920px);
   margin: 0 auto;
-  padding: 0 0 160px;
   container-type: inline-size;
   color: var(--wb-foreground);
-}
-
-.title {
-  margin: 0;
-  font-size: 2rem;
-  font-weight: 500;
-  line-height: 2.5rem;
-  letter-spacing: -0.01em;
 }
 
 .chips {
@@ -34,10 +27,9 @@
   background: var(--wb-canvas);
   color: var(--wb-foreground);
   font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 600;
+  font-size: var(--font-size-ui);
+  font-weight: 500;
   text-align: start;
-  cursor: pointer;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -72,10 +64,25 @@
   background: var(--wb-action);
 }
 
+/* Each section is a tray half a step off the page holding white cards, as the sliders are: one
+   quiet step of fill, a hairline round each card, and corners that nest. */
 .section {
   display: grid;
   gap: var(--space-1);
+  padding: var(--tray-inset);
+  border-radius: calc(var(--tray-card-radius) + var(--tray-inset));
+  background: var(--surface-half-step);
   scroll-margin-top: var(--space-6);
+}
+
+/* The heading and summary stand over the cards' words. */
+.sectionHead,
+.summary {
+  padding-inline: var(--space-3);
+}
+
+.sectionHead {
+  padding-top: var(--space-2);
 }
 
 .sectionHead {
@@ -89,13 +96,13 @@
 .lead {
   margin: 0;
   font-size: 1.375rem;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.75rem;
 }
 
 .other {
   color: var(--wb-muted-foreground);
-  font-size: 0.9375rem;
+  font-size: var(--font-size-ui);
   font-weight: 400;
 }
 
@@ -104,13 +111,13 @@
   align-items: center;
   gap: var(--space-2);
   color: var(--wb-muted-foreground);
-  font-size: var(--wb-text-control);
+  font-size: var(--font-size-ui);
 }
 
 .summary {
   margin: 0 0 var(--space-3);
   color: var(--wb-muted-foreground);
-  font-size: 0.9375rem;
+  font-size: var(--font-size-content);
   line-height: 1.25rem;
 }
 

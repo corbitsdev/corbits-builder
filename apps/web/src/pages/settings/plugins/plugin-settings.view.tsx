@@ -4,22 +4,25 @@ import {
   DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFieldLabel,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@corbits/react-ui/ui/dialog";
-import { InfoTooltip } from "@corbits/react-ui/ui/tooltip";
+import { InfoTooltip } from "@corbits-builder/plugin-ui/tooltip";
 import { PLUGIN_ENABLED } from "@corbits-builder/schemas/plugin-settings";
+import { clsx } from "clsx";
 import { useState, type ReactNode } from "react";
 import { wording } from "../../../config.ts";
 import {
   Banner,
   BannerAction,
   Button,
+  Field,
+  FieldLine,
   QuietState,
   type Tone,
 } from "../../../components/primitives.tsx";
-import { SettingsRow } from "../settings-row.tsx";
 import {
   ListControl,
   problemId,
@@ -31,6 +34,8 @@ import type {
   PluginSave,
   PluginSettingsViewProps,
 } from "./plugin-settings.types.ts";
+import { SettingsPage } from "../settings-section.tsx";
+import table from "../settings-table.module.css";
 import styles from "./plugin-settings.module.css";
 
 export type { PluginListRow };
@@ -55,16 +60,19 @@ type Handlers = Omit<
 >;
 
 function PluginSettingsEmpty() {
-  return (
-    <EmptyState
-      title="No plugins installed"
-      description="Installed plugins will appear here."
-    />
-  );
+  return <EmptyState title={copy.none} description={copy.noneHint} />;
 }
 
 /** Installed plugins as a scannable table with a click-to-open configuration dialog. */
-export function PluginSettingsView({
+export function PluginSettingsView(props: PluginSettingsViewProps) {
+  return (
+    <SettingsPage title={wording.settings.tab.plugins}>
+      <PluginSettingsBody {...props} />
+    </SettingsPage>
+  );
+}
+
+function PluginSettingsBody({
   plugins,
   fault,
   onRetryRead,
@@ -96,7 +104,7 @@ export function PluginSettingsView({
     return (
       <Banner tone="error" title={fault}>
         <BannerAction>
-          <Button variant="outline" onClick={onRetryRead}>
+          <Button variant="outline" size="sm" onClick={onRetryRead}>
             {wording.action.retry}
           </Button>
         </BannerAction>
@@ -126,7 +134,7 @@ function groupLead(group: PluginGroup): ReactNode {
 function pluginDescription(group: PluginGroup): string {
   if (group.description !== undefined && group.description !== "")
     return group.description;
-  if (group.fields.length === 0) return "No additional settings";
+  if (group.fields.length === 0) return copy.noSettings;
   if (group.fields.length === 1) {
     const [only] = group.fields;
     if (only !== undefined)
@@ -141,21 +149,16 @@ function configSummary(group: PluginGroup): ReactNode {
     (field) => field.problem !== null,
   ).length;
   if (problemCount > 0) {
-    return (
-      <QuietState tone="error">
-        {problemCount === 1 ? "1 issue" : `${String(problemCount)} issues`}
-      </QuietState>
-    );
+    return <QuietState tone="error">{copy.issues(problemCount)}</QuietState>;
   }
   if (group.fields.length === 1) {
     const [only] = group.fields;
-    if (only?.control.kind === "toggle") return only.control.on ? "On" : "Off";
-    if (only?.control.kind === "list") {
-      const count = only.control.rows.length;
-      return count === 1 ? "1 item" : `${String(count)} items`;
-    }
+    if (only?.control.kind === "toggle")
+      return only.control.on ? copy.on : copy.off;
+    if (only?.control.kind === "list")
+      return copy.items(only.control.rows.length);
   }
-  return `${String(group.fields.length)} settings`;
+  return copy.settingCount(group.fields.length);
 }
 
 function PluginTable({
@@ -167,14 +170,14 @@ function PluginTable({
   onConfigure: (plugin: string) => void;
 }) {
   return (
-    <div className={styles.tableWrap}>
-      <table className={styles.table} aria-label={wording.settings.tab.plugins}>
+    <div className={table.tableWrap}>
+      <table className={table.table} aria-label={wording.settings.tab.plugins}>
         <thead>
           <tr>
-            <th scope="col">Plugin</th>
-            <th scope="col">Status</th>
-            <th scope="col" className={styles.configHead}>
-              Configuration
+            <th scope="col">{copy.pluginColumn}</th>
+            <th scope="col">{copy.statusColumn}</th>
+            <th scope="col" className={table.alignCenter}>
+              {copy.configurationColumn}
             </th>
           </tr>
         </thead>
@@ -202,27 +205,17 @@ function PluginRow({
   const configurable = group.fields.length > 0;
   const status = groupLead(group);
   return (
-    <tr className={styles.tableRow}>
+    <tr className={table.tableRow}>
       <td className={styles.pluginCell}>
         <div className={styles.pluginHead}>
-          {configurable ? (
-            <button
-              type="button"
-              className={styles.pluginNameButton}
-              onClick={onConfigure}
-            >
-              {group.label}
-            </button>
-          ) : (
-            <span className={styles.pluginName}>{group.label}</span>
-          )}
+          <span className={table.name}>{group.label}</span>
           {status !== null && (
             <span role="status" className={styles.rowStatus}>
               {status}
             </span>
           )}
         </div>
-        <p className={styles.pluginDesc}>{pluginDescription(group)}</p>
+        <p className={table.description}>{pluginDescription(group)}</p>
         {group.enabledProblem !== null && (
           <span id={`${enabledId}-problem`} className={styles.rowProblem}>
             <QuietState tone="error" dot={false}>
@@ -242,17 +235,17 @@ function PluginRow({
           />
         </div>
       </td>
-      <td>
+      <td className={clsx(table.alignCenter, styles.configColumn)}>
         <div className={styles.configCell}>
           <span className={styles.configSummary}>{configSummary(group)}</span>
           {configurable && (
             <Button
               variant="outline"
               size="sm"
-              aria-label={`Configure ${group.label}`}
+              aria-label={copy.configureOne(group.label)}
               onClick={onConfigure}
             >
-              Configure
+              {copy.configure}
             </Button>
           )}
         </div>
@@ -270,14 +263,12 @@ function PluginConfigDialog({
   const enabledId = `plugin-dialog-${group.plugin}-${PLUGIN_ENABLED}`;
   return (
     <Dialog open onOpenChange={(open) => (!open ? onClose() : undefined)}>
-      <DialogContent className={styles.dialogContent}>
+      <DialogContent data-width="wide">
         <DialogHeader>
           <DialogTitle>{group.label}</DialogTitle>
-          <DialogDescription>
-            Configure settings for this plugin. Changes save automatically.
-          </DialogDescription>
+          <DialogDescription>{copy.dialogLead}</DialogDescription>
         </DialogHeader>
-        <DialogBody className={styles.dialogBody}>
+        <DialogBody>
           <FieldRow
             id={enabledId}
             field={{
@@ -297,26 +288,22 @@ function PluginConfigDialog({
               }
             />
           </FieldRow>
-          {group.fields.length > 0 && (
-            <div className={styles.dialogFields}>
-              {group.fields.map((field) => (
-                <FieldView
-                  key={field.key}
-                  plugin={group.plugin}
-                  pluginLabel={group.label}
-                  field={field}
-                  {...handlers}
-                />
-              ))}
-            </div>
-          )}
+          {group.fields.map((field) => (
+            <FieldView
+              key={field.key}
+              plugin={group.plugin}
+              pluginLabel={group.label}
+              field={field}
+              {...handlers}
+            />
+          ))}
         </DialogBody>
-        <DialogFooter className={styles.dialogFooter}>
+        <DialogFooter>
           <span role="status" className={styles.dialogStatus}>
             {groupLead(group)}
           </span>
           <Button variant="primary" onClick={onClose}>
-            Done
+            {copy.done}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -346,22 +333,24 @@ function FieldView({
     );
   }
   return (
-    <ListControl
-      id={id}
-      plugin={plugin}
-      fieldKey={field.key}
-      fieldLabel={field.label}
-      fieldProblem={field.problem}
-      rows={control.rows}
-      headerRow={(addButton) => (
-        <FieldRow id={id} field={field}>
-          {addButton}
-        </FieldRow>
-      )}
-      onRowText={handlers.onRowText}
-      onAddRow={handlers.onAddRow}
-      onRemoveRow={handlers.onRemoveRow}
-    />
+    <div className={styles.listField}>
+      <ListControl
+        id={id}
+        plugin={plugin}
+        fieldKey={field.key}
+        fieldLabel={field.label}
+        fieldProblem={field.problem}
+        rows={control.rows}
+        headerRow={(addButton) => (
+          <FieldRow id={id} field={field}>
+            {addButton}
+          </FieldRow>
+        )}
+        onRowText={handlers.onRowText}
+        onAddRow={handlers.onAddRow}
+        onRemoveRow={handlers.onRemoveRow}
+      />
+    </div>
   );
 }
 
@@ -382,7 +371,7 @@ function FieldRow({
         {field.label}
         <InfoTooltip
           label={field.description}
-          triggerLabel={`About ${field.label}`}
+          triggerLabel={copy.about(field.label)}
         />
       </span>
     ) : (
@@ -397,15 +386,13 @@ function FieldRow({
       </span>
     );
   return (
-    <SettingsRow
-      id={`${id}-row`}
-      layout="spread"
-      label={label}
-      hint={hint}
-      htmlFor={htmlFor}
-    >
-      {children}
-    </SettingsRow>
+    <Field>
+      <FieldLine>
+        <DialogFieldLabel htmlFor={htmlFor}>{label}</DialogFieldLabel>
+        {children}
+      </FieldLine>
+      {hint}
+    </Field>
   );
 }
 

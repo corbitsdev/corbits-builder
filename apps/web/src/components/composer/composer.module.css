@@ -46,13 +46,15 @@
   min-height: 0;
   border: 1px solid var(--wb-border);
   border-radius: var(--radius-xl);
-  background: var(--wb-card);
+  /* A surface up from the page, as the cards are, so the box reads as a place to write. */
+  background: var(--surface-overlay);
   box-shadow: var(--wb-shadow);
   transition: box-shadow var(--duration-standard) var(--ease-out);
 }
 
-/* With the person in it the box rises off the page. */
-.box:focus-within {
+/* While the person writes in it the box rises off the page; picking a choice or pressing a button in
+   it leaves the box where it is. */
+.box:has(:is(textarea, [contenteditable="true"]):focus) {
   box-shadow: var(--wb-raised-shadow);
 }
 
@@ -80,6 +82,28 @@
 
 .panel[hidden] {
   display: none;
+}
+
+/* While something waits on the person, the box is a tray half a step off the page holding it, and
+   the typing row sits in it as a white line of its own, so what to answer and where to write read
+   apart without either shouting. The tray already lies half a step off the white, so a highlight in
+   it is the fill, a whole step off. */
+.box:has(> .panel:not([hidden])) {
+  --surface-highlight: var(--surface-fill);
+  background: var(--surface-half-step);
+}
+
+/* The white typing row parts the tray from what waits on its own, so no rule runs between them. */
+.box:has(> .panel:not([hidden])) > .panel {
+  border-bottom: 0;
+}
+
+.box:has(> .panel:not([hidden])) [data-slot="prompt-input"] {
+  /* The tray's step, so the row sits as its choices do. */
+  margin: 0 var(--surface-step) var(--surface-step);
+  border-radius: calc(var(--radius-xl) - var(--surface-step));
+  background: var(--surface-overlay);
+  box-shadow: 0 0 0 0.5px var(--wb-border);
 }
 
 /* The box is the frame, so a question card, a plugin's screen or an approval drops its own and
@@ -112,8 +136,8 @@
 
 .panel [data-gate-kind] > h3 {
   margin: 0;
-  font-size: var(--text-sm);
-  font-weight: 600;
+  font-size: var(--font-size-ui);
+  font-weight: 500;
   line-height: 20px;
 }
 
@@ -161,12 +185,13 @@
   display: none;
 }
 
-/* A card's actions stand where Send does, so they take its pill shape and size. */
+/* A card's actions stand where Send does, so they take its height, with the corners of the card's
+   other buttons, such as Hide. */
 .box [data-slot="composer-actions"] [data-slot="button"] {
   height: 32px;
   padding-inline: 14px;
-  border-radius: 9999px;
-  font-size: var(--text-sm);
+  border-radius: 6px;
+  font-size: var(--font-size-ui);
   transition: scale var(--duration-micro) var(--ease-out);
 }
 
@@ -199,7 +224,7 @@
 
 .box [data-slot="prompt-input"] [data-slot="prompt-input-field"] {
   align-self: center;
-  font-size: var(--text-sm);
+  font-size: var(--font-size-content);
   line-height: 20px;
 }
 
@@ -213,10 +238,12 @@
   scrollbar-width: thin;
 }
 
-.box [data-slot="prompt-input"] > div:has(> textarea) {
+.box
+  [data-slot="prompt-input"]
+  > :is(div:has(> textarea), [data-slot="composer-field"]) {
   flex: 1 1 0;
   min-width: 0;
-  align-self: stretch;
+  align-self: center;
   /* Margin, not padding: the visible text is a mirror pinned to this field's
      edges under a transparent textarea. Padding here moves only the textarea,
      so the letters drift off the caret and wrap at a different width. */
@@ -251,7 +278,9 @@
     flex-wrap: wrap;
   }
 
-  .box [data-slot="prompt-input"] > div:has(> textarea) {
+  .box
+    [data-slot="prompt-input"]
+    > :is(div:has(> textarea), [data-slot="composer-field"]) {
     flex: 1 1 12rem;
     min-width: 0;
   }
@@ -321,8 +350,8 @@
   }
 }
 
-/* Send: muted until there is something to send, the action blue once there is, and Stop, in red,
-   while work runs. While a message is on its way it waits muted, with no spinner: the pill says
+/* Send: muted until there is something to send, the action blue once there is, and Stop, in the
+   controls' neutral fill, while work runs. While a message is on its way it waits muted, with no spinner: the pill says
    it is sending. */
 .box [data-slot="prompt-input"] [data-slot="prompt-input-submit"] {
   display: grid;
@@ -355,7 +384,7 @@
   width: auto;
   padding-inline: 14px 10px;
   border-radius: 9999px;
-  font-size: var(--text-sm);
+  font-size: var(--font-size-ui);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -374,9 +403,15 @@
   color: var(--wb-muted-foreground);
 }
 
+/* Stopping is an ordinary control, not a warning: the controls' neutral fill, a step darker under
+   the pointer. */
 .box [data-slot="prompt-input-submit"][data-status="streaming"] {
-  background: var(--wb-destructive);
-  color: var(--wb-destructive-foreground);
+  background: var(--surface-fill);
+  color: var(--wb-foreground);
+}
+
+.box [data-slot="prompt-input-submit"][data-status="streaming"]:hover {
+  background: color-mix(in oklch, var(--surface-fill), var(--wb-foreground) 8%);
 }
 
 .box [data-slot="prompt-input-submit"][data-status="streaming"] > svg {
@@ -398,23 +433,13 @@
   }
 }
 
+/* Stop keeps its own neutral hover above. */
 @media (hover: hover) and (pointer: fine) {
   .box
-    [data-slot="prompt-input-submit"]:not([aria-disabled]):hover:not(
-      :disabled
-    ) {
+    [data-slot="prompt-input-submit"]:not([aria-disabled]):not(
+      [data-status="streaming"]
+    ):hover:not(:disabled) {
     background: color-mix(in oklab, var(--wb-action) 85%, var(--wb-foreground));
-  }
-
-  .box
-    [data-slot="prompt-input-submit"][data-status="streaming"]:hover:not(
-      :disabled
-    ) {
-    background: color-mix(
-      in oklab,
-      var(--wb-destructive) 85%,
-      var(--wb-foreground)
-    );
   }
 }
 
@@ -423,9 +448,8 @@
   scale: 0.96;
 }
 
-/* Focus inside the box is marked in the action blue, never the brand orange. */
+/* Focus inside the box takes the one keyboard ring, clear of the control's edge. */
 .box :is(button, [role="radio"], [role="checkbox"]):focus-visible {
-  outline: 2px solid var(--wb-action);
   outline-offset: 2px;
   box-shadow: none;
 }
@@ -435,5 +459,98 @@
   max-height: 160px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--space-3) var(--space-3) var(--space-1);
+  /* Starting where the card's title does, its words 12px in from the tray's step, and as far
+     from the title above as from the typing row below. */
+  --attachments-inset: calc(var(--surface-step) + 12px);
+  padding: var(--space-1) var(--attachments-inset) 10px;
+  /* The strip scrolls, so it clips: the remove buttons stand 6px over each attachment's corner,
+     with their edge and shadow, so the top is given room for them and the strip rises by as much,
+     leaving the gap under the title as it was. */
+  padding-top: calc(var(--space-1) + var(--space-2));
+  margin-top: calc(-1 * var(--space-2));
+}
+
+/* The attachments sit on the tray's step, as the typing row and a card's white box do, a step
+   apart, each one white and edged as they are so it reads on the tray. A picture is the picture
+   alone; any other file lies on its side, its kind's mark then its name over where it came from,
+   as tall as a picture. */
+.attachments [data-slot="attachments"] {
+  gap: var(--surface-step);
+}
+
+.attachments [data-slot="attachment"] {
+  --attachment-height: 56px;
+  width: auto;
+  height: var(--attachment-height);
+  border-radius: calc(var(--radius-xl) - var(--surface-step));
+  background: var(--surface-overlay);
+  box-shadow: 0 0 0 0.5px var(--wb-border);
+  --tw-ring-shadow: 0 0 #0000;
+}
+
+.attachments [data-slot="attachment"]:not([data-pictured]) {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 240px;
+  padding: 0 var(--space-3) 0 10px;
+}
+
+.attachments [data-slot="attachment"][data-pictured] {
+  padding: 0;
+}
+
+.attachments
+  [data-slot="attachment"][data-pictured]
+  [data-slot="attachment-preview"] {
+  width: auto;
+  height: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.attachmentIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--wb-muted-foreground);
+}
+
+.attachmentText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.attachmentName,
+.attachmentNote {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attachmentName {
+  font-size: var(--font-size-ui);
+  line-height: 18px;
+}
+
+.attachmentNote {
+  color: var(--wb-muted-foreground);
+  font-size: var(--font-size-code);
+  line-height: 16px;
+}
+
+/* Taking one away is a quiet act, not the tray's main one: the controls' surface and an edge. */
+.attachments [data-slot="attachment-remove"] {
+  background: var(--surface-overlay);
+  color: var(--wb-muted-foreground);
+  box-shadow:
+    0 0 0 0.5px var(--wb-border-strong),
+    0 1px 3px color-mix(in srgb, var(--foreground) 12%, transparent);
+  --tw-ring-shadow: 0 0 #0000;
+}
+
+.attachments [data-slot="attachment-remove"]:hover {
+  color: var(--wb-foreground);
 }

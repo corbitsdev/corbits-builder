@@ -1,17 +1,16 @@
 .sidebar {
   --width: var(--rail-width);
-  /* Collapsing is the system answering, so it is quicker than expanding. */
+  /* The tiny gap between the sidebar's surface and the page's, and any inset from the window's edge
+     the sidebar keeps itself, where nothing around it is inset already. */
+  --gap: var(--surface-step);
+  --offset: 0px;
+  /* Hiding is the system answering, so it is quicker than showing. */
   --speed: var(--duration-standard);
-  --inset: var(--frame-edge, var(--space-2));
-  /* Expanded, a scrolling card that always shows keeps at least this much of the stack, when it
-     needs it. */
-  --kept-share: 40%;
 
   position: relative;
   display: flex;
   flex: none;
   width: 0;
-  height: 100%;
   color: var(--wb-foreground);
   transition: width var(--speed) var(--ease-out);
 }
@@ -20,133 +19,95 @@
   --speed: var(--duration-large);
 }
 
-/* Beside the page, expanded, it takes its cards' room from what stands beside it; as a drawer it
-   takes none. */
+/* Beside the page, open, it takes its surface's room and the gap from what stands beside it; as a
+   drawer it takes none. */
 .sidebar[data-open]:not([data-drawer]) {
-  width: calc(var(--width) + var(--inset));
+  width: calc(var(--offset) + var(--width) + var(--gap));
 }
 
 .sidebar[data-drawer] {
   z-index: 5;
 }
 
-/* The cards, one under the other from the corner, each as tall as what it holds. The stack is the
-   window's height, so a card that gives way has a definite room to give way in; the room under the
-   last card is the page's, so presses there go through to it. */
-.stack {
+/* Its own small rounded surface with the page's hairline, the window's height, set half a step off
+   the white the work sits on, so the eye goes to the work. It keeps its width while the room for
+   it opens and closes, and fades in place. Whatever masks a line on it reads its fill from
+   --ground, and what paints the page's color inside takes it too. Its ground already lies half a
+   step off the white, so a row's highlight is the fill, a whole step off it. */
+.panel {
+  --ground: var(--surface-side);
+  --surface-highlight: var(--surface-fill);
+  --background: var(--ground);
+  --wb-background: var(--ground);
+  --wb-card: var(--ground);
+
   position: absolute;
-  inset-block-start: var(--inset);
-  inset-inline-start: var(--inset);
-  z-index: 6;
+  inset-block: 0;
+  inset-inline-start: var(--offset);
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
   box-sizing: border-box;
   width: var(--width);
-  height: calc(100% - 2 * var(--inset));
-  pointer-events: none;
-  transition: height var(--speed) var(--ease-out);
-}
-
-.stack :is(.surface, .toggle) {
-  pointer-events: auto;
-}
-
-/* The page's cards sit straight in the stack, one under another. */
-.kept {
-  display: contents;
-}
-
-/* The cards that come in on expanding share one box, whose height opens and closes so the toggle
-   under it slides instead of jumping. A short window squeezes it. */
-.more {
-  display: flex;
-  flex: 0 1 auto;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-height: 0;
-  /* Closing, the cards are cut off at the box's edge rather than painted over the toggle. The
-     margin keeps their shadow. */
-  overflow: clip;
-  overflow-clip-margin: var(--space-2);
-}
-
-/* Lifted over the page, the cards' shadow reaches further down. */
-.sidebar[data-drawer][data-open] .more {
-  overflow-clip-margin: var(--space-8);
-}
-
-.more:empty {
-  display: none;
-}
-
-.more > .surface {
+  overflow: hidden;
+  border-radius: var(--surface-corners);
+  background: var(--ground);
+  outline: 0.5px solid var(--surface-edge);
+  outline-offset: -0.5px;
   transition:
-    box-shadow var(--speed) var(--ease-out),
     opacity var(--speed) var(--ease-out),
-    translate var(--speed) var(--ease-out);
+    translate var(--speed) var(--ease-out),
+    box-shadow var(--speed) var(--ease-out);
 }
 
-/* Hiding waits for the close to finish, and takes the cards out of the tab order. */
-.sidebar:not([data-open]) .more {
-  height: 0;
-  margin-block-start: calc(-1 * var(--space-2));
+/* Hidden, it fades back toward the window's edge, and is gone once it has. */
+.sidebar:not([data-open]) .panel {
   visibility: hidden;
-  transition: visibility 0s linear var(--speed);
-}
-
-.sidebar:not([data-open]) .more > .surface {
   opacity: 0;
-  translate: 0 calc(-1 * var(--space-1));
+  translate: calc(-1 * var(--space-2)) 0;
+  transition:
+    opacity var(--speed) var(--ease-out),
+    translate var(--speed) var(--ease-out),
+    visibility 0s linear var(--speed);
 }
 
-/* Easing a height to and from auto needs interpolate-size. Browsers without it open and close in
-   one frame. */
-@supports (interpolate-size: allow-keywords) {
-  .more {
-    interpolate-size: allow-keywords;
-    transition:
-      height var(--speed) var(--ease-out),
-      margin-block-start var(--speed) var(--ease-out);
+/* Over the page as a drawer it is lifted clear of the text beneath, as the room's floating cards
+   are. */
+.sidebar[data-drawer][data-open] .panel {
+  box-shadow: var(--wb-raised-shadow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar,
+  .panel,
+  .sidebar:not([data-open]) .panel {
+    transition: none;
   }
-
-  .sidebar:not([data-open]) .more {
-    transition:
-      height var(--speed) var(--ease-out),
-      margin-block-start var(--speed) var(--ease-out),
-      visibility 0s linear var(--speed);
-  }
 }
 
-/* A drawer collapsed is its title alone, so it covers as little of the page as it can. */
-.sidebar[data-drawer]:not([data-open]) .kept {
-  display: none;
-}
-
-/* A gentle tint of the page, with the prompt box's hairline and soft shadow, so the sidebar sits
-   just off the page. Whatever masks a line on it reads its fill from --ground. */
+/* One part of the surface; the parts' own headings set them apart, so no rule runs between them. */
 .surface {
-  --ground: var(--wb-canvas);
-
   display: flex;
   flex: none;
   flex-direction: column;
   box-sizing: border-box;
   padding: var(--space-1);
-  border: 1px solid var(--wb-border);
-  border-radius: var(--radius-lg);
-  background: var(--ground);
-  box-shadow: var(--wb-shadow);
-  transition: box-shadow var(--speed) var(--ease-out);
 }
 
-/* When the stack is more than the window, a card with a list that scrolls gives way to the rest. */
+.surface + .surface {
+  padding-block-start: var(--space-1);
+}
+
+.surface[data-foot] {
+  margin-block-start: auto;
+}
+
+/* When the parts are more than the window, a part with a list that scrolls gives way to the rest. */
 .surface:has(.scroll) {
   flex: 0 1 auto;
   min-height: 0;
 }
 
-/* What scrolls in a card, without a bar that would narrow its rows. */
+/* What scrolls in a part, without a bar that would narrow its rows. */
 .scroll {
   --edge: 1.5rem;
 
@@ -160,8 +121,8 @@
 }
 
 /* Without a bar, a row cut off at the edge looks like the last one. So rows past an edge fade into
-   the ground. Each fade follows the scroll: it shows only while there are rows past its edge, and a
-   list that fits has none. */
+   the ground, on the shared ramp. Each fade follows the scroll: it shows only while there are rows
+   past its edge, and a list that fits has none. */
 .scroll::before,
 .scroll::after {
   content: "";
@@ -169,6 +130,7 @@
   z-index: 1;
   display: block;
   height: var(--edge);
+  background: var(--ground);
   pointer-events: none;
   opacity: 0;
 }
@@ -176,13 +138,13 @@
 .scroll::before {
   inset-block-start: 0;
   margin-block-end: calc(-1 * var(--edge));
-  background: linear-gradient(to bottom, var(--ground), transparent);
+  mask-image: linear-gradient(to bottom, var(--wb-fade-ramp));
 }
 
 .scroll::after {
   inset-block-end: 0;
   margin-block-start: calc(-1 * var(--edge));
-  background: linear-gradient(to top, var(--ground), transparent);
+  mask-image: linear-gradient(to top, var(--wb-fade-ramp));
 }
 
 /* Whatever a row raises over its own line still stays under the fades. */
@@ -208,80 +170,4 @@
   to {
     opacity: 1;
   }
-}
-
-/* Expanded, the cards that always show give way first, but never below their share, nor below what
-   they hold; the cards that come in on expanding take the rest. */
-@supports (min-height: calc-size(max-content, size)) {
-  .sidebar[data-open] .kept > .surface:has(.scroll) {
-    flex-shrink: 1000;
-    min-height: calc-size(max-content, min(size, var(--kept-share)));
-  }
-}
-
-/* Collapsed, a card that scrolls is at most a screenful. */
-.sidebar:not([data-open]) .surface:has(.scroll) {
-  max-height: min(24rem, 100dvh - 6rem);
-}
-
-/* Over the page as a drawer each card is lifted clear of the text beneath, as the room's floating
-   cards are. */
-.sidebar[data-drawer][data-open] .surface {
-  box-shadow:
-    var(--wb-pane-shadow),
-    0 8px 24px rgb(0 0 0 / 0.16);
-}
-
-/* Expanded or collapsed from the keyboard, as the toggle marks, it changes at once. */
-.sidebar:has([data-instant]),
-.sidebar:has([data-instant]) .more,
-.sidebar:has([data-instant]) .surface {
-  transition: none;
-}
-
-/* A quiet word under the last card, not a card of its own. On the page's ground, so over the page
-   as a drawer the text beneath does not show through it. */
-.toggle {
-  display: inline-flex;
-  flex: none;
-  align-self: center;
-  align-items: center;
-  gap: var(--space-1);
-  height: 1.75rem;
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--radius-md);
-  background: var(--wb-background);
-  color: var(--wb-muted-foreground);
-  font-family: inherit;
-  font-size: var(--text-xs);
-  line-height: var(--text-xs--line-height);
-  cursor: pointer;
-}
-
-/* The fill eases in on hover but drops instantly when hover ends. The toggle slides out from
-   under the pointer as cards come and go; a fill that faded out would ride along to where it
-   lands. Touch leaves :hover set after a tap, so only a hovering pointer gets the fill. */
-@media (hover: hover) and (pointer: fine) {
-  .toggle:hover {
-    background: var(--wb-muted);
-    color: var(--wb-foreground);
-    transition:
-      background-color var(--duration-micro) var(--ease-out),
-      color var(--duration-micro) var(--ease-out);
-  }
-}
-
-.toggle:active {
-  background: var(--wb-selected);
-}
-
-.toggle:focus-visible {
-  outline: 2px solid var(--wb-action);
-  outline-offset: -2px;
-}
-
-.toggle > svg {
-  width: 14px;
-  height: 14px;
 }

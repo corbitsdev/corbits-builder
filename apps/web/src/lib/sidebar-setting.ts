@@ -1,41 +1,89 @@
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
+import { wording } from "../config.ts";
 import {
   useStoredPreference,
   writeStoredPreference,
 } from "./stored-preference.ts";
 
 /** The open or closed sidebar, in this browser; a project's room keeps it here too. */
-export const SIDEBAR_KEY = "builder-project-sidebar";
+const SIDEBAR_KEY = "builder-project-sidebar";
 
-/** Expanded until the person collapses it, so the plan, the files and the sections are in sight. */
-export const SIDEBAR_DEFAULT = "open";
+/** Open until the person hides it, so the plan, the files and the sections are in sight. */
+const SIDEBAR_DEFAULT = "open";
 
-// The width below which the sidebar outside a project is a drawer.
-const NARROW_QUERY = "(max-width: 899px)";
+/** The sidebar's element, which the header's toggle names as what it shows and hides. */
+export const SIDEBAR_ID = "sidebar";
+
+// The platform's own modifier, so the shortcut, its announced keys and its tooltip agree.
+const mac =
+  typeof navigator !== "undefined" &&
+  /Mac|iPhone|iPad/.test(navigator.userAgent);
+
+/** The keys that show and hide the sidebar from anywhere, as announced and as written. */
+export const SIDEBAR_SHORTCUT = mac
+  ? { key: "Meta+Backslash", words: wording.shell.sidebarShortcut.mac }
+  : { key: "Control+Backslash", words: wording.shell.sidebarShortcut.other };
+
+/** Shows and hides the sidebar on its shortcut, from anywhere, while the page has a sidebar. */
+export function useSidebarShortcut(toggle: (() => void) | null) {
+  const toggleByKey = useEffectEvent(() => toggle?.());
+  const enabled = toggle !== null;
+  useEffect(() => {
+    if (!enabled) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "\\" || !(mac ? event.metaKey : event.ctrlKey)) return;
+      event.preventDefault();
+      toggleByKey();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [enabled]);
+}
 
 /**
- * The width below which a project's room makes its sidebar a drawer: the sidebar beside a 48rem
- * column and its margins no longer fits.
+ * The width below which the sidebar is a drawer over the page: the sidebar beside a 48rem column
+ * and its margins no longer fits.
  */
-export const ROOM_NARROW_QUERY = "(width < 79rem)";
+const NARROW_QUERY = "(width < 79rem)";
 
-export const parseSidebarOpen = (raw: string): "open" | "closed" | null =>
+const parseSidebarOpen = (raw: string): "open" | "closed" | null =>
   raw === "open" || raw === "closed" ? raw : null;
 
-export function useSidebar(narrowQuery = NARROW_QUERY) {
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const subscribe = (changed: () => void) => {
-    const query = window.matchMedia(narrowQuery);
-    const onChange = () => {
-      setDrawerOpen(false);
-      changed();
-    };
-    query.addEventListener("change", onChange);
-    return () => query.removeEventListener("change", onChange);
+// The drawer's state is shared rather than each caller's own, so the header's toggle opens the
+// drawer the room draws. It is not kept: a drawer left open would cover the page on the next visit.
+let drawerOpen = false;
+const drawerListeners = new Set<() => void>();
+
+function setDrawerOpen(next: boolean) {
+  if (drawerOpen === next) return;
+  drawerOpen = next;
+  for (const listener of drawerListeners) listener();
+}
+
+const subscribeDrawer = (changed: () => void) => {
+  drawerListeners.add(changed);
+  return () => drawerListeners.delete(changed);
+};
+
+const subscribeNarrow = (changed: () => void) => {
+  const query = window.matchMedia(NARROW_QUERY);
+  const onChange = () => {
+    setDrawerOpen(false);
+    changed();
   };
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+};
+
+export function useSidebar() {
   const narrow = useSyncExternalStore(
-    subscribe,
-    () => window.matchMedia(narrowQuery).matches,
+    subscribeNarrow,
+    () => window.matchMedia(NARROW_QUERY).matches,
+    () => false,
+  );
+  const drawer = useSyncExternalStore(
+    subscribeDrawer,
+    () => drawerOpen,
     () => false,
   );
   const stored = useStoredPreference(
@@ -44,18 +92,18 @@ export function useSidebar(narrowQuery = NARROW_QUERY) {
     SIDEBAR_DEFAULT,
   );
   return {
-    open: narrow ? drawerOpen : stored === "open",
+    open: narrow ? drawer : stored === "open",
     /** The window is narrow, so the open sidebar lies over the page. */
     drawer: narrow,
     toggle: () => {
-      if (narrow) setDrawerOpen(!drawerOpen);
+      if (narrow) setDrawerOpen(!drawer);
       else
         writeStoredPreference(
           SIDEBAR_KEY,
           stored === "open" ? "closed" : "open",
         );
     },
-    /** The person went somewhere from the sidebar; as a drawer it gets out of the way. */
+    /** The person went somewhere from the sidebar, or away from it; as a drawer it gets out of the way. */
     leave: () => setDrawerOpen(false),
   };
 }

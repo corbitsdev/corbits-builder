@@ -6,8 +6,12 @@
 }
 
 .liveList {
+  /* The files' row height, so the two lists read as one sidebar. */
+  --sidebar-row-height: 1.75rem;
+
   display: flex;
   flex-direction: column;
+  gap: var(--row-gap);
 }
 
 .row {
@@ -23,8 +27,9 @@
   text-align: start;
 }
 
+/* The section on the page is where you are, so it takes the calm highlight, not the action's blue. */
 .row[aria-current] {
-  background: var(--wb-selected);
+  background: var(--surface-highlight);
   font-weight: 500;
 }
 
@@ -36,8 +41,8 @@
 
 /* At the files' icons' size and color. */
 .icon {
-  width: 14px;
-  height: 14px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
   color: var(--wb-muted-foreground);
 }
 
@@ -69,6 +74,5 @@
 }
 
 .row:focus-visible {
-  outline: 2px solid var(--wb-action);
   outline-offset: -2px;
 }

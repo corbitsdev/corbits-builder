@@ -1,6 +1,6 @@
 # Builder Interface
 
-Builder is one coherent product. Every new page, setting, document view, or agent interaction extends what already exists rather than adding a second pattern. See [DESIGN.md](./DESIGN.md) for the workspace design contract.
+Builder is one coherent product. Every new page, setting, document view, or agent interaction extends what already exists rather than adding a second pattern. See [DESIGN.md](./DESIGN.md) for the workspace design contract and its principles; before visual work, read the section of [DESIGN-PRINCIPLES.md](./DESIGN-PRINCIPLES.md) that covers it.
 
 ## Core Intent
 

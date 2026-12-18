@@ -15,9 +15,12 @@ import {
   needsModelSetup,
 } from "./pages/model-setup.model.ts";
 import { humanFault, responseCode } from "./lib/human-fault.ts";
+import { afterClosingTab, useProjectTabs } from "./lib/project-tabs.ts";
 import { projectInUrl, writeProjectUrl } from "./lib/routes.ts";
-import { useSidebar } from "./lib/sidebar-setting.ts";
-import { workspacesQuery } from "./queries/workspaces.ts";
+import { useSidebar, useSidebarShortcut } from "./lib/sidebar-setting.ts";
+import { useFeedbackDialog } from "./components/feedback-dialog/feedback-dialog.model.ts";
+import type { Feedback } from "./components/feedback-dialog/feedback-dialog.types.ts";
+import { useDesktopCommand } from "./lib/desktop-bridge.ts";
 import type { AppViewProps, BootViewProps } from "./App.types.ts";
 import {
   FOLD_POLL_MS,
@@ -31,6 +34,7 @@ import {
   useAppNavigation,
   type View,
 } from "./lib/app-navigation.ts";
+import type { StartingProject } from "./pages/projects/projects.model.ts";
 import {
   buildShellPage,
   buildShellSidebar,
@@ -134,11 +138,7 @@ function useAppReads(signedIn: boolean) {
     refetchInterval: FOLD_POLL_MS,
     enabled: signedIn,
   });
-  const workspacesRead = useQuery({
-    ...workspacesQuery,
-    enabled: signedIn,
-  });
-  return { providersRead, projectsRead, workspacesRead };
+  return { providersRead, projectsRead };
 }
 
 function resolveEarlyScreen(args: {
@@ -206,6 +206,7 @@ function useAppShellData() {
   const [settledMissId, setSettledMissId] = useState<string | null>(null);
   const [missResetSeq, setMissResetSeq] = useState(0);
   const [setupLater, setSetupLater] = useState(modelSetupDeferred);
+  const [starting, setStarting] = useState<StartingProject | null>(null);
   const [opening, setOpening] = useState<{
     projectId: string;
     text: string;
@@ -273,6 +274,8 @@ function useAppShellData() {
     setMissResetSeq,
     setupLater,
     setSetupLater,
+    starting,
+    setStarting,
     opening,
     setOpening,
     setSelected,
@@ -280,11 +283,24 @@ function useAppShellData() {
   };
 }
 
+/**
+ * Whether the page has a sidebar for the header to toggle: Home, the library and Settings have
+ * none, though a project starting from Home already stands in its room, sidebar and all.
+ */
+function hasSidebar(view: View, starting: boolean) {
+  return (
+    starting ||
+    (view !== "projects" && view !== "library" && view !== "settings")
+  );
+}
+
 function assembleShellScreen(
   data: ReturnType<typeof useAppShellData>,
   sidebar: ReturnType<typeof useSidebar>,
+  projectTabs: ReturnType<typeof useProjectTabs>,
+  feedback: Feedback,
 ): AppScreen {
-  const { nav, authState, providersRead, projectsRead, workspacesRead } = data;
+  const { nav, authState, providersRead, projectsRead } = data;
   const { projects, providers, selected, offline, refreshVoid } = data;
   const openProject = (projectId: string, openingMessage?: string) => {
     data.setSettledMissId(null);
@@ -294,6 +310,23 @@ function assembleShellScreen(
     nav.setShownView("project");
     if (openingMessage !== undefined)
       data.setOpening({ projectId, text: openingMessage });
+  };
+  const goHome = () => {
+    // Home is already on screen while a project starts; pressing it leaves the start for the prompt.
+    data.starting?.leave();
+    sidebar.leave();
+    nav.navigate("projects", selected);
+  };
+  const selectedTab = nav.view === "project" ? selected : null;
+  const closeTab = (projectId: string) => {
+    const next = afterClosingTab(
+      projectTabs.tabs.map((tab) => tab.id),
+      projectId,
+      selectedTab,
+    );
+    projectTabs.close(projectId);
+    if (next.show === "home") goHome();
+    else if (next.show === "project") openProject(next.id);
   };
   const shown = buildShellPage({
     view: nav.view,
@@ -311,13 +344,21 @@ function assembleShellScreen(
         : undefined,
     settledMissId: data.settledMissId,
     activeUser: authState.activeUser,
-    settingsTab: nav.settingsTab,
-    focusPreference: nav.focusPreference,
-    focusSeq: nav.focusSeq,
     settingsFrom: nav.settingsFrom,
+    feedback: feedback.dialog,
     onOpenProject: openProject,
+    onStarting: data.setStarting,
+    onCreated: (projectId) => {
+      // Its tab waits for the list to name it, or the tabs would drop it as a project gone.
+      void (async () => {
+        await queryClient.invalidateQueries({
+          queryKey: keys.projects,
+          exact: true,
+        });
+        projectTabs.open(projectId);
+      })();
+    },
     onRefresh: refreshVoid,
-    onOpenSettings: (tab, focusId) => nav.openSettings(selected, tab, focusId),
     onLeaveSettings: () => nav.leaveSettings(selected),
     onNavigate: (next) => nav.navigate(next, selected),
     onProjectError: (cause) => reportProjectApiError(cause, refreshVoid),
@@ -335,7 +376,6 @@ function assembleShellScreen(
       current: PLACES[nav.view],
       roomOpen: shown?.name === "project",
       sidebar: buildShellSidebar({
-        workspaces: workspacesRead.data,
         sidebar,
         providersLoaded: providersRead.data !== undefined,
         providers,
@@ -343,9 +383,23 @@ function assembleShellScreen(
         onNavigate: (next) => nav.navigate(next, selected),
         onConnectModel: () => data.setSetupLater(false),
         onOpenProject: (projectId) => openProject(projectId),
-        onOpenSettings: (tab, focusId) =>
-          nav.openSettings(selected, tab, focusId),
+        feedback,
       }),
+      header: {
+        tabs: projectTabs.tabs,
+        selectedTab,
+        startingTab: data.starting?.title ?? null,
+        sidebarToggle: hasSidebar(nav.view, data.starting !== null)
+          ? { open: sidebar.open, onToggle: sidebar.toggle }
+          : null,
+        onHome: goHome,
+        onSettings: () => {
+          sidebar.leave();
+          nav.openSettings(selected);
+        },
+        onSelectTab: (projectId) => openProject(projectId),
+        onCloseTab: closeTab,
+      },
       server: { state: offline ? "notAnswering" : "answering" },
       setupFault: data.error,
     },
@@ -355,7 +409,16 @@ function assembleShellScreen(
 
 export function useApp(): AppScreen {
   const sidebar = useSidebar();
+  const feedback = useFeedbackDialog();
   const data = useAppShellData();
+  const projectTabs = useProjectTabs({
+    shown: data.nav.view === "project" ? data.selected : null,
+    shownTitle:
+      data.opening !== null && data.opening.projectId === data.selected
+        ? data.opening.text
+        : undefined,
+    projects: data.projectsRead.data?.projects ?? null,
+  });
   const early = resolveEarlyScreen({
     auth: data.authState.auth,
     setAuth: data.authState.setAuth,
@@ -370,6 +433,17 @@ export function useApp(): AppScreen {
     providers: data.providers,
     onRefresh: data.refreshVoid,
   });
+  useSidebarShortcut(
+    early === null && hasSidebar(data.nav.view, data.starting !== null)
+      ? sidebar.toggle
+      : null,
+  );
+  // Cmd+, in the desktop app. An open Settings page turns to Preferences itself.
+  useDesktopCommand("openPreferences", () => {
+    if (early !== null || data.nav.view === "settings") return;
+    sidebar.leave();
+    data.nav.openSettings(data.selected, "preferences");
+  });
   if (early !== null) return early;
-  return assembleShellScreen(data, sidebar);
+  return assembleShellScreen(data, sidebar, projectTabs, feedback);
 }

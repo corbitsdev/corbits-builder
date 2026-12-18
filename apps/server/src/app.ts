@@ -1,6 +1,7 @@
 import { join, resolve } from "node:path";
 import { Hono } from "hono";
 import { serveStatic } from "@hono/bun";
+import type { ServerError } from "@corbits-builder/schemas/diagnostics";
 import { mountAuth } from "./auth/auth.ts";
 import {
   createServerAuth,
@@ -15,6 +16,7 @@ import { mountUserSecrets } from "./credentials/user-secrets.ts";
 import { currentVault, Vault } from "./credentials/vault.ts";
 import { env, readEnv } from "./db/environment.ts";
 import { Store } from "./db/store.ts";
+import { serverErrors } from "./diagnostics/server-errors.ts";
 
 const WEB_DIST = resolve(import.meta.dir, "..", "..", "web", "dist");
 
@@ -106,7 +108,42 @@ export async function startServer(
       }
       if (!url.pathname.startsWith("/api/"))
         return withSecurityHeaders(await web.fetch(request));
-      const response = await router.handle(request);
+      // Every failure an API request ends in is kept for the feedback form, whichever route failed.
+      const failed = (failure: Omit<ServerError, "at" | "method" | "path">) =>
+        serverErrors.record({
+          at: new Date().toISOString(),
+          method: request.method,
+          path: url.pathname,
+          ...failure,
+        });
+      let response: Response | undefined;
+      try {
+        response = await router.handle(request);
+      } catch (cause) {
+        // error() below answers it, with only the cause and not the request.
+        failed({
+          message:
+            cause instanceof Error
+              ? (cause.stack ?? cause.message)
+              : String(cause),
+        });
+        throw cause;
+      }
+      if (response && response.status >= 500) {
+        // Read from a copy, so the refusal's code is kept and the body still reaches the caller.
+        const body = (await response
+          .clone()
+          .json()
+          .catch(() => null)) as { code?: unknown; message?: unknown } | null;
+        failed({
+          status: response.status,
+          message:
+            typeof body?.message === "string"
+              ? body.message
+              : response.statusText,
+          ...(typeof body?.code === "string" ? { code: body.code } : {}),
+        });
+      }
       if (response) return withSecurityHeaders(response, true);
       log(
         `unserved ${request.method} ${url.pathname.replace(/\/(sb|p|ws)-[a-z0-9-]+/g, "/:id")}`,

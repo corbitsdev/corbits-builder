@@ -132,6 +132,7 @@ function OpenScreenFrame<Out>({
       setOffer: bridge?.setOffer ?? null,
       setAsk: bridge?.setAsk ?? null,
       setTokens: bridge?.setTokens ?? null,
+      setComments: bridge?.setComments ?? null,
     }),
     [heldSlot, heldAction, bridge],
   );

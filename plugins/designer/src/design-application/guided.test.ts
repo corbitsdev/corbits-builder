@@ -4,7 +4,7 @@ import { validateInput } from "@corbits-builder/plugin";
 import { MAX_NOTES_LENGTH, type SliderValues } from "../aesthetic/schema.ts";
 import { scorecard } from "../aesthetic/traits.ts";
 import { lookAnswers } from "../look-answers.ts";
-import definition from "./definition.ts";
+import definition, { text } from "./definition.ts";
 import {
   backFrom,
   GUIDED_START,
@@ -130,6 +130,7 @@ test("scorecard feedback carries the open comment and typed words, and saves onl
     overrides: NO_OVERRIDES,
   };
   expect(sendOn(blank, "")).toBeUndefined();
+  expect(stepBoxOf("scorecard", blank).label).toBeNull();
 
   const pin = { id: "2", target: CORNERS, label: "C", at: { x: 0, y: 1 } };
   const draft: Draft = {
@@ -142,7 +143,7 @@ test("scorecard feedback carries the open comment and typed words, and saves onl
       },
     },
   };
-  expect(stepBoxOf("scorecard", draft).chip).toBe("1 comment");
+  expect(stepBoxOf("scorecard", draft).label).toBe(text.steps.scorecard.send);
 
   const answer = answered(draft, WORDS);
   expect(answer).toMatchObject({

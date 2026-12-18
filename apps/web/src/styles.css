@@ -1,3 +1,108 @@
+/* The neutral palette: one OKLCH ramp at the words' warm hue, from white (0) to the night page
+   (900). The steps are close at both ends, where surfaces sit a small step apart, and wide through
+   the middle, where words and edges need contrast; the half steps (50, 150, 750, 850) exist for
+   that. Chroma rises a little through the mid grays, where a pure gray reads cold, and falls to none
+   at white. The ramp is the same in light and dark: a mode picks different steps, it doesn't
+   redefine them. */
+:root {
+  --neutral-hue: 17;
+  --neutral-0: oklch(100% 0 var(--neutral-hue));
+  --neutral-50: oklch(98.3% 0.002 var(--neutral-hue));
+  --neutral-100: oklch(96.6% 0.0025 var(--neutral-hue));
+  --neutral-150: oklch(95% 0.004 var(--neutral-hue));
+  --neutral-200: oklch(91.5% 0.006 var(--neutral-hue));
+  --neutral-300: oklch(84% 0.01 var(--neutral-hue));
+  --neutral-400: oklch(70% 0.01 var(--neutral-hue));
+  --neutral-500: oklch(55.5% 0.008 var(--neutral-hue));
+  --neutral-600: oklch(42% 0.008 var(--neutral-hue));
+  --neutral-700: oklch(31% 0.008 var(--neutral-hue));
+  --neutral-750: oklch(26% 0.006 var(--neutral-hue));
+  --neutral-800: oklch(22% 0.005 var(--neutral-hue));
+  --neutral-850: oklch(20% 0.004 var(--neutral-hue));
+  --neutral-900: oklch(17% 0.004 var(--neutral-hue));
+}
+
+/* The surfaces, as steps of the palette: the page, the tint the sidebar's cards sit in, a card, a
+   menu or dialog lifted over the page, and the fill of a tag or a bubble. Light lifts toward white;
+   dark lifts toward the words, a step at a time. Every page stands on the shell's page as a surface
+   of its own, and a project's sidebar as another beside it: the white in light, and in dark a half
+   step up, below the cards, menus and prompt box. A shell of pure white reads as a bare web page,
+   so in light the page sits two steps down, in a browser and the desktop app alike: room for the
+   side surface halfway to the work's white, a whole step from each, and for the sidebar's cards to
+   be the white lifted off it. */
+:root {
+  --surface-page: var(--neutral-100);
+  --surface-tint: var(--neutral-0);
+  --surface-card: var(--neutral-100);
+  --surface-overlay: var(--neutral-0);
+  --surface-fill: var(--neutral-150);
+  --surface-room: var(--surface-overlay);
+  /* Half a step off the white the work sits on: calm, not white, so what stands on it, such as the
+     sidebar or a tray of choices, reads apart from the work without a surface of its own. */
+  --surface-half-step: color-mix(
+    in oklch,
+    var(--surface-card),
+    var(--surface-overlay)
+  );
+  /* A side surface, such as the project sidebar, beside the white the work sits on: halfway between
+     the page beneath everything and that white, so it reads apart from both. */
+  --surface-side: color-mix(
+    in oklch,
+    var(--surface-page),
+    var(--surface-overlay)
+  );
+  /* The calm highlight for what is under the pointer, where you are, and the control whose menu is
+     open, in menus, nav rows and quiet buttons alike: one step off the sheet, never the action's
+     blue, which is kept for an answer the person has picked. Dark below; a ground that already
+     lies half a step off sets its own. */
+  --surface-highlight: var(--surface-card);
+  /* The one step surfaces and trays keep: those surfaces stand in from the window's sides and foot
+     and from each other by it, edged with a hairline, so the page shows around them as depth, and
+     what sits in a tray keeps it from the tray's edge and from each other. Their tops meet the
+     header's foot, whose items stand as far above it as below the window's top. A corner nested in
+     a rounded one rounds to the outer radius less this step, so the two curves are concentric. */
+  --surface-step: 6px;
+  /* Every row in a nav list, the sidebar's and Settings' menu alike. */
+  --sidebar-row-height: 2.25rem;
+  /* A hair between highlightable rows, so a hovered row and the current one beside it read as two
+     highlights, not one block. */
+  --row-gap: 2px;
+  /* A surface's hairline, drawn inside its edge: a shadow outside it was clipped where the surface
+     meets the header. */
+  --surface-edge: var(--wb-border-strong);
+  /* A surface's feet face the window's corners, so in the app they round to the window's radius
+     less the step, concentric with it; the app's preload sets --window-radius. */
+  --surface-foot-radius: var(--radius-lg);
+  --surface-corners: var(--radius-lg) var(--radius-lg)
+    var(--surface-foot-radius) var(--surface-foot-radius);
+}
+
+/* The header stands on that page, which is the card surface's own step, so its tabs and buttons
+   darken a step and a half, between the fill and the next neutral, to stand clear of it. */
+:root:not(.dark) [data-slot="shell-header"] {
+  --surface-highlight: color-mix(
+    in oklch,
+    var(--surface-fill),
+    var(--neutral-200)
+  );
+}
+
+:root.dark {
+  --surface-page: var(--neutral-900);
+  /* Halfway between the page and a card: the sidebar's cards, lifted off it. */
+  --surface-tint: color-mix(in oklch, var(--neutral-900), var(--neutral-850));
+  --surface-card: var(--neutral-850);
+  --surface-overlay: color-mix(
+    in oklch,
+    var(--neutral-850),
+    var(--neutral-800)
+  );
+  --surface-fill: var(--neutral-800);
+  --surface-room: var(--surface-tint);
+  /* A menu already lies half a step off a card here, so its highlight is the fill. */
+  --surface-highlight: var(--surface-fill);
+}
+
 :root {
   /* Aliases onto the design system's tokens rather than copies of their
      light values. A fork drifts — this one already had, with no secondary or
@@ -13,7 +118,17 @@
   --wb-frame: var(--muted);
   /* A gentle tint of the gray: the sidebar's cards, set just off the page without reading as a
      panel. */
-  --wb-canvas: color-mix(in srgb, var(--muted) 40%, var(--background));
+  --wb-canvas: var(--surface-tint);
+  /* How much of the ground a fade lays where what scrolls runs under something floating over it,
+     the prompt box or the chat's header: eased, so text thins out gradually rather than on an
+     even ramp that reads as an edge, and at its fullest still short of solid, so a little of what
+     is behind shows. */
+  --wb-fade-full: 88%;
+  /* The one ramp every fade runs, from its fullest to nothing, as a mask's stops: a fade paints its
+     ground and masks it with these along the way it fades, so the ramp holds whatever the ground. */
+  --wb-fade-ramp:
+    rgb(0 0 0 / var(--wb-fade-full)), rgb(0 0 0 / 66%) 35%,
+    rgb(0 0 0 / 30%) 70%, transparent;
   --wb-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 6%, transparent);
   /* What lifts off the page while the person is in it: wide and soft, so it reads as height
      rather than as an edge; dark mode below. */
@@ -27,6 +142,10 @@
     0 -2px 6px color-mix(in srgb, var(--foreground) 4%, transparent),
     0 -10px 28px -8px color-mix(in srgb, var(--foreground) 8%, transparent),
     0 -28px 64px -20px color-mix(in srgb, var(--foreground) 12%, transparent);
+  /* What floats free over everything else, such as a dialog, a menu, a card in hand or the chip to
+     the newest line: the raised lift, edged with a hairline just outside it. */
+  --wb-floating-shadow:
+    0 0 0 0.5px var(--wb-border-strong), var(--wb-raised-shadow);
   /* What floats over the room, edged in a Bedrock Charcoal hairline; dark mode below. */
   --wb-pane-shadow:
     0 0 0 1px color-mix(in srgb, #5c5555 10%, transparent),
@@ -37,13 +156,6 @@
   scrollbar-color: var(--wb-scrollbar) transparent;
   --wb-muted: var(--muted);
   --wb-muted-foreground: var(--muted-foreground);
-  /* The thread's one message size, and the bubble the person's turns are drawn in. Notices,
-     reports and settled answers share them, so the thread reads at one size and one shape. */
-  --wb-message-size: 0.9375rem;
-  --wb-message-leading: 1.7;
-  --wb-bubble-padding: var(--space-2) var(--space-3);
-  --wb-bubble-radius: 8px;
-  --wb-bubble-fill: var(--muted);
   --wb-border: var(--border);
   --wb-border-strong: var(--border-strong);
   /* A rule between rows inside a surface, quieter than the surface's own edge. Dark below. */
@@ -54,7 +166,9 @@
   /* The brand orange, read here on the root before `body` turns the library's primary blue. */
   --wb-primary: var(--primary);
   /* Focus is drawn in the action blue, the library's own included; orange is the brand's alone. */
-  --wb-ring: var(--wb-action);
+  /* Focus is drawn in a quiet gray of the words, for the keyboard alone: an aid, never a flash of
+     color on a click. */
+  --wb-ring: color-mix(in oklab, var(--wb-foreground) 28%, transparent);
   --wb-okay: var(--ok);
   --wb-destructive: var(--destructive);
   --wb-destructive-foreground: #ffffff;
@@ -80,10 +194,27 @@
   --default-mono-font-family: var(--font-mono);
   --wb-font-ui: var(--font-sans);
   --wb-font-mono: var(--font-mono);
-  /* Controls and supporting text (DESIGN.md), between the library's
-     --text-xs and --text-sm; named the way Tailwind names those. */
-  --wb-text-control: 0.8125rem;
-  --wb-text-control--line-height: calc(18 / 13);
+  /* Every text is one of three sizes, so the app reads at a few steady sizes: ui for controls,
+     labels and metadata; content for what a person reads or writes, such as messages, documents
+     and the prompt; code for monospaced text. Headings keep their own. */
+  --font-size-ui: 14px;
+  --font-size-content: 15px;
+  --font-size-code: 12px;
+  --line-height-ui: calc(20 / 14);
+  --line-height-content: 1.7;
+  /* The design library's own sizes read at ours, so its components sit at the same three sizes as
+     the app's: its small and extra small text is the interface's, its base text is content. Its
+     classes read these variables, and a declaration outside its layer wins. */
+  --text-xs: var(--font-size-ui);
+  --text-xs--line-height: var(--line-height-ui);
+  --text-sm: var(--font-size-ui);
+  --text-sm--line-height: var(--line-height-ui);
+  --text-base: var(--font-size-content);
+  /* Each icon size sits with the text size of the same name, a step larger so a glyph reads at the
+     weight of the words beside it. */
+  --icon-size-ui: 16px;
+  --icon-size-content: 18px;
+  --icon-size-code: 14px;
   /* mock.css pins 10px / 6px. The library derives md/lg from --radius:
      0.5rem, so md is 8px and rounded-md on the composer fights the mock. */
   --radius: 6px;
@@ -92,6 +223,7 @@
   --radius-panel: var(--radius-lg);
   --radius-control: var(--radius-md);
   --radius-tile: var(--radius-lg);
+  --radius-dialog: 12px;
   /* A 4px scale. Nine neighboring panels previously used nine different
      padding pairs — including 14 and 18, which sit on no grid at all — so no
      two of them ever quite lined up. */
@@ -103,18 +235,33 @@
   --space-6: 24px;
   --space-8: 32px;
   --space-12: 48px;
-  /* The written page's title, and the controls beside it, are laid from these: the 28px contents
-     toggle, Download, Share and close button are centered on the title's line. */
-  --document-page-inset: 14px;
+  /* The app's small button, a size class under the library's. */
+  --control-height-sm: 28px;
+  /* The room's actions over the page's top right corner: their row's inset from the surface's
+     edge and its height. The close button is a small button centered in that row. */
+  --room-actions-inset: var(--space-2);
+  /* From the right edge they stand clear of a scroll bar drawn there, and what mirrors them on the
+     left keeps the same inset. */
+  --room-actions-end: var(--space-5);
+  --room-actions-height: calc(2.25rem + 2 * var(--space-1) + 2px);
+  --room-close-top: calc(
+    var(--room-actions-inset) +
+      (var(--room-actions-height) - var(--control-height-sm)) / 2
+  );
+  /* The written page's controls beside it start level with the close button, so the page's top
+     reads as one row; a sheet on the gray ground starts there too. The title keeps its own drop. */
+  --document-page-inset: var(--room-close-top);
   --document-page-gutter: 64px;
   --document-title-top: 60px;
   --document-title-line: 1.875rem;
-  --document-title-centre: calc(
-    var(--document-title-top) + var(--document-title-line) / 2
-  );
-  --document-controls-top: calc(var(--document-title-centre) - 14px);
-  --target: 44px;
+  --document-controls-top: var(--document-page-inset);
   --section-max: 1320px;
+  /* The shell's header over every page; in the desktop app also the window's title bar, whose
+     traffic lights apps/desktop/src/main.ts centres in this height. */
+  --shell-header-height: 44px;
+  /* The start of the header the traffic lights take in the desktop app: their own width, with as
+     much clear of them on either side as they stand from the header's top (15px). */
+  --traffic-lights-width: 84px;
   font-family: var(--wb-font-ui);
 }
 
@@ -151,21 +298,21 @@ body {
    fill, the hairline and a control's edge each the same small step off it as in light, and words
    in a near white of the same hue. The library's black page and cream words go. */
 :root.dark {
-  --background: oklch(17% 0.004 17);
+  --background: var(--surface-page);
   --foreground: oklch(93% 0.006 17);
   /* The same step as light's muted words: 5.0:1 on the page and at least 4.5:1 on a card or a
      dialog, quiet beside the ink. */
   --muted-foreground: oklch(61% 0.008 17);
   --wb-muted-on-fill: oklch(62.5% 0.008 17);
   --wb-note-foreground: oklch(53% 0.008 17);
-  --muted: oklch(22% 0.005 17);
-  --border: oklch(26% 0.006 17);
-  --border-strong: oklch(31% 0.008 17);
+  --muted: var(--surface-fill);
+  --border: var(--neutral-750);
+  --border-strong: var(--neutral-700);
   --wb-border-control: oklch(37% 0.01 17);
   --wb-divider: oklch(22% 0.006 17);
   /* A library card sits one small step off the page, and a menu one more. */
-  --card: oklch(20% 0.004 17);
-  --popover: oklch(21% 0.005 17);
+  --card: var(--surface-card);
+  --popover: var(--surface-overlay);
   --card-foreground: var(--foreground);
   --popover-foreground: var(--foreground);
   --secondary-foreground: var(--foreground);
@@ -198,10 +345,13 @@ body {
    lightness and strength at the words' hue. Secondary and accent are a deliberate blue in both
    modes and stay. */
 :root:not(.dark) {
-  --muted: oklch(95% 0.004 17);
-  /* Muted words are the lightest that still read: 4.8:1 on the page and 4.5:1 on the canvas tint,
-     well apart from the ink. */
-  --muted-foreground: oklch(55.5% 0.008 17);
+  --background: var(--surface-page);
+  --popover: var(--surface-overlay);
+  --muted: var(--surface-fill);
+  /* Muted words are the lightest that still read on the shell's page, two steps off white: 4.6:1
+     there and 5.1:1 on the white a person reads on, well apart from the ink. A little darker than
+     the 500 step, which falls under 4.5:1 on that page. */
+  --muted-foreground: oklch(54% 0.008 17);
   /* Muted words on the muted fill, such as a tag, one step darker so they keep 4.5:1 there. */
   --wb-muted-on-fill: oklch(53% 0.008 17);
   /* A note in the thread is at the messages' size, so its color alone sets it back: fainter than
@@ -209,7 +359,7 @@ body {
   --wb-note-foreground: oklch(62% 0.008 17);
   --border: oklch(91.4% 0.006 17);
   --border-strong: oklch(84% 0.013 17);
-  --card: oklch(96.6% 0.0025 17);
+  --card: var(--surface-card);
   /* Status in the same quieter voice as the accents, green at the blue's lightness so neither
      outshouts the other. Green is status alone, never a button; success is a soft tint. */
   --ok: oklch(52% 0.08 150);
@@ -227,8 +377,30 @@ body {
   margin: 0;
   background: var(--wb-background);
   color: var(--wb-foreground);
-  font-size: 0.9375rem;
+  font-size: var(--font-size-ui);
   line-height: 1.55;
+}
+
+/* Every page stands on the shell's page as a surface of its own, a project's room as much as Home or
+   Settings: rounded, its grounds the surface's white so what is painted in the page's color inside
+   is too, and edged with a hairline. The hairline is a border, the one edge nothing the surface
+   holds can paint over, not even what is positioned to fill it. */
+[data-surface="page"] {
+  --background: var(--surface-room);
+  --wb-background: var(--surface-room);
+  --wb-card: var(--surface-room);
+
+  border: 0.5px solid var(--surface-edge);
+  border-radius: var(--surface-corners);
+  background: var(--surface-room);
+}
+
+/* A drag region takes presses over whatever is drawn above it, so what covers the shell's header
+   opts out: everything portalled beside the app, such as dialogs, menus and tooltips, and the
+   room's modal. */
+:root[data-title-bar="hidden-inset"]
+  :is(body > :not(#root), [data-slot="room-modal-backdrop"]) {
+  -webkit-app-region: no-drag;
 }
 
 /* In the library's base layer, so its utilities still win. Unlayered, this
@@ -245,18 +417,32 @@ body {
   }
 }
 
+/* In the desktop app the interface's words are labels and controls, as in a native app, so a drag or
+   double-click across them selects nothing; what a person writes or reads still selects: fields,
+   messages, documents and code. A web page keeps all of its text selectable. */
+:root[data-shell="desktop"] {
+  user-select: none;
+}
+
+:root[data-shell="desktop"]
+  :is(
+    input,
+    textarea,
+    [contenteditable]:not([contenteditable="false"]),
+    pre,
+    code,
+    article,
+    [data-slot="prose"],
+    [data-slot="message-content"]
+  ) {
+  user-select: text;
+}
+
 /* Selected text keeps the color the person's system gives it; the library tints it the brand
    orange in its fields. */
 ::selection {
   background-color: Highlight;
   color: HighlightText;
-}
-
-/* Give focused inputs breathing room inside scrolling dialog bodies without negative margins that
-   clip full-width fields horizontally. */
-[data-slot="dialog-body"] {
-  margin: 0;
-  padding: 2px 4px;
 }
 
 [data-slot="dialog-content"] [data-slot="input"],
@@ -276,28 +462,147 @@ body {
   gap: 6px;
 }
 
-[data-slot="dialog-footer"] {
-  border-top: 0;
-  background: none;
-  padding-top: 0;
+/* A dialog is a sheet of the overlay surface in three parts: a header over a hairline, carrying the
+   title at the interface's weight and the close, then the body and the actions, all on one 16px
+   inset. The body pads by that inset itself, so a field's ring never meets the scroll edge. */
+[data-slot="dialog-content"][data-side="center"] {
+  gap: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-dialog);
+  /* Half a step off white, gentle rather than bare, so the white fields on it read as fields. */
+  background: var(--surface-half-step);
+  box-shadow: var(--wb-floating-shadow);
+  /* The fields' scroll is named on the sheet, so the actions beside them can follow it. */
+  timeline-scope: --dialog-fields;
 }
 
-/* Clickable controls show a hand. UA styles leave `button` at default, and the
-   design-system Button ships no cursor either — so every primary, ghost, crumb,
-   disclosure, and role=button tile used to look inert on hover. */
-button:not(:disabled):not([aria-disabled="true"]),
-[role="button"]:not([aria-disabled="true"]),
-a[href],
-summary,
-label[for],
-select:not(:disabled),
-input[type="button"]:not(:disabled),
-input[type="submit"]:not(:disabled),
-input[type="reset"]:not(:disabled),
-input[type="checkbox"]:not(:disabled),
-input[type="radio"]:not(:disabled),
-input[type="file"]:not(:disabled) {
-  cursor: pointer;
+/* The library's width, or one of two wider steps for a dialog that holds a list or a map. */
+[data-slot="dialog-content"][data-side="center"][data-width="wide"] {
+  width: min(calc(100vw - var(--space-8)), 40rem);
+}
+
+[data-slot="dialog-content"][data-side="center"][data-width="wider"] {
+  width: min(calc(100vw - var(--space-8)), 45rem);
+}
+
+/* As deep as the close button with its inset on either side, and clear of it on the right. */
+[data-slot="dialog-content"][data-side="center"] > [data-slot="dialog-header"] {
+  min-height: calc(var(--control-height-sm) + 2 * var(--space-2));
+  justify-content: center;
+  padding: calc(var(--space-5) / 2) var(--space-12) calc(var(--space-5) / 2)
+    var(--space-4);
+  box-shadow: inset 0 -1px 0 var(--wb-divider);
+}
+
+[data-slot="dialog-header"] :is(h1, h2, h3, [data-slot="dialog-title"]) {
+  font-size: var(--font-size-content);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+[data-slot="dialog-content"][data-side="center"]
+  > button:has(> svg):not([data-slot="button"]) {
+  top: var(--space-2);
+  right: var(--space-2);
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+}
+
+/* A field's label names it in plain words, as a sign-in field's does: the interface's size and the
+   words' color in sentence case, not the library's small bold capitals. */
+[data-slot="dialog-field-label"] {
+  color: var(--wb-foreground);
+  font-size: var(--font-size-ui);
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: var(--line-height-ui);
+  text-transform: none;
+}
+
+/* A form between the sheet and its parts passes the sheet's column on to them. */
+[data-slot="dialog-content"] > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* The fields stack a step apart. */
+[data-slot="dialog-body"] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-4);
+  overflow-y: auto;
+  scroll-timeline: --dialog-fields block;
+}
+
+/* A callout among a dialog's fields is padded as tightly as a field's own text, not as a page's
+   banner. */
+[data-slot="dialog-body"] [data-slot="banner"] {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md);
+}
+
+/* The actions sit in a band as deep as the header's, on the sheet's own surface and with no
+   hairline. The fields scroll right up to it, so what runs past the end passes under it; while some
+   does, the band is raised a little over it. Fields that fit leave the scroll timeline inactive,
+   and with it the shadow, which also lifts at the end, as nothing is under it any more. */
+[data-slot="dialog-footer"] {
+  flex: none;
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  padding: calc(var(--space-5) / 2) var(--space-4);
+  border-top: 0;
+  background: var(--surface-half-step);
+  animation: dialog-footer-raised linear both;
+  animation-timeline: --dialog-fields;
+}
+
+@keyframes dialog-footer-raised {
+  from,
+  90% {
+    box-shadow: var(--wb-risen-shadow);
+  }
+
+  to {
+    box-shadow: none;
+  }
+}
+
+/* With no body, the actions keep the body's inset under the header's hairline. */
+[data-slot="dialog-header"] + [data-slot="dialog-footer"] {
+  padding-top: var(--space-4);
+}
+
+/* A field sits on the sheet's own white, edged by the quiet border; focus firms the edge, and its
+   keyboard ring is drawn just over that edge so nothing clips it. */
+:is(
+  [data-slot="input"],
+  [data-slot="textarea"],
+  [data-slot="password-input"] input
+) {
+  background: var(--surface-overlay);
+}
+
+:is(input, textarea, select):focus {
+  border-color: var(--wb-border-strong);
+}
+
+/* Rings are for keyboard travel only: not for a field clicked into, nor for a trigger a menu hands
+   focus back to as it closes. */
+:root[data-focus-source="pointer"] :focus-visible {
+  outline: none;
+}
+
+:is(input, textarea, select):focus-visible {
+  outline-offset: -1px;
 }
 
 /* A link in a document or a message reads as one at rest: blue and underlined, the line
@@ -318,16 +623,8 @@ input[type="file"]:not(:disabled) {
   outline-offset: 3px;
 }
 
-/* The composer's textarea sits inside a rounded wrapper; a plain focus-visible
-   outline on the textarea itself draws a sharp rectangle inside that curve.
-   Ring the rounded wrapper instead via :focus-within, and drop the inner
-   textarea's own ring so only one outline ever shows. */
-form:has(> textarea):focus-within,
-form:has(> div > textarea):focus-within {
-  outline: 2px solid var(--wb-ring);
-  outline-offset: 2px;
-}
-
+/* The composer's caret shows where typing goes; a ring around its box would flash on every click
+   into it. */
 form:has(> textarea) textarea:focus-visible,
 form:has(> div > textarea) textarea:focus-visible {
   outline: none;
@@ -512,7 +809,137 @@ button[aria-disabled="true"] {
   }
 }
 
-/* A sheet on the gray ground has a top edge of its own, so the controls line up with that. */
-[data-ground="grey"] {
-  --document-controls-top: var(--document-page-inset);
+/* The library sets code-like text in its mono face at its small sizes; it reads at the code size. */
+.font-mono:is(.text-xs, .text-sm) {
+  font-size: var(--font-size-code);
+}
+
+/* The arrow everywhere, as in a desktop app: a control shows it can be pressed by how it looks and
+   answers hover, not by a hand. Covers links, buttons and the library's cursor-pointer. */
+:is(
+  a[href],
+  button,
+  [role="button"],
+  [role="tab"],
+  [role="link"],
+  summary,
+  label,
+  select,
+  .cursor-pointer
+) {
+  cursor: default;
+}
+
+/* The library's badge is small capitals in a box; here a badge reads as the app's tags do, a pill of
+   words in sentence case at the interface's size, its tone's colors kept. Without specificity, so a
+   module can still shape one, such as a version beside a heading. */
+:where([data-slot="badge"]) {
+  padding: 1px var(--space-2);
+  border-width: 0;
+  border-radius: 999px;
+  font-size: var(--font-size-ui);
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1rem;
+  text-transform: none;
+}
+
+/* A tooltip's chevron is a separate shape from its body, so the library's border ran across the
+   chevron's base. The hairline is traced around both as one outline instead. */
+[data-slot="tooltip-content"] {
+  border-color: transparent;
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--font-size-code);
+  line-height: 1.4;
+  filter: drop-shadow(0 1px 0 var(--border)) drop-shadow(0 -1px 0 var(--border))
+    drop-shadow(1px 0 0 var(--border)) drop-shadow(-1px 0 0 var(--border));
+}
+
+/* A line too long for its place fades out rather than ending in "…", which beside an actions
+   button would read as a second one. The fade runs on the line's own scroll timeline, which exists
+   only while the line overflows, so a line that fits keeps its last letters. */
+@property --overflow-fade {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes overflow-fade {
+  from,
+  to {
+    --overflow-fade: 24px;
+  }
+}
+
+[data-overflow="fade"] {
+  overflow: hidden;
+  white-space: nowrap;
+  mask-image: linear-gradient(
+    to right,
+    #000 calc(100% - var(--overflow-fade)),
+    transparent
+  );
+  animation: overflow-fade linear both;
+  animation-timeline: scroll(self inline);
+}
+
+/* An outline button is a lesser action beside what the page is for: the quiet border rather than a
+   field's firmer one, the card surface (a step off the page, and apart from the overlay a prompt
+   or menu sits on) with the fill under the pointer, and words at regular weight. */
+button.border-input {
+  border-color: var(--wb-border);
+  background: var(--surface-card);
+  font-weight: 400;
+}
+
+button.border-input:hover:not(:disabled) {
+  background: var(--surface-fill);
+}
+
+/* A quiet button lights with the calm highlight under the pointer, as a menu's row does, and one
+   that opens a menu keeps it while the menu is open, so the person can see what the menu belongs
+   to until they dismiss it. */
+[data-slot="button"].hover\:bg-muted:not(.border-input):is(
+    :hover:not(:disabled),
+    [aria-expanded="true"]
+  ) {
+  background: var(--surface-highlight);
+}
+
+/* An outline button already stands on the card surface, so one whose menu is open keeps its own
+   hover fill. */
+button.border-input[aria-expanded="true"] {
+  background: var(--surface-fill);
+}
+
+/* The app's small button. The library's small is only a step under its regular one; ours is a size
+   class down in height and inset, at the one UI type size, so beside a heading or in a tight row it
+   reads as the lesser control. The library names its small size only in its classes, so every
+   `size="sm"` button is ours, the primitive's and the library's alike; its link keeps no box.
+   Without specificity, so a module can still shape one, such as a square icon toggle. */
+:where([data-slot="button"].h-8.px-3) {
+  height: var(--control-height-sm);
+  gap: var(--space-1);
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-control);
+  font-size: var(--font-size-ui);
+  line-height: 1;
+}
+
+/* An icon carries its own empty space, so the side it leads on takes less padding and the button
+   reads as evenly inset as its words. */
+:where([data-slot="button"].h-8.px-3:has(> svg:first-child)) {
+  padding-inline-start: var(--space-2);
+}
+
+:where([data-slot="button"].h-8.px-3) svg {
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
+}
+
+:root[data-title-bar="hidden-inset"] {
+  --surface-foot-radius: max(
+    var(--radius-lg),
+    calc(var(--window-radius, 10px) - var(--surface-step))
+  );
 }

@@ -10,17 +10,18 @@
   border-radius: 9999px;
   background: var(--wb-background);
   color: var(--wb-foreground);
-  font-size: var(--text-xs);
+  font-size: var(--font-size-ui);
   line-height: 16px;
   font-weight: var(--font-weight-medium);
   white-space: nowrap;
   box-shadow: var(--wb-shadow);
-  user-select: none;
 }
 
-/* A pill can start the chat's pull, so a touch on it is a drag, never a scroll. */
+/* A pill can start the chat's pull, so a touch on it is a drag, never a scroll, and on the web too
+   pulling it must not select the words it passes over. */
 button.pill {
   touch-action: none;
+  user-select: none;
   transition:
     background-color var(--duration-micro),
     scale var(--duration-micro) var(--ease-out);

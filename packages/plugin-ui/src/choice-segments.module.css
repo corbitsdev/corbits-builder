@@ -18,7 +18,7 @@
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--muted-foreground);
-  font-size: 14px;
+  font-size: var(--font-size-ui);
   font-weight: 500;
   line-height: 20px;
   white-space: nowrap;
@@ -36,10 +36,11 @@
 }
 
 /* The picked tint alone: an edge inside the track's own would be one frame too many. */
+/* The picked segment is set apart by the controls' neutral fill alone, not a hue, and keeps its
+   weight so picking never shifts the words. */
 .segment[aria-checked="true"] {
-  background: var(--wb-selected);
+  background: var(--surface-fill);
   color: var(--foreground);
-  font-weight: 600;
 }
 
 /* Segments or a list: the swap follows the width of the nearest container named choices, such as
@@ -63,35 +64,11 @@
   }
 }
 
-/* Rows: the whole row picks, and the chosen one takes the picked tint and the action edge. */
+/* Rows, each drawn by the shared choice row, a hair apart. */
 .rows {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-}
-
-.row {
-  padding: var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: transparent;
-  color: var(--foreground);
-  font-size: 0.875rem;
-  line-height: 20px;
-  text-align: start;
-}
-
-.row:hover:not(:disabled, [aria-checked="true"]) {
-  background: var(--muted);
-}
-
-.row[aria-checked="true"] {
-  border-color: var(--wb-action);
-  background: var(--wb-selected);
-}
-
-.rowLabel {
-  overflow-wrap: anywhere;
+  gap: var(--row-gap);
 }
 
 .boldWidth {

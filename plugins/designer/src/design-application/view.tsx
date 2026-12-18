@@ -8,6 +8,7 @@ import {
   useComposerBridge,
   type PromptToken,
 } from "@corbits-builder/plugin-ui/composer-bridge";
+import { PageTop } from "@corbits-builder/plugin-ui/page";
 import { SettledAnswers } from "@corbits-builder/plugin-ui/screen-card";
 import type {
   InspirationCard,
@@ -22,7 +23,8 @@ import { Preview } from "./look-steps.tsx";
 import { QuickDesignCard } from "./quick-design-card.tsx";
 import { quickDesigns } from "./quick-designs.ts";
 import { CLEARED, type Input, type Output } from "./schema.ts";
-import { DesignStep, sendTo, type Part } from "./steps.tsx";
+import { StepHeading } from "../step-heading.tsx";
+import { DesignStep, DesignStepBack, sendTo, type Part } from "./steps.tsx";
 import styles from "./view.module.css";
 
 export type Host = {
@@ -148,21 +150,24 @@ function DesignApplication(props: Props) {
   const step = stepOf(active);
   return (
     <section
-      className={styles.application}
+      className={styles.stage}
       data-slot="design-application"
       aria-label={text.title}
     >
-      <div className={styles.stage}>
-        {step === undefined && <QuickDesigns {...part} />}
-        {step !== undefined && <DesignStep step={step} {...part} />}
-      </div>
+      <PageTop
+        start={
+          step !== undefined && <DesignStepBack draft={active} setDraft={set} />
+        }
+      />
+      {step === undefined && <QuickDesigns {...part} />}
+      {step !== undefined && <DesignStep step={step} {...part} />}
     </section>
   );
 }
 
 const SCHEME_OPTIONS = [
-  { id: "light", label: "Light" },
-  { id: "dark", label: "Dark" },
+  { id: "light", label: text.scheme.light },
+  { id: "dark", label: text.scheme.dark },
 ] as const;
 
 function QuickDesigns(part: Part) {
@@ -188,7 +193,10 @@ function QuickDesigns(part: Part) {
   );
   const picked = pickedOf(draft);
   const asking = askingOf(draft);
-  const clear = () => setDraft({ design: CLEARED });
+  // Taking the chip away takes back what it stands for: the picked quick design, or the way
+  // taken, which returns to the quick designs.
+  const clear = () =>
+    setDraft(picked === undefined ? pathChange("quick") : { design: CLEARED });
   const choose = (way: string) => {
     if (way === "quick" && picked !== undefined) return;
     if (way === "quick" || way === "guided" || way === "inspiration")
@@ -213,22 +221,21 @@ function QuickDesigns(part: Part) {
 
   return (
     <>
-      <header className={styles.intro}>
-        <div className={styles.introRow}>
-          <div className={styles.introCopy}>
-            <h2 className={styles.heading}>{text.title}</h2>
-            <p className={styles.note}>{text.intro}</p>
-          </div>
-          <ChoiceSegments
-            label="Preview color mode"
-            options={SCHEME_OPTIONS}
-            choice={scheme}
-            onChoose={(id) => {
-              if (id === "light" || id === "dark") setScheme(id);
-            }}
-          />
-        </div>
-      </header>
+      <div className={styles.intro}>
+        <StepHeading
+          eyebrow={text.eyebrow}
+          title={text.title}
+          intro={text.intro}
+        />
+        <ChoiceSegments
+          label={text.scheme.label}
+          options={SCHEME_OPTIONS}
+          choice={scheme}
+          onChoose={(id) => {
+            if (id === "light" || id === "dark") setScheme(id);
+          }}
+        />
+      </div>
       <ChoiceCards
         label={text.title}
         options={designs}

@@ -5,13 +5,12 @@ import {
   InlineNote,
   QuietSelect,
 } from "../../../components/primitives.tsx";
-import { Section } from "@corbits/react-ui";
 import {
   SettingsInput,
   SettingsRow,
   SettingsRowValue,
 } from "../settings-row.tsx";
-import { SettingsSectionBody } from "../settings-section.tsx";
+import { SettingsPage, SettingsSectionBody } from "../settings-section.tsx";
 import type { CollaboratorsViewProps } from "./collaborators.types.ts";
 import styles from "./collaborators.module.css";
 
@@ -72,7 +71,8 @@ function InviteRow({
               ))}
             </QuietSelect>
             <Button
-              variant="primary"
+              variant="outline"
+              size="sm"
               disabled={busy || !canInvite}
               onClick={onInvite}
             >
@@ -103,6 +103,7 @@ function OpenInvitationsRow({
             </span>
             <Button
               variant="outline"
+              size="sm"
               disabled={busy}
               onClick={() => onRevoke(invitation.id)}
             >
@@ -132,7 +133,7 @@ export function CollaboratorsView({
   onRevoke,
 }: CollaboratorsViewProps) {
   return (
-    <Section title={text.title} description={text.lead}>
+    <SettingsPage title={wording.settings.tab.collaborators} lead={text.lead}>
       <SettingsSectionBody>
         {fault ? <Banner tone="error" title={fault} /> : null}
         {notice ? <Banner tone="okay" title={notice} /> : null}
@@ -167,6 +168,6 @@ export function CollaboratorsView({
         />
         <InlineNote>{text.directoryNote}</InlineNote>
       </SettingsSectionBody>
-    </Section>
+    </SettingsPage>
   );
 }

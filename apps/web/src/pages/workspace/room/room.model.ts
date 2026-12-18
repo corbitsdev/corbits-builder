@@ -249,7 +249,6 @@ function useRoomWorkspace(args: {
     project: props.menuProject,
     onProjectChanged: props.onChanged,
     onProjectError: props.onProjectError,
-    onOpenSettings: props.onOpenSettings,
     onNewProject: props.onNewProject,
     plan: props.plan.steps,
     documents: base.docs.paneDocuments,

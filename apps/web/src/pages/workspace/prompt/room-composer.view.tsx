@@ -1,11 +1,8 @@
-import type { ClipboardEvent, KeyboardEvent, ReactNode } from "react";
-import {
-  AttachmentDropZone,
-  PromptInput,
-  PromptInputTextarea,
-} from "@corbits/react-ui";
+import type { ReactNode } from "react";
+import { AttachmentDropZone, PromptInput } from "@corbits/react-ui";
 import { wording } from "../../../config.ts";
 import { Composer } from "../../../components/composer/composer.tsx";
+import { ComposerEditor } from "../../../components/composer/composer-editor.tsx";
 import {
   ComposerAttachButton,
   ComposerAttachmentStrip,
@@ -18,8 +15,8 @@ import { ChatSheet, type ChatSheetProps } from "./chat-sheet.tsx";
 import {
   ComposerNotes,
   ComposerPanelContent,
-  ComposerTokens,
   ComposerToolbar,
+  composerTokens,
   withScreenSend,
   type RoomComposer,
 } from "./room-composer-parts.tsx";
@@ -52,14 +49,14 @@ async function clearAfterOffer(
   if (await took) clear();
 }
 
-function isPlainEnter(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
+function isPlainEnter(event: KeyboardEvent): boolean {
   return (
     event.key === "Enter" &&
     !event.shiftKey &&
     !event.altKey &&
     !event.ctrlKey &&
     !event.metaKey &&
-    !event.nativeEvent.isComposing
+    !event.isComposing
   );
 }
 
@@ -138,21 +135,19 @@ function useComposerSubmission(props: RoomComposerViewProps, ports: BoxPorts) {
   };
 }
 
-function useTextareaHandlers(
+function useEditorHandlers(
   props: RoomComposerViewProps,
   sub: ReturnType<typeof useComposerSubmission>,
 ) {
   return {
-    onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => {
-      if (isPlainEnter(event) && !sub.typed && !sub.busy && sub.toScreen(""))
-        event.preventDefault();
-    },
-    onPaste: (event: ClipboardEvent<HTMLTextAreaElement>) => {
-      if (!sub.attaching) return;
-      const pasted = pastedFiles(event.clipboardData);
-      if (pasted.length === 0) return;
-      event.preventDefault();
+    onEnter: (event: KeyboardEvent) =>
+      isPlainEnter(event) && !sub.typed && !sub.busy && sub.toScreen(""),
+    onPaste: (data: DataTransfer) => {
+      if (!sub.attaching) return false;
+      const pasted = pastedFiles(data);
+      if (pasted.length === 0) return false;
       props.attachments.onAdd(pasted);
+      return true;
     },
   };
 }
@@ -175,7 +170,7 @@ function ComposerInputArea({
     portPlaceholder: ports.placeholder,
     placeholder: props.placeholder,
   });
-  const textareaHandlers = useTextareaHandlers(props, sub);
+  const editorHandlers = useEditorHandlers(props, sub);
   return (
     <AttachmentDropZone
       onFiles={props.attachments.onAdd}
@@ -210,18 +205,25 @@ function ComposerInputArea({
               accept={sub.accept}
               onAdd={props.attachments.onAdd}
             />
-            <ComposerTokens
-              comments={sub.comments}
-              commentsSending={sub.commentsSending}
-              onShowComments={props.onShowComments}
-              onRemoveComments={props.onRemoveComments}
-              ports={ports}
-              busy={sub.busy}
-            />
-            <PromptInputTextarea
-              ref={props.inputRef}
-              {...textareaHandlers}
+            <ComposerEditor
+              value={props.text}
+              onValueChange={(next) => {
+                stopDictation();
+                props.onTextChange(next);
+              }}
               placeholder={placeholder}
+              label={wording.promptBox.message}
+              tokens={composerTokens({
+                comments: sub.comments,
+                commentsSending: sub.commentsSending,
+                onShowComments: props.onShowComments,
+                onRemoveComments: props.onRemoveComments,
+                ports,
+                busy: sub.busy,
+              })}
+              disabled={props.disabled || props.needsProvider}
+              inputRef={props.inputRef}
+              {...editorHandlers}
             />
             <ComposerToolbar
               needsProvider={props.needsProvider}

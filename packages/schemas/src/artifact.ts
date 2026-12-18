@@ -11,13 +11,15 @@ const sha256 = /^[a-f0-9]{64}$/;
 // The documents with a writer, fields and a template of their own.
 export const WriterDocumentKind = type("'product_requirements' | 'build_plan'");
 export type WriterDocumentKind = typeof WriterDocumentKind.infer;
+// The kind of the saved app's artifact.
+export const APP_KIND = "app";
 // What no model writes as text. A design concept's option is filed from the designer's workspace
 // by check_design, the design by the person's choice among the options, the app from the
 // coder's workspace each time check-app passes, and the approval package by file_package.
 export const BUNDLE_KINDS = [
   "design",
   "design_option",
-  "app",
+  APP_KIND,
   "approval_package",
 ] as const;
 const BUNDLE_KIND_SET: ReadonlySet<string> = new Set(BUNDLE_KINDS);
