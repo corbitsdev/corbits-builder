@@ -69,6 +69,7 @@ jobs:
             windows:
               - *shared
               - "packages/isolation/**"
+              - "packages/schemas/**"
               - "apps/desktop/**"
               - "apps/server/src/projects/**"
             e2e:
