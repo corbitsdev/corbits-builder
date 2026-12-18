@@ -41,7 +41,8 @@ exports.default = async function afterPack(context) {
   }
 
   // Ad-hoc, with no developer certificate yet: the bundle's contents are sealed, so Gatekeeper
-  // judges the app as unidentified (a right-click Open gets past it) and not as damaged. Without
+  // judges the app as unidentified (Open Anyway in System Settings, Privacy & Security gets past it;
+  // since macOS 15 a right-click Open no longer does) and not as damaged. Without
   // this the executable carries only a bare signature and `codesign --verify` fails. Hardened
   // runtime is left off: it rejects Electron's own frameworks under an ad-hoc signature.
   const app = path.join(
