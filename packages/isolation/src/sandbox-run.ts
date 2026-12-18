@@ -175,7 +175,7 @@ if (import.meta.main) {
   process.chdir(workspace);
   const spawned = windows
     ? await SandboxManager.wrapWithSandboxArgv(
-        withWindowsEnvironment(command, process.env),
+        withWindowsEnvironment(command, process.env, process.cwd()),
         WINDOWS_SHELL,
         undefined,
         undefined,

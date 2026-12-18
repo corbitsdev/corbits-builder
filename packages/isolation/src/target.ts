@@ -8,6 +8,7 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
+import { homedir } from "node:os";
 import {
   basename,
   dirname,
@@ -19,7 +20,7 @@ import {
 import type { AppFolderIsolation } from "@corbits-builder/schemas/project";
 import type { Subprocess } from "bun";
 import { atInside, isErrnoCode } from "./safe-files.ts";
-import { windowsSystemEnvironment } from "./windows.ts";
+import { windowsSrtWin, windowsSystemEnvironment } from "./windows.ts";
 
 export type FilesystemPolicy = Readonly<{
   denyRead: readonly string[];
@@ -307,6 +308,8 @@ export function sandboxCommand(
   environment: Readonly<Record<string, string>>,
   workspace: string,
 ): string {
+  // The Windows sandbox already leaves NO_PROXY out, and the wrapper below is POSIX shell script.
+  if (process.platform === "win32") return command;
   // The runtime's NO_PROXY sends 127.0.0.1 around the proxy, which is the only route to these ports.
   const unset = [
     RUNNER_CACHE_VARIABLE,
@@ -478,7 +481,16 @@ export function sandboxSettings(
   const readable = options.readable ?? [];
   const writable = options.writable ?? [];
   const roots = writableRoots(options);
-  const denyRead = [...new Set([...SHARED_TMP, ...(options.denyRead ?? [])])];
+  // On Windows a deny also stamps the folder's parent, which for the user's home is C:\Users and
+  // needs an administrator, so the whole grant fails. The sandbox user is a separate account with no
+  // rights on the home folder anyway, so the deny is left out there.
+  const userHome = resolve(homedir()).toLowerCase();
+  const denyRead = [
+    ...new Set([...SHARED_TMP, ...(options.denyRead ?? [])]),
+  ].filter(
+    (path) =>
+      process.platform !== "win32" || resolve(path).toLowerCase() !== userHome,
+  );
   const filesystem: FilesystemPolicy = {
     denyRead,
     allowRead: [
@@ -488,6 +500,8 @@ export function sandboxSettings(
       socketDir,
       bunDirectory,
       dirname(SHIM),
+      // On Windows the sandbox user starts srt-win itself, so it must be able to read and run it.
+      ...(process.platform === "win32" ? [dirname(windowsSrtWin.path)] : []),
       ...readable,
     ],
     allowWrite: [workspace, ...roots],
