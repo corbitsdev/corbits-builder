@@ -519,6 +519,7 @@ async function saveAsFolder(
             (given.kind !== "design_option" || each.title === given.title),
         ));
   const files = await fileFolder(
+    session.core,
     session.project.id,
     folder,
     prior?.versions.at(-1)?.files?.id,

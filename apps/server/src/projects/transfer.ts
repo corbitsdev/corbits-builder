@@ -253,7 +253,7 @@ export async function projectArchive(
       files.set(`planning/${artifact.kind}.md`, saved.content);
     else {
       const bundle: Record<string, string | Uint8Array> = saved.version.files
-        ? await readFiled(saved.version.files, { excludeShots: true })
+        ? await readFiled(core, saved.version.files, { excludeShots: true })
         : { "DESIGN.md": saved.content };
       if (artifact.kind === "design") add("design", bundle);
       else add(`design/options/${uniqueName(artifact.title, options)}`, bundle);
@@ -521,7 +521,7 @@ async function packageZipResponse(
     { read: artifactReader(core, record.projectId), data, title: record.title },
     saved.title,
     filed,
-    await readFiled(filed.files, { excludeShots: true }),
+    await readFiled(core, filed.files, { excludeShots: true }),
     reviewer,
   );
   if (typeof built === "string")

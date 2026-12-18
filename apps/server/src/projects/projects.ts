@@ -971,6 +971,7 @@ export class Projects {
                   `${done.folder.of} is not a saved folder.`,
                 );
               const files = await editFolder(
+                session.core,
                 session.project.id,
                 saved,
                 done.folder.edit,

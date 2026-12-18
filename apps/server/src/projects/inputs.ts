@@ -148,7 +148,7 @@ export function filed(session: SessionContext): Filed {
         await session.project.content(artifact, version.version),
       );
       const styles = read.version.files
-        ? (await readFiled(read.version.files))["tokens.css"]
+        ? (await readFiled(session.core, read.version.files))["tokens.css"]
         : undefined;
       return {
         title: artifact.title,
@@ -241,6 +241,7 @@ export async function writeInputs(
       if (item.kind === "design") {
         if (read.version.files)
           await unpackFolder(
+            session.core,
             read.version.files,
             await safeMkdirInside(workspace, designAt),
             designAt === APP_DESIGN ? { excludeShots: true } : undefined,
@@ -253,6 +254,7 @@ export async function writeInputs(
           );
       } else if (read.version.files) {
         await unpackFolder(
+          session.core,
           read.version.files,
           await safeMkdirInside(workspace, item.path),
         );
@@ -342,7 +344,12 @@ export async function seed(
         )
       : undefined;
   const saved = option?.versions.at(-1)?.files;
-  if (saved) await unpackFolder(saved, await safeMkdirInside(workspace, "out"));
+  if (saved)
+    await unpackFolder(
+      session.core,
+      saved,
+      await safeMkdirInside(workspace, "out"),
+    );
 }
 
 const SETUP_MS = 300_000;
