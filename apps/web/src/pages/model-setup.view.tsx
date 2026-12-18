@@ -1,4 +1,4 @@
-import { productName, wording } from "../config.ts";
+import { wording } from "../config.ts";
 import { AuthLayout, DitherCanvas, KindCardGrid } from "@corbits/react-ui";
 import {
   Dialog,
@@ -11,7 +11,6 @@ import {
 import {
   Banner,
   EntryHeading,
-  Mark,
   QuietButton,
 } from "../components/primitives.tsx";
 import { ProviderLogo } from "./settings/providers/provider-logos.tsx";
@@ -66,15 +65,7 @@ function ProviderTiles({
 
 export function ModelSetupView({ providers, onLater }: ModelSetupViewProps) {
   return (
-    <AuthLayout
-      brand={
-        <>
-          <Mark size={22} />
-          <span>{productName}</span>
-        </>
-      }
-      panel={<DitherCanvas />}
-    >
+    <AuthLayout panel={<DitherCanvas />}>
       <div className={styles.setup}>
         <EntryHeading title={copy.connect} lead={copy.noneHint} />
         <ProviderTiles {...providers} />
