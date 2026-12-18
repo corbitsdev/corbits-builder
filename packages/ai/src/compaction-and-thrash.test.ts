@@ -458,6 +458,43 @@ describe("createBuilderAgent with createInferenceScripted", () => {
     await agent.close();
   });
 
+  // 100k window less 200 reserved, at 75%, compacts at 74,850 prompt tokens.
+  for (const [label, cacheWrite, compacts] of [
+    ["at the threshold compacts", 4_835, true],
+    ["one token under the threshold does not compact", 4_834, false],
+  ] as const) {
+    test(`cached prompt tokens count toward the threshold: ${label}`, async () => {
+      const compacted: number[] = [];
+      const agent = createBuilderAgent({
+        id: "builder/cached-compaction-test",
+        systemPrompt: "Test cached compaction",
+        model: makeTestModel(100_000),
+        inference: createInferenceScripted({
+          script: [
+            say("First reply", {
+              usage: { input: 10, output: 5, cacheRead: 70_000, cacheWrite },
+            }),
+            say("Second reply"),
+          ],
+        }),
+        compactor: {
+          name: "spy",
+          keep: 1,
+          summarize: (turns) => {
+            compacted.push(turns.length);
+            return "summary";
+          },
+        },
+      });
+
+      await agent.send("Hello");
+      const second = await agent.send("Follow up");
+      expect(second.reply).toBe("Second reply");
+      expect(compacted.length > 0).toBe(compacts);
+      await agent.close();
+    });
+  }
+
   test("stops a shell command after 30 seconds unless the call asks for longer", async () => {
     const timeouts: (number | undefined)[] = [];
     const agent = createBuilderAgent({
