@@ -1,0 +1,2 @@
+# One line ending for everyone, whatever core.autocrlf says on a machine.
+* text=auto eol=lf
