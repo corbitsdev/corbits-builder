@@ -20,3 +20,5 @@ mac:
       arch: arm64
   icon: assets/icons/blueprint.png
   category: public.app-category.developer-tools
+  # Not signed by electron-builder: scripts/after-pack.cjs signs the finished app ad-hoc.
+  identity: null
