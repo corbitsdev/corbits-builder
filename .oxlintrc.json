@@ -118,7 +118,9 @@
   },
   "overrides": [
     // The environment package, the only code that reads the environment, and tests, which set and
-    // restore it.
+    // restore it. packages/isolation/src/windows.ts is the Windows counterpart of shim.ts: it reads the
+    // user session's variables (system folders, PATH) that a sandboxed Windows program needs, and
+    // hands them on, so nothing else in the package reads them. The smoke script is run by hand.
     {
       "files": [
         "**/*.test.ts",
@@ -126,7 +128,9 @@
         "apps/desktop/src/environment.ts",
         "apps/server/src/db/environment.ts",
         "apps/web/environment.ts",
+        "packages/isolation/scripts/windows-sandbox-smoke.ts",
         "packages/isolation/src/shim.ts",
+        "packages/isolation/src/windows.ts",
         "test/**"
       ],
       "rules": {

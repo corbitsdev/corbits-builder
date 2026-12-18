@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { withChainOperators, withSetupLock, withShimCommands } from "./windows.ts";
+import {
+  withChainOperators,
+  withSetupLock,
+  withShimCommands,
+} from "./windows.ts";
 
 describe("withChainOperators", () => {
   test("leaves a command without && or || alone", () => {
@@ -78,29 +82,53 @@ describe("withShimCommands", () => {
 
   test("sees past variable assignments, keywords and command substitution", () => {
     expect(swap("X=1 builder x")).toBe("X=1 <<builder>> x");
-    expect(swap("if true; then builder x; fi")).toBe("if true; then <<builder>> x; fi");
-    expect(swap("echo $(builder x | head -1)")).toBe("echo $(<<builder>> x | <<head>> -1)");
+    expect(swap("if true; then builder x; fi")).toBe(
+      "if true; then <<builder>> x; fi",
+    );
+    expect(swap("echo $(builder x | head -1)")).toBe(
+      "echo $(<<builder>> x | <<head>> -1)",
+    );
   });
 
   test("does not mistake a redirection for the start of a command", () => {
-    expect(swap("builder x 2>&1 | head -3")).toBe("<<builder>> x 2>&1 | <<head>> -3");
-    expect(swap("ls > out.txt && builder x")).toBe("ls > out.txt && <<builder>> x");
+    expect(swap("builder x 2>&1 | head -3")).toBe(
+      "<<builder>> x 2>&1 | <<head>> -3",
+    );
+    expect(swap("ls > out.txt && builder x")).toBe(
+      "ls > out.txt && <<builder>> x",
+    );
     expect(swap("ls &> builder")).toBe("ls &> builder");
   });
 
   test("leaves a command alone when nothing is supplied", () => {
-    expect(withShimCommands("builder x", new Set(), (name) => name.toUpperCase())).toBe("builder x");
+    expect(
+      withShimCommands("builder x", new Set(), (name) => name.toUpperCase()),
+    ).toBe("builder x");
   });
 });
 
+/** The message a promise fails with, or "" when it succeeds. */
+async function failureOf(work: Promise<unknown>): Promise<string> {
+  try {
+    await work;
+  } catch (cause) {
+    return cause instanceof Error ? cause.message : String(cause);
+  }
+  return "";
+}
+
 describe("withSetupLock", () => {
-  const temp = async () => join(await mkdtemp(join(tmpdir(), "builder-lock-")), "setup.lock");
-  const clean = (lock: string) => rm(join(lock, ".."), { recursive: true, force: true });
+  const temp = async () =>
+    join(await mkdtemp(join(tmpdir(), "builder-lock-")), "setup.lock");
+  const clean = (lock: string) =>
+    rm(join(lock, ".."), { recursive: true, force: true });
 
   test("runs the work, returns its result and frees the lock", async () => {
     const lock = await temp();
     try {
-      expect(await withSetupLock(lock, () => Promise.resolve("done"))).toBe("done");
+      expect(await withSetupLock(lock, () => Promise.resolve("done"))).toBe(
+        "done",
+      );
       await mkdir(lock); // it can be taken again
     } finally {
       await clean(lock);
@@ -118,7 +146,9 @@ describe("withSetupLock", () => {
       active -= 1;
     };
     try {
-      await Promise.all([1, 2, 3, 4].map(() => withSetupLock(lock, work, { pollMs: 10 })));
+      await Promise.all(
+        [1, 2, 3, 4].map(() => withSetupLock(lock, work, { pollMs: 10 })),
+      );
       expect(most).toBe(1);
     } finally {
       await clean(lock);
@@ -128,7 +158,11 @@ describe("withSetupLock", () => {
   test("frees the lock when the work fails", async () => {
     const lock = await temp();
     try {
-      await expect(withSetupLock(lock, () => Promise.reject(new Error("no")))).rejects.toThrow("no");
+      expect(
+        await failureOf(
+          withSetupLock(lock, () => Promise.reject(new Error("no"))),
+        ),
+      ).toBe("no");
       expect(await withSetupLock(lock, () => Promise.resolve(1))).toBe(1);
     } finally {
       await clean(lock);
@@ -140,7 +174,9 @@ describe("withSetupLock", () => {
     try {
       await mkdir(lock, { recursive: true });
       await writeFile(join(lock, "owner"), `2147483646 ${String(Date.now())}`);
-      expect(await withSetupLock(lock, () => Promise.resolve("ok"), { pollMs: 10 })).toBe("ok");
+      expect(
+        await withSetupLock(lock, () => Promise.resolve("ok"), { pollMs: 10 }),
+      ).toBe("ok");
     } finally {
       await clean(lock);
     }
@@ -150,10 +186,18 @@ describe("withSetupLock", () => {
     const lock = await temp();
     try {
       await mkdir(lock, { recursive: true });
-      await writeFile(join(lock, "owner"), `${String(process.pid)} ${String(Date.now())}`);
-      await expect(
-        withSetupLock(lock, () => Promise.resolve(1), { waitMs: 150, pollMs: 20 }),
-      ).rejects.toThrow("still setting up");
+      await writeFile(
+        join(lock, "owner"),
+        `${String(process.pid)} ${String(Date.now())}`,
+      );
+      expect(
+        await failureOf(
+          withSetupLock(lock, () => Promise.resolve(1), {
+            waitMs: 150,
+            pollMs: 20,
+          }),
+        ),
+      ).toContain("still setting up");
     } finally {
       await clean(lock);
     }

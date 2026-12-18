@@ -2,15 +2,15 @@ import {
   SandboxManager,
   SandboxRuntimeConfigSchema,
 } from "@anthropic-ai/sandbox-runtime";
-import { join } from "node:path";
 import { isBlockedHost, unwrapHostname } from "./private-ip.ts";
 import {
-  ensureWindowsSandbox,
   bunBinShell,
+  ensureWindowsSandbox,
+  environmentOf,
   posixQuote,
-  UNIX_TOOLS,
   WINDOWS_SHELL,
   windowsShell,
+  windowsShimScripts,
   windowsSrtWin,
   withBunShellEnvironment,
   withShimCommands,
@@ -84,13 +84,7 @@ export function isAllowedSandboxHost(
 
 // On Windows these commands run as `bun <script> <name>` straight from the shell script; see
 // withShimCommands.
-const shimScripts = new Map<string, string>([
-  ...(process.env["BUILDER_COMMANDS"] ?? "")
-    .split(",")
-    .filter((name) => name !== "")
-    .map((name) => [name, join(import.meta.dir, "shim.ts")] as const),
-  ...UNIX_TOOLS.map((name) => [name, join(import.meta.dir, "unix-tools.ts")] as const),
-]);
+const shimScripts = windowsShimScripts(import.meta.dir);
 
 const SANDBOX_EXEC_PROFILE_PREFIX = "/usr/bin/sandbox-exec -p '";
 const SEATBELT_FILE_READ_MARKER = "\n; File read\n";
@@ -178,12 +172,15 @@ if (import.meta.main) {
   const { config, allowLocalPorts } = parseSandboxSettings(rawSettings);
 
   const windows = process.platform === "win32";
-  if (windows) await ensureWindowsSandbox(config.network?.allowLocalBinding === true);
+  if (windows)
+    await ensureWindowsSandbox(config.network?.allowLocalBinding === true);
 
   // The runtime has already matched allowedDomains with their ports. isAllowedSandboxHost ignores
   // ports, so passing the list again would open every port of an allowed host.
   await SandboxManager.initialize(
-    windows ? { ...config, windows: { ...config.windows, srtWin: windowsSrtWin } } : config,
+    windows
+      ? { ...config, windows: { ...config.windows, srtWin: windowsSrtWin } }
+      : config,
     ({ host }) => Promise.resolve(isAllowedSandboxHost(host)),
   );
   // The runtime anchors its protected-file denies (.git/hooks, .vscode, .mcp.json and the rest) at
@@ -198,7 +195,6 @@ if (import.meta.main) {
               const script = shimScripts.get(name);
               return `bun --no-env-file ${posixQuote(script ?? "")} ${name}`;
             }),
-            process.env,
             process.cwd(),
           ),
           bunBinShell(),
@@ -207,7 +203,7 @@ if (import.meta.main) {
           process.cwd(),
         )
       : await SandboxManager.wrapWithSandboxArgv(
-          withWindowsEnvironment(command, process.env, process.cwd()),
+          withWindowsEnvironment(command, process.cwd()),
           WINDOWS_SHELL,
           undefined,
           undefined,
@@ -222,7 +218,7 @@ if (import.meta.main) {
       ? injectAllowedLocalPorts(baseWrapped, allowLocalPorts)
       : baseWrapped;
   const child = Bun.spawn(spawned ? spawned.argv : ["/bin/sh", "-c", wrapped], {
-    ...(spawned ? { env: spawned.env, cwd: process.cwd() } : {}),
+    ...(spawned ? { env: environmentOf(spawned), cwd: process.cwd() } : {}),
     stdin: "inherit",
     stdout: "inherit",
     stderr: "inherit",

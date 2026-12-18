@@ -27,14 +27,25 @@ function parse(valued: readonly string[], switches: readonly string[]): Parsed {
     const numeric = /^-(\d+)$/.exec(arg);
     if (long !== null) {
       const name = long[1] === "lines" ? "n" : "c";
-      flags.set(name, long[2] ?? args.at((i += 1)) ?? fail(`option requires an argument -- '${name}'`));
+      flags.set(
+        name,
+        long[2] ??
+          args.at((i += 1)) ??
+          fail(`option requires an argument -- '${name}'`),
+      );
     } else if (numeric !== null) flags.set("n", numeric[1] ?? "10");
     else if (arg.startsWith("-") && arg.length > 1) {
       for (let at = 1; at < arg.length; at += 1) {
         const letter = arg.charAt(at);
         if (valued.includes(letter)) {
           const attached = arg.slice(at + 1);
-          flags.set(letter, attached !== "" ? attached : (args.at((i += 1)) ?? fail(`option requires an argument -- '${letter}'`)));
+          flags.set(
+            letter,
+            attached !== ""
+              ? attached
+              : (args.at((i += 1)) ??
+                  fail(`option requires an argument -- '${letter}'`)),
+          );
           break;
         }
         if (!switches.includes(letter)) fail(`invalid option -- '${letter}'`);
@@ -45,18 +56,24 @@ function parse(valued: readonly string[], switches: readonly string[]): Parsed {
   return { flags, files };
 }
 
-async function inputs(files: string[]): Promise<{ name: string; bytes: Uint8Array }[]> {
+async function inputs(
+  files: string[],
+): Promise<{ name: string; bytes: Uint8Array }[]> {
   if (files.length === 0) {
     return [{ name: "", bytes: new Uint8Array(await Bun.stdin.arrayBuffer()) }];
   }
   const found: { name: string; bytes: Uint8Array }[] = [];
   for (const name of files) {
     if (name === "-") {
-      found.push({ name, bytes: new Uint8Array(await Bun.stdin.arrayBuffer()) });
+      found.push({
+        name,
+        bytes: new Uint8Array(await Bun.stdin.arrayBuffer()),
+      });
       continue;
     }
     const file = Bun.file(name);
-    if (!(await file.exists())) fail(`cannot open '${name}' for reading: No such file or directory`);
+    if (!(await file.exists()))
+      fail(`cannot open '${name}' for reading: No such file or directory`);
     found.push({ name, bytes: new Uint8Array(await file.arrayBuffer()) });
   }
   return found;
@@ -73,7 +90,8 @@ function count(raw: string | undefined): { n: number; from: boolean } {
   const value = raw ?? "10";
   const from = value.startsWith("+");
   const n = Number(from ? value.slice(1) : value);
-  if (!Number.isInteger(n) || n < 0) fail(`invalid number of lines: '${value}'`);
+  if (!Number.isInteger(n) || n < 0)
+    fail(`invalid number of lines: '${value}'`);
   return { n, from };
 }
 
@@ -122,7 +140,11 @@ async function headStdin(n: number, bytesMode: boolean): Promise<void> {
 }
 
 /** tail on stdin, keeping only the lines or bytes it may still print, so memory stays small. */
-async function tailStdin(n: number, from: boolean, bytesMode: boolean): Promise<void> {
+async function tailStdin(
+  n: number,
+  from: boolean,
+  bytesMode: boolean,
+): Promise<void> {
   const decoder = new TextDecoder();
   if (bytesMode) {
     let kept = new Uint8Array(0);
@@ -130,7 +152,8 @@ async function tailStdin(n: number, from: boolean, bytesMode: boolean): Promise<
     for await (const chunk of Bun.stdin.stream()) {
       if (from) {
         const skip = Math.max(0, n - 1 - seen);
-        if (skip < chunk.length) await flush(decoder.decode(chunk.slice(skip), { stream: true }));
+        if (skip < chunk.length)
+          await flush(decoder.decode(chunk.slice(skip), { stream: true }));
         seen += chunk.length;
       } else {
         const joined = new Uint8Array(kept.length + chunk.length);
@@ -180,10 +203,15 @@ async function headOrTail(): Promise<void> {
   const all = await inputs(files);
   let out = "";
   all.forEach((input, index) => {
-    if (all.length > 1) out += `${index > 0 ? "\n" : ""}==> ${input.name} <==\n`;
+    if (all.length > 1)
+      out += `${index > 0 ? "\n" : ""}==> ${input.name} <==\n`;
     if (bytesMode) {
       const slice =
-        tool === "head" ? input.bytes.slice(0, n) : from ? input.bytes.slice(n - 1) : input.bytes.slice(Math.max(0, input.bytes.length - n));
+        tool === "head"
+          ? input.bytes.slice(0, n)
+          : from
+            ? input.bytes.slice(n - 1)
+            : input.bytes.slice(Math.max(0, input.bytes.length - n));
       out += text(slice);
       return;
     }
@@ -205,12 +233,20 @@ async function wc(): Promise<void> {
       l: (content.match(/\n/g) ?? []).length,
       w: (content.match(/\S+/g) ?? []).length,
       c: input.bytes.length,
-      m: [...content].length,
+      m: Array.from(content).length,
     };
     return { name: input.name, counts };
   });
-  const total = Object.fromEntries(columns.map((c) => [c, rows.reduce((sum, row) => sum + (row.counts[c] ?? 0), 0)]));
-  const width = Math.max(1, ...Object.values(total).map((value) => String(value).length));
+  const total = Object.fromEntries(
+    columns.map((c) => [
+      c,
+      rows.reduce((sum, row) => sum + (row.counts[c] ?? 0), 0),
+    ]),
+  );
+  const width = Math.max(
+    1,
+    ...Object.values(total).map((value) => String(value).length),
+  );
   const show = (counts: Record<string, number>, name: string) =>
     `${columns.map((c) => String(counts[c] ?? 0).padStart(width)).join(" ")}${name === "" ? "" : ` ${name}`}\n`;
   let out = rows.map((row) => show(row.counts, row.name)).join("");

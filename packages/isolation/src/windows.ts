@@ -25,7 +25,9 @@ export const WINDOWS_SHELL = "powershell";
  * BUILDER_WINDOWS_SHELL=powershell falls back to Windows PowerShell 5.1.
  */
 export function windowsShell(): "bun" | "powershell" {
-  return process.env.BUILDER_WINDOWS_SHELL === "powershell" ? "powershell" : "bun";
+  return process.env.BUILDER_WINDOWS_SHELL === "powershell"
+    ? "powershell"
+    : "bun";
 }
 
 /** `bun exec <script>`: the running Bun as the inner shell of the sandbox. */
@@ -33,7 +35,113 @@ export function bunBinShell(): { exe: string; args: string[] } {
   return { exe: process.execPath, args: ["exec"] };
 }
 
-const COMMAND_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "{"]);
+const COMMAND_KEYWORDS = new Set([
+  "if",
+  "then",
+  "else",
+  "elif",
+  "do",
+  "while",
+  "until",
+  "!",
+  "{",
+]);
+
+type Names = Pick<ReadonlySet<string>, "has" | "size">;
+
+/** The end of the `$( )` that starts at `start`, as the index just past its closing parenthesis. */
+function endOfSubstitution(command: string, start: number): number {
+  let depth = 1;
+  let at = start + 2;
+  while (at < command.length && depth > 0) {
+    if (command.charAt(at) === "(") depth += 1;
+    else if (command.charAt(at) === ")") depth -= 1;
+    at += 1;
+  }
+  return at;
+}
+
+/** One quoted or escaped piece of a word starting at `at`, or undefined when it is plain text. */
+function quotedPiece(
+  command: string,
+  at: number,
+): { text: string; next: number } | undefined {
+  const c = command.charAt(at);
+  if (c === "'") {
+    const end = command.indexOf("'", at + 1);
+    const next = end === -1 ? command.length : end + 1;
+    return { text: command.slice(at, next), next };
+  }
+  if (c === '"') {
+    let j = at + 1;
+    while (j < command.length && command.charAt(j) !== '"')
+      j += command.charAt(j) === "\\" ? 2 : 1;
+    return { text: command.slice(at, j + 1), next: j + 1 };
+  }
+  if (c === "\\") return { text: command.slice(at, at + 2), next: at + 2 };
+  return undefined;
+}
+
+/** A word up to an unquoted space or operator; commands inside `$( )` are rewritten too. */
+function readWord(
+  command: string,
+  start: number,
+  names: Names,
+  invoke: (name: string) => string,
+): { word: string; next: number } {
+  let word = "";
+  let at = start;
+  while (at < command.length) {
+    const quoted = quotedPiece(command, at);
+    if (quoted !== undefined) {
+      word += quoted.text;
+      at = quoted.next;
+    } else if (command.charAt(at) === "$" && command.charAt(at + 1) === "(") {
+      const next = endOfSubstitution(command, at);
+      const closed = command.charAt(next - 1) === ")";
+      const inner = command.slice(at + 2, closed ? next - 1 : next);
+      word += `$(${withShimCommands(inner, names, invoke)}${closed ? ")" : ""}`;
+      at = next;
+    } else if (/[\s;|&<>()`]/.test(command.charAt(at))) break;
+    else {
+      word += command.charAt(at);
+      at += 1;
+    }
+  }
+  return { word, next: at };
+}
+
+/** An operator at `at`: its text, whether a command follows it, and whether a file name does. */
+function readOperator(
+  command: string,
+  at: number,
+): { text: string; command: boolean | undefined; target: boolean } {
+  const ch = command.charAt(at);
+  if (ch === "\n" || ch === ";" || ch === "(" || ch === "`")
+    return { text: ch, command: true, target: false };
+  if (ch === ")") return { text: ch, command: false, target: false };
+  if (ch === "|" || ch === "&") {
+    // `&>file` redirects; `|`, `||`, `&&` and `&` start another command.
+    if (ch === "&" && command.charAt(at + 1) === ">") {
+      const text = command.charAt(at + 2) === ">" ? "&>>" : "&>";
+      return { text, command: undefined, target: true };
+    }
+    return {
+      text: command.charAt(at + 1) === ch ? ch + ch : ch,
+      command: true,
+      target: false,
+    };
+  }
+  // `<` or `>`, repeated, then either `&1` (a descriptor, no file name follows) or a file name.
+  let text = ch;
+  while (command.charAt(at + text.length) === ch) text += ch;
+  if (command.charAt(at + text.length) !== "&")
+    return { text, command: false, target: true };
+  text += "&";
+  while (/[0-9-]/.test(command.charAt(at + text.length)))
+    text += command.charAt(at + text.length);
+  return { text, command: false, target: false };
+}
 
 /**
  * Replaces each command Builder supplies (`builder`, `head`, ...), where it is the command of a
@@ -46,113 +154,40 @@ const COMMAND_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "
  */
 export function withShimCommands(
   command: string,
-  names: Pick<ReadonlySet<string>, "has" | "size">,
+  names: Names,
   invoke: (name: string) => string,
 ): string {
   if (names.size === 0) return command;
   let out = "";
   let atCommand = true;
   let redirectTarget = false;
-  let i = 0;
-  while (i < command.length) {
-    const ch = command.charAt(i);
+  let at = 0;
+  while (at < command.length) {
+    const ch = command.charAt(at);
     if (ch === " " || ch === "\t" || ch === "\r") {
       out += ch;
-      i += 1;
-    } else if (ch === "\n" || ch === ";" || ch === "(" || ch === "`") {
-      out += ch;
-      i += 1;
-      atCommand = true;
-      redirectTarget = false;
-    } else if (ch === ")") {
-      out += ch;
-      i += 1;
-      atCommand = false;
-    } else if (ch === "|" || ch === "&") {
-      // `&>file` redirects; `|`, `||`, `&&` and `&` start another command.
-      out += ch;
-      i += 1;
-      if (ch === "&" && command.charAt(i) === ">") {
-        out += ">";
-        i += 1;
-        if (command.charAt(i) === ">") {
-          out += ">";
-          i += 1;
-        }
-        redirectTarget = true;
-      } else {
-        if (command.charAt(i) === ch) {
-          out += ch;
-          i += 1;
-        }
-        atCommand = true;
-      }
-    } else if (ch === "<" || ch === ">") {
-      out += ch;
-      i += 1;
-      while (command.charAt(i) === ch) {
-        out += ch;
-        i += 1;
-      }
-      if (command.charAt(i) === "&") {
-        // `2>&1`: the target is a file descriptor, consumed here.
-        out += "&";
-        i += 1;
-        while (/[0-9-]/.test(command.charAt(i))) {
-          out += command.charAt(i);
-          i += 1;
-        }
-      } else {
-        redirectTarget = true;
-      }
+      at += 1;
+    } else if (/[\n;()`|&<>]/.test(ch)) {
+      const operator = readOperator(command, at);
+      out += operator.text;
+      at += operator.text.length;
+      if (operator.command !== undefined) atCommand = operator.command;
+      redirectTarget = operator.target;
     } else {
-      // A word, up to an unquoted space or operator. Quotes and `$( )` stay inside it.
-      let word = "";
-      while (i < command.length) {
-        const c = command.charAt(i);
-        if (c === "'") {
-          const end = command.indexOf("'", i + 1);
-          const stop = end === -1 ? command.length : end + 1;
-          word += command.slice(i, stop);
-          i = stop;
-        } else if (c === '"') {
-          let j = i + 1;
-          while (j < command.length && command.charAt(j) !== '"') j += command.charAt(j) === "\\" ? 2 : 1;
-          word += command.slice(i, j + 1);
-          i = j + 1;
-        } else if (c === "\\") {
-          word += command.slice(i, i + 2);
-          i += 2;
-        } else if (c === "$" && command.charAt(i + 1) === "(") {
-          let depth = 1;
-          let j = i + 2;
-          while (j < command.length && depth > 0) {
-            if (command.charAt(j) === "(") depth += 1;
-            else if (command.charAt(j) === ")") depth -= 1;
-            j += 1;
-          }
-          const inner = command.slice(i + 2, depth === 0 ? j - 1 : j);
-          word += `$(${withShimCommands(inner, names, invoke)}${depth === 0 ? ")" : ""}`;
-          i = j;
-        } else if (/[\s;|&<>()`]/.test(c)) break;
-        else {
-          word += c;
-          i += 1;
-        }
-      }
-      if (redirectTarget) {
-        redirectTarget = false;
-        out += word;
-      } else if (atCommand && /^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) {
-        out += word;
-      } else if (atCommand && COMMAND_KEYWORDS.has(word)) {
-        out += word;
-      } else if (atCommand && names.has(word)) {
+      const { word, next } = readWord(command, at, names, invoke);
+      at = next;
+      const isCommand: boolean = atCommand && !redirectTarget;
+      redirectTarget = false;
+      if (isCommand && names.has(word)) {
         out += invoke(word);
         atCommand = false;
+      } else if (isCommand) {
+        out += word;
+        // Assignments and keywords leave the next word in command position.
+        atCommand =
+          /^[A-Za-z_][A-Za-z0-9_]*=/.test(word) || COMMAND_KEYWORDS.has(word);
       } else {
         out += word;
-        atCommand = false;
       }
     }
   }
@@ -160,13 +195,14 @@ export function withShimCommands(
 }
 
 /** A single-quoted string for Bun's shell, which reads `\` literally inside quotes. */
-export const posixQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+export const posixQuote = (value: string) =>
+  `'${value.replaceAll("'", "'\\''")}'`;
 
 /** The Bun-shell counterpart of {@link withWindowsEnvironment}: exports, then a move into `cwd`. */
 export function withBunShellEnvironment(
   command: string,
-  env: Readonly<Record<string, string | undefined>>,
   cwd: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
 ): string {
   const assignments = Object.entries(env)
     .filter(
@@ -195,11 +231,17 @@ let ready: Promise<void> | undefined;
  * @param allowLoopback must match the sandbox settings' `network.allowLocalBinding`
  */
 export function ensureWindowsSandbox(allowLoopback: boolean): Promise<void> {
-  ready ??= prepare(allowLoopback).catch((cause: unknown) => {
+  ready ??= attempt(allowLoopback);
+  return ready;
+}
+
+async function attempt(allowLoopback: boolean): Promise<void> {
+  try {
+    await prepare(allowLoopback);
+  } catch (cause) {
     ready = undefined;
     throw cause;
-  });
-  return ready;
+  }
 }
 
 const SETUP_LOCK = join(
@@ -266,17 +308,25 @@ export async function withSetupLock<T>(
   for (;;) {
     try {
       await mkdir(lock);
-      await writeFile(join(lock, "owner"), `${String(process.pid)} ${String(Date.now())}`);
+      await writeFile(
+        join(lock, "owner"),
+        `${String(process.pid)} ${String(Date.now())}`,
+      );
       break;
     } catch (cause) {
       if ((cause as NodeJS.ErrnoException).code !== "EEXIST") throw cause;
     }
-    const [pid, since] = (await readFile(join(lock, "owner"), "utf8").catch(() => ""))
+    const [pid, since] = (
+      await readFile(join(lock, "owner"), "utf8").catch(() => "")
+    )
       .split(" ")
       .map(Number);
     const abandoned =
       pid === undefined || since === undefined
-        ? (await stat(lock).then((s) => Date.now() - s.mtimeMs, () => 0)) > 5_000
+        ? (await stat(lock).then(
+            (s) => Date.now() - s.mtimeMs,
+            () => 0,
+          )) > 5_000
         : !processIsRunning(pid) || Date.now() - since > staleMs;
     if (abandoned) {
       await rm(lock, { recursive: true, force: true });
@@ -359,7 +409,10 @@ export function withChainOperators(command: string): string {
     else if (ch === "'" || ch === '"') quote = ch;
     else if (ch === "(" || ch === "{" || ch === "[") depth += 1;
     else if (ch === ")" || ch === "}" || ch === "]") depth -= 1;
-    else if (depth === 0 && (command.startsWith("&&", i) || command.startsWith("||", i))) {
+    else if (
+      depth === 0 &&
+      (command.startsWith("&&", i) || command.startsWith("||", i))
+    ) {
       segments.push(command.slice(start, i));
       operators.push(command.startsWith("&&", i) ? "&&" : "||");
       i += 1;
@@ -394,8 +447,8 @@ const FORWARDED = /^(BUILDER_|BUN_|npm_config_|HOME$|NO_COLOR$)/;
  */
 export function withWindowsEnvironment(
   command: string,
-  env: Readonly<Record<string, string | undefined>>,
   cwd: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
 ): string {
   const assignments = Object.entries(env)
     .filter(
@@ -414,3 +467,27 @@ export function withWindowsEnvironment(
     withChainOperators(command),
   ].join("; ");
 }
+
+/** The PATH of the real Windows user session, which commands search after Builder's own folders. */
+export function hostPathVariable(): string {
+  return process.env["PATH"] ?? "";
+}
+
+/**
+ * The commands to run as `bun <script> <name>`: those the target supplies (`BUILDER_COMMANDS`, run
+ * through the shim) and the Unix tools, with the script that serves each. `folder` holds both.
+ */
+export function windowsShimScripts(folder: string): Map<string, string> {
+  const scripts = new Map<string, string>();
+  for (const name of (process.env["BUILDER_COMMANDS"] ?? "").split(",")) {
+    if (name !== "") scripts.set(name, join(folder, "shim.ts"));
+  }
+  for (const name of UNIX_TOOLS)
+    scripts.set(name, join(folder, "unix-tools.ts"));
+  return scripts;
+}
+
+/** The environment the sandbox wrapper built for the command's process. */
+export const environmentOf = (wrapped: {
+  env: Record<string, string | undefined>;
+}) => wrapped.env;
