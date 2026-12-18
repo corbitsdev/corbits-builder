@@ -23,6 +23,8 @@ export type AppearanceProps = {
   onThemeChange: (theme: ThemeMode) => void;
   /** The desktop app's icon; null in a browser, which has none to pick, and the row is left out. */
   appIcon: AppIconProps | null;
+  pointerCursors: boolean;
+  onPointerCursorsChange: (enabled: boolean) => void;
 };
 
 export type AccountProps = {

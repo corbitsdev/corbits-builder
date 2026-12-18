@@ -118,7 +118,7 @@
   font-size: var(--font-size-ui);
   line-height: var(--line-height-ui);
   text-align: start;
-  cursor: default;
+  cursor: var(--wb-control-cursor, default);
 }
 
 .trigger:focus-visible {
