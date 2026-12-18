@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+      # TEMP: drop before the PR. A workflow_dispatch only runs from the default branch.
+      - feat/electron-binaries-ci
   # Builds the installers on a branch without releasing anything.
   workflow_dispatch:
 
