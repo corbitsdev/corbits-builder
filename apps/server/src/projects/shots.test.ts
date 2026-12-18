@@ -328,4 +328,36 @@ describe("user manual pictures", () => {
       await close();
     }
   });
+
+  test("skips inline data URIs, oversized refs, traversal, and non-images beside real pictures", async () => {
+    const { project, request, close } = await makeFixture();
+    try {
+      const docs = join(project.root, "app", "docs");
+      await writeTree(docs, {
+        "manual/01-home.png": "home",
+        "manual/notes.txt": "notes",
+        "secret.png": "secret",
+      });
+      const huge = "A".repeat(100 * 1024);
+      const manual = await project.file({
+        kind: "user_manual",
+        title: "User manual",
+        content: [
+          "![Home](manual/01-home.png)",
+          `![Inline](data:image/png;base64,${huge})`,
+          `![Oversized](manual/${huge}.png)`,
+          "![Escape](manual/../secret.png)",
+          "![Notes](manual/notes.txt)",
+        ].join("\n\n"),
+      });
+
+      const response = await request(`/artifacts/${manual.artifactId}`);
+      expect(response.status).toBe(200);
+      expect(ArtifactContent.assert(await response.json()).pictures).toEqual({
+        "manual/01-home.png": `data:image/png;base64,${Buffer.from("home").toString("base64")}`,
+      });
+    } finally {
+      await close();
+    }
+  });
 });

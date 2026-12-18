@@ -181,12 +181,14 @@ export async function manualPictures(
   const manualRoot = join(root, "app", "docs", "manual");
   for (const [, link, img] of markdown.matchAll(PICTURE_REF)) {
     let ref: string;
+    let mimeType: string;
     try {
       ref = decodeURIComponent(link ?? img ?? "");
+      // Bun.file throws ENAMETOOLONG on refs past PATH_MAX, such as inline data URIs.
+      mimeType = Bun.file(ref).type;
     } catch {
       continue;
     }
-    const mimeType = Bun.file(ref).type;
     if (
       !ref.startsWith("manual/") ||
       ref.includes("\0") ||
