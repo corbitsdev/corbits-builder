@@ -250,6 +250,7 @@ export async function runCli(
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
+    windowsHide: true,
   });
   const [code, stdout, stderr] = await Promise.all([
     proc.exited,

@@ -157,6 +157,7 @@ function signalGroup(pid: number, signal: NodeJS.Signals) {
     Bun.spawnSync(["taskkill", "/T", "/F", "/PID", String(pid)], {
       stdout: "ignore",
       stderr: "ignore",
+      windowsHide: true,
     });
     return;
   }
@@ -507,6 +508,7 @@ export async function createTarget(options: TargetOptions): Promise<Target> {
       stderr: "pipe",
       // Its own process group, so stop reaches what it starts, such as a dev server's workers.
       detached: true,
+      windowsHide: true,
     });
 
   return {
