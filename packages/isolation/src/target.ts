@@ -243,7 +243,7 @@ export async function linkTarget(path: string): Promise<string | undefined> {
 async function installCommands(bin: string, commands: readonly string[]) {
   await mkdir(bin, { recursive: true });
   if (process.platform === "win32") {
-    // Windows has no head, tail or wc, and Bun's shell does not either.
+    // Windows has no head, tail, wc, grep or printf, and Bun's shell does not either.
     for (const tool of UNIX_TOOLS) {
       await writeFile(
         join(bin, `${tool}.cmd`),

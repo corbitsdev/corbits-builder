@@ -1,8 +1,10 @@
 #!/usr/bin/env bun
-// head, tail and wc for Windows, where Bun's shell has none and models use them in almost every
-// pipeline. Run as `bun unix-tools.ts <tool> [flags] [files...]`; with no files a tool reads stdin.
+// head, tail, wc, grep and printf for Windows, where Bun's shell has none and models use them in
+// almost every pipeline (grep and printf live in unix-grep.ts and unix-printf.ts). Run as `bun unix-tools.ts <tool> [flags] [files...]`; with no files a tool reads stdin.
 // Only the flags models actually use are supported: head/tail -n N (tail also -n +N) and -c N, and
 // wc -l -w -c -m.
+import { grep } from "./unix-grep.ts";
+import { printf } from "./unix-printf.ts";
 
 const [tool, ...args] = process.argv.slice(2);
 
@@ -257,4 +259,13 @@ async function wc(): Promise<void> {
 process.stdout.on("error", () => process.exit(0));
 if (tool === "head" || tool === "tail") await headOrTail();
 else if (tool === "wc") await wc();
-else fail("unknown tool");
+else if (tool === "grep") process.exit(await grep(args));
+else if (tool === "printf") {
+  if (args.length === 0) {
+    process.stderr.write("printf: usage: printf format [arguments]\n");
+    process.exit(2);
+  }
+  const result = printf(args);
+  await new Promise<void>((done) => process.stdout.write(result.output, () => done()));
+  process.exit(result.status);
+} else fail("unknown tool");

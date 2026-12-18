@@ -501,7 +501,7 @@ export function withBunShellEnvironment(
 }
 
 /** The Unix tools Builder supplies on Windows, where neither Windows nor Bun's shell has them. */
-export const UNIX_TOOLS = ["head", "tail", "wc"] as const;
+export const UNIX_TOOLS = ["head", "tail", "wc", "grep", "printf"] as const;
 
 let ready: Promise<void> | undefined;
 
