@@ -1,5 +1,9 @@
 appId: com.corbits.builder
 productName: Corbits Builder
+# The package is @corbits-builder/desktop. A one-click Windows install is named after it, so this
+# drops the "@" and the slash from the install folder (AppData\Local\Programs\<name>).
+extraMetadata:
+  name: corbits-builderdesktop
 directories:
   output: ../../.desktop-build/release
 files:
@@ -22,3 +26,13 @@ mac:
   category: public.app-category.developer-tools
   # Not signed by electron-builder: scripts/after-pack.cjs signs the finished app ad-hoc.
   identity: null
+win:
+  target:
+    - target: nsis
+      arch: x64
+  # electron-builder makes the .ico from this 512 px PNG.
+  icon: assets/icons/blueprint.png
+  # Unsigned for now; the first launch shows SmartScreen's warning.
+# The uninstaller also removes the Windows sandbox user and firewall filter the first run created.
+nsis:
+  include: build/installer.nsh

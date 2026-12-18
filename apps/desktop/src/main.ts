@@ -47,7 +47,7 @@ const SERVER_ROOT = app.isPackaged
   ? join(process.resourcesPath, "server")
   : fileURLToPath(new URL("../../../", import.meta.url));
 const BUNDLED_BUN = app.isPackaged
-  ? join(SERVER_ROOT, "bin", "bun")
+  ? join(SERVER_ROOT, "bin", process.platform === "win32" ? "bun.exe" : "bun")
   : undefined;
 const PRELOAD = fileURLToPath(new URL("preload.cjs", import.meta.url));
 const ICONS = fileURLToPath(new URL("../assets/icons/", import.meta.url));
