@@ -4,6 +4,7 @@
   "ignorePatterns": [
     "plugins/*/prompt.md",
     "plugins/writer/reviewer.md",
+    "plugins/cloudflare/skills/cloudflare/publish.js",
     "**/node_modules/**",
     "**/dist/**",
     "bun.lock",

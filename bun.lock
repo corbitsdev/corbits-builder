@@ -191,6 +191,7 @@
         "@corbits-builder/plugin": "workspace:*",
         "@corbits-builder/plugin-ui": "workspace:*",
         "@corbits-builder/publish-contract": "workspace:*",
+        "@corbits-builder/schemas": "workspace:*",
         "@corbits/react-ui": "0.5.1",
         "arktype": "catalog:",
         "react": "19.3.0",
