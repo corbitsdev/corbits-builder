@@ -88,6 +88,7 @@ export function spawnSandboxProcess(
     stdout: "pipe",
     stderr: "pipe",
     detached: true,
+    windowsHide: true,
   });
   return {
     stdin: child.stdin,

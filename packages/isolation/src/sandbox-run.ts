@@ -194,6 +194,7 @@ if (import.meta.main) {
     stdin: "inherit",
     stdout: "inherit",
     stderr: "inherit",
+    windowsHide: true,
   });
   for (const signal of ["SIGTERM", "SIGINT"] as const)
     process.on(signal, () => child.kill(signal));
