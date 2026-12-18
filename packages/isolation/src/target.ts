@@ -19,6 +19,7 @@ import {
 import type { AppFolderIsolation } from "@corbits-builder/schemas/project";
 import type { Subprocess } from "bun";
 import { atInside, isErrnoCode } from "./safe-files.ts";
+import { windowsSystemEnvironment } from "./windows.ts";
 
 export type FilesystemPolicy = Readonly<{
   denyRead: readonly string[];
@@ -652,6 +653,7 @@ export async function createTarget(options: TargetOptions): Promise<Target> {
 
   const environment = (extra: Record<string, string> = {}) => ({
     ...login,
+    ...(process.platform === "win32" ? windowsSystemEnvironment() : {}),
     // Bun comes last, so the builder command runs for a person who has none installed.
     PATH:
       process.platform === "win32"
