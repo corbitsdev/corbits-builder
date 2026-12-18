@@ -1,13 +1,44 @@
-import { createContext } from "react";
 import { type } from "arktype";
 import type { ProjectArtifact } from "../../../api/types.ts";
 import { wording } from "../../../config.ts";
 import type { ConversationPart } from "@corbits/react-ui";
-import { attachedFiles } from "@corbits-builder/schemas/conversation";
+import {
+  attachedFiles,
+  type QuestionAnswer,
+} from "@corbits-builder/schemas/conversation";
 import { readJson } from "../../../lib/json.ts";
+
+/** An attached file as the thread shows it: its name, and where its picture is served when it has one. */
+export type AttachedFile = {
+  readonly name: string;
+  readonly mediaType: string;
+  readonly url?: string;
+};
+
+/**
+ * Finds an attached file by name among the project's filed materials. Returns undefined when no
+ * material has that name. Given when it was named, a picture filed later under the same name is not
+ * the one meant, so the file keeps no picture.
+ */
+export type FileLookup = (
+  name: string,
+  at?: number,
+) => AttachedFile | undefined;
+
+/** Files extracted from a settled answer, and the remaining reply text when an Attached line was stripped. */
+export type AnswerFiles = {
+  readonly names: readonly string[];
+  readonly reply?: string;
+};
 
 const JsonContainer = type("object");
 const IMAGE_NAME = /\.(?:png|jpe?g|webp|gif)$/i;
+const ATTACHED_REPLY = /^Attached:? ([^\n]+)(?:\n\n([\s\S]*))?$/;
+// Matches the space-free sanitized filenames written by server materialName().
+const ATTACHED_FILE_NAME =
+  /^(?!.*\.\.)[\p{L}\p{N}\p{M}_-][\p{L}\p{N}\p{M}._-]*\.[\p{L}\p{N}]+$/u;
+const ATTACHED_TOKEN =
+  /^(?!.*\.\.)(?=.*[\p{L}\p{N}])[\p{L}\p{N}\p{M}._-]*[\p{L}\p{N}\p{M}_-]$/u;
 const URL_PATTERN = /https?:\/\/(?:[^\s<>()[\]`"']|\([^\s<>()[\]`"']*\))+/gi;
 const TRAILING_URL_PUNCTUATION = /[.,;:!?]+$/;
 
@@ -381,6 +412,42 @@ export function visibleTurnParts(turn: {
   return visible;
 }
 
+export function materialFiles(
+  artifacts: readonly ProjectArtifact[],
+): FileLookup {
+  const materials = new Map(
+    artifacts
+      .filter((item) => item.materialUrl !== undefined)
+      .map((item) => [item.title, item]),
+  );
+  return (name, at) => {
+    const item = materials.get(name);
+    if (item?.materialUrl === undefined) return undefined;
+    // The media type is left to the name, as the chat's own file parts leave it.
+    return IMAGE_NAME.test(item.title) &&
+      (at === undefined || at >= Date.parse(item.filedAt))
+      ? { name, mediaType: "", url: item.materialUrl }
+      : { name, mediaType: "" };
+  };
+}
+
+/** Splits a settled reply into its attached file names and any remaining reply text. */
+export function filesOf(
+  answer: QuestionAnswer,
+  fileOf?: FileLookup,
+): AnswerFiles {
+  if (!("reply" in answer)) return { names: [] };
+  const match = ATTACHED_REPLY.exec(answer.reply);
+  const line = match?.[1];
+  if (match === null || line === undefined) return { names: [] };
+  const names = line.split(", ");
+  const isFile = (name: string) =>
+    ATTACHED_FILE_NAME.test(name) ||
+    (ATTACHED_TOKEN.test(name) && fileOf?.(name) !== undefined);
+  if (!names.every(isFile)) return { names: [] };
+  return { names, reply: (match[2] ?? "").trim() };
+}
+
 /**
  * Committed turns with their attached pictures. A removed file's name can be used again, so a turn
  * from before the current file was filed keeps its plain tile, as does one that names a file twice.
@@ -396,48 +463,12 @@ export function withMaterialImages(
     if (names.length === 0) return turn;
     const parts = visibleTurnParts(turn).map((part) => {
       if (part.kind !== "file") return part;
-      const { url } = fileOf(part.name, turn.at);
-      return url !== undefined &&
+      const matched = fileOf(part.name, turn.at);
+      return matched?.url !== undefined &&
         names.indexOf(part.name) === names.lastIndexOf(part.name)
-        ? { ...part, url }
+        ? { ...part, url: matched.url }
         : part;
     });
     return { ...turn, parts };
   });
-}
-
-/** An attached file as a card shows it: its name, and where its picture is served when it has one. */
-export type AttachedFile = {
-  readonly name: string;
-  readonly mediaType: string;
-  readonly url?: string;
-};
-
-/**
- * Finds an attached file by name among the project's filed pictures. Given when it was named, a
- * picture filed later under the same name is not the one meant, so the file keeps no picture.
- */
-export type FileLookup = (name: string, at?: number) => AttachedFile;
-
-/** The thread's file lookup, for the answered cards deep inside it that show attached files. */
-export const AttachedFiles = createContext<FileLookup | undefined>(undefined);
-
-export function materialFiles(
-  artifacts: readonly ProjectArtifact[],
-): FileLookup {
-  const images = new Map(
-    artifacts
-      .filter(
-        (item) => item.materialUrl !== undefined && IMAGE_NAME.test(item.title),
-      )
-      .map((item) => [item.title, item]),
-  );
-  return (name, at) => {
-    const image = images.get(name);
-    // The media type is left to the name, as the chat's own file parts leave it.
-    return image?.materialUrl !== undefined &&
-      (at === undefined || at >= Date.parse(image.filedAt))
-      ? { name, mediaType: "", url: image.materialUrl }
-      : { name, mediaType: "" };
-  };
 }

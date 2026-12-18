@@ -8,7 +8,6 @@ import { useUnsent } from "../../../lib/unsent.ts";
 import { wording } from "../../../config.ts";
 
 export type Asked = PromptQuestion["asked"];
-
 export type Question = Asked["questions"][number];
 
 export type Answer = {
@@ -121,25 +120,6 @@ export const isRecommended = (label: string) => recommendedMark.test(label);
 
 export function shownLabel(label: string): string {
   return label.replace(recommendedMark, "");
-}
-
-/**
- * A reply sent with files, split into their names and the person's words. The server writes the
- * names on the reply's first line for the model (`settlePickerForMaterials`); the card shows the
- * files instead. A first line whose every name has an extension is taken for that line, so a reply
- * the person began with "Attached" in their own words stays as they wrote it.
- */
-export function replyFiles(reply: string): {
-  names: string[];
-  words: string;
-} {
-  const match = /^Attached ([^\n]+)(?:\n\n([\s\S]*))?$/.exec(reply);
-  const line = match?.[1];
-  if (match === null || line === undefined) return { names: [], words: reply };
-  const names = line.split(", ");
-  if (!names.every((name) => /\.\w+$/.test(name)))
-    return { names: [], words: reply };
-  return { names, words: (match[2] ?? "").trim() };
 }
 
 export function answered(answer: Answer): boolean {

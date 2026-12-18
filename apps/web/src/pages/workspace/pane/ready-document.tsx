@@ -38,7 +38,6 @@ import {
 import type { DocumentComments } from "../documents/document-page.model.ts";
 import styles from "./deliverable-block.module.css";
 import { uiIconClass } from "../../../components/primitives.tsx";
-import { loneFileOf } from "./lone-file.ts";
 
 export type MediaKind =
   | "html"
@@ -352,17 +351,9 @@ export function ReadyDocument(props: ReadyDocumentProps) {
     null,
   ]);
   const viewed = document.versions.find((item) => item.version === viewing);
-  const filed = shown?.files;
-  // A folder of one picture or zip shows that file, not a list of one link.
-  const lone = loneFileOf(filed);
-  const title = lone?.name ?? viewed?.title ?? document.title;
-  const kind =
-    lone === undefined
-      ? mediaKind(viewed?.mediaType ?? document.mediaType, title)
-      : lone.picture
-        ? "image"
-        : "file";
-  const folder = lone === undefined ? filed : undefined;
+  const title = viewed?.title ?? document.title;
+  const kind = mediaKind(viewed?.mediaType ?? document.mediaType, title);
+  const folder = shown?.files;
   const pins = buildDesignPins({
     comments: props.comments,
     folder,
@@ -390,7 +381,7 @@ export function ReadyDocument(props: ReadyDocumentProps) {
     fileGroup,
     document,
     reading,
-    folder: filed,
+    folder,
     kind,
     comparing,
   });
@@ -423,7 +414,7 @@ export function ReadyDocument(props: ReadyDocumentProps) {
         barGroups={barGroups}
         pins={pins}
         kind={kind}
-        afterText={lone?.url ?? afterText}
+        afterText={afterText}
         comparing={comparing}
         beforeText={beforeText}
         compareWith={compareWith}

@@ -81,6 +81,7 @@ const FILED = {
 };
 
 const SHOT = /^\.shots\/[\w-]+(?:\/[\w-]+)?\.png$/;
+const IMAGE_FILE = /\.(?:png|jpe?g|webp|gif|avif|svg)$/i;
 
 function isRootShot(path: string) {
   return path.startsWith(".shots/");
@@ -216,14 +217,11 @@ async function listingOf({
   return row ? FilesRow.assert(row).files : undefined;
 }
 
-/**
- * What the pane needs from filed folder versions' listings, keyed by `folderKey`, in one query: a
- * design's screenshots, and the one file of a folder holding nothing else.
- */
-export async function listedByFolder(
+/** Screenshots filed across design folder versions, keyed by `folderKey`, in one query. */
+export async function shotsByFolder(
   folders: readonly FiledFolder[],
-): Promise<Map<string, Pick<FilesAddress, "shots" | "lone">>> {
-  const map = new Map<string, Pick<FilesAddress, "shots" | "lone">>();
+): Promise<Map<string, string[]>> {
+  const map = new Map<string, string[]>();
   if (folders.length === 0) return map;
   // One parameter keeps large lists within SQLite's bind limit.
   const pairs = JSON.stringify(folders.map(({ id, version }) => [id, version]));
@@ -239,17 +237,8 @@ export async function listedByFolder(
       from json_each(${pairs})
     )`);
   for (const row of rows) {
-    const { files } = FilesRow.assert(row);
-    const shots = shotsInListing(files);
-    const paths = Object.keys(files);
-    const lone = paths.length === 1 ? paths[0] : undefined;
-    map.set(folderKey(row), {
-      ...(shots.length > 0 ? { shots } : {}),
-      // A lone index.html is a page, and a lone file in a subfolder is not at the top.
-      ...(lone !== undefined && !lone.includes("/") && lone !== "index.html"
-        ? { lone }
-        : {}),
-    });
+    const shots = shotsInListing(FilesRow.assert(row).files);
+    if (shots.length > 0) map.set(folderKey(row), shots);
   }
   return map;
 }
@@ -422,19 +411,24 @@ function contentType(path: string) {
     : type;
 }
 
-// A folder with no index.html opens on the list of its files.
+// A folder with no index.html opens on its files: pictures inline, everything else as a link.
 function listPage(listing: Record<string, string>) {
   const items = Object.keys(listing)
     .sort()
-    .map(
-      (path) =>
-        `<li><a href="${Bun.escapeHTML(path.split("/").map(encodeURIComponent).join("/"))}">${Bun.escapeHTML(path)}</a></li>`,
-    )
+    .map((path) => {
+      const href = Bun.escapeHTML(
+        path.split("/").map(encodeURIComponent).join("/"),
+      );
+      const label = Bun.escapeHTML(path);
+      return IMAGE_FILE.test(path)
+        ? `<li><img src="${href}" alt="${label}" loading="lazy" style="max-width:100%"></li>`
+        : `<li><a href="${href}">${label}</a></li>`;
+    })
     .join("");
   return new Response(
-    `<!doctype html><meta charset="utf-8"><ul>${items}</ul>`,
+    `<!doctype html><meta charset="utf-8"><style>body{margin:16px;font:14px/1.5 system-ui,sans-serif}ul{list-style:none;margin:0;padding:0;display:grid;gap:12px}</style><ul>${items}</ul>`,
     {
-      headers: { ...FILED, "content-type": "text/html;charset=utf-8" },
+      headers: { ...HEADERS, "content-type": "text/html;charset=utf-8" },
     },
   );
 }

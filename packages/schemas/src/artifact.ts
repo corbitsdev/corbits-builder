@@ -311,8 +311,6 @@ export const FilesAddress = type({
   download: "string > 0",
   // The filed screenshots by path, one per route of a design; a design filed without them has none.
   "shots?": "string[]",
-  // The folder's one file, when it holds only that file at its top and no page of its own.
-  "lone?": "string > 0",
 });
 export type FilesAddress = typeof FilesAddress.infer;
 

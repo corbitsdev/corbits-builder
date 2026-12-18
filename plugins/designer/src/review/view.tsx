@@ -32,7 +32,7 @@ import {
 import { PageFrame } from "@corbits-builder/plugin-ui/page-frame";
 import { ScreenSettledLine } from "@corbits-builder/plugin-ui/screen-card";
 import { StepHeading } from "../step-heading.tsx";
-import { text } from "./definition.ts";
+import { parseFeedback, text } from "./definition.ts";
 import grid from "./grid.module.css";
 import type { Input, Output } from "./schema.ts";
 import styles from "./view.module.css";
@@ -49,6 +49,11 @@ type Props = ScreenViewProps<
   typeof Input.infer,
   Host
 >;
+
+type PinStyle = CSSProperties & {
+  "--pin-x": string;
+  "--pin-y": string;
+};
 
 const DEVICES = [
   { id: "desktop", icon: <Monitor size={16} aria-hidden="true" /> },
@@ -86,7 +91,12 @@ export function feedbackMessage(
   words: string,
 ): string {
   const lines = pins.map(({ target, at, text: note }) =>
-    text.commentLine(target, at.x, at.y, note.trim()),
+    text.commentLine(
+      target,
+      at.x,
+      at.y,
+      note.trim().replace(/\r\n?/g, "\n").replace(/\n/g, "\n  "),
+    ),
   );
   const typed = words.trim();
   return typed === "" ? lines.join("\n") : `${lines.join("\n")}\n\n${typed}`;
@@ -119,21 +129,28 @@ export function reviewComposerConfig({
   };
 }
 
-/** The words the person typed under their pins, which the message carries after the pins' lines. */
-export function typedWords(answer: Answer): string {
-  const message = answer.message ?? "";
-  const pins = answer.comments?.comments ?? [];
-  if (pins.length === 0) return message;
-  const lines = feedbackMessage(pins, "");
-  return message.startsWith(lines)
-    ? message.slice(lines.length).trim()
-    : message;
+/**
+ * The folder URL for the version the person reviewed. Filed option versions sit side by side
+ * under one folder id, so a later revision of the same option still reaches the reviewed
+ * version's screenshots. When the active design is a different option, no thumbnail is shown.
+ */
+function reviewedFolderUrl(
+  design: ReviewedDesign | null,
+  version: number,
+  option?: string,
+): string | undefined {
+  if (design === null) return undefined;
+  const currentOption =
+    "option" in design.approval ? design.approval.option : undefined;
+  if (option !== currentOption) return undefined;
+  if (design.version === version) return design.files.url;
+  if (currentOption === undefined) return undefined;
+  return new URL(`../${String(version)}/`, design.files.url).href;
 }
 
 /**
  * What the person asked to change: each pin on a thumbnail of its screen, the dot where they put
- * it, then their words. A pin is shown where it was put only on the version they reviewed, so a
- * later design keeps the pin's words and screen name without a picture that no longer matches.
+ * it, then any trailing words they typed.
  */
 function ReviewSettled({
   answer,
@@ -142,47 +159,47 @@ function ReviewSettled({
   answer: Answer;
   design: ReviewedDesign | null;
 }) {
-  // Only changes sent with pins reach here; `chose` has the host draw the rest as one line.
-  const pins = answer.comments?.comments ?? [];
-  const base =
-    design !== null && design.version === answer.version
-      ? design.files.url
-      : undefined;
-  const words = typedWords(answer);
+  if (answer.decision === "approved")
+    return <ScreenSettledLine>{text.approved}</ScreenSettledLine>;
+  const { pins, words } = parseFeedback(answer.message ?? "");
+  if (pins.length === 0)
+    return <ScreenSettledLine>{words || text.sendChanges}</ScreenSettledLine>;
+  const base = reviewedFolderUrl(design, answer.version, answer.option);
   return (
     <>
       <ul className={styles.pinned}>
-        {pins.map((pin) => (
-          <li key={pin.id}>
-            {base === undefined ? null : (
-              <Attachments variant="tiles">
-                <Attachment
-                  className={styles.pinTile}
-                  // The picture is cropped toward the pin by the fractions that place the dot, so
-                  // the dot marks the spot whatever the screenshot's shape.
-                  style={
-                    {
-                      "--pin-x": `${String(pin.at.x * 100)}%`,
-                      "--pin-y": `${String(pin.at.y * 100)}%`,
-                    } as CSSProperties
-                  }
-                  data={{
-                    name: nameOf(pin.target),
-                    mediaType: "image/png",
-                    url: base + pin.target,
-                  }}
-                >
-                  <AttachmentPreview />
-                  <span className={styles.pinDot} aria-hidden="true" />
-                </Attachment>
-              </Attachments>
-            )}
-            <div>
-              <p className={styles.pinScreen}>{nameOf(pin.target)}</p>
-              <p>{pin.text}</p>
-            </div>
-          </li>
-        ))}
+        {pins.map((pin, index) => {
+          const pinStyle: PinStyle = {
+            "--pin-x": `${String(pin.x)}%`,
+            "--pin-y": `${String(pin.y)}%`,
+          };
+          return (
+            <li key={`${String(index)}:${pin.target}`}>
+              {base === undefined ? null : (
+                <Attachments variant="tiles" className={styles.pinAttachments}>
+                  <Attachment
+                    className={styles.pinTile}
+                    // The picture is cropped toward the pin by the percentages that place the dot,
+                    // so the dot marks the spot whatever the screenshot's shape.
+                    style={pinStyle}
+                    data={{
+                      name: nameOf(pin.target),
+                      mediaType: "image/png",
+                      url: base + pin.target,
+                    }}
+                  >
+                    <AttachmentPreview />
+                    <span className={styles.pinDot} aria-hidden="true" />
+                  </Attachment>
+                </Attachments>
+              )}
+              <div className={styles.pinBody}>
+                <p className={styles.pinScreen}>{nameOf(pin.target)}</p>
+                <p className={styles.pinText}>{pin.text}</p>
+              </div>
+            </li>
+          );
+        })}
       </ul>
       {words === "" ? null : <ScreenSettledLine>{words}</ScreenSettledLine>}
     </>
@@ -371,11 +388,10 @@ function Review({
     const sent = await onSubmit({
       decision: "changes",
       version,
+      ...("option" in design.approval
+        ? { option: design.approval.option }
+        : {}),
       message: feedbackMessage(pins, words),
-      // Kept beside the message so the settled card can draw each pin on its screen.
-      ...(pins.length === 0
-        ? {}
-        : { comments: { comments: [...pins], writing: null } }),
     });
     if (sent) onComment(NO_COMMENTS);
     return sent;

@@ -10,18 +10,12 @@ import {
 } from "@corbits-builder/plugin-ui/composer-bridge";
 import { PageTop } from "@corbits-builder/plugin-ui/page";
 import { SettledAnswers } from "@corbits-builder/plugin-ui/screen-card";
-import {
-  Attachment,
-  AttachmentInfo,
-  AttachmentPreview,
-  Attachments,
-} from "@corbits/react-ui";
 import type {
   InspirationCard,
   InspirationInputCard,
 } from "../aesthetic/schema.ts";
 import { ChoiceCards } from "../choice-cards.tsx";
-import { chosenOf, SHARED_FILES, text, type Prepared } from "./definition.ts";
+import { chosenOf, text, type Prepared } from "./definition.ts";
 import { pathChange, stepOf } from "./guided.ts";
 import { answerOf, askingOf, pickedOf } from "./inspiration.ts";
 import { LOOK_SAMPLE } from "./look-sample.ts";
@@ -40,127 +34,93 @@ export type Host = {
 type Answer = typeof Output.infer;
 type Props = ScreenViewProps<typeof Input.infer, Answer, Prepared, Host>;
 
-/**
- * The look chosen, then what the person added, then the pictures they attached. Ideas that only
- * name those pictures are left to the pictures.
- */
-function LookSettled({
-  answer,
-  documents,
-}: {
-  answer: Answer;
-  documents: ProjectDocuments | undefined;
-}) {
-  const { materials, ideas } = answer;
-  const pictures = useMaterialPictures(materials, documents);
-  const notes = [
-    materials !== undefined && ideas?.startsWith(SHARED_FILES)
-      ? undefined
-      : ideas,
+function LookSettled({ answer }: { answer: Answer }) {
+  const answers = [{ asked: text.asked, answer: chosenOf(answer) }];
+  const notes: string[] = [];
+  for (const note of [
+    answer.ideas,
     answer.sliders?.notes,
     answer.overrides?.notes,
     answer.details,
-  ].filter((note) => note !== undefined && note.length > 0);
-  return (
-    <>
-      <SettledAnswers
-        answers={[
-          { asked: text.asked, answer: chosenOf(answer) },
-          ...(notes.length > 0
-            ? [{ asked: text.added, answer: notes.join("\n") }]
-            : []),
-        ]}
-      />
-      {materials === undefined ? null : (
-        <Attachments variant="tiles" className={styles.settledFiles}>
-          {materials.map((name, index) => {
-            const url = pictures[name];
-            return (
-              <Attachment
-                key={`${String(index)}:${name}`}
-                data={{
-                  name,
-                  mediaType: "",
-                  ...(url === undefined ? {} : { url }),
-                }}
-              >
-                <AttachmentPreview />
-                <AttachmentInfo />
-              </Attachment>
-            );
-          })}
-        </Attachments>
-      )}
-    </>
-  );
+  ]) {
+    if (note !== undefined && note.length > 0) notes.push(note);
+  }
+  if (notes.length > 0)
+    answers.push({ asked: text.added, answer: notes.join("\n") });
+  return <SettledAnswers answers={answers} />;
 }
 
-/**
- * Filed pictures read as data URLs, by file name, from the project's materials at their current
- * version. A file that is missing, unreadable or not a picture has none.
- */
-function useMaterialPictures(
-  names: readonly string[] | undefined,
-  documents: ProjectDocuments | undefined,
-): Readonly<Record<string, string>> {
-  const [pictures, setPictures] = useState<Readonly<Record<string, string>>>(
-    {},
-  );
-  useEffect(() => {
-    if (names === undefined || names.length === 0 || documents === undefined)
-      return;
-    const controller = new AbortController();
-    void (async () => {
-      const next: Record<string, string> = {};
-      for (const name of new Set(names)) {
-        const filed = documents.list.find(
-          (doc) =>
-            doc.title === name &&
-            (doc.kind === "material" || doc.kind.startsWith("material:")),
-        );
-        if (filed === undefined) continue;
-        try {
-          const content = await documents.read(
-            filed.kind,
-            filed.version,
-            controller.signal,
-          );
-          if (content.startsWith("data:image/")) next[name] = content;
-        } catch {
-          // Unread, the file shows without its picture.
-        }
-      }
-      if (!controller.signal.aborted) setPictures(next);
-    })();
-    return () => controller.abort();
-  }, [names, documents]);
-  return pictures;
-}
-
-/** The coordinator's inspiration cards with up to two of their named pictures each. */
 function useResolvedInspiration(
   cards: readonly InspirationInputCard[] | undefined,
   documents: ProjectDocuments | undefined,
 ): readonly InspirationCard[] | undefined {
-  const names = useMemo(
-    () =>
-      cards?.flatMap((card) =>
-        card.source === "inspiration" ? (card.materialNames ?? []) : [],
-      ),
-    [cards],
-  );
-  const pictures = useMaterialPictures(names, documents);
-  return useMemo(
-    () =>
-      cards?.map((card): InspirationCard => {
-        if (card.source !== "inspiration") return card;
-        const images = (card.materialNames ?? [])
-          .flatMap((name) => pictures[name] ?? [])
-          .slice(0, 2);
-        return images.length === 0 ? card : { ...card, images };
-      }),
-    [cards, pictures],
-  );
+  const [imagesByCard, setImagesByCard] = useState<
+    Readonly<Record<string, readonly string[]>>
+  >({});
+
+  useEffect(() => {
+    if (cards === undefined || documents === undefined) return;
+    const byName = new Map<string, { kind: string; version: number }>();
+    for (const doc of documents.list) {
+      const isMaterial =
+        doc.kind === "material" || doc.kind.startsWith("material:");
+      if (isMaterial && !byName.has(doc.title))
+        byName.set(doc.title, {
+          kind: doc.kind,
+          version: doc.version,
+        });
+    }
+    const jobs: { cardId: string; kind: string; version: number }[] = [];
+    for (const card of cards) {
+      if (card.source !== "inspiration" || card.materialNames === undefined)
+        continue;
+      for (const name of card.materialNames) {
+        const found = byName.get(name);
+        if (found !== undefined)
+          jobs.push({
+            cardId: card.id,
+            kind: found.kind,
+            version: found.version,
+          });
+      }
+    }
+    if (jobs.length === 0) return;
+
+    const controller = new AbortController();
+    void (async () => {
+      const next: Record<string, string[]> = {};
+      for (const job of jobs) {
+        try {
+          const content = await documents.read(
+            job.kind,
+            job.version,
+            controller.signal,
+          );
+          if (!content.startsWith("data:image/")) continue;
+          let list = next[job.cardId];
+          if (list === undefined) {
+            list = [];
+            next[job.cardId] = list;
+          }
+          if (list.length < 2) list.push(content);
+        } catch {
+          // Missing or unreadable material falls back to the empty image frame.
+        }
+      }
+      if (!controller.signal.aborted) setImagesByCard(next);
+    })();
+    return () => controller.abort();
+  }, [cards, documents]);
+
+  return useMemo(() => {
+    if (cards === undefined) return undefined;
+    return cards.map((card): InspirationCard => {
+      if (card.source !== "inspiration") return card;
+      const images = imagesByCard[card.id];
+      if (images === undefined || images.length === 0) return card;
+      return { ...card, images: [...images] };
+    });
+  }, [cards, imagesByCard]);
 }
 
 function DesignApplication(props: Props) {
@@ -180,8 +140,7 @@ function DesignApplication(props: Props) {
     active = saved;
     set = (change) => props.setDraft({ ...saved, ...change });
   }
-  if (answer !== undefined)
-    return <LookSettled answer={answer} documents={resources.documents} />;
+  if (answer !== undefined) return <LookSettled answer={answer} />;
   const part: Part = {
     inspiration,
     draft: active,

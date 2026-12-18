@@ -193,13 +193,9 @@ function partsOf(output: Answer) {
   return { palette: paletteById(palette), pairing: pairingById(pairing) };
 }
 
-// The ideas of files sent with no words, for the model; the settled card shows the files instead.
-export const SHARED_FILES = "Shared inspiration files";
-
-/** Whether an answer carries files or words of the person's own beside the look it names. */
-export function addsOwn(output: Answer): boolean {
+/** Whether an answer carries words of the person's own beside the look it names. */
+function addsOwn(output: Answer): boolean {
   return [
-    output.materials,
     output.ideas,
     output.details,
     output.sliders?.notes,
@@ -321,8 +317,8 @@ export default defineSurface({
   describe: {
     says: {
       label: () => "Choose the look",
-      // An answer with pictures or words of the person's own is drawn by the screen's settled view,
-      // which shows them; a one-line summary could not.
+      // An answer with words of the person's own is drawn by the screen's settled view, which
+      // shows them; a one-line summary could not.
       chose: (output) => (addsOwn(output) ? undefined : chosenOf(output)),
     },
     summary:
@@ -348,13 +344,8 @@ export default defineSurface({
     ideas:
       message.trim() ||
       (names.length > 0
-        ? `${SHARED_FILES}: ${names.join(", ")}`
-        : `${SHARED_FILES}.`),
-    ...(names.length === 0
-      ? {}
-      : {
-          materials: names.map((name) => name.slice(name.lastIndexOf("/") + 1)),
-        }),
+        ? `Shared inspiration files: ${names.join(", ")}`
+        : "Shared inspiration files."),
   }),
   writes: {
     // Save tokens when a complete palette+pairing or quick design was chosen; inspiration-only answers

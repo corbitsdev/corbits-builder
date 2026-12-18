@@ -9,7 +9,7 @@ import { json, readJsonBody, refuse, type Router } from "../auth/router.ts";
 import {
   filesAddress,
   folderKey,
-  listedByFolder,
+  shotsByFolder,
   type FiledFolder,
 } from "./files.ts";
 import {
@@ -39,26 +39,19 @@ function isDesignFolder(kind: string) {
   return kind === "design" || kind === "design_option";
 }
 
-/** A folder's listed parts, with screenshots kept to designs. */
-function listedOf(
-  listed: Awaited<ReturnType<typeof listedByFolder>>,
-  folder: FiledFolder,
-  kind: string,
-) {
-  const { shots, lone } = listed.get(folderKey(folder)) ?? {};
-  return {
-    ...(shots && isDesignFolder(kind) ? { shots } : {}),
-    ...(lone ? { lone } : {}),
-  };
-}
-
 async function artifactList(data: ProjectData) {
-  const listed = await listedByFolder(
-    data.artifacts.flatMap((artifact) => artifact.versions.at(-1)?.files ?? []),
-  );
+  const designFolders = new Map<string, FiledFolder>();
+  for (const artifact of data.artifacts) {
+    if (!isDesignFolder(artifact.kind)) continue;
+    const files = artifact.versions.at(-1)?.files;
+    if (files) designFolders.set(artifact.artifactId, files);
+  }
+  const shotsMap = await shotsByFolder([...designFolders.values()]);
   const artifacts: ArtifactListItem[] = data.artifacts.flatMap((artifact) => {
     const latest = artifact.versions.at(-1);
     if (!latest) return [];
+    const designFolder = designFolders.get(artifact.artifactId);
+    const shots = designFolder && shotsMap.get(folderKey(designFolder));
     return [
       {
         artifactId: artifact.artifactId,
@@ -76,7 +69,7 @@ async function artifactList(data: ProjectData) {
           ? {
               files: {
                 ...filesAddress(latest.files, artifact.title),
-                ...listedOf(listed, latest.files, artifact.kind),
+                ...(shots ? { shots } : {}),
               },
             }
           : {}),
@@ -141,7 +134,11 @@ export function mountArtifactRoutes(
       if (!artifact || !read)
         return refuse(404, "artifact_not_found", "No such document.");
       const filed = read.version.files;
-      const listed = filed ? await listedByFolder([filed]) : undefined;
+      let shots: string[] | undefined;
+      if (filed && isDesignFolder(artifact.kind)) {
+        const shotsMap = await shotsByFolder([filed]);
+        shots = shotsMap.get(folderKey(filed));
+      }
       return json({
         artifactId,
         kind: artifact.kind,
@@ -154,7 +151,7 @@ export function mountArtifactRoutes(
           ? {
               files: {
                 ...filesAddress(filed, artifact.title),
-                ...(listed ? listedOf(listed, filed, artifact.kind) : {}),
+                ...(shots ? { shots } : {}),
               },
             }
           : {}),

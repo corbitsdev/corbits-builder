@@ -102,6 +102,17 @@ test("inspiration-only settlement accepts omitted palette and pairing and clears
   expect(parsed).not.toBeInstanceOf(type.errors);
   if (parsed instanceof type.errors) throw new Error(parsed.summary);
   expect(chosenOf(parsed)).toBe("Your inspiration");
+  expect(definition.describe.says?.chose?.(parsed)).toBeUndefined();
+  expect(
+    definition.describe.says?.chose?.({ path: "quick", design: "quiet" }),
+  ).toBe("Quiet");
+  expect(
+    definition.describe.says?.chose?.({
+      path: "quick",
+      design: "quiet",
+      details: "Warm highlights",
+    }),
+  ).toBeUndefined();
   expect(definition.writes?.[VALUE.theme]?.(parsed)).toBeNull();
   expect(definition.writes?.[VALUE.tokens]?.(parsed)).toBeNull();
   expect(definition.writes?.[VALUE.sliders]?.(parsed)).toBeNull();

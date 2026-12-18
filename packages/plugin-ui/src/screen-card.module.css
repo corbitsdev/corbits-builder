@@ -227,7 +227,7 @@
 }
 
 /* A plain answer sits as inset from the card's edges as a list of answers does. */
-.settled[data-ended="answered"] .settledBody > p {
+.settled[data-ended="answered"] .settledBody > p:not(.answersHeader) {
   padding: var(--space-3) var(--space-4);
 }
 

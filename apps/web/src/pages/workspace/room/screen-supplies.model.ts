@@ -27,7 +27,7 @@ import type {
 } from "../screens/screen-question.tsx";
 import { pluginTabs, screenFor } from "../screens/screens.ts";
 
-const DesignOptionOutput = type({ option: "string" });
+const DesignOptionOutput = type({ option: "string", "decision?": "string" });
 
 function latestDesignOption(
   questions: readonly ConversationQuestion[],
@@ -37,7 +37,9 @@ function latestDesignOption(
       if (question.status !== "answered" || !("output" in question.answer))
         return [];
       const parsed = DesignOptionOutput(question.answer.output);
-      return parsed instanceof type.errors ? [] : [parsed.option];
+      if (parsed instanceof type.errors || parsed.decision === "changes")
+        return [];
+      return [parsed.option];
     })
     .at(-1);
 }

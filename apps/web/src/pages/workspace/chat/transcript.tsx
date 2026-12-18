@@ -29,7 +29,7 @@ import { toast } from "sonner";
 import styles from "./transcript.module.css";
 import type { NamedDocument } from "../collaboration.ts";
 import {
-  AttachedFiles,
+  filesOf,
   turnItemId,
   turnLabel,
   visibleTurnParts,
@@ -99,7 +99,7 @@ export type RoomThreadContent = {
   projectValues?: ProjectValuesStore;
   screenOf?: ScreenLookup;
   screenSupplies?: HostSupplies;
-  /** Finds the files a settled answer names, for the cards that show them. */
+  /** Finds the files a settled answer names, for the tile strip above its card. */
   fileOf?: FileLookup;
 };
 
@@ -180,33 +180,67 @@ function ThreadCardItem({
   projectValues,
   screenOf,
   screenSupplies,
+  fileOf,
 }: {
   card: ThreadCard;
   projectValues: ProjectValuesStore | undefined;
   screenOf: ScreenLookup | undefined;
   screenSupplies: HostSupplies | undefined;
+  fileOf: FileLookup | undefined;
 }) {
   const { question } = card;
   const { questionId } = question;
-  const shown: ReactNode = !showsScreen(question) ? (
-    <QuestionsCard question={question} disabled onAnswer={settled} />
-  ) : question.status === "answered" ? (
-    <ScreenQuestion
-      questionId={questionId}
-      host={screenOf?.(question.asked)?.host}
-      input={question.asked.input}
-      projectValues={projectValues}
-      answer={question.answer}
-      disabled
-      onAnswer={settled}
-      supplies={screenSupplies}
-    />
-  ) : (
-    <ClosedQuestions asks={[askedLabel(question.asked)]} />
-  );
+  const answered =
+    question.status === "answered"
+      ? filesOf(question.answer, fileOf)
+      : undefined;
+  const answeredAt =
+    question.status === "answered" && question.answeredAt !== undefined
+      ? Date.parse(question.answeredAt)
+      : undefined;
+  const at =
+    answeredAt !== undefined && !Number.isNaN(answeredAt)
+      ? answeredAt
+      : undefined;
+  const fileParts: ConversationPart[] =
+    answered === undefined
+      ? []
+      : answered.names.map((name) => ({
+          kind: "file",
+          ...(fileOf?.(name, at) ?? { name, mediaType: "" }),
+        }));
+  const stripped = answered?.reply;
+  const shown: ReactNode =
+    stripped === "" ? null : !showsScreen(question) ? (
+      <QuestionsCard
+        question={
+          question.status === "answered" && stripped !== undefined
+            ? { ...question, answer: { reply: stripped } }
+            : question
+        }
+        disabled
+        onAnswer={settled}
+      />
+    ) : question.status === "answered" ? (
+      <ScreenQuestion
+        questionId={questionId}
+        host={screenOf?.(question.asked)?.host}
+        input={question.asked.input}
+        projectValues={projectValues}
+        answer={stripped !== undefined ? { reply: stripped } : question.answer}
+        disabled
+        onAnswer={settled}
+        supplies={screenSupplies}
+      />
+    ) : (
+      <ClosedQuestions asks={[askedLabel(question.asked)]} />
+    );
   return (
     <ConversationItem itemId={`questions:${questionId}`}>
       <Message from="agent" aria-label={wording.speaker.coordinator}>
+        {fileParts.length === 0 ? null : (
+          <MessageParts className={styles.cardFiles} parts={fileParts} />
+        )}
         <QuestionEntry questionId={questionId}>{shown}</QuestionEntry>
       </Message>
     </ConversationItem>
@@ -268,6 +302,7 @@ type CoordinatorSectionProps = {
   projectValues: RoomThreadProps["projectValues"];
   screenOf: RoomThreadProps["screenOf"];
   screenSupplies: RoomThreadProps["screenSupplies"];
+  fileOf: RoomThreadProps["fileOf"];
 };
 
 function CoordinatorSection(props: CoordinatorSectionProps) {
@@ -295,21 +330,14 @@ function CoordinatorSection(props: CoordinatorSectionProps) {
           projectValues={props.projectValues}
           screenOf={props.screenOf}
           screenSupplies={props.screenSupplies}
+          fileOf={props.fileOf}
         />
       ))}
     </>
   );
 }
 
-export function RoomThread({ fileOf, ...thread }: RoomThreadProps) {
-  return (
-    <AttachedFiles value={fileOf}>
-      <Thread {...thread} />
-    </AttachedFiles>
-  );
-}
-
-function Thread({
+export function RoomThread({
   turns,
   sentId,
   thinking = false,
@@ -319,8 +347,9 @@ function Thread({
   projectValues,
   screenOf,
   screenSupplies,
+  fileOf,
   children,
-}: Omit<RoomThreadProps, "fileOf">) {
+}: RoomThreadProps) {
   const sections = threadSections(threadItems(turns, questions));
   const last = sections.at(-1);
   const wordsLast =
@@ -367,6 +396,7 @@ function Thread({
               projectValues={projectValues}
               screenOf={screenOf}
               screenSupplies={screenSupplies}
+              fileOf={fileOf}
             />
           );
         })}

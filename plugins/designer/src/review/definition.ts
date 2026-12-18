@@ -2,7 +2,21 @@ import { defineSurface, type Offer } from "@corbits-builder/plugin";
 import type { ReviewedDesign } from "@corbits-builder/plugin-ui/screen";
 import { Input, Output } from "./schema.ts";
 
-const pct = (fraction: number) => `${String(Math.round(fraction * 100))}%`;
+type ParsedPin = {
+  readonly target: string;
+  readonly x: number;
+  readonly y: number;
+  readonly text: string;
+};
+
+type ParsedFeedback = {
+  readonly pins: readonly ParsedPin[];
+  readonly words: string;
+};
+
+const PIN_SPLIT = /\n(?=\.shots\/\S+\.png \(\d+%, \d+%\): )/;
+const PIN_LINE = /^(\.shots\/\S+\.png) \((\d+)%, (\d+)%\): ([\s\S]*)$/;
+const TRAILING_WORDS = /\n\n(?!  )/;
 
 export const text = {
   title: "Review your design",
@@ -18,6 +32,7 @@ export const text = {
   desktop: "Try it on desktop",
   phone: "Try it on a phone",
   noDesign: "There is no design to review yet.",
+  approved: "You approved the design",
   commentOn: (route: string) => `Comment on ${route}`,
   pin: (number: number, route: string) =>
     `Comment ${String(number)} on ${route}`,
@@ -29,6 +44,47 @@ export const text = {
   commentLine: (shot: string, x: number, y: number, words: string) =>
     `${shot} (${pct(x)}, ${pct(y)}): ${words}`,
 };
+
+function pct(fraction: number) {
+  return `${String(Math.round(fraction * 100))}%`;
+}
+
+/**
+ * Splits a review change message back into pinned comments and any trailing words.
+ * Matches `feedbackMessage` so both new and saved cards draw thumbnails without adding pin data
+ * to the answer payload.
+ */
+export function parseFeedback(message: string): ParsedFeedback {
+  const parts = message.split(PIN_SPLIT);
+  const pins: ParsedPin[] = [];
+  let words = "";
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index];
+    const match = part === undefined ? null : PIN_LINE.exec(part);
+    if (match === null) return { pins: [], words: message };
+    const [, target, rawX, rawY, rawBody] = match;
+    if (
+      target === undefined ||
+      rawX === undefined ||
+      rawY === undefined ||
+      rawBody === undefined
+    )
+      return { pins: [], words: message };
+    const x = Number(rawX);
+    const y = Number(rawY);
+    if (x > 100 || y > 100) return { pins: [], words: message };
+    let body = rawBody;
+    if (index === parts.length - 1) {
+      const cut = TRAILING_WORDS.exec(body);
+      if (cut !== null) {
+        words = body.slice(cut.index + 2).trim();
+        body = body.slice(0, cut.index);
+      }
+    }
+    pins.push({ target, x, y, text: body.replace(/\n  /g, "\n").trim() });
+  }
+  return { pins, words };
+}
 
 /** Approving the design option the person was shown. */
 export const offerOf = ({
@@ -60,12 +116,11 @@ export default defineSurface({
   describe: {
     says: {
       label: () => "Approve the design",
-      // Changes pinned to screenshots are drawn by the screen's settled view, on their pictures; the
-      // message names them only for the model.
+      // Changes pinned to screenshots are drawn by the screen's settled view on their pictures.
       chose: (output) =>
         output.decision === "approved"
           ? "Approved"
-          : output.comments?.comments.length
+          : parseFeedback(output.message ?? "").pins.length > 0
             ? undefined
             : output.message,
     },
