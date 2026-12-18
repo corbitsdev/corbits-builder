@@ -31,6 +31,7 @@ export type ChildStatus = ChildMeta["status"];
 export type BuilderModuleState = {
   readonly artifacts: readonly Artifact[];
   readonly plan: Plan | null;
+  readonly stepAddedSeq: Readonly<Record<string, number>>;
   readonly following: readonly string[];
   readonly values: Readonly<Record<string, unknown>>;
   readonly rules: readonly Rule[];
@@ -190,6 +191,7 @@ export function emptyBuilderModuleState(): BuilderModuleState {
   return {
     artifacts: [],
     plan: null,
+    stepAddedSeq: {},
     following: [],
     values: {},
     rules: [],
@@ -266,33 +268,28 @@ function appendTurnOrigins(
 function reduceArtifactFiled(
   state: BuilderModuleState,
   data: (typeof builderInputs.artifactFiled)["infer"],
+  filedSeq: number,
 ): BuilderModuleState {
   const existing = state.artifacts.find(
     (a) => a.artifactId === data.artifactId,
   );
   const sameContent = existing?.versions.at(-1)?.sha256 === data.version.sha256;
   if (sameContent && existing?.title === data.title) return state;
-  const artifacts = existing
-    ? state.artifacts.map((a) =>
-        a.artifactId === data.artifactId
-          ? {
-              ...a,
-              title: data.title,
-              versions: sameContent
-                ? a.versions
-                : [...a.versions, data.version],
-            }
-          : a,
-      )
-    : [
-        ...state.artifacts,
-        {
-          artifactId: data.artifactId,
-          kind: data.kind,
-          title: data.title,
-          versions: [data.version],
-        },
-      ];
+  if (!existing) {
+    const { artifactId, kind, title, version } = data;
+    const artifact = { artifactId, kind, title, filedSeq, versions: [version] };
+    return { ...state, artifacts: [...state.artifacts, artifact] };
+  }
+  const artifacts = state.artifacts.map((artifact) => {
+    if (artifact !== existing) return artifact;
+    const renamed = { ...artifact, title: data.title };
+    if (sameContent) return renamed;
+    return {
+      ...renamed,
+      filedSeq,
+      versions: [...artifact.versions, data.version],
+    };
+  });
   return { ...state, artifacts };
 }
 
@@ -325,7 +322,7 @@ export function reduceBuilderModuleState(
 
   switch (event.name) {
     case "artifactFiled":
-      return reduceArtifactFiled(state, event.data);
+      return reduceArtifactFiled(state, event.data, kernel.head);
     case "artifactApproved":
       return {
         ...state,
@@ -348,8 +345,17 @@ export function reduceBuilderModuleState(
           (a) => a.artifactId !== event.data.artifactId,
         ),
       };
-    case "planSaved":
-      return { ...state, plan: event.data.plan };
+    case "planSaved": {
+      const { plan } = event.data;
+      const previous = new Map(Object.entries(state.stepAddedSeq));
+      const stepAddedSeq = Object.fromEntries(
+        (plan?.steps ?? []).map(({ id }) => [
+          id,
+          previous.get(id) ?? kernel.head,
+        ]),
+      );
+      return { ...state, plan, stepAddedSeq };
+    }
     case "followingSet":
       return { ...state, following: [...event.data.handles] };
     case "valuesSaved":

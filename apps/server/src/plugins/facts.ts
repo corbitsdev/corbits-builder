@@ -4,6 +4,7 @@ import { isApproved, isDocumentKind } from "@corbits-builder/schemas/artifact";
 import type {
   ApprovalGates,
   PlanStepApproval,
+  PlanViewChild,
   PlanViewStep,
 } from "@corbits-builder/schemas/plan";
 import { type } from "arktype";
@@ -75,23 +76,14 @@ export type ReadinessState = {
 };
 
 type Gate = {
+  state?: PlanViewChild["state"];
+  finished?: boolean;
   requires?: readonly Fact[];
   approval?: PlanStepApproval;
   after?: string;
 };
 
-type StepStanding = ReadonlyMap<
-  string,
-  {
-    id: string;
-    title: string;
-    plugin: string;
-    action: string;
-    finished: boolean;
-    skipped: boolean;
-    after?: string | undefined;
-  }
->;
+type StepStanding = ReadonlyMap<string, PlanViewChild>;
 
 type ActionLookup = {
   action(
@@ -268,51 +260,27 @@ export function personFacts(artifacts: readonly Filed[]): ReadonlySet<Fact> {
   return facts;
 }
 
-/** The unapproved approval facts each plan step's filed work awaits, keyed by step id. */
-export function stepApprovals(
-  artifacts: readonly Filed[],
-): ReadonlyMap<string, readonly Fact[]> {
-  const byStep = new Map<string, Set<Fact>>();
-  const chosenAt = chosenDesignAt(artifacts);
-  const record = (step: string, fact: Fact) => {
-    let facts = byStep.get(step);
-    if (facts === undefined) {
-      facts = new Set<Fact>();
-      byStep.set(step, facts);
-    }
-    facts.add(fact);
-  };
-  for (const item of artifacts) {
-    if (item.writtenFor === undefined) continue;
-    if (item.kind === "design_option") {
-      if (isNewerDesignOption(item, chosenAt))
-        record(item.writtenFor.step, "design_chosen");
+export const standingOf = (steps: readonly PlanViewStep[]): StepStanding =>
+  new Map(actionSteps(steps).map((step) => [step.id, step]));
+
+function approvalWaived(
+  kind: string,
+  filed: boolean,
+  when: PlanStepApproval["when"],
+  standing: StepStanding,
+): boolean {
+  let waived = false;
+  for (const step of standing.values()) {
+    if (!step.makes?.includes(kind)) continue;
+    if (isSkipped(step.state) && (step.optional || when === "optional")) {
+      waived = true;
       continue;
     }
-    if (isDocumentKind(item.kind) && !isApproved(item))
-      record(item.writtenFor.step, `approved:${item.kind}`);
+    if (!step.optional || filed) return false;
+    waived = true;
   }
-  return new Map([...byStep].map(([step, facts]) => [step, [...facts]]));
+  return waived;
 }
-
-/** Each action step of a plan by id, with its title, whether it is finished or skipped, and its wait target. */
-export const standingOf = (steps: readonly PlanViewStep[]): StepStanding =>
-  new Map(
-    actionSteps(steps).map(
-      ({ id, title, plugin, action, finished, state, after }) => [
-        id,
-        {
-          id,
-          title,
-          plugin,
-          action,
-          finished,
-          skipped: isSkipped(state),
-          after,
-        },
-      ],
-    ),
-  );
 
 /**
  * Facts whose producing steps on the plan are all skipped.
@@ -354,7 +322,7 @@ export function effectiveAfter(
     seen.add(current);
     const entry = standing.get(current);
     if (entry === undefined) return undefined;
-    if (!entry.skipped) return current;
+    if (!isSkipped(entry.state)) return current;
     current = entry.after;
   }
   return undefined;
@@ -376,19 +344,40 @@ export function approvalWaits(
   return gates.design || gates.build;
 }
 
-function gateOf(
-  { requires = [], approval }: Gate,
-  { facts, personFacts: own, approvalGates, skippedFacts }: ReadinessState,
+function unapprovedFacts(
+  step: Gate,
+  { facts, personFacts, skippedFacts }: ReadinessState,
+  standing: StepStanding,
 ) {
-  const when = approval?.when;
-  const approvedBy = when === "required" ? own : facts;
-  const unapproved = approvalFacts(approval).filter(
-    (fact) =>
-      !holds(fact, approvedBy) &&
-      !(when === "optional" && skippedFacts?.has(fact)),
-  );
+  const { approval } = step;
+  if (
+    !approval ||
+    step.finished ||
+    step.state === "running" ||
+    (step.state !== undefined && isSkipped(step.state))
+  )
+    return [];
+  const { when } = approval;
+  const approvedBy = when === "required" ? personFacts : facts;
+  return approvalFacts(approval).filter((fact) => {
+    if (holds(fact, approvedBy)) return false;
+    if (when === "optional" && skippedFacts?.has(fact)) return false;
+    if (!fact.startsWith("approved:")) return true;
+    const kind = fact.slice("approved:".length);
+    return !approvalWaived(kind, facts.has(`filed:${kind}`), when, standing);
+  });
+}
+
+export function gateOf(
+  step: Gate,
+  state: ReadinessState,
+  standing: StepStanding,
+) {
+  const { requires = [], approval } = step;
+  const { facts, skippedFacts } = state;
+  const unapproved = unapprovedFacts(step, state, standing);
   const waits =
-    approval !== undefined && approvalWaits(approval, approvalGates);
+    approval !== undefined && approvalWaits(approval, state.approvalGates);
   const goAhead = waits ? unapproved : [];
   const advice = [
     ...requires.filter(
@@ -412,7 +401,7 @@ export function readiness(
   return {
     own: unmet(requires, state.facts),
     steps: steps.flatMap((step) => {
-      const { goAhead, advice } = gateOf(step, state);
+      const { goAhead, advice } = gateOf(step, state, standing);
       const waitedId = effectiveAfter(step.after, standing);
       const waited =
         waitedId !== undefined ? standing.get(waitedId) : undefined;
@@ -463,6 +452,7 @@ function approvalSettingHint(approval: PlanStepApproval | undefined): string {
 export function recoveryActions(
   makers: (fact: Fact) => string[],
   ready: Readiness,
+  facts: ReadonlySet<Fact>,
 ): string[] {
   const steps: string[] = [];
   const add = (text: string) => {
@@ -478,6 +468,13 @@ export function recoveryActions(
   }
   for (const { goAhead, waitsForSteps = [], approval } of ready.steps) {
     for (const fact of goAhead) {
+      if (fact.startsWith("approved:")) {
+        const kind = fact.slice("approved:".length);
+        if (!facts.has(`filed:${kind}`)) {
+          add(`save it with builder files save <path> --kind ${kind}`);
+          continue;
+        }
+      }
       const madeBy = makers(fact);
       if (madeBy[0] !== undefined) {
         add(

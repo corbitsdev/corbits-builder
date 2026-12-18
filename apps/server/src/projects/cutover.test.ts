@@ -24,6 +24,7 @@ import { Store, type ProjectRecord } from "../db/store.ts";
 import { CATALOG } from "../plugins/catalog.ts";
 import { Settings } from "../settings/settings.ts";
 import { mountArtifactRoutes } from "./artifact-routes.ts";
+import { saveCommand } from "./session-files.ts";
 import { readyPlanSteps } from "./plan.ts";
 import {
   approvalDocumentSummary,
@@ -253,8 +254,35 @@ describe("Core-backed project routes and conversation cutover", () => {
     expect(conversationStatusOf(session)).toBe("idle");
   });
 
-  test("pendingDocumentApproval reflects gated vs spontaneous documents and approval is idempotent single-wake", async () => {
-    const spontaneous = await session.project.file({
+  test("requirements save without a brief and retain their step sequence across plan saves", async () => {
+    let seq = 0;
+    const steps = readyPlanSteps(
+      CATALOG,
+      "build-web-app",
+      () => `s-${String(++seq)}`,
+    );
+    if (!steps) throw new Error("Missing plan");
+    const plan = { steps, updatedAt: new Date().toISOString() };
+    const { project, coordinatorWorkspace } = session;
+    await project.record({ type: "plan.saved", plan });
+    const added = project.data.stepAddedSeq;
+    expect(added?.["s-2"]).toBeNumber();
+    const path = join(coordinatorWorkspace, "requirements.md");
+    await Bun.write(path, "# Requirements");
+    const result = await saveCommand(
+      session,
+      { operation: "save", path, kind: "product_requirements" },
+      coordinatorWorkspace,
+    );
+    expect(result.isError).toBeUndefined();
+    await project.record({ type: "plan.saved", plan });
+    expect(project.data.stepAddedSeq).toEqual(added);
+    const requirements = project.artifact("product_requirements");
+    expect(requirements?.filedSeq).toBeGreaterThan(added?.["s-2"] ?? 0);
+  });
+
+  test("only gated documents show a summary and duplicate approval wakes once", async () => {
+    await session.project.file({
       kind: "problem_brief",
       title: "Problem Brief",
       content: "# Brief\nDetails",
@@ -264,13 +292,7 @@ describe("Core-backed project routes and conversation cutover", () => {
         design: true,
         build: true,
       }),
-    ).toEqual({
-      artifactId: spontaneous.artifactId,
-      kind: "problem_brief",
-      title: "Problem Brief",
-      version: 1,
-      gated: false,
-    });
+    ).toBeNull();
 
     // Adopt build-web-app plan (which gates build_plan approval).
     let stepNum = 0;
@@ -292,12 +314,10 @@ describe("Core-backed project routes and conversation cutover", () => {
         "# Build Plan\n\n## In short\n\n- **Stack**: Bun server with SQLite.\n- **First slice**: Live order board with pickup status.",
     });
 
-    // Filing a newer ungated document must never hide an older gated build_plan.
-    await Bun.sleep(5);
     await session.project.file({
-      kind: "problem_brief",
-      title: "Problem Brief",
-      content: "# Brief\nUpdated details",
+      kind: "user_manual",
+      title: "Manual",
+      content: "# Instructions",
     });
 
     const convRes = await router.handle(

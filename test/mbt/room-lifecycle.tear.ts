@@ -99,11 +99,9 @@ type RoomAction =
 
 type DocRecord = {
   readonly artifactId: string;
-  readonly kind: "build_plan" | "problem_brief";
-  readonly firstFiledAt: string;
+  readonly kind: "build_plan" | "user_manual";
   readonly latestVersion: number;
   readonly approvedVersion: number | null;
-  readonly approvedAt: string | null;
   readonly gated: boolean;
 };
 
@@ -520,7 +518,7 @@ const roomHost = host<RoomApp, RoomAction, { ok: true }, RoomSnapshot>({
       coreDbPath: ":memory:",
     });
 
-    // Adopt build-web-app plan so build_plan is gated while problem_brief is ungated.
+    // Adopt build-web-app plan so build_plan is gated while the manual is informational.
     let stepIndex = 0;
     const steps = readyPlanSteps(
       CATALOG,
@@ -627,9 +625,9 @@ const roomHost = host<RoomApp, RoomAction, { ok: true }, RoomSnapshot>({
       case "fileDocUngated":
         app.nextDocSeq += 1;
         await app.session.project.file({
-          kind: "problem_brief",
-          title: "Problem Brief",
-          content: `# Problem Brief v${String(app.nextDocSeq)}\nBrief body.`,
+          kind: "user_manual",
+          title: "User Manual",
+          content: `# User Manual v${String(app.nextDocSeq)}\nManual body.`,
         });
         break;
       case "approveDoc": {
@@ -685,23 +683,17 @@ const roomHost = host<RoomApp, RoomAction, { ok: true }, RoomSnapshot>({
     );
     const docs: DocRecord[] = app.session.project.data.artifacts.flatMap(
       (artifact) => {
-        if (
-          artifact.kind !== "build_plan" &&
-          artifact.kind !== "problem_brief"
-        ) {
+        if (artifact.kind !== "build_plan" && artifact.kind !== "user_manual") {
           return [];
         }
-        const first = artifact.versions.at(0);
         const latest = artifact.versions.at(-1);
-        if (!first || !latest) return [];
+        if (!latest) return [];
         return [
           {
             artifactId: artifact.artifactId,
             kind: artifact.kind,
-            firstFiledAt: first.filedAt,
             latestVersion: latest.version,
             approvedVersion: artifact.approvedVersion ?? null,
-            approvedAt: artifact.approvedAt ?? null,
             gated: artifact.kind === "build_plan",
           },
         ];
@@ -809,14 +801,11 @@ function checkApprovalAndNoteInvariants(snap: RoomSnapshot): void {
         `Previously approved doc ${doc.artifactId} (v${String(doc.approvedVersion)}, latest v${String(doc.latestVersion)}) re-triggered pendingDocumentApproval`,
       );
     }
-    const predatesApproval = snap.docs.some(
-      ({ approvedAt }) => approvedAt !== null && doc.firstFiledAt < approvedAt,
-    );
-    if (!doc.gated && predatesApproval) {
+    if (!doc.gated) {
       assert(
         snap.pendingApprovalDirect?.artifactId !== doc.artifactId,
         "ungated-doc-never-resurfaces",
-        `Ungated doc ${doc.artifactId} (latest v${String(doc.latestVersion)}, first filed ${doc.firstFiledAt}) resurfaced as pendingDocumentApproval`,
+        `Ungated doc ${doc.artifactId} (latest v${String(doc.latestVersion)}) resurfaced as pendingDocumentApproval`,
       );
     }
   }

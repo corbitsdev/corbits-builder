@@ -109,6 +109,7 @@ export type Artifact = {
   artifactId: string;
   kind: string;
   title: string;
+  filedSeq?: number;
   versions: ArtifactVersion[];
   approvedVersion?: number;
   approvedAt?: string;
@@ -191,6 +192,7 @@ export type ProjectData = {
   artifacts: Artifact[];
   values: Record<string, unknown>;
   plan: Plan | null;
+  stepAddedSeq?: Readonly<Record<string, number>>;
   following: string[];
   runs: RunRecord[];
   rules: Rule[];

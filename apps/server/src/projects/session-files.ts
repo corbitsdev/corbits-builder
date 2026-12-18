@@ -290,7 +290,7 @@ function outcomeSaveRefusal(
       ),
     );
   }
-  const recovery = recoveryActions(makers, ready);
+  const recovery = recoveryActions(makers, ready, facts);
   lines.push(
     recovery.length > 0
       ? `Next: ${recovery.join("; ")}; then save ${kind} again.`

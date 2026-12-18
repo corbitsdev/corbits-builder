@@ -948,67 +948,112 @@ describe("builder set_plan command handler", () => {
   });
 });
 
-describe("ungated document approval", () => {
-  const brief = (...filedAt: string[]): ProjectData["artifacts"][number] => ({
-    artifactId: "art-brief",
-    kind: "problem_brief",
-    title: "Problem Brief",
-    versions: filedAt.map((at, index) => ({
-      version: index + 1,
-      sha256: `brief-${String(index + 1)}`,
-      filedAt: at,
-    })),
-  });
-  const pendingFor = (artifacts: ProjectData["artifacts"]) => {
-    const data: ProjectData = { ...makeProjectData({}), artifacts };
-    const steps = planFor(CATALOG, data, { open: [], answered: [] });
-    return pendingDocumentApproval(data, steps, { design: true, build: true });
-  };
+describe("plan document approvals", () => {
+  const pending = (data: ProjectData, prefs: BuilderPreferences = {}) =>
+    pendingDocumentApproval(
+      data,
+      planFor(CATALOG, data, { open: [], answered: [] }),
+      factsOf(data, prefs).approvalGates,
+    );
 
-  test("keeps a problem_brief revised after product_requirements approval out of the prompt box", () => {
+  test("an imported app does not hide the brief before requirements", () => {
+    const data = makeProjectData({});
+    data.artifacts.push(
+      { ...filedDoc("app", "Imported"), filedSeq: 3 },
+      { ...filedDoc("problem_brief", "Brief"), filedSeq: 4 },
+    );
+    expect(pending(data)?.kind).toBe("problem_brief");
+    expect(pending(data, { askBeforeDesign: false })).toBeNull();
     expect(
-      pendingFor([
-        brief("2026-01-02T00:00:00.000Z", "2026-01-02T00:03:00.000Z"),
-        {
-          artifactId: "art-prd",
-          kind: "product_requirements",
-          title: "Product Requirements",
-          versions: [
-            {
-              version: 1,
-              sha256: "prd-1",
-              filedAt: "2026-01-02T00:01:00.000Z",
-            },
-          ],
-          approvedVersion: 1,
-          approvedAt: "2026-01-02T00:02:00.000Z",
-        },
-      ]),
+      agentStartApprovalRefusal(
+        CATALOG,
+        planFor(CATALOG, data, { open: [], answered: [] }),
+        factsOf(data),
+        "product_requirements",
+      ),
+    ).toContain("problem_brief");
+    expect(
+      agentStartApprovalRefusal(
+        CATALOG,
+        planFor(CATALOG, data, { open: [], answered: [] }),
+        factsOf(data, { askBeforeDesign: false }),
+        "product_requirements",
+      ),
+    ).toBeUndefined();
+  });
+
+  test.each([
+    "user_manual",
+    "digitalocean_publish",
+    "cloudflare_publish",
+    "server_publish",
+    "status_note",
+    "app",
+    "material",
+    "file",
+    "approval_package",
+    "design_option",
+  ])("%s is informational", (kind) => {
+    expect(
+      pending({ ...makeProjectData({}), artifacts: [filedDoc(kind, kind)] }),
     ).toBeNull();
   });
 
-  test.each(["design_option", "design", "app"])(
-    "keeps a problem_brief out of the prompt box once a %s is filed",
-    (kind) => {
-      const progress: ProjectData["artifacts"][number] = {
-        artifactId: `art-${kind}`,
-        kind,
-        title: kind,
-        versions: [
-          { version: 1, sha256: kind, filedAt: "2026-01-02T00:01:00.000Z" },
-        ],
-      };
-      expect(
-        pendingFor([brief("2026-01-02T00:00:00.000Z"), progress]),
-      ).toBeNull();
-      expect(
-        pendingFor([
-          brief("2026-01-02T00:00:00.000Z", "2026-01-02T00:02:00.000Z"),
-          progress,
-        ]),
-      ).toBeNull();
-    },
-  );
+  test("a skipped optional producer waives the brief even when filed", () => {
+    const data = makeProjectData({});
+    const brief = data.plan?.steps.find(
+      (step) => "kind" in step && step.kind === "problem_brief",
+    );
+    if (!brief) throw new Error("Missing brief step");
+    brief.skipped = {
+      by: "coordinator",
+      at: "2026-01-01T00:00:00Z",
+      why: "Not needed",
+    };
+    data.artifacts.push(filedDoc("problem_brief", "Brief"));
+    expect(pending(data)).toBeNull();
+    expect(
+      agentStartApprovalRefusal(
+        CATALOG,
+        planFor(CATALOG, data, { open: [], answered: [] }),
+        factsOf(data),
+        "product_requirements",
+      ),
+    ).toBeUndefined();
+  });
+
+  test("a required gate still blocks execution and shows a card with both preferences off", () => {
+    const data = makeProjectData({ approvalsAsks: false });
+    data.artifacts.push(filedDoc("problem_brief", "Brief"));
+    const steps = planFor(CATALOG, data, { open: [], answered: [] });
+    const requirements = actionSteps(steps).find((step) =>
+      step.makes?.includes("product_requirements"),
+    );
+    if (!requirements) throw new Error("Missing requirements step");
+    requirements.approval = { of: ["problem_brief"], when: "required" };
+    const state = factsOf(data, {
+      askBeforeDesign: false,
+      askBeforeBuild: false,
+    });
+    expect(
+      pendingDocumentApproval(data, steps, state.approvalGates)?.kind,
+    ).toBe("problem_brief");
+    expect(
+      agentStartApprovalRefusal(CATALOG, steps, state, "product_requirements"),
+    ).toContain("problem_brief");
+  });
+
+  test("Core order beats clock order and legacy fixtures use array order", () => {
+    const data = makeProjectData({ buildPlanFiled: true });
+    const build = data.artifacts[0];
+    if (!build) throw new Error("Missing build plan");
+    const brief = filedDoc("problem_brief", "Brief");
+    data.artifacts.push(brief);
+    expect(pending(data)?.kind).toBe("problem_brief");
+    build.filedSeq = 9;
+    brief.filedSeq = 8;
+    expect(pending(data)?.kind).toBe("build_plan");
+  });
 });
 
 describe("custom plan approvals", () => {
@@ -1070,12 +1115,9 @@ describe("custom plan approvals", () => {
     expect(pending(custom, true)).toEqual(pending(ready, true));
   });
 
-  test("shows an ungated build plan filed after design but no ungated user manual filed after the app", () => {
+  test("hides documents when optional gates are off", () => {
     const steps = [design, buildPlan, build];
-    expect(pending(withSteps(steps, designThenPlan), false)).toMatchObject({
-      kind: "build_plan",
-      gated: false,
-    });
+    expect(pending(withSteps(steps, designThenPlan), false)).toBeNull();
     expect(
       pending(
         withSteps(steps, [
@@ -1208,6 +1250,18 @@ describe("builder agents start approval gate", () => {
     };
     const [view] = planFor(CATALOG, data, { open: [], answered: [] });
     expect(view?.state).toBe("done");
+    const artifact = data.artifacts[0];
+    if (!artifact) throw new Error("Missing build plan");
+    data.stepAddedSeq = { [step.id]: 5 };
+    artifact.filedSeq = 4;
+    expect(planFor(CATALOG, data, { open: [], answered: [] })[0]?.state).toBe(
+      "not_started",
+    );
+    step.added = "2100-01-01T00:00:00Z";
+    artifact.filedSeq = 6;
+    expect(planFor(CATALOG, data, { open: [], answered: [] })[0]?.state).toBe(
+      "done",
+    );
   });
 });
 
@@ -1310,70 +1364,87 @@ describe("independent design and build approval preferences", () => {
 
   test("recoveryActions names the matching Settings toggle for design and build gates and omits it otherwise", () => {
     const noMakers = () => [];
+    const filed = new Set(["filed:product_requirements", "filed:build_plan"]);
 
-    const [designHint] = recoveryActions(noMakers, {
-      own: [],
-      steps: [
-        {
-          step: "Choose the look",
-          goAhead: ["approved:product_requirements"],
-          waitsFor: [],
-          advice: [],
-          approval: {
-            of: ["product_requirements"],
-            when: "optional",
-            before: "design",
+    const [designHint] = recoveryActions(
+      noMakers,
+      {
+        own: [],
+        steps: [
+          {
+            step: "Choose the look",
+            goAhead: ["approved:product_requirements"],
+            waitsFor: [],
+            advice: [],
+            approval: {
+              of: ["product_requirements"],
+              when: "optional",
+              before: "design",
+            },
           },
-        },
-      ],
-    });
+        ],
+      },
+      filed,
+    );
     expect(designHint).toContain(
       'or turn off "Ask before starting design work" in Settings',
     );
 
-    const [buildHint] = recoveryActions(noMakers, {
-      own: [],
-      steps: [
-        {
-          step: "Build the app",
-          goAhead: ["approved:build_plan"],
-          waitsFor: [],
-          advice: [],
-          approval: { of: ["build_plan"], when: "optional", before: "build" },
-        },
-      ],
-    });
+    const [buildHint] = recoveryActions(
+      noMakers,
+      {
+        own: [],
+        steps: [
+          {
+            step: "Build the app",
+            goAhead: ["approved:build_plan"],
+            waitsFor: [],
+            advice: [],
+            approval: { of: ["build_plan"], when: "optional", before: "build" },
+          },
+        ],
+      },
+      filed,
+    );
     expect(buildHint).toContain(
       'or turn off "Ask before starting a build" in Settings',
     );
 
-    const [untypedHint] = recoveryActions(noMakers, {
-      own: [],
-      steps: [
-        {
-          step: "Legacy step",
-          goAhead: ["approved:product_requirements"],
-          waitsFor: [],
-          advice: [],
-          approval: { of: ["product_requirements"], when: "optional" },
-        },
-      ],
-    });
+    const [untypedHint] = recoveryActions(
+      noMakers,
+      {
+        own: [],
+        steps: [
+          {
+            step: "Legacy step",
+            goAhead: ["approved:product_requirements"],
+            waitsFor: [],
+            advice: [],
+            approval: { of: ["product_requirements"], when: "optional" },
+          },
+        ],
+      },
+      filed,
+    );
     expect(untypedHint).toBeDefined();
     expect(untypedHint).not.toContain("in Settings");
 
-    const [requiredHint] = recoveryActions(noMakers, {
-      own: [],
-      steps: [
-        {
-          step: "Required step",
-          goAhead: ["approved:build_plan"],
-          waitsFor: [],
-          advice: [],
-          approval: { of: ["build_plan"], when: "required" },
-        },
-      ],
-    });
+    const [requiredHint] = recoveryActions(
+      noMakers,
+      {
+        own: [],
+        steps: [
+          {
+            step: "Required step",
+            goAhead: ["approved:build_plan"],
+            waitsFor: [],
+            advice: [],
+            approval: { of: ["build_plan"], when: "required" },
+          },
+        ],
+      },
+      filed,
+    );
     expect(requiredHint).toBeDefined();
     expect(requiredHint).not.toContain("in Settings");
   });
@@ -1627,8 +1698,7 @@ describe("independent design and build approval preferences", () => {
         buildSteps,
         factsOf(buildData, prefs).approvalGates,
       );
-      expect(pendingBuild?.kind).toBe("build_plan");
-      expect(pendingBuild?.gated).toBe(false);
+      expect(pendingBuild).toBeNull();
     },
   );
 

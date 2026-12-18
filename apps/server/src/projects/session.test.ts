@@ -269,6 +269,9 @@ describe("Project.file titles", () => {
         title: "Old title",
         content: "# Same body",
       });
+      const filedSeq = project.artifact(first.artifactId)?.filedSeq;
+      if (filedSeq === undefined) throw new Error("Missing filing sequence");
+      await project.approve(first.artifactId, first.version);
       const renamed = await project.file({
         kind: "product_requirements",
         title: "New title",
@@ -280,6 +283,16 @@ describe("Project.file titles", () => {
       const live = project.artifact("product_requirements");
       expect(live?.title).toBe("New title");
       expect(live?.versions).toHaveLength(1);
+      expect(live?.filedSeq).toBe(filedSeq);
+      expect(live?.approvedVersion).toBe(renamed.version);
+      await project.file({
+        kind: "product_requirements",
+        title: "New title",
+        content: "# Revised body",
+      });
+      expect(project.artifact(first.artifactId)?.filedSeq).toBeGreaterThan(
+        filedSeq,
+      );
 
       const reopened = await Project.open(
         "proj-file-title",
@@ -2698,7 +2711,7 @@ describe("mid-project approval preference refresh", () => {
       await session.core.waitIdle(session.project.coreRunId);
       expect(seenPrompts).toHaveLength(1);
       expect(seenPrompts[0]).toBe(
-        coordinatorPrompt(capturedTools, {}, DEFAULT_QUESTIONS, {}),
+        coordinatorPrompt(capturedTools, {}, DEFAULT_QUESTIONS),
       );
       expect(coordinatorRules?.()).toBe("");
 
@@ -2708,7 +2721,12 @@ describe("mid-project approval preference refresh", () => {
       expect(seenPrompts).toHaveLength(2);
       expect(seenPrompts[1]).not.toBe(seenPrompts[0]);
       expect(seenPrompts[1]).toBe(
-        coordinatorPrompt(capturedTools, {}, DEFAULT_QUESTIONS, currentPrefs),
+        coordinatorPrompt(
+          capturedTools,
+          {},
+          DEFAULT_QUESTIONS,
+          session.facts().approvalGates,
+        ),
       );
       expect(coordinatorRules?.()).toBe("");
 
@@ -2718,7 +2736,12 @@ describe("mid-project approval preference refresh", () => {
       expect(seenPrompts).toHaveLength(3);
       expect(seenPrompts[2]).not.toBe(seenPrompts[1]);
       expect(seenPrompts[2]).toBe(
-        coordinatorPrompt(capturedTools, {}, DEFAULT_QUESTIONS, currentPrefs),
+        coordinatorPrompt(
+          capturedTools,
+          {},
+          DEFAULT_QUESTIONS,
+          session.facts().approvalGates,
+        ),
       );
       expect(coordinatorRules?.()).toBe("");
 

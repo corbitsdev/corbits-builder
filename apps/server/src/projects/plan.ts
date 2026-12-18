@@ -11,6 +11,8 @@ import {
   type PlanViewChild,
   type PlanViewStep,
 } from "@corbits-builder/schemas/plan";
+import { isApproved, isDocumentKind } from "@corbits-builder/schemas/artifact";
+import type { PendingDocumentApproval } from "@corbits-builder/schemas/conversation";
 import { type } from "arktype";
 import { isReadyPlan, type Catalog } from "../plugins/catalog.ts";
 import { documentApprovalSteering } from "../plugins/execute.ts";
@@ -23,7 +25,7 @@ import {
   resolveFacts,
   skippedPlanFacts,
   standingOf,
-  stepApprovals,
+  gateOf,
   type ReadinessState,
 } from "../plugins/facts.ts";
 import type { BuilderPreferences } from "../settings/settings-records.ts";
@@ -125,22 +127,67 @@ export function listedArtifacts(data: ProjectData) {
   });
 }
 
+export function pendingDocumentApproval(
+  data: ProjectData,
+  steps: readonly PlanViewStep[],
+  gates: ApprovalGates,
+): PendingDocumentApproval | null {
+  const standing = standingOf(steps);
+  const state = readinessState(data, gates);
+  const waiting = new Set<Fact>();
+  for (const step of standing.values()) {
+    const { goAhead } = gateOf(step, state, standing);
+    for (const fact of goAhead) waiting.add(fact);
+  }
+  let pending: PendingDocumentApproval | null = null;
+  let latestSeq: number | undefined;
+  for (const artifact of data.artifacts) {
+    const { kind, artifactId, title, filedSeq } = artifact;
+    if (
+      !waiting.has(`approved:${kind}`) ||
+      !isDocumentKind(kind) ||
+      kind === "file"
+    )
+      continue;
+    const version = artifact.versions.at(-1)?.version;
+    if (version === undefined || isApproved({ ...artifact, version })) continue;
+    if (
+      latestSeq !== undefined &&
+      filedSeq !== undefined &&
+      filedSeq < latestSeq
+    )
+      continue;
+    latestSeq = filedSeq;
+    pending = { artifactId, kind, title, version, gated: true };
+  }
+  return pending;
+}
+
+export function effectiveApprovalGates(
+  data: ProjectData,
+  prefs?: Readonly<BuilderPreferences>,
+) {
+  // The person's choice when the project was made, on the hand-over screen, or in preferences; asked until they opt out.
+  const asksProject = data.values["approvals.asks"] !== false;
+  return {
+    design: asksProject && prefs?.askBeforeDesign !== false,
+    build: asksProject && prefs?.askBeforeBuild !== false,
+  };
+}
+
 export function factsOf(
   data: ProjectData,
   prefs?: Readonly<BuilderPreferences>,
 ) {
+  return readinessState(data, effectiveApprovalGates(data, prefs));
+}
+
+function readinessState(data: ProjectData, approvalGates: ApprovalGates) {
   const artifacts = listedArtifacts(data);
-  // The person's choice when the project was made, on the hand-over screen, or in preferences; asked until they opt out.
-  const asksProject = data.values["approvals.asks"] !== false;
-  const approvalGates: ApprovalGates = {
-    design: asksProject && prefs?.askBeforeDesign !== false,
-    build: asksProject && prefs?.askBeforeBuild !== false,
-  };
   return {
     facts: projectFacts({ artifacts }),
     personFacts: personFacts(artifacts),
     approvalGates,
-    stepApprovals: stepApprovals(artifacts),
   };
 }
 
@@ -383,14 +430,16 @@ function stepView(
 
 function ownState(step: OutcomeStep, data: ProjectData): PlanStepStateName {
   if (step.skipped) return "skipped";
-  if (
-    data.artifacts.some(
-      (artifact) =>
-        artifact.kind === step.kind &&
-        artifact.versions.some(({ filedAt }) => filedAt >= step.added),
-    )
-  )
-    return "done";
+  const addedSeq = data.stepAddedSeq?.[step.id];
+  for (const artifact of data.artifacts) {
+    if (artifact.kind !== step.kind) continue;
+    if (addedSeq !== undefined && artifact.filedSeq !== undefined) {
+      if (artifact.filedSeq >= addedSeq) return "done";
+      continue;
+    }
+    if (artifact.versions.some(({ filedAt }) => filedAt >= step.added))
+      return "done";
+  }
   const working = data.runs.some(
     (run) =>
       run.kind === step.kind &&
@@ -441,7 +490,7 @@ export function planFor(
   data: ProjectData,
   cards: Cards,
 ): PlanViewStep[] {
-  const { facts } = factsOf(data);
+  const facts = projectFacts({ artifacts: listedArtifacts(data) });
   const priorByPlan = new Map<string, Map<string, string>>();
   const planSteps = data.plan?.steps ?? [];
   const settled = settledByPlan(catalog, planSteps);
@@ -620,7 +669,7 @@ export function agentStartApprovalRefusal(
     }
     if (blocked.length > 0) {
       lines.push(
-        "Wait for the person's approval, then run the approved plan step with builder execute.",
+        "Run the plan step with builder execute once its prerequisites are met.",
       );
       const steering = documentApprovalSteering(ready, state.facts);
       lines.push(

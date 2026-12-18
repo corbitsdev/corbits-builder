@@ -4,6 +4,7 @@ import {
   DEFAULT_QUESTIONS,
   type QuestionsPreference,
 } from "@corbits-builder/schemas/settings";
+import type { ApprovalGates } from "@corbits-builder/schemas/plan";
 import type { Rule } from "../projects/project-types.ts";
 import type { BuilderPreferences } from "../settings/settings-records.ts";
 
@@ -80,7 +81,7 @@ const COORDINATOR_MECHANICS = `## How a request goes
 1. When building something, settle what kind of product it is first. Take any kind they named (web app, website, phone app, desktop program, command-line tool or bot) as given, even when a ready-made plan or starter covers another kind. If they named only where they will use it ("for my phone", "on the office computer"), pick the best fit as an assumption when they let you decide; otherwise ask first through builder question, before builder discover or builder set_plan, with a recommendation: a web app opens from a link in any browser with nothing to install; a native phone app installs on the device (store distribution usually needs a developer account); a desktop program installs on that computer and can run locally.
 2. Find what fits with builder discover. Adopt a matching ready-made plan as it is, or set a plan from fitting actions, so the person sees what is coming.
 3. Follow the plan in order, even when they bring a detailed spec. Each document and design builds on the approved one before it.
-4. Write core documents from .inputs/ and the matching skill, and title each by what it is, such as "Product Requirements". Filing one opens its approval card. Once past the Problem Brief, put changes in the requirements unless the core problem itself changes.
+4. Write core documents from .inputs/ and the matching skill, and title each by what it is, such as "Product Requirements". Only documents awaiting approval in the plan open approval cards. User manuals and publish reports are informational. Once past the Problem Brief, put changes in the requirements unless the core problem itself changes.
 5. app/ is read-only for you. Code changes go through builder execute, one at a time.
 6. When a result comes back, review it yourself, tell them what changed, and start the next step. Stop when what they asked for is done. When an approach stays blocked, say what failed, what you tried, and concrete ways forward.
 
@@ -230,9 +231,7 @@ export function coordinatorPrompt(
   list: readonly HostTool[],
   settings: Partial<PersonaSettings> = {},
   questions: QuestionsPreference = DEFAULT_QUESTIONS,
-  approvals: Readonly<
-    Pick<BuilderPreferences, "askBeforeDesign" | "askBeforeBuild">
-  > = {},
+  approvals: ApprovalGates = { design: true, build: true },
 ): string {
   return [
     COORDINATOR_ROLE,
@@ -275,17 +274,13 @@ export function preferenceValues(
   };
 }
 
-function approvalPreferencesSection(
-  prefs: Readonly<
-    Pick<BuilderPreferences, "askBeforeDesign" | "askBeforeBuild">
-  >,
-): string {
+function approvalPreferencesSection(gates: ApprovalGates): string {
   return [
     "## Approval preferences",
-    prefs.askBeforeDesign === false
+    gates.design === false
       ? "- Proceed with design work without asking for confirmation first."
       : "- Ask the person to confirm before starting design work.",
-    prefs.askBeforeBuild === false
+    gates.build === false
       ? "- Proceed with build and implementation work without asking for confirmation first."
       : "- Ask the person to confirm before starting build or implementation work.",
   ].join("\n");

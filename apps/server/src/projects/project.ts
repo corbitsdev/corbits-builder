@@ -134,6 +134,7 @@ export function projectDataFromModuleState(
     })),
     values: { ...state.values },
     plan: state.plan,
+    stepAddedSeq: state.stepAddedSeq,
     following: [...state.following],
     runs: state.children.map((child) => ({ ...child })),
     rules: [...state.rules],
