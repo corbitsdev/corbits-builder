@@ -52,6 +52,8 @@ export function startSidecar(options: SidecarOptions): Sidecar {
     // The server's stdin is its lifeline: however this app ends, the pipe closes and the server
     // shuts down.
     stdio: ["pipe", "pipe", "pipe"],
+    // Without this, Windows opens a console window for the server and for every command it runs.
+    windowsHide: true,
   });
   const tail: string[] = [];
   const output = () => tail.join("\n");
