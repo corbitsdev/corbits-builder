@@ -1,0 +1,89 @@
+name: Desktop
+
+on:
+  push:
+    branches:
+      - main
+      # TEMP: drop before the PR. A workflow_dispatch only runs from the default branch.
+      - feat/cl-63-macos-arm64
+      - feat/cl-63-macos-x64
+      - feat/cl-63-windows
+  # Builds the installer on a branch without releasing anything.
+  workflow_dispatch:
+  # The release workflow calls this one once it has made the Release, to attach the installers to it.
+  workflow_call:
+    inputs:
+      tag:
+        description: The release tag to attach the installers to. Empty builds without releasing.
+        type: string
+        default: ""
+
+permissions: {}
+
+concurrency:
+  # Not github.workflow: called from the release workflow that is the caller's name, and the same
+  # group as the caller's would hold this run back forever.
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
+jobs:
+  package:
+    name: Installer (${{ matrix.label }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macOS arm64
+            runner: macos-15
+            artifact: corbits-builder-macos-arm64
+            installer: .desktop-build/release/*.dmg
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Package the app
+        run: bun run --cwd apps/desktop package
+      - name: Start the packaged server
+        run: bun run --cwd apps/desktop smoke
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.installer }}
+          if-no-files-found: error
+          retention-days: 14
+
+  # Only for a release: puts what `package` built on the Release the release workflow made. The
+  # packaging job stays read-only; this one holds the write access and runs no repository code.
+  attach:
+    name: Attach to the release
+    needs: package
+    if: inputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --dir installers
+          shopt -s nullglob
+          files=(installers/*/*)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::No installer was built, so there is nothing to attach to $TAG"
+            exit 1
+          fi
+          gh release upload "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          # The release workflow made it a draft; this is what makes it public, a prerelease still
+          # one for a release candidate.
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false

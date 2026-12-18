@@ -26,9 +26,10 @@ jobs:
           persist-credentials: false
       - id: version
         run: |
-          version=$(jq -r .version package.json)
+          # The web app's manifest, which the interface and the desktop installers take their version from.
+          version=$(jq -r .version apps/web/package.json)
           if [[ ! "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-rc\.[1-9][0-9]*)?$ ]] || [[ "${BASH_REMATCH[1]}" != "$version" ]]; then
-            echo "::error::Tag $GITHUB_REF_NAME must be v$version or v$version-rc.N for package.json version $version"
+            echo "::error::Tag $GITHUB_REF_NAME must be v$version or v$version-rc.N for the web app version $version (apps/web/package.json)"
             exit 1
           fi
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
@@ -62,10 +63,24 @@ jobs:
           Image: \`$IMAGE:$VERSION\`
 
           Choose a channel with \`BUILDER_VERSION\`: \`$VERSION\` pins this release, \`rc\` follows the newest release candidate, \`latest\` the newest stable release and \`main\` every merge. [USER_MANUAL.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/USER_MANUAL.md) covers self-hosting.
+
+          Desktop app (macOS, Apple silicon): download the .dmg under Assets and drag Corbits Builder to Applications. This build is not notarized, so macOS blocks it the first time you open it. Open System Settings, go to Privacy & Security, and choose Open Anyway beside the Corbits Builder message.
           EOF
           prerelease=()
           if [[ "$VERSION" == *-* ]]; then
             prerelease=(--prerelease)
           fi
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+          # A draft, so nothing is public until the desktop installers are on it: the installers job
+          # publishes it (desktop.yml, attach).
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
             --generate-notes --notes-file "$notes" "${prerelease[@]}"
+
+  # After the Release exists, so the installers have a page to go on.
+  installers:
+    needs: release
+    permissions:
+      actions: read
+      contents: write
+    uses: ./.github/workflows/desktop.yml
+    with:
+      tag: ${{ github.ref_name }}
