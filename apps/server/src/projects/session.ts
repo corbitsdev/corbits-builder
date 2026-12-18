@@ -1079,6 +1079,15 @@ export class Session implements SessionContext {
           ]);
         }
         heard = `The person answered the ${screen.name} screen: ${json(delivered.output)}`;
+        // Builder opens a waited step's screen itself, so the coordinator may never have
+        // discovered its plugin; an answer that leaves the step open carries what to do next.
+        if (!shouldResume && question.resume?.mode === "rerun")
+          heard += `\n\n${[
+            screen.description,
+            this.catalog.pluginSettings.get(screen.plugin)?.guidance,
+          ]
+            .filter((part): part is string => Boolean(part))
+            .join("\n\n")}`;
       } else if ("answers" in delivered) {
         if (question.origins !== undefined && question.origins.length > 0) {
           answerOrigins = mergeOrigins(question.origins);

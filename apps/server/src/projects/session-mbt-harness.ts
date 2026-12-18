@@ -1,7 +1,10 @@
 import { expect, spyOn } from "bun:test";
 import * as aiModule from "@corbits-builder/ai";
 import type { Target } from "@corbits-builder/isolation/target";
-import type { WorkStanding } from "@corbits-builder/schemas/plugin-settings";
+import type {
+  ResolvedPluginSettings,
+  WorkStanding,
+} from "@corbits-builder/schemas/plugin-settings";
 import type { Core } from "../core/runtime.ts";
 import type { Forwarder } from "../credentials/forward.ts";
 import type { ProjectRecord } from "../db/store.ts";
@@ -122,6 +125,7 @@ export async function openTestSession(options: {
   forwarder: Forwarder;
   core?: Core;
   workStanding?: () => Promise<WorkStanding>;
+  pluginSettings?: () => ResolvedPluginSettings;
   delayMs?: number;
 }): Promise<{
   session: Session;
@@ -211,7 +215,7 @@ export async function openTestSession(options: {
         hasCredential: async () => true,
         credential: async () => undefined,
         preferences: () => ({}),
-        pluginSettings: () => ({}),
+        pluginSettings: options.pluginSettings ?? (() => ({})),
         workStanding:
           options.workStanding ?? (async () => ({ admitted: true })),
       },
