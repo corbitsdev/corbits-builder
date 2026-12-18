@@ -265,9 +265,11 @@ export function pickRule(
 
 export function ScreenAsk({
   ask,
+  onSend,
   onHide,
 }: {
   ask: PromptAsk;
+  onSend: () => void;
   onHide?: (() => void) | undefined;
 }) {
   const name = useId();
@@ -287,10 +289,24 @@ export function ScreenAsk({
   const section = useRef<HTMLElement>(null);
   const choices = useRef<HTMLDivElement>(null);
   const pickedHere = useRef(false);
-  const pickAt = (index: number) => {
+  const pendingSend = useRef<{ askKey: string; id: string } | null>(null);
+  const pickAt = (index: number, sendAfter = false) => {
     const option = ask.options[index];
     if (option === undefined) return;
+    if (sendAfter && ask.chosen === option.id) {
+      pendingSend.current = null;
+      onSend();
+      return;
+    }
+    if (
+      sendAfter &&
+      pendingSend.current?.askKey === askKey &&
+      pendingSend.current.id === option.id
+    )
+      return;
     pickedHere.current = true;
+    // Wait until the host commits the new pick to ComposerBridge so onSend never uses a stale draft.
+    pendingSend.current = sendAfter ? { askKey, id: option.id } : null;
     ask.onPick(option.id);
   };
   useEffect(() => {
@@ -303,26 +319,43 @@ export function ScreenAsk({
       return;
     refocus(section.current, choices.current);
   }, [ask.disabled]);
+  useEffect(() => {
+    const pending = pendingSend.current;
+    if (pending === null) return;
+    if (pending.askKey !== askKey || ask.disabled) {
+      pendingSend.current = null;
+      return;
+    }
+    if (ask.chosen === pending.id) {
+      pendingSend.current = null;
+      onSend();
+    }
+  }, [askKey, ask.chosen, ask.disabled, onSend]);
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (ask.disabled || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (keyTarget(event.target) !== "option" || choices.current === null)
       return;
     const intent = keyIntent(event.key, "option");
-    if (
-      intent === undefined ||
-      intent.kind === "next" ||
-      intent.kind === "pickFocused"
-    )
-      return;
+    if (intent === undefined || intent.kind === "pickFocused") return;
     event.preventDefault();
     if (event.repeat && intent.kind !== "move") return;
+    if (intent.kind === "pick") {
+      pickAt(intent.index);
+      return;
+    }
+    const inputs = [...choices.current.querySelectorAll("input")];
+    const at = inputs.findIndex((input) => input === event.target);
     if (intent.kind === "move") {
-      const inputs = [...choices.current.querySelectorAll("input")];
-      const at = inputs.findIndex((input) => input === event.target);
+      pendingSend.current = null;
       movedTo(inputs, at, intent.by)?.focus();
       return;
     }
-    if (intent.kind === "pick") pickAt(intent.index);
+    if (at >= 0 && at < ask.options.length) pickAt(at, true);
+    else if (chosen.length > 0) {
+      pendingSend.current = null;
+      onSend();
+    }
   };
   if (collapsed) {
     return (
@@ -348,7 +381,11 @@ export function ScreenAsk({
       </section>
     );
   }
-  const handleHide = onHide ?? (() => setHiddenFor(askKey));
+  const handleHide = () => {
+    pendingSend.current = null;
+    if (onHide !== undefined) onHide();
+    else setHiddenFor(askKey);
+  };
   return (
     <section
       ref={section}

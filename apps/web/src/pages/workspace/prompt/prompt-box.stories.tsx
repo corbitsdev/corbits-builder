@@ -42,6 +42,7 @@ const waits: Record<WaitingKind, () => ReactNode> = {
         disabled: false,
         onPick: fn(),
       }}
+      onSend={fn()}
     />
   ),
   screen: () => <ScreenCard title="Approve documents" onOpen={fn()} />,
