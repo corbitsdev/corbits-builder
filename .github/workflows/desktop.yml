@@ -10,11 +10,20 @@ on:
       - feat/cl-63-windows
   # Builds the installer on a branch without releasing anything.
   workflow_dispatch:
+  # The release workflow calls this one once it has made the Release, to attach the installers to it.
+  workflow_call:
+    inputs:
+      tag:
+        description: The release tag to attach the installers to. Empty builds without releasing.
+        type: string
+        default: ""
 
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Not github.workflow: called from the release workflow that is the caller's name, and the same
+  # group as the caller's would hold this run back forever.
+  group: desktop-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
@@ -50,3 +59,22 @@ jobs:
           path: ${{ matrix.installer }}
           if-no-files-found: error
           retention-days: 14
+
+  # Only for a release: puts what `package` built on the Release the release workflow made. The
+  # packaging job stays read-only; this one holds the write access and runs no repository code.
+  attach:
+    name: Attach to the release
+    needs: package
+    if: inputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --dir installers
+          gh release upload "$TAG" installers/*/* --repo "$GITHUB_REPOSITORY" --clobber

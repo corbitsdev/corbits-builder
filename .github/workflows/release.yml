@@ -70,3 +70,13 @@ jobs:
           fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --generate-notes --notes-file "$notes" "${prerelease[@]}"
+
+  # After the Release exists, so the installers have a page to go on.
+  installers:
+    needs: release
+    permissions:
+      actions: read
+      contents: write
+    uses: ./.github/workflows/desktop.yml
+    with:
+      tag: ${{ github.ref_name }}
