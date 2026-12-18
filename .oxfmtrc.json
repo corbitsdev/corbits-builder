@@ -3,6 +3,7 @@
   "trailingComma": "all",
   "ignorePatterns": [
     "plugins/*/prompt.md",
+    "plugins/digitalocean/skills/digitalocean/server.js",
     "plugins/writer/reviewer.md",
     "plugins/cloudflare/skills/cloudflare/publish.js",
     "**/node_modules/**",

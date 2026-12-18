@@ -34,11 +34,25 @@ if [ -d /run/systemd/system ]; then
   fi
 fi
 
-code=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "$address")
-case $code in
-  [23]??) echo "$address answers $code" ;;
-  *) echo "NOT LIVE: $address answers ${code:-nothing}"; wrong=1 ;;
-esac
+# curl's own exit status says whether anything answered; the status code and content type say what.
+answer=$(curl -s -o /dev/null -m 10 -w '%{http_code} %{content_type}' "$address")
+status=$?
+code=${answer%% *}
+type=${answer#* }
+if [ "$status" -ne 0 ]; then
+  echo "NOT LIVE: $address did not answer (curl exit $status)"
+  wrong=1
+else
+  case $code in
+    [23]??) ;;
+    *) echo "NOT LIVE: $address answers $code"; wrong=1 ;;
+  esac
+  # The app's page is HTML, so a proxy's or a default server's page of another type is not it.
+  case $type in
+    text/html | "text/html;"*) [ "$wrong" = 0 ] && echo "$address answers $code as text/html" ;;
+    *) echo "NOT LIVE: $address answers ${type:-no content type}, not text/html"; wrong=1 ;;
+  esac
+fi
 
 [ "$wrong" = 0 ] && echo "LIVE: the server runs the saved version $version"
 exit "$wrong"

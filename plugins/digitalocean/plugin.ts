@@ -63,7 +63,7 @@ export default definePlugin({
     },
     "digitalocean.server": {
       about:
-        'The server Builder made at DigitalOcean: { "id", "name", "team": { "id", "name" } it was made under, "key": the id of Builder\'s ssh key there, "address" once it is up }; cleared once it is gone. Builder saves id and name as DigitalOcean answers; the agent adds the rest.',
+        'DigitalOcean\'s own note of the server Builder makes there, as { "stage": creating while a create is under way, bound once Builder\'s key works on it, "id" at DigitalOcean once known, "address" once bound, "label": its name there, "team": { "id", "name" } of the DigitalOcean team it is made under, "attempts": servers made for the choice agreed at "for" }; with no stage, nothing is made and only the tries are kept; none once the server is gone. Only the digitalocean skill\'s server.js saves it.',
       type: "json",
     },
   },
@@ -98,17 +98,6 @@ export default definePlugin({
         },
       },
       screen: "account",
-      answers: [
-        {
-          to: "POST /v2/droplets",
-          records: {
-            "digitalocean.server": {
-              id: { from: "droplet.id" },
-              name: { from: "droplet.name" },
-            },
-          },
-        },
-      ],
     },
     "digitalocean-server": {
       about: "the key to your server at DigitalOcean",
