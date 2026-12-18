@@ -1,8 +1,14 @@
 import { expect, mock, test } from "bun:test";
+import { isValidElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { Comments } from "@corbits-builder/plugin-ui/comments";
+import {
+  ComposerBridgeProvider,
+  type ComposerBridge,
+} from "@corbits-builder/plugin-ui/composer-bridge";
 import type { DesignOverrides } from "../aesthetic/schema.ts";
-import type { Draft } from "./guided.ts";
-import { scorecardComments, type Part } from "./steps.tsx";
+import { slidersOf, type Draft } from "./guided.ts";
+import { DesignStep, scorecardComments, type Part } from "./steps.tsx";
 
 const pin = (id: string, text: string) => ({
   id,
@@ -79,4 +85,42 @@ test("Remove closes a saved comment that was open", () => {
   });
   chip?.onRemove();
   expect(saved()).toEqual({ comments: [], writing: null });
+});
+
+test("sliders step puts Continue in the primary action slot and advances with default sliders", () => {
+  let draft: Draft = { path: "guided", step: "sliders" };
+  let action: ReactNode;
+  const bridge: ComposerBridge = {
+    renderActions: null,
+    renderPrimaryAction: (node) => {
+      action = node;
+      return node;
+    },
+    setPlaceholder: null,
+    setOffer: null,
+    setAsk: null,
+    setTokens: null,
+    setComments: null,
+  };
+  renderToStaticMarkup(
+    <ComposerBridgeProvider value={bridge}>
+      <DesignStep
+        step="sliders"
+        draft={draft}
+        setDraft={(change) => {
+          draft = { ...draft, ...change };
+        }}
+        submit={async () => true}
+        submitting={false}
+      />
+    </ComposerBridgeProvider>,
+  );
+  if (!isValidElement<{ onClick?: () => void }>(action))
+    throw new Error("Expected primary action button");
+  action.props.onClick?.();
+  expect(draft).toEqual({
+    path: "guided",
+    step: "scorecard",
+    sliders: slidersOf({}),
+  });
 });

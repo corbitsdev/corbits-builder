@@ -205,8 +205,6 @@ function typedOn(draft: Draft, words: string): Draft {
   const typed = words.slice(0, MAX_NOTES_LENGTH);
   const step = stepOf(draft);
   if (typed === "") return {};
-  if (step === "sliders" && draft.sliders !== undefined)
-    return { sliders: { ...draft.sliders, notes: typed } };
   if (step !== "color" && step !== "typography") return {};
   return { notes: { ...draft.notes, [step]: typed } };
 }
@@ -214,7 +212,10 @@ function typedOn(draft: Draft, words: string): Draft {
 export function sendOn(draft: Draft, words: string): Sent | undefined {
   const typed = words.trim();
   if (!canContinue(draft)) return undefined;
-  if (stepOf(draft) === "scorecard") {
+  const step = stepOf(draft);
+  // Words typed on the sliders step go to chat so questions get an answer instead of advancing.
+  if (step === "sliders" && typed !== "") return undefined;
+  if (step === "scorecard") {
     const comments = unsentComments(draft);
     if (typed === "" && comments.length === 0) return undefined;
     const { overrides = NO_OVERRIDES } = draft;
