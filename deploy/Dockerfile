@@ -37,7 +37,8 @@ COPY plugins/stakeholder-approvals/package.json ./plugins/stakeholder-approvals/
 COPY apps/server/package.json ./apps/server/package.json
 COPY apps/web/package.json ./apps/web/package.json
 
-RUN bun install --frozen-lockfile --production
+# Without the plugins' sources here, the root postinstall that bundles their skills cannot run.
+RUN bun install --frozen-lockfile --production --ignore-scripts
 
 FROM oven/bun:1.4.5-debian AS runtime
 

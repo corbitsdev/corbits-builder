@@ -7,7 +7,6 @@
     ".worktrees/**",
     "plugins/*/assets/**",
     "plugins/cloudflare/skills/cloudflare/publish.js",
-    "plugins/digitalocean/skills/digitalocean/server.js",
     "tmp/**"
   ],
   "options": {

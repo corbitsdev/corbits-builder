@@ -6,11 +6,9 @@
 // It reads and writes project values in out/values.json, prints the outcome as one line of JSON,
 // and exits 0 for ok and 1 for a failure code.
 //
-// The sandbox gives a skill only the files in its own folder, so this file is bundled into
-// skills/digitalocean/server.js with
-//   bun build plugins/digitalocean/src/server-cli.ts --target=bun \
-//     --outfile plugins/digitalocean/skills/digitalocean/server.js
-// and that bundle is what ships.
+// The sandbox gives a skill only the files in its own folder, so `bun run build:skills` bundles
+// this file into skills/digitalocean/server.js on install, start and desktop build, and that
+// bundle is what ships. It is generated, so git ignores it.
 import { randomBytes } from "node:crypto";
 import { digitalOcean, type Client } from "./api.ts";
 import { makeHostKey } from "./host-key.ts";

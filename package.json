@@ -26,7 +26,9 @@
   },
   "type": "module",
   "scripts": {
-    "start": "bun run --cwd apps/server start",
+    "postinstall": "bun run build:skills",
+    "build:skills": "bun run --filter './plugins/*' --if-present build:skill",
+    "start": "bun run build:skills && bun run --cwd apps/server start",
     "web": "bun run --cwd apps/web serve",
     "format": "bun fmt --no-script",
     "format:check": "bun fmt --no-script --check",
@@ -38,8 +40,8 @@
     "test:e2e": "bun test test/e2e",
     "knip": "knip --no-progress",
     "check": "s=0; bun run typecheck || s=1; bun run lint || s=1; bun run boundaries || s=1; exit $s",
-    "desktop": "bun run --cwd apps/desktop start",
-    "desktop:dev": "bun run --cwd apps/desktop dev"
+    "desktop": "bun run build:skills && bun run --cwd apps/desktop start",
+    "desktop:dev": "bun run build:skills && bun run --cwd apps/desktop dev"
   },
   "devDependencies": {
     "@anomaly/tear": "^0.3.1",
