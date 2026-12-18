@@ -19,10 +19,14 @@ if (!plugin || (!socket && !hostUrl)) {
 // The folder as the model sees it: the shell's PWD keeps the links it walked through, such as
 // agents/<id>, while process.cwd() is the physical folder behind them. The host maps either.
 const walked = readEnv("PWD");
+// realpathSync checks every parent folder, which the Windows sandbox user may not look at; the
+// native form asks Windows for the folder's final path and needs access to that folder only.
+const real = (path: string) =>
+  process.platform === "win32"
+    ? realpathSync.native(path).toLowerCase()
+    : realpathSync(path);
 const cwd =
-  walked && realpathSync(walked) === realpathSync(process.cwd())
-    ? walked
-    : process.cwd();
+  walked && real(walked) === real(process.cwd()) ? walked : process.cwd();
 // The shell tool gives commands no stdin, so this only waits when something is piped in.
 const stdin = process.stdin.isTTY ? "" : await Bun.stdin.text();
 const endpoint = hostUrl ? new URL(hostUrl).href : "http://host/";

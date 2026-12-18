@@ -101,10 +101,14 @@ const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
 // so Builder's variables reach it as assignments in front of the command.
 const FORWARDED = /^(BUILDER_|BUN_|npm_config_|HOME$|NO_COLOR$)/;
 
-/** `command` behind PowerShell assignments for the variables Builder set for this target. */
+/**
+ * `command` behind PowerShell assignments for the variables Builder set for this target, and a move
+ * into `cwd`. The sandbox starts every command in C:\ whatever folder the caller is in.
+ */
 export function withWindowsEnvironment(
   command: string,
   env: Readonly<Record<string, string | undefined>>,
+  cwd: string,
 ): string {
   const assignments = Object.entries(env)
     .filter(
@@ -112,5 +116,14 @@ export function withWindowsEnvironment(
         FORWARDED.test(entry[0]) && entry[1] !== undefined,
     )
     .map(([name, value]) => `$env:${name}=${quote(value)}`);
-  return [...assignments, command].join("; ");
+  return [
+    ...assignments,
+    `$env:PWD=${quote(cwd)}`,
+    // PowerShell lists every parent folder to fix a path's capitalization, which the sandbox user
+    // may not do, so a plain Set-Location fails and the command would start in C:\. A drive rooted
+    // at the workspace has no parents to list.
+    `New-PSDrive -Name ws -PSProvider FileSystem -Root ${quote(cwd)} -Scope Global | Out-Null`,
+    "Set-Location -LiteralPath ws:\\",
+    command,
+  ].join("; ");
 }
