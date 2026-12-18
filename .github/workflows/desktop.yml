@@ -36,6 +36,14 @@ jobs:
           - label: macOS arm64
             runner: macos-15
             artifact: corbits-builder-macos-arm64
+            cache: true
+            installer: .desktop-build/release/*.dmg
+          # An Intel runner, so the bundled bun and the native modules are Intel's. It skips the
+          # install cache, which is keyed by OS and would hand it arm64 modules.
+          - label: macOS x64
+            runner: macos-15-intel
+            artifact: corbits-builder-macos-x64
+            cache: false
             installer: .desktop-build/release/*.dmg
     defaults:
       run:
@@ -45,6 +53,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          cache: ${{ matrix.cache }}
       - name: Package the app
         run: bun run --cwd apps/desktop package
       - name: Start the packaged server
