@@ -5,8 +5,11 @@ import {
 import { isBlockedHost, unwrapHostname } from "./private-ip.ts";
 import {
   ensureWindowsSandbox,
+  bunBinShell,
   WINDOWS_SHELL,
+  windowsShell,
   windowsSrtWin,
+  withBunShellEnvironment,
   withWindowsEnvironment,
 } from "./windows.ts";
 
@@ -174,13 +177,21 @@ if (import.meta.main) {
   // nothing it loads comes from the workspace, and moves there only now that everything is loaded.
   process.chdir(workspace);
   const spawned = windows
-    ? await SandboxManager.wrapWithSandboxArgv(
-        withWindowsEnvironment(command, process.env, process.cwd()),
-        WINDOWS_SHELL,
-        undefined,
-        undefined,
-        process.cwd(),
-      )
+    ? windowsShell() === "bun"
+      ? await SandboxManager.wrapWithSandboxArgv(
+          withBunShellEnvironment(command, process.env, process.cwd()),
+          bunBinShell(),
+          undefined,
+          undefined,
+          process.cwd(),
+        )
+      : await SandboxManager.wrapWithSandboxArgv(
+          withWindowsEnvironment(command, process.env, process.cwd()),
+          WINDOWS_SHELL,
+          undefined,
+          undefined,
+          process.cwd(),
+        )
     : undefined;
   const baseWrapped = windows
     ? ""
