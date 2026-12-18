@@ -44,13 +44,18 @@ const { version } = (await Bun.file(`${root}package.json`).json()) as {
   version?: string;
 };
 
+// `--dir` stops at the unpacked app (.desktop-build/release/win-unpacked on Windows), which runs as it
+// is: for trying a change without waiting to compress and then run the installer.
+const unpackedOnly = process.argv.includes("--dir");
+
 run(["bun", "run", "build"]);
-// Arguments go to the staging script (`--flat`).
-run(["bun", "run", "stage", ...process.argv.slice(2)]);
+// Other arguments go to the staging script (`--flat`).
+run(["bun", "run", "stage", ...process.argv.slice(2).filter((a) => a !== "--dir")]);
 run([
   "bun",
   "run",
   "installer",
   `-c.extraMetadata.version=${version ?? "0.0.0"}`,
+  ...(unpackedOnly ? ["--dir"] : []),
   ...azureSigningArguments(),
 ]);
