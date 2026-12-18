@@ -223,7 +223,7 @@ describe("publishing", () => {
     expect(shown?.takeDown).toBe(true);
   });
 
-  test("a publish started since the release went out has taken up the changes", () => {
+  test("an update attempt that recorded no new release still has changes to publish", () => {
     expect(
       stateOf(
         project({
@@ -234,7 +234,7 @@ describe("publishing", () => {
           ],
         }),
       ),
-    ).toBe("published");
+    ).toBe("changes");
   });
 });
 

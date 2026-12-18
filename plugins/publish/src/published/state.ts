@@ -37,7 +37,7 @@ export type PublishState =
   | { state: "needsYou" }
   /** A release of the saved app is recorded; nothing asks the target whether it still serves it. */
   | { state: "published"; url: string; at: string }
-  /** The saved app changed since the recorded release went out, and no publish has started since. */
+  /** The saved app changed since the recorded release went out. */
   | { state: "changes"; url: string; at: string }
   | { state: "failed" }
   /** A run of a publish plan's take-down action is at work, or the person asked for one not yet done. */
@@ -228,19 +228,13 @@ const tookDown = (records: Records, latest: RunRead) =>
   (records.release === undefined ||
     Date.parse(records.release.at) <= endOf(latest));
 
-// The saved app is at another version than the release, and no publish started since it went out.
+// The saved app is at another version than the release. Only a publish that records a new release
+// catches it up, so an attempt that recorded none leaves it behind.
 function isBehind(records: Records, release: PublishRelease) {
   const app = records.project.artifacts.findLast(
     ({ kind }) => kind === APP_KIND,
   );
-  const out = Date.parse(release.at);
-  return (
-    app !== undefined &&
-    app.version !== release.version &&
-    !records.runs.some(
-      (run) => !removes(records, run) && Date.parse(run.startedAt) > out,
-    )
-  );
+  return app !== undefined && app.version !== release.version;
 }
 
 // What a recorded release shows: published, or changes to publish once the saved app moved on.
