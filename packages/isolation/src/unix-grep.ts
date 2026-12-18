@@ -59,7 +59,10 @@ function escapeRegex(text: string): string {
 }
 
 /** A bracket expression starting at `at` (the `[`), as a JavaScript class and where it ends. */
-function bracket(pattern: string, at: number): { source: string; next: number } {
+function bracket(
+  pattern: string,
+  at: number,
+): { source: string; next: number } {
   let cursor = at + 1;
   let source = "[";
   if (pattern.charAt(cursor) === "^") {
@@ -101,8 +104,7 @@ function toSource(pattern: string, mode: Mode): string {
       const next = pattern.charAt(at + 1);
       at += 2;
       if (next === "<" || next === ">") out += "\\b";
-      else if (basic && "|(){}+?".includes(next) && next !== "")
-        out += next;
+      else if (basic && "|(){}+?".includes(next) && next !== "") out += next;
       else if (/[A-Za-z0-9]/.test(next) || next === "") out += `\\${next}`;
       else out += `\\${next}`;
     } else if (basic && "|(){}+?".includes(c)) {
@@ -144,7 +146,11 @@ const count = (value: string, what: string): number => {
   if (!/^\d+$/.test(value)) throw new Usage(`${value}: invalid ${what}`);
   return Number(value);
 };
-const context = (o: Options, value: string, side: "both" | "before" | "after") => {
+const context = (
+  o: Options,
+  value: string,
+  side: "both" | "before" | "after",
+) => {
   const n = count(value, "context length argument");
   if (side !== "before") o.after = n;
   if (side !== "after") o.before = n;
@@ -276,7 +282,8 @@ function applyArgument(o: Options, args: readonly string[], i: number): number {
     const valued = VALUED[name];
     if (valued !== undefined) {
       const given = eq === -1 ? args[i + 1] : arg.slice(eq + 1);
-      if (given === undefined) throw new Usage(`option '${arg}' requires an argument`);
+      if (given === undefined)
+        throw new Usage(`option '${arg}' requires an argument`);
       valued(o, given);
       return eq === -1 ? 1 : 0;
     }
@@ -296,7 +303,8 @@ function applyArgument(o: Options, args: readonly string[], i: number): number {
     if (valued !== undefined) {
       const attached = arg.slice(at + 1);
       const given = attached !== "" ? attached : args[i + 1];
-      if (given === undefined) throw new Usage(`option requires an argument -- '${letter}'`);
+      if (given === undefined)
+        throw new Usage(`option requires an argument -- '${letter}'`);
       valued(o, given);
       return attached !== "" ? 0 : 1;
     }
@@ -336,18 +344,25 @@ function compile(o: Options): { test: RegExp; all: RegExp } | undefined {
   if (o.patterns.length === 0) return undefined;
   const sources = o.patterns.map((p) => toSource(p, o.mode));
   let source =
-    sources.length === 1 ? (sources[0] ?? "") : sources.map((s) => `(?:${s})`).join("|");
+    sources.length === 1
+      ? (sources[0] ?? "")
+      : sources.map((s) => `(?:${s})`).join("|");
   if (o.line) source = `^(?:${source})$`;
   else if (o.word) source = `(?<!\\w)(?:${source})(?!\\w)`;
   const flags = o.ignoreCase ? "i" : "";
   try {
-    return { test: new RegExp(source, flags), all: new RegExp(source, `${flags}g`) };
+    return {
+      test: new RegExp(source, flags),
+      all: new RegExp(source, `${flags}g`),
+    };
   } catch {
     throw new Usage("Invalid regular expression");
   }
 }
 
-async function* linesOf(chunks: AsyncIterable<Uint8Array>): AsyncGenerator<string> {
+async function* linesOf(
+  chunks: AsyncIterable<Uint8Array>,
+): AsyncGenerator<string> {
   const decoder = new TextDecoder();
   let pending = "";
   for await (const chunk of chunks) {
@@ -383,7 +398,12 @@ function output(): Output {
   };
 }
 
-type State = { printed: boolean; label: string; line: number; matchedAny: boolean };
+type State = {
+  printed: boolean;
+  label: string;
+  line: number;
+  matchedAny: boolean;
+};
 
 type SearchJob = {
   label: string;
@@ -470,7 +490,11 @@ const matchesGlob = (name: string, globs: string[]) =>
   globs.some((glob) => globToRegExp(glob).test(name));
 
 /** Every file under `path`, in name order, honouring --include, --exclude and --exclude-dir. */
-async function* walk(path: string, o: Options, top: boolean): AsyncGenerator<string> {
+async function* walk(
+  path: string,
+  o: Options,
+  top: boolean,
+): AsyncGenerator<string> {
   const info = await stat(path);
   const name = path.split("/").at(-1) ?? path;
   if (!info.isDirectory()) {
@@ -482,7 +506,10 @@ async function* walk(path: string, o: Options, top: boolean): AsyncGenerator<str
   if (!top && matchesGlob(name, o.excludeDir)) return;
   const entries = (await readdir(path)).sort();
   for (const entry of entries) {
-    const child = path === "" || path === "." ? entry : `${path.replace(/[\\/]$/, "")}/${entry}`;
+    const child =
+      path === "" || path === "."
+        ? entry
+        : `${path.replace(/[\\/]$/, "")}/${entry}`;
     yield* walk(child, o, false);
   }
 }
@@ -505,7 +532,9 @@ export async function grep(args: readonly string[]): Promise<number> {
     if (!(await found.exists()))
       return fail(`${file}: No such file or directory`);
     const text = await found.text();
-    o.patterns.push(...(text === "" ? [] : text.replace(/\n$/, "").split("\n")));
+    o.patterns.push(
+      ...(text === "" ? [] : text.replace(/\n$/, "").split("\n")),
+    );
   }
   let re: ReturnType<typeof compile>;
   try {
@@ -516,20 +545,32 @@ export async function grep(args: readonly string[]): Promise<number> {
   }
 
   const out = output();
-  const state: State = { printed: false, label: "", line: 0, matchedAny: false };
+  const state: State = {
+    printed: false,
+    label: "",
+    line: 0,
+    matchedAny: false,
+  };
   let errors = false;
   const problem = (message: string) => {
     errors = true;
     if (!o.silent) process.stderr.write(`grep: ${message}\n`);
   };
-  const inputs: { label: string; open: () => AsyncIterable<Uint8Array>; path?: string }[] = [];
+  const inputs: {
+    label: string;
+    open: () => AsyncIterable<Uint8Array>;
+    path?: string;
+  }[] = [];
 
   if (o.files.length === 0 && !o.recursive) {
     inputs.push({ label: "(standard input)", open: () => Bun.stdin.stream() });
   } else {
     for (const operand of o.files.length === 0 ? ["."] : o.files) {
       if (operand === "-") {
-        inputs.push({ label: "(standard input)", open: () => Bun.stdin.stream() });
+        inputs.push({
+          label: "(standard input)",
+          open: () => Bun.stdin.stream(),
+        });
         continue;
       }
       try {
@@ -540,11 +581,20 @@ export async function grep(args: readonly string[]): Promise<number> {
             continue;
           }
           for await (const file of walk(operand, o, true)) {
-            const label = o.files.length === 0 ? file.replace(/^\.\//, "") : file;
-            inputs.push({ label, open: () => Bun.file(file).stream(), path: file });
+            const label =
+              o.files.length === 0 ? file.replace(/^\.\//, "") : file;
+            inputs.push({
+              label,
+              open: () => Bun.file(file).stream(),
+              path: file,
+            });
           }
         } else {
-          inputs.push({ label: operand, open: () => Bun.file(operand).stream(), path: operand });
+          inputs.push({
+            label: operand,
+            open: () => Bun.file(operand).stream(),
+            path: operand,
+          });
         }
       } catch {
         problem(`${operand}: No such file or directory`);
@@ -568,7 +618,12 @@ export async function grep(args: readonly string[]): Promise<number> {
       if (binary && o.skipBinary) continue;
     }
     const chunks = input.open();
-    const selected = await search({ label: input.label, lines: linesOf(chunks), re, showName, binary }, o, out, state);
+    const selected = await search(
+      { label: input.label, lines: linesOf(chunks), re, showName, binary },
+      o,
+      out,
+      state,
+    );
     if (o.count)
       out.write(`${showName ? `${input.label}:` : ""}${String(selected)}\n`);
     if (o.listMatching && selected > 0) out.write(`${input.label}\n`);

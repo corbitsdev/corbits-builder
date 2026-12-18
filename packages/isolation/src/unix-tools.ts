@@ -266,6 +266,8 @@ else if (tool === "printf") {
     process.exit(2);
   }
   const result = printf(args);
-  await new Promise<void>((done) => process.stdout.write(result.output, () => done()));
+  await new Promise<void>((done) =>
+    process.stdout.write(result.output, () => done()),
+  );
   process.exit(result.status);
 } else fail("unknown tool");
