@@ -25,6 +25,7 @@ jobs:
       typecheck: ${{ steps.filter.outputs.typecheck }}
       test: ${{ steps.filter.outputs.test }}
       e2e: ${{ steps.filter.outputs.e2e }}
+      windows: ${{ steps.filter.outputs.windows }}
     steps:
       - id: filter
         if: github.event_name == 'pull_request'
@@ -65,6 +66,11 @@ jobs:
               - "packages/**"
               - "plugins/**"
               - "lint/**"
+            windows:
+              - *shared
+              - "packages/isolation/**"
+              - "apps/desktop/**"
+              - "apps/server/src/projects/**"
             e2e:
               - *shared
               - "apps/server/**"
@@ -125,6 +131,31 @@ jobs:
       - uses: ./.github/actions/setup
       # The folder project tests run their commands under Seatbelt too.
       - run: bun test packages/isolation apps/server/src/projects/app-folder.test.ts
+
+  # The Windows agent sandbox and its Unix-shell shims only run on Windows, so the Linux jobs cannot
+  # catch a break there. The smoke test needs the runner's administrator session to install the
+  # sandbox user and firewall filter without a prompt.
+  windows:
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.windows == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Windows runners check out CRLF unless told otherwise.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache: false
+      - run: bun test ./packages/isolation
+      - run: bun packages/isolation/scripts/windows-sandbox-smoke.ts
 
   e2e:
     needs: changes
