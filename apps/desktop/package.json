@@ -9,7 +9,8 @@
     "start": "bun run build:web-if-missing && bun run build && bun src/launch.ts",
     "dev": "bun run build && BUILDER_DESKTOP_UI_URL=${BUILDER_DESKTOP_UI_URL:-http://localhost:5173} bun src/launch.ts",
     "stage": "bun scripts/stage-server.ts",
-    "package": "bun run build && bun run stage && electron-builder --config electron-builder.yml -c.extraMetadata.version=\"$(bun -e 'console.log(require(\"../../package.json\").version ?? \"0.0.0\")')\""
+    "installer": "electron-builder --config electron-builder.yml",
+    "package": "bun scripts/package.ts"
   },
   "devDependencies": {
     "@types/node": "24.19.5",

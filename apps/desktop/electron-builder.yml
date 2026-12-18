@@ -22,3 +22,10 @@ mac:
   category: public.app-category.developer-tools
   # Unsigned for now; the first launch shows Gatekeeper's warning.
   identity: null
+win:
+  target:
+    - target: nsis
+      arch: x64
+  # electron-builder makes the .ico from this 512 px PNG.
+  icon: assets/icons/blueprint.png
+  # Unsigned for now; the first launch shows SmartScreen's warning.
