@@ -18,6 +18,7 @@ const COMPACT_FOOTER =
 export type ProjectMapInput = {
   data: ProjectData;
   planSteps?: readonly PlanViewStep[];
+  pendingArtifactId?: string;
   openQuestions?: readonly Question[];
   preview?: LiveApp;
   appFiles?: readonly string[];
@@ -165,7 +166,10 @@ function renderRules(data: ProjectData, compact: boolean): string[] {
   ];
 }
 
-function renderArtifacts(data: ProjectData, compact: boolean): string[] {
+function renderArtifacts(
+  { data, pendingArtifactId }: ProjectMapInput,
+  compact: boolean,
+): string[] {
   const visible = data.artifacts.filter(
     (a) => a.kind !== "design_option" && a.versions.length > 0,
   );
@@ -176,9 +180,10 @@ function renderArtifacts(data: ProjectData, compact: boolean): string[] {
   ];
   const rows = ordered.map((artifact) => {
     const version = artifact.versions.at(-1)?.version ?? 0;
-    const approval = isApproved({ ...artifact, version })
-      ? `approved v${String(artifact.approvedVersion)}`
-      : "pending";
+    let approval = "filed";
+    if (isApproved({ ...artifact, version }))
+      approval = `approved v${String(artifact.approvedVersion)}`;
+    else if (artifact.artifactId === pendingArtifactId) approval = "pending";
     return `- ${artifact.artifactId} v${String(version)} (${approval}) ${artifact.kind} "${clipChars(artifact.title, 48)}" -> ${artifactPath(artifact)}`;
   });
   if (!compact) return ["## Filed Artifacts", ...rows];
@@ -276,7 +281,7 @@ export function buildProjectMap(input: ProjectMapInput): ProjectMap {
       renderOpenCards(questions, compact ? 350 : 1_024),
       renderPlan(input.data, input.planSteps, compact),
       renderRules(input.data, compact),
-      renderArtifacts(input.data, compact),
+      renderArtifacts(input, compact),
       renderAgents(input.data, compact),
       renderAppPreview(input.data, input.preview, input.appFiles, compact),
       ...(compact ? [[COMPACT_FOOTER]] : []),

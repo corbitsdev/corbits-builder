@@ -1,7 +1,11 @@
 import { join, parse } from "node:path";
 import { MIMEType } from "node:util";
 import type { WorkOrigin } from "@corbits-builder/plugin";
-import { APP_KIND, MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
+import {
+  APP_KIND,
+  isDocumentKind,
+  MATERIAL_KIND,
+} from "@corbits-builder/schemas/artifact";
 import {
   AskedQuestion,
   type QuestionAnswer,
@@ -77,6 +81,14 @@ const MODEL_MEDIA_TYPES = new Set([
 // Anthropic's limit for one inline image; larger files go by path so providers never reject the turn.
 const MAX_INLINE_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 
+export class StaleDocumentVersionError extends Error {
+  constructor() {
+    super(
+      "The document changed before it was approved. Review the latest version.",
+    );
+  }
+}
+
 /** The project's folder on the host, which holds only its agents' workspaces. */
 export const projectRoot = (dataDirectory: string, id: string) =>
   join(dataDirectory, "projects", id);
@@ -134,6 +146,7 @@ export function projectDataFromModuleState(
     })),
     values: { ...state.values },
     plan: state.plan,
+    stepAddedSeq: state.stepAddedSeq,
     following: [...state.following],
     runs: state.children.map((child) => ({ ...child })),
     rules: [...state.rules],
@@ -955,6 +968,13 @@ export class Project {
       if (!artifact) throw new Error(`${artifactId} is not filed`);
       if (!artifact.versions.some((each) => each.version === version)) {
         throw new Error(`${artifactId} has no version ${String(version)}`);
+      }
+      if (
+        from !== "screen" &&
+        isDocumentKind(artifact.kind) &&
+        artifact.versions.at(-1)?.version !== version
+      ) {
+        throw new StaleDocumentVersionError();
       }
       if (
         artifact.approvedVersion !== undefined &&

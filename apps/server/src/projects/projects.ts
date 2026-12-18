@@ -45,7 +45,7 @@ import {
   type RouteHandler,
 } from "./project-routes-helpers.ts";
 import { CATALOG } from "../plugins/catalog.ts";
-import { cardsFromLog, factsOf, planFor } from "./plan.ts";
+import { cardsFromLog, effectiveApprovalGates, planFor } from "./plan.ts";
 import {
   artifactReader,
   findArtifact,
@@ -353,7 +353,7 @@ export class Projects {
       log,
       data,
       planSteps,
-      approvalGates: factsOf(data, prefs).approvalGates,
+      approvalGates: effectiveApprovalGates(data, prefs),
       runningRuns: [],
     };
   }

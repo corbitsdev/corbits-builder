@@ -15,13 +15,15 @@ import { Forwarder } from "../../apps/server/src/credentials/forward.ts";
 import type { ProjectRecord } from "../../apps/server/src/db/store.ts";
 import { CATALOG } from "../../apps/server/src/plugins/catalog.ts";
 import { mountArtifactRoutes } from "../../apps/server/src/projects/artifact-routes.ts";
-import { readyPlanSteps } from "../../apps/server/src/projects/plan.ts";
+import {
+  pendingDocumentApproval,
+  readyPlanSteps,
+} from "../../apps/server/src/projects/plan.ts";
 import {
   atWork,
   conversationStatusOf,
   mountConversationRoutes,
   mountMaterialAndAnswerRoutes,
-  pendingDocumentApproval,
   projectConversation,
   stepRunStatus,
   type RouteContext,
@@ -99,12 +101,9 @@ type RoomAction =
 
 type DocRecord = {
   readonly artifactId: string;
-  readonly kind: "build_plan" | "problem_brief";
-  readonly firstFiledAt: string;
+  readonly kind: "build_plan" | "user_manual";
   readonly latestVersion: number;
   readonly approvedVersion: number | null;
-  readonly approvedAt: string | null;
-  readonly gated: boolean;
 };
 
 type LastActionReport = {
@@ -131,8 +130,6 @@ type RoomSnapshot = {
   readonly atWorkNow: boolean;
   readonly wakeCount: number;
   readonly docs: readonly DocRecord[];
-  readonly hasUnapprovedGatedDoc: boolean;
-  readonly hasUnapprovedUngatedDoc: boolean;
   readonly pendingApprovalDirect: PendingDocumentApproval | null;
   readonly pendingApprovalConversation: PendingDocumentApproval | null;
   readonly approvalWakeEntries: readonly (readonly [string, number])[];
@@ -380,6 +377,7 @@ async function runApproveDoc(
 ): Promise<{ key: string; wasAlreadyApproved: boolean }> {
   const key = `${artifactId}@${String(version)}`;
   const wasAlreadyApproved = app.approvedKeys.has(key);
+  const latest = app.session.project.artifact(artifactId)?.versions.at(-1);
   const response = await app.router.handle(
     new Request(`${BASE_URL}/artifacts/${artifactId}/approval`, {
       method: "POST",
@@ -387,6 +385,13 @@ async function runApproveDoc(
       body: JSON.stringify({ version }),
     }),
   );
+  if (latest && version < latest.version) {
+    if (response?.status !== 409 || app.wakeCount !== wakesBefore)
+      throw new Error(
+        "Stale approval must return 409 without waking the coordinator",
+      );
+    return { key, wasAlreadyApproved };
+  }
   if (response?.status !== 200) {
     throw new Error(`POST approval failed with ${String(response?.status)}`);
   }
@@ -520,7 +525,7 @@ const roomHost = host<RoomApp, RoomAction, { ok: true }, RoomSnapshot>({
       coreDbPath: ":memory:",
     });
 
-    // Adopt build-web-app plan so build_plan is gated while problem_brief is ungated.
+    // Adopt build-web-app plan so build_plan is gated while the manual is informational.
     let stepIndex = 0;
     const steps = readyPlanSteps(
       CATALOG,
@@ -627,9 +632,9 @@ const roomHost = host<RoomApp, RoomAction, { ok: true }, RoomSnapshot>({
       case "fileDocUngated":
         app.nextDocSeq += 1;
         await app.session.project.file({
-          kind: "problem_brief",
-          title: "Problem Brief",
-          content: `# Problem Brief v${String(app.nextDocSeq)}\nBrief body.`,
+          kind: "user_manual",
+          title: "User Manual",
+          content: `# User Manual v${String(app.nextDocSeq)}\nManual body.`,
         });
         break;
       case "approveDoc": {
@@ -685,33 +690,20 @@ const roomHost = host<RoomApp, RoomAction, { ok: true }, RoomSnapshot>({
     );
     const docs: DocRecord[] = app.session.project.data.artifacts.flatMap(
       (artifact) => {
-        if (
-          artifact.kind !== "build_plan" &&
-          artifact.kind !== "problem_brief"
-        ) {
+        if (artifact.kind !== "build_plan" && artifact.kind !== "user_manual") {
           return [];
         }
-        const first = artifact.versions.at(0);
         const latest = artifact.versions.at(-1);
-        if (!first || !latest) return [];
+        if (!latest) return [];
         return [
           {
             artifactId: artifact.artifactId,
             kind: artifact.kind,
-            firstFiledAt: first.filedAt,
             latestVersion: latest.version,
             approvedVersion: artifact.approvedVersion ?? null,
-            approvedAt: artifact.approvedAt ?? null,
-            gated: artifact.kind === "build_plan",
           },
         ];
       },
-    );
-    const hasUnapprovedGatedDoc = docs.some(
-      (doc) => doc.gated && doc.approvedVersion === null,
-    );
-    const hasUnapprovedUngatedDoc = docs.some(
-      (doc) => !doc.gated && doc.approvedVersion === null,
     );
     const cover = coverOf({
       projectOpen: app.projectOpen,
@@ -736,8 +728,6 @@ const roomHost = host<RoomApp, RoomAction, { ok: true }, RoomSnapshot>({
       atWorkNow: atWork(app.session),
       wakeCount: app.wakeCount,
       docs,
-      hasUnapprovedGatedDoc,
-      hasUnapprovedUngatedDoc,
       pendingApprovalDirect: pendingDirect,
       pendingApprovalConversation: conversation.pendingDocumentApproval,
       approvalWakeEntries: [...app.approvalWakesByKey.entries()],
@@ -792,15 +782,6 @@ function checkApprovalAndNoteInvariants(snap: RoomSnapshot): void {
     "Direct pendingDocumentApproval and projectConversation.pendingDocumentApproval diverged",
   );
 
-  if (snap.hasUnapprovedGatedDoc && snap.hasUnapprovedUngatedDoc) {
-    assert(
-      snap.pendingApprovalDirect !== null &&
-        snap.pendingApprovalDirect.gated === true,
-      "gated-doc-precedence-over-ungated",
-      `When both gated and ungated unapproved docs exist, pendingDocumentApproval must be gated:true, got ${JSON.stringify(snap.pendingApprovalDirect)}`,
-    );
-  }
-
   for (const doc of snap.docs) {
     if (doc.approvedVersion !== null) {
       assert(
@@ -809,14 +790,11 @@ function checkApprovalAndNoteInvariants(snap: RoomSnapshot): void {
         `Previously approved doc ${doc.artifactId} (v${String(doc.approvedVersion)}, latest v${String(doc.latestVersion)}) re-triggered pendingDocumentApproval`,
       );
     }
-    const predatesApproval = snap.docs.some(
-      ({ approvedAt }) => approvedAt !== null && doc.firstFiledAt < approvedAt,
-    );
-    if (!doc.gated && predatesApproval) {
+    if (doc.kind === "user_manual") {
       assert(
         snap.pendingApprovalDirect?.artifactId !== doc.artifactId,
         "ungated-doc-never-resurfaces",
-        `Ungated doc ${doc.artifactId} (latest v${String(doc.latestVersion)}, first filed ${doc.firstFiledAt}) resurfaced as pendingDocumentApproval`,
+        `Ungated doc ${doc.artifactId} (latest v${String(doc.latestVersion)}) resurfaced as pendingDocumentApproval`,
       );
     }
   }

@@ -417,6 +417,13 @@ async function stepArtifactOps(ctx: MbtContext, roll: number) {
     if (artifactId !== undefined && entry !== undefined && rng() < 0.75) {
       const version = pickRandom([...entry.versions.keys()], rng);
       if (version !== undefined) {
+        if (version !== Math.max(...entry.versions.keys())) {
+          await expectReject(
+            project.approve(artifactId, version, "pane"),
+            "Review the latest version",
+          );
+          return;
+        }
         const recorded = await project.approve(artifactId, version, "pane");
         if (recorded) entry.approvedVersion = version;
       }

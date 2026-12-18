@@ -1,12 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { actionSteps } from "@corbits-builder/plan";
 import { bundleFiles } from "@corbits-builder/schemas/app-files";
-import {
-  AppBundle,
-  isDocumentKind,
-  type UserManual,
-} from "@corbits-builder/schemas/artifact";
+import { AppBundle, type UserManual } from "@corbits-builder/schemas/artifact";
 import {
   AnswerQuestionBody,
   clippedTurnText,
@@ -35,10 +30,9 @@ import { type } from "arktype";
 import { json, readJsonBody, refuse, type Router } from "../auth/router.ts";
 import type { Core } from "../core/runtime.ts";
 import type { ProjectRecord } from "../db/store.ts";
-import { approvalWaits } from "../plugins/facts.ts";
+import { pendingDocumentApproval } from "./plan.ts";
 import {
   artifactReader,
-  FILE_KIND,
   findArtifact,
   wakingUnhandled,
   type ArtifactReader,
@@ -106,7 +100,6 @@ export type RouteContext = {
 
 type SendSse = (event: string, data: unknown, id?: string) => void;
 
-const DESIGN_KINDS = new Set(["design", "design_option"]);
 const GRANT_URL =
   /(https?:\/\/(?:127\.0\.0\.1|localhost):\d+\/)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 // Any file is taken: agents read it with their shell. One upload is one request, and Bun refuses a
@@ -221,24 +214,6 @@ function isWakingInput(event: Log[number]) {
   );
 }
 
-function gatedDocumentKinds(
-  steps: readonly PlanViewStep[],
-  approvalGates: ApprovalGates,
-): Set<string> {
-  const kinds = new Set<string>();
-  for (const step of actionSteps(steps)) {
-    if (
-      step.finished ||
-      step.state === "running" ||
-      step.approval === undefined
-    )
-      continue;
-    if (!approvalWaits(step.approval, approvalGates)) continue;
-    for (const kind of step.approval.of) kinds.add(kind);
-  }
-  return kinds;
-}
-
 function trimSummaryTail(text: string): string {
   let end = text.length;
   while (end > 0) {
@@ -304,67 +279,6 @@ async function pendingApprovalSummary(
   } catch {
     return undefined;
   }
-}
-
-/** Derives the latest written document awaiting its one approval, at its current version. */
-export function pendingDocumentApproval(
-  data: ProjectData,
-  steps: readonly PlanViewStep[],
-  approvalGates: ApprovalGates,
-): PendingDocumentApproval | null {
-  const gated = gatedDocumentKinds(steps, approvalGates);
-  // Once an app exists every ungated document is past history, the user manual written after it
-  // included. Before that, one first written before the latest approval or design is one the project
-  // has moved past; one first written after them is new work the person still approves.
-  const buildStarted =
-    data.artifacts.some(({ kind }) => kind === "app") ||
-    data.runs.some(({ kind }) => kind === "app");
-  let movedOnAt = "";
-  for (const artifact of data.artifacts) {
-    const at = DESIGN_KINDS.has(artifact.kind)
-      ? artifact.versions.at(-1)?.filedAt
-      : isDocumentKind(artifact.kind) && artifact.kind !== FILE_KIND
-        ? artifact.approvedAt
-        : undefined;
-    if (at !== undefined && at > movedOnAt) movedOnAt = at;
-  }
-  for (const run of data.runs) {
-    if (
-      run.kind !== undefined &&
-      DESIGN_KINDS.has(run.kind) &&
-      run.startedAt > movedOnAt
-    )
-      movedOnAt = run.startedAt;
-  }
-  let latestPending:
-    | { filedAt: string; item: PendingDocumentApproval }
-    | undefined;
-  for (const artifact of data.artifacts) {
-    if (!isDocumentKind(artifact.kind) || artifact.kind === FILE_KIND) continue;
-    const latest = artifact.versions.at(-1);
-    if (!latest || artifact.approvedVersion !== undefined) continue;
-    const isGated = gated.has(artifact.kind);
-    const firstFiledAt = artifact.versions[0]?.filedAt ?? latest.filedAt;
-    if (!isGated && (buildStarted || firstFiledAt < movedOnAt)) continue;
-    const takesPrecedence =
-      latestPending === undefined ||
-      (isGated && !latestPending.item.gated) ||
-      (isGated === latestPending.item.gated &&
-        latest.filedAt >= latestPending.filedAt);
-    if (takesPrecedence) {
-      latestPending = {
-        filedAt: latest.filedAt,
-        item: {
-          artifactId: artifact.artifactId,
-          kind: artifact.kind,
-          title: artifact.title,
-          version: latest.version,
-          gated: isGated,
-        },
-      };
-    }
-  }
-  return latestPending?.item ?? null;
 }
 
 function projectQuestions(log: Log, active: boolean): ConversationQuestion[] {

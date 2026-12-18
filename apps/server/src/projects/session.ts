@@ -53,8 +53,10 @@ import {
 } from "./inputs.ts";
 import {
   cardsFromLog,
+  effectiveApprovalGates,
   factsOf,
   listedArtifacts,
+  pendingDocumentApproval,
   planFor,
   type Cards,
 } from "./plan.ts";
@@ -590,7 +592,7 @@ export class Session implements SessionContext {
           .fromRules(this.project.data.rules)
           .settings(),
         currentPrefs.questions,
-        currentPrefs,
+        effectiveApprovalGates(this.project.data, currentPrefs),
       );
     };
     const rules = () => {
@@ -851,9 +853,16 @@ export class Session implements SessionContext {
   }> {
     await this.refreshModel();
     await writeInputs(this, this.coordinatorWorkspace, DESIGN_INPUTS, true);
+    const planSteps = this.planSteps();
+    const pending = pendingDocumentApproval(
+      this.project.data,
+      planSteps,
+      this.facts().approvalGates,
+    );
     const map = buildProjectMap({
       data: this.project.data,
-      planSteps: this.planSteps(),
+      planSteps,
+      ...(pending ? { pendingArtifactId: pending.artifactId } : {}),
       openQuestions: this.project.openQuestions(),
       preview: await this.preview.state(),
     });
@@ -1100,7 +1109,7 @@ export class Session implements SessionContext {
           shouldResume = false;
           heard = `The person replied in chat instead of answering the ${asked.plugin} ${asked.action} screen (which closed it): ${delivered.reply}`;
         } else {
-          heard = `The person replied instead of answering: ${delivered.reply}`;
+          heard = `The person replied in chat instead of answering the question (which closed it; ask again with builder question if you still need an answer): ${delivered.reply}`;
         }
       } else {
         heard = `The person answered: ${json(delivered)}`;

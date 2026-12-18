@@ -182,9 +182,7 @@ export function documentApprovalSteering(
   const missing = kinds.filter((kind) => !facts.has(`filed:${kind}`));
   const lines: string[] = [];
   if (missing.length > 0) {
-    lines.push(
-      `Write and save ${missing.join(" and ")} first, then let the person know it is ready to review and wait for their approval.`,
-    );
+    lines.push(`Write and save ${missing.join(" and ")} first.`);
   }
   if (filed.length > 0) {
     const label = forCount(filed.length, "document is", "documents are");
@@ -239,7 +237,7 @@ function requirementRefusal(
       ...waitsFor.map((title) => `  - ${title}`),
     );
   }
-  const recovery = recoveryActions(makers, ready);
+  const recovery = recoveryActions(makers, ready, facts);
   lines.push(
     recovery.length > 0
       ? `Next: ${recovery.join("; ")}; then run builder execute ${action.name} again.`

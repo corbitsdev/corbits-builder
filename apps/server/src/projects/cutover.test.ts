@@ -24,17 +24,17 @@ import { Store, type ProjectRecord } from "../db/store.ts";
 import { CATALOG } from "../plugins/catalog.ts";
 import { Settings } from "../settings/settings.ts";
 import { mountArtifactRoutes } from "./artifact-routes.ts";
-import { readyPlanSteps } from "./plan.ts";
+import { saveCommand } from "./session-files.ts";
+import { pendingDocumentApproval, readyPlanSteps } from "./plan.ts";
 import {
   approvalDocumentSummary,
   atWork,
   conversationStatusOf,
   mountConversationRoutes,
   mountMaterialAndAnswerRoutes,
-  pendingDocumentApproval,
   type RouteContext,
 } from "./project-routes-helpers.ts";
-import { wakingUnhandled } from "./project.ts";
+import { StaleDocumentVersionError, wakingUnhandled } from "./project.ts";
 import { Projects } from "./projects.ts";
 import { makeStubTarget } from "./session-mbt-harness.ts";
 import { Session } from "./session.ts";
@@ -253,8 +253,66 @@ describe("Core-backed project routes and conversation cutover", () => {
     expect(conversationStatusOf(session)).toBe("idle");
   });
 
-  test("pendingDocumentApproval reflects gated vs spontaneous documents and approval is idempotent single-wake", async () => {
-    const spontaneous = await session.project.file({
+  test("requirements save without a brief and retain their step sequence across plan saves", async () => {
+    let seq = 0;
+    const steps = readyPlanSteps(
+      CATALOG,
+      "build-web-app",
+      () => `s-${String(++seq)}`,
+    );
+    if (!steps) throw new Error("Missing plan");
+    const plan = { steps, updatedAt: new Date().toISOString() };
+    const { project, coordinatorWorkspace } = session;
+    await project.record({ type: "plan.saved", plan });
+    const added = project.data.stepAddedSeq;
+    expect(added?.["s-2"]).toBeNumber();
+    const path = join(coordinatorWorkspace, "requirements.md");
+    await Bun.write(path, "# Requirements");
+    const result = await saveCommand(
+      session,
+      { operation: "save", path, kind: "product_requirements" },
+      coordinatorWorkspace,
+    );
+    expect(result.isError).toBeUndefined();
+    await project.record({ type: "plan.saved", plan });
+    expect(project.data.stepAddedSeq).toEqual(added);
+    const requirements = project.artifact("product_requirements");
+    expect(requirements?.filedSeq).toBeGreaterThan(added?.["s-2"] ?? 0);
+  });
+
+  test("a replacement target with the same step ID requires a new file", async () => {
+    const { project } = session;
+    const step = {
+      id: "s-1",
+      title: "Draft",
+      kind: "problem_brief",
+      added: "2026-01-01T00:00:00Z",
+    };
+    await project.record({
+      type: "plan.saved",
+      plan: { steps: [step], updatedAt: step.added },
+    });
+    await project.file({
+      kind: "build_plan",
+      title: "Build plan",
+      content: "# Earlier plan",
+    });
+    const added = "2026-01-01T00:01:00Z";
+    await project.record({
+      type: "plan.saved",
+      plan: {
+        steps: [{ ...step, kind: "build_plan", added }],
+        updatedAt: added,
+      },
+    });
+    const filed = project.artifact("build_plan")?.filedSeq;
+    if (filed === undefined) throw new Error("Missing build plan sequence");
+    expect(project.data.stepAddedSeq?.[step.id]).toBeGreaterThan(filed);
+    expect(session.planSteps()[0]?.state).toBe("not_started");
+  });
+
+  test("only gated documents show a summary and duplicate approval wakes once", async () => {
+    await session.project.file({
       kind: "problem_brief",
       title: "Problem Brief",
       content: "# Brief\nDetails",
@@ -264,13 +322,7 @@ describe("Core-backed project routes and conversation cutover", () => {
         design: true,
         build: true,
       }),
-    ).toEqual({
-      artifactId: spontaneous.artifactId,
-      kind: "problem_brief",
-      title: "Problem Brief",
-      version: 1,
-      gated: false,
-    });
+    ).toBeNull();
 
     // Adopt build-web-app plan (which gates build_plan approval).
     let stepNum = 0;
@@ -292,12 +344,10 @@ describe("Core-backed project routes and conversation cutover", () => {
         "# Build Plan\n\n## In short\n\n- **Stack**: Bun server with SQLite.\n- **First slice**: Live order board with pickup status.",
     });
 
-    // Filing a newer ungated document must never hide an older gated build_plan.
-    await Bun.sleep(5);
     await session.project.file({
-      kind: "problem_brief",
-      title: "Problem Brief",
-      content: "# Brief\nUpdated details",
+      kind: "user_manual",
+      title: "Manual",
+      content: "# Instructions",
     });
 
     const convRes = await router.handle(
@@ -360,6 +410,55 @@ describe("Core-backed project routes and conversation cutover", () => {
         { method: "POST", ...init },
       ),
     );
+
+  test("a queued pane approval checks the version after the preceding filing", async () => {
+    const { project } = session;
+    const brief = { kind: "problem_brief", title: "Brief", content: "First" };
+    const first = await project.file(brief);
+    const revision = project.file({ ...brief, content: "Second" });
+    const approval = project.approve(first.artifactId, first.version, "pane");
+    await rejects(approval, StaleDocumentVersionError);
+    await revision;
+    expect(project.artifact(first.artifactId)?.approvedVersion).toBeUndefined();
+    const recorded = await project.approve(
+      first.artifactId,
+      first.version,
+      "screen",
+    );
+    expect(recorded).toBe(true);
+    expect(project.artifact(first.artifactId)?.approvedVersion).toBe(
+      first.version,
+    );
+  });
+
+  test("stale pane approval returns 409 without recording or waking, then the latest version succeeds", async () => {
+    const { project } = session;
+    const plan = { kind: "build_plan", title: "Plan", content: "First" };
+    const first = await project.file(plan);
+    const latest = await project.file({ ...plan, content: "Second" });
+    const approve = (version: number, sha256: string) =>
+      post(`artifacts/${first.artifactId}/approval`, {
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ version, sha256 }),
+      });
+    const before = project.history().length;
+    const stale = await approve(first.version, first.sha256);
+    expect(stale?.status).toBe(409);
+    const error = await stale?.json();
+    expect(error).toMatchObject({ code: "stale_document_version" });
+    expect(project.history()).toHaveLength(before);
+    expect(project.artifact(first.artifactId)?.approvedVersion).toBeUndefined();
+    expect(inferenceCalls).toHaveLength(0);
+
+    const done = waitForRunEnd(session);
+    const current = await approve(latest.version, latest.sha256);
+    expect(current?.status).toBe(200);
+    await done;
+    expect(project.artifact(first.artifactId)?.approvedVersion).toBe(
+      latest.version,
+    );
+    expect(inferenceCalls).toHaveLength(1);
+  });
 
   const uploadFile = async (file: File, fields: Record<string, string>) => {
     const form = new FormData();
