@@ -26,12 +26,16 @@ import {
   inShort,
   stripFrontmatter,
 } from "@corbits-builder/schemas/in-short";
-import type { PlanViewStep } from "@corbits-builder/schemas/plan";
+import type {
+  ApprovalGates,
+  PlanViewStep,
+} from "@corbits-builder/schemas/plan";
 import type { ProjectStage } from "@corbits-builder/schemas/project";
 import { type } from "arktype";
 import { json, readJsonBody, refuse, type Router } from "../auth/router.ts";
 import type { Core } from "../core/runtime.ts";
 import type { ProjectRecord } from "../db/store.ts";
+import { approvalWaits } from "../plugins/facts.ts";
 import {
   artifactReader,
   FILE_KIND,
@@ -66,7 +70,7 @@ export type ConversationSnapshot = {
   log: Log;
   data: ProjectData;
   planSteps: readonly PlanViewStep[];
-  asksApprovals: boolean;
+  approvalGates: ApprovalGates;
   runningRuns: readonly RunRecord[];
   handoffWorking?: boolean;
 };
@@ -217,7 +221,7 @@ function isWakingInput(event: Log[number]) {
 
 function gatedDocumentKinds(
   steps: readonly PlanViewStep[],
-  asksApprovals: boolean,
+  approvalGates: ApprovalGates,
 ): Set<string> {
   const kinds = new Set<string>();
   for (const step of actionSteps(steps)) {
@@ -227,10 +231,7 @@ function gatedDocumentKinds(
       step.approval === undefined
     )
       continue;
-    const waits =
-      step.approval.when === "required" ||
-      (step.approval.when === "optional" && asksApprovals);
-    if (!waits) continue;
+    if (!approvalWaits(step.approval, approvalGates)) continue;
     for (const kind of step.approval.of) kinds.add(kind);
   }
   return kinds;
@@ -307,9 +308,9 @@ async function pendingApprovalSummary(
 export function pendingDocumentApproval(
   data: ProjectData,
   steps: readonly PlanViewStep[],
-  asksApprovals: boolean,
+  approvalGates: ApprovalGates,
 ): PendingDocumentApproval | null {
-  const gated = gatedDocumentKinds(steps, asksApprovals);
+  const gated = gatedDocumentKinds(steps, approvalGates);
   const progressedPastDocs =
     data.artifacts.some(({ kind }) => POST_DOCUMENT_KINDS.has(kind)) ||
     data.runs.some(
@@ -466,7 +467,7 @@ export function projectConversation(
     log,
     data,
     planSteps,
-    asksApprovals,
+    approvalGates,
     runningRuns,
     handoffWorking,
   } = snapshot;
@@ -499,7 +500,7 @@ export function projectConversation(
     pendingDocumentApproval: pendingDocumentApproval(
       data,
       planSteps,
-      asksApprovals,
+      approvalGates,
     ),
     status: current.status,
     activeRun: current.activeRun,

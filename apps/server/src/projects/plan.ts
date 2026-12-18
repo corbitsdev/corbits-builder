@@ -2,6 +2,7 @@ import { actionSteps, isFinished } from "@corbits-builder/plan";
 import { isActionStep, type Fact } from "@corbits-builder/plugin";
 import {
   PlanStepApproval,
+  type ApprovalGates,
   type PlanStepStateName,
   type PlanViewChild,
   type PlanViewStep,
@@ -124,13 +125,16 @@ export function factsOf(
   prefs?: Readonly<BuilderPreferences>,
 ) {
   const artifacts = listedArtifacts(data);
+  // The person's choice when the project was made, on the hand-over screen, or in preferences; asked until they opt out.
+  const asksProject = data.values["approvals.asks"] !== false;
+  const approvalGates: ApprovalGates = {
+    design: asksProject && prefs?.askBeforeDesign !== false,
+    build: asksProject && prefs?.askBeforeBuild !== false,
+  };
   return {
     facts: projectFacts({ artifacts }),
     personFacts: personFacts(artifacts),
-    // The person's choice when the project was made, on the hand-over screen, or in preferences; asked until they opt out.
-    asksApprovals:
-      data.values["approvals.asks"] !== false &&
-      prefs?.askBeforeBuild !== false,
+    approvalGates,
     stepApprovals: stepApprovals(artifacts),
   };
 }
@@ -249,7 +253,12 @@ function declaredOutcomeMeta(catalog: Catalog, step: OutcomeStep): StepMeta {
 
 function mergedStepMeta(declared: StepMeta, stored: StepMeta) {
   const optional = stored.optional ?? declared.optional;
-  const approval = stored.approval ?? declared.approval;
+  const approval =
+    stored.approval !== undefined &&
+    stored.approval.before === undefined &&
+    declared.approval?.before !== undefined
+      ? { ...stored.approval, before: declared.approval.before }
+      : (stored.approval ?? declared.approval);
   const requires = stored.requires ?? declared.requires;
   const after = stored.after ?? declared.after;
   return {
@@ -495,7 +504,7 @@ export function agentStartApprovalRefusal(
   catalog: Catalog,
   steps: readonly PlanViewStep[],
   state: Readonly<
-    Pick<ReadinessState, "facts" | "personFacts" | "asksApprovals">
+    Pick<ReadinessState, "facts" | "personFacts" | "approvalGates">
   >,
   kind?: string,
 ): string | undefined {

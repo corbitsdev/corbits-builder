@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { actionSteps } from "@corbits-builder/plan";
 import { CATALOG, isDirectorAction } from "../plugins/catalog.ts";
 import type { Project } from "../plugins/discover.ts";
 import { execute, executePause } from "../plugins/execute.ts";
+import { approvalWaits, recoveryActions } from "../plugins/facts.ts";
 import {
   handleSetPlanAnswer,
   PLAN_CHANGE_APPROVE_LABEL,
@@ -121,17 +123,18 @@ function filedDoc(
 function makeHostProject(
   data: ProjectData,
   prefs?: Readonly<BuilderPreferences>,
+  cards: Cards = { open: [], answered: [] },
 ): { project: Project; startedInputs: unknown[] } {
   const startedInputs: unknown[] = [];
   const stateFacts = factsOf(data, prefs);
-  const steps = planFor(CATALOG, data, { open: [], answered: [] });
+  const steps = planFor(CATALOG, data, cards);
   const project: Project = {
     appStarters: CATALOG.appStarters,
     heldBack: (runIds) => `held back: ${runIds}`,
     state: async () => ({
       facts: stateFacts.facts,
       personFacts: stateFacts.personFacts,
-      asksApprovals: stateFacts.asksApprovals,
+      approvalGates: stateFacts.approvalGates,
       artifacts: data.artifacts.map(({ kind, title }) => ({ kind, title })),
     }),
     values: async () => ({}),
@@ -155,7 +158,7 @@ function makeConsentProject(termsValue: unknown): Project {
     state: async () => ({
       facts: new Set(["app_exists"]),
       personFacts: new Set(),
-      asksApprovals: false,
+      approvalGates: { design: false, build: false },
     }),
     values: async (names) =>
       Object.fromEntries(
@@ -248,7 +251,9 @@ describe("coder build execution gates", () => {
     expect(beforeFacts.facts.has("approved:build_plan")).toBe(false);
     expect(beforeFacts.personFacts.has("approved:build_plan")).toBe(false);
     const steps = planFor(CATALOG, data, { open: [], answered: [] });
-    expect(pendingDocumentApproval(data, steps, true)).toEqual({
+    expect(
+      pendingDocumentApproval(data, steps, beforeFacts.approvalGates),
+    ).toEqual({
       artifactId: "art-bp",
       kind: "build_plan",
       title: "Build Plan",
@@ -276,7 +281,9 @@ describe("coder build execution gates", () => {
     const approvedFacts = factsOf(data, { askBeforeBuild: true });
     expect(approvedFacts.facts.has("approved:build_plan")).toBe(true);
     expect(approvedFacts.personFacts.has("approved:build_plan")).toBe(true);
-    expect(pendingDocumentApproval(data, steps, true)).toBeNull();
+    expect(
+      pendingDocumentApproval(data, steps, approvedFacts.approvalGates),
+    ).toBeNull();
     const unblocked = makeHostProject(data, { askBeforeBuild: true });
     const outcome = await execute(CATALOG, unblocked.project, {
       plugin: "coder",
@@ -955,7 +962,7 @@ describe("ungated document approval", () => {
   const pendingFor = (artifacts: ProjectData["artifacts"]) => {
     const data: ProjectData = { ...makeProjectData({}), artifacts };
     const steps = planFor(CATALOG, data, { open: [], answered: [] });
-    return pendingDocumentApproval(data, steps, true);
+    return pendingDocumentApproval(data, steps, { design: true, build: true });
   };
 
   test("keeps a problem_brief revised after product_requirements approval out of the prompt box", () => {
@@ -1115,5 +1122,490 @@ describe("builder agents start approval gate", () => {
     };
     const [view] = planFor(CATALOG, data, { open: [], answered: [] });
     expect(view?.state).toBe("done");
+  });
+});
+
+describe("independent design and build approval preferences", () => {
+  const MOCKUP_INPUT = {
+    instruction: SAMPLE_INSTRUCTION,
+    lookIdeas: "Clean minimal look",
+    concepts: [
+      { label: "Editorial", direction: "Crisp neutral editorial layout" },
+    ],
+  };
+
+  const DESIGN_ANSWERED: Cards = {
+    open: [],
+    answered: [
+      { plugin: "designer", action: "design-application" },
+      { plugin: "designer", action: "decide-layout" },
+    ],
+  };
+
+  function makeDesignReadyData(): ProjectData {
+    return {
+      ...makeProjectData({ skipDesign: false, skipStakeholder: true }),
+      artifacts: [filedDoc("product_requirements", "Product Requirements")],
+    };
+  }
+
+  function makeWriteBuildPlanData(): ProjectData {
+    return {
+      ...makeProjectData({ skipDesign: false, skipStakeholder: true }),
+      artifacts: [
+        filedDoc("product_requirements", "Product Requirements"),
+        filedDoc("design_option", "Design Option"),
+      ],
+    };
+  }
+
+  function stripApprovalBefore(data: ProjectData): ProjectData {
+    const legacySteps = (data.plan?.steps ?? []).map((step) => {
+      if ("approval" in step && step.approval !== undefined) {
+        const { of, when } = step.approval;
+        return { ...step, approval: { of, when } };
+      }
+      return step;
+    });
+    return {
+      ...data,
+      plan: {
+        steps: legacySteps,
+        updatedAt: data.plan?.updatedAt ?? "2026-01-01T00:00:00.000Z",
+      },
+    };
+  }
+
+  test("approvalWaits evaluates required, design, build, and untyped optional approvals", () => {
+    const required = {
+      of: ["product_requirements"],
+      when: "required" as const,
+    };
+    const beforeDesign = {
+      of: ["product_requirements"],
+      when: "optional" as const,
+      before: "design" as const,
+    };
+    const beforeBuild = {
+      of: ["build_plan"],
+      when: "optional" as const,
+      before: "build" as const,
+    };
+    const untypedOptional = {
+      of: ["product_requirements"],
+      when: "optional" as const,
+    };
+
+    const allOn = { design: true, build: true };
+    const designOff = { design: false, build: true };
+    const buildOff = { design: true, build: false };
+    const allOff = { design: false, build: false };
+
+    expect(approvalWaits(required, allOn)).toBe(true);
+    expect(approvalWaits(required, designOff)).toBe(true);
+    expect(approvalWaits(required, buildOff)).toBe(true);
+    expect(approvalWaits(required, allOff)).toBe(true);
+
+    expect(approvalWaits(beforeDesign, allOn)).toBe(true);
+    expect(approvalWaits(beforeDesign, designOff)).toBe(false);
+    expect(approvalWaits(beforeDesign, buildOff)).toBe(true);
+    expect(approvalWaits(beforeDesign, allOff)).toBe(false);
+
+    expect(approvalWaits(beforeBuild, allOn)).toBe(true);
+    expect(approvalWaits(beforeBuild, designOff)).toBe(true);
+    expect(approvalWaits(beforeBuild, buildOff)).toBe(false);
+    expect(approvalWaits(beforeBuild, allOff)).toBe(false);
+
+    expect(approvalWaits(untypedOptional, allOn)).toBe(true);
+    expect(approvalWaits(untypedOptional, designOff)).toBe(true);
+    expect(approvalWaits(untypedOptional, buildOff)).toBe(true);
+    expect(approvalWaits(untypedOptional, allOff)).toBe(false);
+  });
+
+  test("recoveryActions names the matching Settings toggle for design and build gates and omits it otherwise", () => {
+    const noMakers = () => [];
+
+    const [designHint] = recoveryActions(noMakers, {
+      own: [],
+      steps: [
+        {
+          step: "Choose the look",
+          goAhead: ["approved:product_requirements"],
+          waitsFor: [],
+          advice: [],
+          approval: {
+            of: ["product_requirements"],
+            when: "optional",
+            before: "design",
+          },
+        },
+      ],
+    });
+    expect(designHint).toContain(
+      'or turn off "Ask before starting design work" in Settings',
+    );
+
+    const [buildHint] = recoveryActions(noMakers, {
+      own: [],
+      steps: [
+        {
+          step: "Build the app",
+          goAhead: ["approved:build_plan"],
+          waitsFor: [],
+          advice: [],
+          approval: { of: ["build_plan"], when: "optional", before: "build" },
+        },
+      ],
+    });
+    expect(buildHint).toContain(
+      'or turn off "Ask before starting a build" in Settings',
+    );
+
+    const [untypedHint] = recoveryActions(noMakers, {
+      own: [],
+      steps: [
+        {
+          step: "Legacy step",
+          goAhead: ["approved:product_requirements"],
+          waitsFor: [],
+          advice: [],
+          approval: { of: ["product_requirements"], when: "optional" },
+        },
+      ],
+    });
+    expect(untypedHint).toBeDefined();
+    expect(untypedHint).not.toContain("in Settings");
+
+    const [requiredHint] = recoveryActions(noMakers, {
+      own: [],
+      steps: [
+        {
+          step: "Required step",
+          goAhead: ["approved:build_plan"],
+          waitsFor: [],
+          advice: [],
+          approval: { of: ["build_plan"], when: "required" },
+        },
+      ],
+    });
+    expect(requiredHint).toBeDefined();
+    expect(requiredHint).not.toContain("in Settings");
+  });
+
+  test("factsOf derives design and build approval gates from preferences and project override", () => {
+    const data = makeDesignReadyData();
+    expect(factsOf(data, {}).approvalGates).toEqual({
+      design: true,
+      build: true,
+    });
+    expect(
+      factsOf(data, { askBeforeDesign: true, askBeforeBuild: true })
+        .approvalGates,
+    ).toEqual({ design: true, build: true });
+    expect(
+      factsOf(data, { askBeforeDesign: false, askBeforeBuild: true })
+        .approvalGates,
+    ).toEqual({ design: false, build: true });
+    expect(
+      factsOf(data, { askBeforeDesign: true, askBeforeBuild: false })
+        .approvalGates,
+    ).toEqual({ design: true, build: false });
+    expect(
+      factsOf(data, { askBeforeDesign: false, askBeforeBuild: false })
+        .approvalGates,
+    ).toEqual({ design: false, build: false });
+
+    const optedOut = makeProjectData({ approvalsAsks: false });
+    expect(
+      factsOf(optedOut, { askBeforeDesign: true, askBeforeBuild: true })
+        .approvalGates,
+    ).toEqual({ design: false, build: false });
+  });
+
+  test.each<{ label: string; prefs: BuilderPreferences }>([
+    { label: "default empty preferences", prefs: {} },
+    {
+      label: "askBeforeDesign=true with askBeforeBuild=false",
+      prefs: { askBeforeDesign: true, askBeforeBuild: false },
+    },
+  ])("blocks design steps for $label", async ({ prefs }) => {
+    const designData = makeDesignReadyData();
+
+    const lookHost = makeHostProject(designData, prefs);
+    const lookRes = await executePause(CATALOG, lookHost.project, {
+      plugin: "designer",
+      action: "design-application",
+      input: {},
+    });
+    expect(typeof lookRes).toBe("string");
+    expect(lookRes).toContain("Ask before starting design work");
+    expect(lookRes).not.toContain("askBeforeBuild");
+    expect(lookRes).not.toContain("askBeforeDesign");
+
+    const layoutHost = makeHostProject(designData, prefs, {
+      open: [],
+      answered: [{ plugin: "designer", action: "design-application" }],
+    });
+    const layoutRes = await executePause(CATALOG, layoutHost.project, {
+      plugin: "designer",
+      action: "decide-layout",
+      input: {},
+    });
+    expect(typeof layoutRes).toBe("string");
+    expect(layoutRes).toContain("Ask before starting design work");
+
+    const mockupHost = makeHostProject(designData, prefs, DESIGN_ANSWERED);
+    const mockupRes = await execute(CATALOG, mockupHost.project, {
+      plugin: "designer",
+      action: "mockup",
+      input: MOCKUP_INPUT,
+    });
+    expect(mockupRes.isError).toBe(true);
+    expect(mockupHost.startedInputs).toHaveLength(0);
+    expect(mockupRes.content).toContain("Ask before starting design work");
+    expect(mockupRes.content).not.toContain("askBeforeBuild");
+  });
+
+  test.each<{ label: string; prefs: BuilderPreferences }>([
+    {
+      label: "askBeforeDesign=false with askBeforeBuild=true",
+      prefs: { askBeforeDesign: false, askBeforeBuild: true },
+    },
+    {
+      label: "both toggles off",
+      prefs: { askBeforeDesign: false, askBeforeBuild: false },
+    },
+  ])("unblocks design steps for $label", async ({ prefs }) => {
+    const designData = makeDesignReadyData();
+
+    const lookHost = makeHostProject(designData, prefs);
+    const lookRes = await executePause(CATALOG, lookHost.project, {
+      plugin: "designer",
+      action: "design-application",
+      input: {},
+    });
+    expect(lookRes).toMatchObject({
+      plugin: "designer",
+      action: "design-application",
+    });
+
+    const layoutHost = makeHostProject(designData, prefs, {
+      open: [],
+      answered: [{ plugin: "designer", action: "design-application" }],
+    });
+    const layoutRes = await executePause(CATALOG, layoutHost.project, {
+      plugin: "designer",
+      action: "decide-layout",
+      input: {},
+    });
+    expect(layoutRes).toMatchObject({
+      plugin: "designer",
+      action: "decide-layout",
+    });
+
+    const mockupHost = makeHostProject(designData, prefs, DESIGN_ANSWERED);
+    const mockupRes = await execute(CATALOG, mockupHost.project, {
+      plugin: "designer",
+      action: "mockup",
+      input: MOCKUP_INPUT,
+    });
+    expect(mockupRes.isError).toBeUndefined();
+    expect(mockupHost.startedInputs).toHaveLength(1);
+  });
+
+  test.each<{ label: string; prefs: BuilderPreferences }>([
+    { label: "default empty preferences", prefs: {} },
+    {
+      label: "askBeforeDesign=false with askBeforeBuild=true",
+      prefs: { askBeforeDesign: false, askBeforeBuild: true },
+    },
+  ])(
+    "blocks build steps and gates pending build_plan approval for $label",
+    async ({ prefs }) => {
+      const writeBuildPlanData = makeWriteBuildPlanData();
+      const writeBuildPlanRefusal = agentStartApprovalRefusal(
+        CATALOG,
+        planFor(CATALOG, writeBuildPlanData, DESIGN_ANSWERED),
+        factsOf(writeBuildPlanData, prefs),
+        "build_plan",
+      );
+      expect(typeof writeBuildPlanRefusal).toBe("string");
+      expect(writeBuildPlanRefusal).not.toBe("");
+
+      const signOffData = makeProjectData({
+        buildPlanFiled: true,
+        buildPlanApproved: false,
+        skipDesign: true,
+        skipStakeholder: false,
+      });
+      const signOffHost = makeHostProject(signOffData, prefs);
+      const signOffRes = await executePause(CATALOG, signOffHost.project, {
+        plugin: "stakeholder-approvals",
+        action: "sign-off",
+        input: {},
+      });
+      expect(typeof signOffRes).toBe("string");
+      expect(signOffRes).toContain("Ask before starting a build");
+      expect(signOffRes).not.toContain("askBeforeBuild");
+
+      const buildData = makeProjectData({
+        buildPlanFiled: true,
+        buildPlanApproved: false,
+        skipDesign: true,
+        skipStakeholder: true,
+      });
+      const buildHost = makeHostProject(buildData, prefs);
+      const buildRes = await execute(CATALOG, buildHost.project, {
+        plugin: "coder",
+        action: "build",
+        input: { instruction: SAMPLE_INSTRUCTION, starter: "web-app" },
+      });
+      expect(buildRes.isError).toBe(true);
+      expect(buildHost.startedInputs).toHaveLength(0);
+      expect(buildRes.content).toContain("Ask before starting a build");
+      expect(buildRes.content).not.toContain("askBeforeBuild");
+
+      const buildSteps = planFor(CATALOG, buildData, {
+        open: [],
+        answered: [],
+      });
+      const pendingBuild = pendingDocumentApproval(
+        buildData,
+        buildSteps,
+        factsOf(buildData, prefs).approvalGates,
+      );
+      expect(pendingBuild?.kind).toBe("build_plan");
+      expect(pendingBuild?.gated).toBe(true);
+    },
+  );
+
+  test.each<{ label: string; prefs: BuilderPreferences }>([
+    {
+      label: "askBeforeDesign=true with askBeforeBuild=false",
+      prefs: { askBeforeDesign: true, askBeforeBuild: false },
+    },
+    {
+      label: "both toggles off",
+      prefs: { askBeforeDesign: false, askBeforeBuild: false },
+    },
+  ])(
+    "unblocks build steps and ungates pending build_plan approval for $label",
+    async ({ prefs }) => {
+      const writeBuildPlanData = makeWriteBuildPlanData();
+      const writeBuildPlanRefusal = agentStartApprovalRefusal(
+        CATALOG,
+        planFor(CATALOG, writeBuildPlanData, DESIGN_ANSWERED),
+        factsOf(writeBuildPlanData, prefs),
+        "build_plan",
+      );
+      expect(writeBuildPlanRefusal).toBeUndefined();
+
+      const signOffData = makeProjectData({
+        buildPlanFiled: true,
+        buildPlanApproved: false,
+        skipDesign: true,
+        skipStakeholder: false,
+      });
+      const signOffHost = makeHostProject(signOffData, prefs);
+      const signOffRes = await executePause(CATALOG, signOffHost.project, {
+        plugin: "stakeholder-approvals",
+        action: "sign-off",
+        input: {},
+      });
+      expect(signOffRes).toMatchObject({
+        plugin: "stakeholder-approvals",
+        action: "sign-off",
+      });
+
+      const buildData = makeProjectData({
+        buildPlanFiled: true,
+        buildPlanApproved: false,
+        skipDesign: true,
+        skipStakeholder: true,
+      });
+      const buildHost = makeHostProject(buildData, prefs);
+      const buildRes = await execute(CATALOG, buildHost.project, {
+        plugin: "coder",
+        action: "build",
+        input: { instruction: SAMPLE_INSTRUCTION, starter: "web-app" },
+      });
+      expect(buildRes.isError).toBeUndefined();
+      expect(buildHost.startedInputs).toHaveLength(1);
+
+      const buildSteps = planFor(CATALOG, buildData, {
+        open: [],
+        answered: [],
+      });
+      const pendingBuild = pendingDocumentApproval(
+        buildData,
+        buildSteps,
+        factsOf(buildData, prefs).approvalGates,
+      );
+      expect(pendingBuild?.kind).toBe("build_plan");
+      expect(pendingBuild?.gated).toBe(false);
+    },
+  );
+
+  test("inherits approval.before from the ready-made plan for legacy stored ActionStep and OutcomeStep", async () => {
+    const legacyDesignData = stripApprovalBefore(makeDesignReadyData());
+    const designOffHost = makeHostProject(legacyDesignData, {
+      askBeforeDesign: false,
+      askBeforeBuild: true,
+    });
+    const designUnblocked = await executePause(CATALOG, designOffHost.project, {
+      plugin: "designer",
+      action: "design-application",
+      input: {},
+    });
+    expect(designUnblocked).toMatchObject({
+      plugin: "designer",
+      action: "design-application",
+    });
+
+    const designOnHost = makeHostProject(legacyDesignData, {
+      askBeforeDesign: true,
+      askBeforeBuild: false,
+    });
+    const designBlocked = await executePause(CATALOG, designOnHost.project, {
+      plugin: "designer",
+      action: "design-application",
+      input: {},
+    });
+    expect(typeof designBlocked).toBe("string");
+    expect(designBlocked).toContain("Ask before starting design work");
+
+    const legacyBuildPlanData = stripApprovalBefore(makeWriteBuildPlanData());
+    const legacyBuildSteps = planFor(
+      CATALOG,
+      legacyBuildPlanData,
+      DESIGN_ANSWERED,
+    );
+    const buildPlanStep = actionSteps(legacyBuildSteps).find((step) =>
+      step.makes?.includes("build_plan"),
+    );
+    expect(buildPlanStep?.approval?.before).toBe("build");
+
+    const buildPlanUnblocked = agentStartApprovalRefusal(
+      CATALOG,
+      legacyBuildSteps,
+      factsOf(legacyBuildPlanData, {
+        askBeforeDesign: true,
+        askBeforeBuild: false,
+      }),
+      "build_plan",
+    );
+    expect(buildPlanUnblocked).toBeUndefined();
+
+    const buildPlanBlocked = agentStartApprovalRefusal(
+      CATALOG,
+      legacyBuildSteps,
+      factsOf(legacyBuildPlanData, {
+        askBeforeDesign: false,
+        askBeforeBuild: true,
+      }),
+      "build_plan",
+    );
+    expect(typeof buildPlanBlocked).toBe("string");
+    expect(buildPlanBlocked).not.toBe("");
   });
 });

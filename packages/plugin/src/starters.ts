@@ -1,4 +1,5 @@
 import { type, type Type } from "arktype";
+import type { ApprovalGates } from "@corbits-builder/schemas/plan";
 import type { DirectorActionBuilder, Fact } from "./manifest.ts";
 import type { AppStarter } from "./stack.ts";
 
@@ -66,12 +67,12 @@ export type StarterProject = {
   // The code a first build can start from, by name, as each plugin that brings one declares it.
   appStarters: ReadonlyMap<string, AppStarter>;
   // What is true of the project, from what the host stores; the go-ahead facts that the person's own
-  // answers made true, not counting approvals left to Builder; whether the person decides approvals
-  // rather than leaving them to Builder; and each filed artifact's kind and title.
+  // answers made true, not counting approvals left to Builder; which optional approval gates are on;
+  // and each filed artifact's kind and title.
   state(): Promise<{
     facts: ReadonlySet<Fact>;
     personFacts: ReadonlySet<Fact>;
-    asksApprovals: boolean;
+    approvalGates: ApprovalGates;
     artifacts?: readonly { readonly kind: string; readonly title: string }[];
   }>;
   // Each named project value as stored, null where the project has none yet.

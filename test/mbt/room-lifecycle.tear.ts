@@ -188,7 +188,7 @@ function makeRouter(session: Session, record: ProjectRecord): Router {
       log: session.project.history(),
       data: session.project.data,
       planSteps: session.planSteps(),
-      asksApprovals: session.facts().asksApprovals,
+      approvalGates: session.facts().approvalGates,
       runningRuns: session.project.data.runs.filter(
         (run) => run.status === "running",
       ),
@@ -238,7 +238,7 @@ function buildConversation(app: RoomApp): ProjectConversation {
       log: app.session.project.history(),
       data: app.session.project.data,
       planSteps: app.session.planSteps(),
-      asksApprovals: app.session.facts().asksApprovals,
+      approvalGates: app.session.facts().approvalGates,
       runningRuns: app.session.project.data.runs.filter(
         (run) => run.status === "running",
       ),
@@ -681,7 +681,7 @@ const roomHost = host<RoomApp, RoomAction, { ok: true }, RoomSnapshot>({
     const pendingDirect = pendingDocumentApproval(
       app.session.project.data,
       app.session.planSteps(),
-      app.session.facts().asksApprovals,
+      app.session.facts().approvalGates,
     );
     const docs: DocRecord[] = app.session.project.data.artifacts.flatMap(
       (artifact) => {

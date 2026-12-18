@@ -107,11 +107,11 @@ export const readyPlansOf = (catalog: Catalog, handles: readonly string[]) =>
     .filter(({ builder }) => handles.includes(builder.handle));
 
 export async function projectState(catalog: Catalog, project: Project) {
-  const { facts, personFacts, asksApprovals } = await project.state();
+  const { facts, personFacts, approvalGates } = await project.state();
   const following = readyPlansOf(catalog, await project.following());
   const plan = await project.plan();
   const skippedFacts = skippedPlanFacts(catalog, plan.steps);
-  return { facts, personFacts, asksApprovals, skippedFacts, following, plan };
+  return { facts, personFacts, approvalGates, skippedFacts, following, plan };
 }
 
 export const forCount = (count: number, one: string, many: string) =>
@@ -550,7 +550,7 @@ export function discoverFor(
   const state: ProjectState = {
     facts: new Set(context.facts),
     personFacts: new Set(context.personFacts),
-    asksApprovals: context.asksApprovals,
+    approvalGates: context.approvalGates,
     skippedFacts: skippedPlanFacts(catalog, context.steps),
     following: readyPlansOf(catalog, context.following),
     plan: { steps: context.steps },

@@ -249,7 +249,7 @@ function outcomeSaveRefusal(
       ((step.requires?.length ?? 0) > 0 || step.approval !== undefined),
   );
   if (open.length === 0) return undefined;
-  const { facts, personFacts, asksApprovals } = session.facts();
+  const { facts, personFacts, approvalGates } = session.facts();
   const skippedFacts = skippedPlanFacts(session.catalog, steps);
   const required = [
     ...new Set(
@@ -260,7 +260,7 @@ function outcomeSaveRefusal(
   ];
   const ready = readiness(
     { builder: required.length > 0 ? { requires: [required] } : {} },
-    { facts, personFacts, asksApprovals, skippedFacts },
+    { facts, personFacts, approvalGates, skippedFacts },
     open,
     standingOf(steps),
   );
