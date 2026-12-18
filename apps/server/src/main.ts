@@ -8,7 +8,18 @@ import { PluginCredentials } from "./credentials/plugin-credentials.ts";
 import { Vault } from "./credentials/vault.ts";
 import { mountVault } from "./credentials/vault-routes.ts";
 import { closeDb, migrate } from "./db/db.ts";
-import { defaultDataDirectory, readEnv, readPort } from "./db/environment.ts";
+import {
+  defaultDataDirectory,
+  env,
+  readEnv,
+  readPort,
+} from "./db/environment.ts";
+import {
+  advertisedOrigin,
+  claimDataDirectory,
+  removeServerRuntime,
+  writeServerRuntime,
+} from "./db/server-runtime.ts";
 import { Store } from "./db/store.ts";
 import { serveFiles } from "./projects/files.ts";
 import { Projects } from "./projects/projects.ts";
@@ -17,6 +28,21 @@ import { Settings } from "./settings/settings.ts";
 
 const port = readPort("PORT", 8100);
 const dataDirectory = defaultDataDirectory();
+
+// One server per data folder: two would race each other's writes to the same databases. Importing
+// db.ts has already opened builder.db, which is harmless: opening only sets WAL mode, the same for
+// every process and made for many processes at once, and nothing is written before migrate().
+const claim = await claimDataDirectory(dataDirectory);
+if (claim === undefined) {
+  process.stderr.write(
+    `Another Builder server holds ${dataDirectory} but has not said where it listens. Wait for it to finish starting, or stop it.\n`,
+  );
+  process.exit(1);
+}
+if (!claim.owned) {
+  process.stdout.write(`Builder server is already at ${claim.origin}\n`);
+  process.exit(0);
+}
 
 await migrate();
 const initialStore = await Store.open();
@@ -54,11 +80,11 @@ const { server } = await startServer(
     mountTransfer(router, store, settings, dataDirectory, projects.core());
   },
 );
+const origin = advertisedOrigin(server.url);
 const bootToken = isSingleUserMode() ? localBootTokenValue() : undefined;
 const readyURL =
-  bootToken !== undefined
-    ? `http://localhost:${String(port)}/?local_token=${bootToken}`
-    : `http://localhost:${String(port)}`;
+  bootToken !== undefined ? `${origin}/?local_token=${bootToken}` : origin;
+await writeServerRuntime(dataDirectory, origin);
 process.stdout.write(`Builder server is at ${readyURL}\n`);
 
 let stopping = false;
@@ -66,10 +92,13 @@ async function shutdown(): Promise<void> {
   if (stopping) return;
   stopping = true;
   try {
-    void server.stop();
-    void filesServer.stop();
+    // Until runs finish this process still owns the data folder and server.json still sends a second
+    // start here, so it keeps answering.
     await projects?.stop();
+    await server.stop(true);
+    await filesServer.stop(true);
   } finally {
+    await removeServerRuntime(dataDirectory);
     forwarder.stop();
     await closeDb();
     process.exit(0);
@@ -80,4 +109,11 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
     void shutdown();
   });
+}
+
+if (env.BUILDER_STOP_ON_STDIN_EOF === true) {
+  process.stdin.on("end", () => {
+    void shutdown();
+  });
+  process.stdin.resume();
 }

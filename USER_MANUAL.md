@@ -24,6 +24,8 @@ When `BUILDER_SINGLE_USER=1`, Builder runs for one local user with no email or p
 2. Open the one-time boot URL printed in the server logs (containing a boot token).
 3. Your browser exchanges the boot token for a non-expiring local session cookie that persists across server restarts.
 
+The desktop app (`bun run desktop`) does this for you: it starts the server in single-user mode and signs its window in with the boot token.
+
 ## 2. Connect model providers and configure model routing
 
 Builder runs on AI models from providers you connect. Until a provider is connected, Builder prompts you to connect one before starting a project.
@@ -161,6 +163,7 @@ Run Corbits Builder as a single container with Docker Compose (`deploy/compose.y
 | `BETTER_AUTH_SECRET`        | Multi-user    | Secret signing Better-Auth sessions when `BUILDER_SINGLE_USER` is unset.                                                                                          |
 | `CREDENTIAL_ENCRYPTION_KEY` | Upgrading     | 32-byte hex key from an existing `origin/main` install so legacy encrypted credentials decrypt and re-seal into the vault.                                        |
 | `BUILDER_COLLABORATORS`     | No            | Boolean flag (`1`/`true` or `0`/`false`, default off) enabling multi-user collaborator invitations in Settings.                                                   |
+| `BUILDER_STOP_ON_STDIN_EOF` | No            | Boolean flag (default off) set by the desktop app: the server shuts down when its stdin closes, so it stops when its launcher dies.                               |
 | `HF_OAUTH_CLIENT_ID`        | No            | Hugging Face OAuth client ID enabling PKCE login in Settings -> Models.                                                                                           |
 
 ### Upgrading from `origin/main`

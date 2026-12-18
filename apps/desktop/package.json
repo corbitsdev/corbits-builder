@@ -1,0 +1,15 @@
+{
+  "name": "@corbits-builder/desktop",
+  "private": true,
+  "type": "module",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "bun build src/main.ts --target=node --format=esm --external electron --outfile dist/main.js",
+    "build:web-if-missing": "test -f ../web/dist/index.html || bun run --cwd ../web build",
+    "start": "bun run build:web-if-missing && bun run build && electron ."
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "electron": "45.7.0"
+  }
+}

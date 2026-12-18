@@ -3,6 +3,9 @@
   "ignore": ["plugins/*/assets/**"],
   "ignoreDependencies": ["@swc/core"],
   "workspaces": {
+    "apps/desktop": {
+      "entry": ["src/main.ts"]
+    },
     "apps/web": {
       "entry": ["src/main.tsx"]
     },

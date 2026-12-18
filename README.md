@@ -24,6 +24,7 @@ docker compose -f deploy/compose.yaml up --build
 | ---------------------------------------- | --------------------------------------------------------------------------- |
 | `bun run start`                          | Start `apps/server` on `PORT` (default `8100`).                             |
 | `bun run web`                            | Start the `apps/web` Vite dev server.                                       |
+| `bun run desktop`                        | Start the macOS desktop app; see [apps/desktop](apps/desktop/README.md).    |
 | `bun run lint`                           | Run `oxlint --type-aware --deny-warnings`.                                  |
 | `bun run boundaries`                     | Verify module and plugin import boundaries with `dependency-cruiser`.       |
 | `bun run typecheck`                      | Run TypeScript typechecking (`tsc --noEmit`).                               |
@@ -34,12 +35,13 @@ docker compose -f deploy/compose.yaml up --build
 
 ## Repository layout
 
-| Path           | Role                                                                                                                                                                           |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `apps/server/` | Hono, Drizzle (`bun:sqlite`), Corbits Core, and Arktype server (`main.ts` plus `auth/`, `coordinator/`, `core/`, `credentials/`, `db/`, `plugins/`, `projects/`, `settings/`). |
-| `apps/web/`    | Vite, React 19, TanStack Query, CSS Modules, and Storybook 11 web interface.                                                                                                   |
-| `packages/`    | Shared workspace packages: `ai`, `isolation`, `plan`, `plugin`, `plugin-ui`, `publish-contract`, `schemas`, and `zip`.                                                         |
-| `plugins/`     | Ten built-in plugins: `cloudflare`, `coder`, `designer`, `digitalocean`, `presenter`, `product`, `publish`, `search`, `server`, and `stakeholder-approvals`.                   |
+| Path            | Role                                                                                                                                                                           |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `apps/server/`  | Hono, Drizzle (`bun:sqlite`), Corbits Core, and Arktype server (`main.ts` plus `auth/`, `coordinator/`, `core/`, `credentials/`, `db/`, `plugins/`, `projects/`, `settings/`). |
+| `apps/web/`     | Vite, React 19, TanStack Query, CSS Modules, and Storybook 11 web interface.                                                                                                   |
+| `apps/desktop/` | Electron shell that runs `apps/server` as a sidecar and shows the web interface in its windows.                                                                                |
+| `packages/`     | Shared workspace packages: `ai`, `isolation`, `plan`, `plugin`, `plugin-ui`, `publish-contract`, `schemas`, and `zip`.                                                         |
+| `plugins/`      | Ten built-in plugins: `cloudflare`, `coder`, `designer`, `digitalocean`, `presenter`, `product`, `publish`, `search`, `server`, and `stakeholder-approvals`.                   |
 
 ## Self-Hosting & Upgrading
 
@@ -62,6 +64,7 @@ Corbits Builder runs as a single container (`deploy/Dockerfile` and `deploy/comp
 | `BETTER_AUTH_SECRET`        | Multi-user    | Random secret signing Better-Auth sessions when `BUILDER_SINGLE_USER` is unset.                                                                                   |
 | `CREDENTIAL_ENCRYPTION_KEY` | Upgrading     | 32-byte hex key from an existing `origin/main` install so legacy encrypted credentials decrypt and re-seal into the vault.                                        |
 | `BUILDER_COLLABORATORS`     | No            | Boolean flag (`1`/`true` or `0`/`false`, default off) enabling multi-user collaborator invitations in Settings.                                                   |
+| `BUILDER_STOP_ON_STDIN_EOF` | No            | Boolean flag (default off) set by the desktop app: the server shuts down when its stdin closes, so it stops when its launcher dies.                               |
 | `HF_OAUTH_CLIENT_ID`        | No            | Hugging Face OAuth client ID for PKCE sign-in in Settings -> Models.                                                                                              |
 
 ### Upgrading from `origin/main`
