@@ -68,7 +68,6 @@ import {
   type RunRecord,
 } from "./project.ts";
 import {
-  approvalPreferencesSection,
   coordinatorPrompt,
   persona,
   preferenceValues,
@@ -581,7 +580,7 @@ export class Session implements SessionContext {
       await this.linkAgent(run.runId, this.workspaceOf(run));
     const systemPrompt = () => {
       const currentPrefs = this.options.access.preferences(this.actingUserId);
-      const basePrompt = coordinatorPrompt(
+      return coordinatorPrompt(
         coordinatorTools(this),
         persona()
           .fromValues(preferenceValues(currentPrefs))
@@ -589,18 +588,15 @@ export class Session implements SessionContext {
           .fromRules(this.project.data.rules)
           .settings(),
         currentPrefs.questions,
+        currentPrefs,
       );
-      const approvals = approvalPreferencesSection(currentPrefs);
-      return approvals ? `${basePrompt}\n\n${approvals}` : basePrompt;
     };
     const rules = () => {
       const currentPrefs = this.options.access.preferences(this.actingUserId);
-      const section = rulesSection(this.project.data.rules, {
+      return rulesSection(this.project.data.rules, {
         ...preferenceValues(currentPrefs),
         ...this.project.data.values,
       });
-      const approvals = approvalPreferencesSection(currentPrefs);
-      return [section, approvals].filter((part) => part !== "").join("\n\n");
     };
     const coordinatorSignal = () => this.turnAbort?.signal;
     const hooks = {

@@ -328,7 +328,7 @@ export class Projects {
         log: session.project.history(),
         data: session.project.data,
         planSteps: session.planSteps(),
-        asksApprovals: session.facts().asksApprovals,
+        approvalGates: session.facts().approvalGates,
         runningRuns: session.project.data.runs.filter(
           (run) => run.status === "running",
         ),
@@ -353,7 +353,7 @@ export class Projects {
       log,
       data,
       planSteps,
-      asksApprovals: factsOf(data, prefs).asksApprovals,
+      approvalGates: factsOf(data, prefs).approvalGates,
       runningRuns: [],
     };
   }

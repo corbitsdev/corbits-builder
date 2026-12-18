@@ -100,7 +100,7 @@ async function makeFixture() {
       log: project.history(),
       data: await readExistingProjectData(projectId, core),
       planSteps: [],
-      asksApprovals: false,
+      approvalGates: { design: false, build: false },
       runningRuns: [],
     }),
   };

@@ -138,7 +138,7 @@ function projectWith(
     state: async () => ({
       facts: new Set(facts),
       personFacts: new Set(),
-      asksApprovals: true,
+      approvalGates: { design: true, build: true },
       checks: [],
       preferences: {},
       artifacts: onFile.map((title) => ({ kind: "design_option", title })),

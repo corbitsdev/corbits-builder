@@ -230,12 +230,16 @@ export function coordinatorPrompt(
   list: readonly HostTool[],
   settings: Partial<PersonaSettings> = {},
   questions: QuestionsPreference = DEFAULT_QUESTIONS,
+  approvals: Readonly<
+    Pick<BuilderPreferences, "askBeforeDesign" | "askBeforeBuild">
+  > = {},
 ): string {
   return [
     COORDINATOR_ROLE,
     COORDINATOR_MECHANICS,
     persona(settings).render(),
     askingSection(questions),
+    approvalPreferencesSection(approvals),
     COORDINATOR_TALK,
     `${CLI}\n${toolList(list)}`,
   ].join("\n\n");
@@ -271,27 +275,18 @@ export function preferenceValues(
   };
 }
 
-export function approvalPreferencesSection(
-  prefs: Readonly<BuilderPreferences>,
+function approvalPreferencesSection(
+  prefs: Readonly<
+    Pick<BuilderPreferences, "askBeforeDesign" | "askBeforeBuild">
+  >,
 ): string {
-  const lines: string[] = [];
-  if (prefs.askBeforeDesign === true) {
-    lines.push("- Ask the person to confirm before starting design work.");
-  } else if (prefs.askBeforeDesign === false) {
-    lines.push(
-      "- Proceed with design work without asking for confirmation first.",
-    );
-  }
-  if (prefs.askBeforeBuild === true) {
-    lines.push(
-      "- Ask the person to confirm before starting build or implementation work.",
-    );
-  } else if (prefs.askBeforeBuild === false) {
-    lines.push(
-      "- Proceed with build and implementation work without asking for confirmation first.",
-    );
-  }
-  return lines.length === 0
-    ? ""
-    : ["## Approval preferences", ...lines].join("\n");
+  return [
+    "## Approval preferences",
+    prefs.askBeforeDesign === false
+      ? "- Proceed with design work without asking for confirmation first."
+      : "- Ask the person to confirm before starting design work.",
+    prefs.askBeforeBuild === false
+      ? "- Proceed with build and implementation work without asking for confirmation first."
+      : "- Ask the person to confirm before starting build or implementation work.",
+  ].join("\n");
 }

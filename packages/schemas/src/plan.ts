@@ -27,13 +27,25 @@ const PlanStepStateName = type(
 );
 export type PlanStepStateName = typeof PlanStepStateName.infer;
 
+// Which approval preference governs an optional step gate, when one applies.
+const ApprovalBefore = type("'design' | 'build'");
+
+// Which optional approval gates are currently active for a project.
+export const ApprovalGates = type({
+  "+": "reject",
+  design: "boolean",
+  build: "boolean",
+});
+export type ApprovalGates = typeof ApprovalGates.infer;
+
 // How a step waits for the person's go-ahead. of names the document kinds they approve, or "design"
 // for the design they choose. "required" always waits for the person's own answer; "optional" waits
-// only while they decide approvals rather than leaving them to Builder.
+// while the matching approval gate is on.
 export const PlanStepApproval = type({
   "+": "reject",
   of: type("string > 0").array().atLeastLength(1),
   when: "'required' | 'optional'",
+  "before?": ApprovalBefore,
 });
 export type PlanStepApproval = typeof PlanStepApproval.infer;
 
@@ -49,6 +61,7 @@ export const PlanStepApprovalWrite = type({
   "+": "reject",
   of: ApprovalKind.array().atLeastLength(1),
   when: "'required' | 'optional'",
+  "before?": ApprovalBefore,
 });
 export type PlanStepApprovalWrite = typeof PlanStepApprovalWrite.infer;
 
@@ -172,7 +185,7 @@ export const DiscoverContext = type({
   "+": "reject",
   facts: "string[]",
   personFacts: "string[]",
-  asksApprovals: "boolean",
+  approvalGates: ApprovalGates,
   following: "string[]",
   steps: PlanViewChild.or(PlanViewGroup).array(),
   values: { "[string]": "unknown" },

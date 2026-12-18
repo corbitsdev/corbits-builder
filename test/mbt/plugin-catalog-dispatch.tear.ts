@@ -130,7 +130,7 @@ function makeProject(app: DispatchApp): Project {
       return {
         facts: new Set(app.facts),
         personFacts: new Set<Fact>(),
-        asksApprovals: false,
+        approvalGates: { design: false, build: false },
       };
     },
     async values(names) {

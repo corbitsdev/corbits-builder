@@ -2333,6 +2333,176 @@ describe("mid-project Questions preference refresh", () => {
   });
 });
 
+describe("mid-project approval preference refresh", () => {
+  test("updates systemPrompt live for askBeforeDesign and askBeforeBuild without leaking into rules or compaction", async () => {
+    const dataDirectory = await mkdtemp(
+      join(tmpdir(), "builder-approval-prefs-turn-"),
+    );
+    tempDirs.push(dataDirectory);
+
+    const model: aiModule.Model = {
+      provider: "openai",
+      model: "gpt-4o-mini",
+      baseURL: "https://api.openai.com/v1",
+      key: "k",
+    };
+    let currentPrefs: BuilderPreferences = {};
+    const seenPrompts: string[] = [];
+    let capturedTools: Parameters<typeof coordinatorPrompt>[0] = [];
+    let coordinatorRules: (() => string) | undefined;
+
+    const realDefineBuilderDirector = aiModule.defineBuilderDirector;
+    const directorSpy = spyOn(
+      aiModule,
+      "defineBuilderDirector",
+    ).mockImplementation((opts) => {
+      if (opts.id === "coordinator") coordinatorRules = opts.rules;
+      return realDefineBuilderDirector(opts);
+    });
+    const sandboxSpy = spyOn(Session.prototype, "sandbox").mockImplementation(
+      async (_root, toolsArg) => {
+        capturedTools = typeof toolsArg === "function" ? toolsArg() : toolsArg;
+        return { target: makeStubTarget(), close: async () => {} };
+      },
+    );
+    const inferenceSpy = spyOn(
+      aiModule,
+      "createModelInference",
+    ).mockImplementation(() => ({
+      complete: async (input) => {
+        if (typeof input.options?.systemPrompt === "string") {
+          seenPrompts.push(input.options.systemPrompt);
+        }
+        return {
+          ok: true,
+          output: {
+            turn: {
+              role: "assistant",
+              at: new Date().toISOString(),
+              content: [{ type: "text", text: "ok" }],
+            },
+            stopReason: "end",
+            usage: {
+              input: 10,
+              output: 5,
+              cacheRead: 0,
+              cacheWrite: 0,
+              thinking: 0,
+            },
+          },
+        };
+      },
+    }));
+
+    const session = await Session.open("proj-approval-prefs-refresh", {
+      dataDirectory,
+      tenantId: "ws-approval-prefs-refresh",
+      model,
+      forwarder,
+      access: {
+        hasCredential: async () => false,
+        credential: async () => undefined,
+        preferences: () => currentPrefs,
+        pluginSettings: () => ({}),
+        workStanding: async () => ({ admitted: true }),
+      },
+    });
+
+    try {
+      expect(coordinatorRules).toBeDefined();
+
+      await session.tell("Build a notes app");
+      await session.core.waitIdle(session.project.coreRunId);
+      expect(seenPrompts).toHaveLength(1);
+      expect(seenPrompts[0]).toBe(
+        coordinatorPrompt(capturedTools, {}, DEFAULT_QUESTIONS, {}),
+      );
+      expect(coordinatorRules?.()).toBe("");
+
+      currentPrefs = { askBeforeDesign: false, askBeforeBuild: true };
+      await session.tell("Start designing");
+      await session.core.waitIdle(session.project.coreRunId);
+      expect(seenPrompts).toHaveLength(2);
+      expect(seenPrompts[1]).not.toBe(seenPrompts[0]);
+      expect(seenPrompts[1]).toBe(
+        coordinatorPrompt(capturedTools, {}, DEFAULT_QUESTIONS, currentPrefs),
+      );
+      expect(coordinatorRules?.()).toBe("");
+
+      currentPrefs = { askBeforeDesign: true, askBeforeBuild: false };
+      await session.tell("Start building");
+      await session.core.waitIdle(session.project.coreRunId);
+      expect(seenPrompts).toHaveLength(3);
+      expect(seenPrompts[2]).not.toBe(seenPrompts[1]);
+      expect(seenPrompts[2]).toBe(
+        coordinatorPrompt(capturedTools, {}, DEFAULT_QUESTIONS, currentPrefs),
+      );
+      expect(coordinatorRules?.()).toBe("");
+
+      const compactor = aiModule.keepRecent(model, coordinatorRules);
+      if (!("summarize" in compactor)) {
+        throw new Error("Expected keepRecent to return a summarize compactor");
+      }
+      const turns = [
+        {
+          role: "user" as const,
+          at: "2026-01-01T00:00:00.000Z",
+          content: [{ type: "text" as const, text: "Build a notes app" }],
+        },
+        {
+          role: "assistant" as const,
+          at: "2026-01-01T00:00:01.000Z",
+          content: [{ type: "text" as const, text: "ok" }],
+        },
+      ];
+      const summarizeTurns = (
+        input: Parameters<typeof compactor.summarize>[0],
+      ) => {
+        const result = compactor.summarize(input);
+        if (typeof result === "string") {
+          throw new Error("Expected keepRecent to return Turn[]");
+        }
+        return result;
+      };
+      const compactedOnce = summarizeTurns(turns);
+      const compactedTwice = summarizeTurns(compactedOnce);
+      const openingTexts = compactedTwice[0]?.content.flatMap((block) =>
+        block.type === "text" ? [block.text] : [],
+      );
+      expect(openingTexts).toEqual(["Build a notes app"]);
+
+      await session.project.record({
+        type: "rule.added",
+        rule: { id: "r-1", rule: "Use plain words", why: "person asked" },
+      });
+      const rulesWithCustom = coordinatorRules?.() ?? "";
+      expect(rulesWithCustom).toContain(aiModule.RULES_HEADING);
+      expect(rulesWithCustom).toContain("Use plain words");
+      expect(rulesWithCustom).not.toContain("## Approval preferences");
+
+      const compactedWithRuleOnce = summarizeTurns(turns);
+      const compactedWithRuleTwice = summarizeTurns(compactedWithRuleOnce);
+      const openingWithRuleTexts =
+        compactedWithRuleTwice[0]?.content.flatMap((block) =>
+          block.type === "text" ? [block.text] : [],
+        ) ?? [];
+      expect(
+        openingWithRuleTexts.filter((text) =>
+          text.startsWith(aiModule.RULES_HEADING),
+        ),
+      ).toHaveLength(1);
+      expect(openingWithRuleTexts.join("\n")).not.toContain(
+        "## Approval preferences",
+      );
+    } finally {
+      await session.close();
+      inferenceSpy.mockRestore();
+      sandboxSpy.mockRestore();
+      directorSpy.mockRestore();
+    }
+  });
+});
+
 describe("live savedModel refusal memory and missing-provider error", () => {
   test("preserves refusedByModel across live model calls and emits not-found when no provider is connected", async () => {
     const dataDirectory = await mkdtemp(join(tmpdir(), "builder-live-media-"));

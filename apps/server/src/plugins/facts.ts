@@ -2,6 +2,7 @@ import { actionSteps, isSkipped, stepsForAction } from "@corbits-builder/plan";
 import type { Fact } from "@corbits-builder/plugin";
 import { isApproved, isDocumentKind } from "@corbits-builder/schemas/artifact";
 import type {
+  ApprovalGates,
   PlanStepApproval,
   PlanViewStep,
 } from "@corbits-builder/schemas/plan";
@@ -58,6 +59,7 @@ export type StepGate = {
   waitsFor: string[];
   waitsForSteps?: BlockingStep[];
   advice: Fact[];
+  approval?: PlanStepApproval;
 };
 
 export type Readiness = {
@@ -68,7 +70,7 @@ export type Readiness = {
 export type ReadinessState = {
   facts: ReadonlySet<Fact>;
   personFacts: ReadonlySet<Fact>;
-  asksApprovals: boolean;
+  approvalGates: ApprovalGates;
   skippedFacts?: ReadonlySet<Fact>;
 };
 
@@ -363,9 +365,20 @@ export const makersIn =
   (fact: Fact) =>
     catalog.makers(fact).map(({ name }) => name);
 
+/** Whether a step's approval gate currently holds work back under the active approval gates. */
+export function approvalWaits(
+  approval: PlanStepApproval,
+  gates: ApprovalGates,
+): boolean {
+  if (approval.when === "required") return true;
+  if (approval.before === "design") return gates.design;
+  if (approval.before === "build") return gates.build;
+  return gates.design || gates.build;
+}
+
 function gateOf(
   { requires = [], approval }: Gate,
-  { facts, personFacts: own, asksApprovals, skippedFacts }: ReadinessState,
+  { facts, personFacts: own, approvalGates, skippedFacts }: ReadinessState,
 ) {
   const when = approval?.when;
   const approvedBy = when === "required" ? own : facts;
@@ -374,7 +387,8 @@ function gateOf(
       !holds(fact, approvedBy) &&
       !(when === "optional" && skippedFacts?.has(fact)),
   );
-  const waits = when === "required" || (when === "optional" && asksApprovals);
+  const waits =
+    approval !== undefined && approvalWaits(approval, approvalGates);
   const goAhead = waits ? unapproved : [];
   const advice = [
     ...requires.filter(
@@ -424,6 +438,7 @@ export function readiness(
               waitsFor,
               ...(waitsForSteps.length > 0 ? { waitsForSteps } : {}),
               advice,
+              ...(step.approval ? { approval: step.approval } : {}),
             },
           ];
     }),
@@ -434,6 +449,15 @@ export const gatingSteps = (
   action: { plugin: string; action: string },
   steps: readonly PlanViewStep[],
 ) => stepsForAction(steps, action).filter((step) => !step.finished);
+
+function approvalSettingHint(approval: PlanStepApproval | undefined): string {
+  if (approval?.when !== "optional") return "";
+  if (approval.before === "design")
+    return '; or turn off "Ask before starting design work" in Settings';
+  if (approval.before === "build")
+    return '; or turn off "Ask before starting a build" in Settings';
+  return "";
+}
 
 /** Actionable recovery commands for unmet requirements or plan gates. */
 export function recoveryActions(
@@ -452,7 +476,7 @@ export function recoveryActions(
         `save it with builder files save <path> --kind ${fact.slice("filed:".length)}`,
       );
   }
-  for (const { goAhead, waitsForSteps = [] } of ready.steps) {
+  for (const { goAhead, waitsForSteps = [], approval } of ready.steps) {
     for (const fact of goAhead) {
       const madeBy = makers(fact);
       if (madeBy[0] !== undefined) {
@@ -461,7 +485,7 @@ export function recoveryActions(
         );
       } else if (fact.startsWith("approved:")) {
         add(
-          `wait for the person to approve the ${fact.slice("approved:".length)} document using its approval button or card (verbal chat approval does not unlock it; or turn off askBeforeBuild in Settings)`,
+          `wait for the person to approve the ${fact.slice("approved:".length)} document using its approval button or card (verbal chat approval does not unlock it${approvalSettingHint(approval)})`,
         );
       }
     }

@@ -74,7 +74,7 @@ function makeRouter(session: Session, record: ProjectRecord): Router {
       log: session.project.history(),
       data: session.project.data,
       planSteps: session.planSteps(),
-      asksApprovals: session.facts().asksApprovals,
+      approvalGates: session.facts().approvalGates,
       runningRuns: session.project.data.runs.filter(
         (run) => run.status === "running",
       ),
@@ -260,7 +260,10 @@ describe("Core-backed project routes and conversation cutover", () => {
       content: "# Brief\nDetails",
     });
     expect(
-      pendingDocumentApproval(session.project.data, session.planSteps(), true),
+      pendingDocumentApproval(session.project.data, session.planSteps(), {
+        design: true,
+        build: true,
+      }),
     ).toEqual({
       artifactId: spontaneous.artifactId,
       kind: "problem_brief",
