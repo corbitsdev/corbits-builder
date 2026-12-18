@@ -16,11 +16,14 @@ function run(command: string[]): void {
     throw new Error(`${command.join(" ")} exited ${String(result.exitCode)}`);
 }
 
-// electron-builder refuses to run without a version. The repository's own is the root manifest's,
-// and a checkout whose root has none still packages.
-const { version } = (await Bun.file(`${root}package.json`).json()) as {
-  version?: string;
-};
+// electron-builder refuses to run without a version. The interface shows the web app's (see
+// apps/web/vite.config.ts), and a release bumps that manifest, so the installer takes it too and the
+// two always agree. The root manifest has none; a checkout with neither still packages.
+const manifestVersion = async (path: string) =>
+  ((await Bun.file(path).json()) as { version?: string }).version;
+const version =
+  (await manifestVersion(`${root}apps/web/package.json`)) ??
+  (await manifestVersion(`${root}package.json`));
 
 // `--dir` stops at the unpacked app (.desktop-build/release/mac-arm64), which runs as it is: for
 // trying a change without waiting to compress it into a disk image.
