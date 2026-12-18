@@ -65,6 +65,7 @@ import {
   type ShadowModel,
 } from "./session-mbt-harness.ts";
 import type { Live } from "./shared.ts";
+import { WORDING } from "./wording.ts";
 
 const PLAN_CARD = type({ card: "string" });
 const FILE_KINDS = ["product_requirements", "build_plan", "design_option"];
@@ -2267,7 +2268,7 @@ describe("mid-project Questions preference refresh", () => {
 
     const sandboxSpy = spyOn(Session.prototype, "sandbox").mockImplementation(
       async (_root, toolsArg) => {
-        capturedTools = toolsArg;
+        capturedTools = typeof toolsArg === "function" ? toolsArg() : toolsArg;
         return { target: makeStubTarget(), close: async () => {} };
       },
     );
@@ -2339,6 +2340,101 @@ describe("mid-project Questions preference refresh", () => {
       );
 
       expect(rulesSection([], preferenceValues(currentPrefs))).toBe("");
+    } finally {
+      await session.close();
+      inferenceSpy.mockRestore();
+      sandboxSpy.mockRestore();
+    }
+  });
+});
+
+describe("live savedModel switching and missing-provider error", () => {
+  test("switches models across live calls and emits not-found when no provider is connected", async () => {
+    const dataDirectory = await mkdtemp(join(tmpdir(), "builder-live-media-"));
+    tempDirs.push(dataDirectory);
+
+    const sandboxSpy = spyOn(Session.prototype, "sandbox").mockResolvedValue({
+      target: makeStubTarget(),
+      close: async () => {},
+    });
+    const seenModels: string[] = [];
+    const inferenceSpy = spyOn(
+      aiModule,
+      "createModelInference",
+    ).mockImplementation((model) => {
+      seenModels.push(model.model);
+      return {
+        complete: async () => ({
+          ok: true,
+          output: {
+            turn: {
+              role: "assistant",
+              at: new Date().toISOString(),
+              content: [{ type: "text", text: "ok" }],
+            },
+            stopReason: "end",
+            usage: {
+              input: 5,
+              output: 3,
+              cacheRead: 0,
+              cacheWrite: 0,
+              thinking: 0,
+            },
+          },
+        }),
+      };
+    });
+
+    const firstModel: aiModule.Model = {
+      provider: "openai",
+      model: "gpt-first",
+      baseURL: "https://api.openai.com/v1",
+      key: "k1",
+    };
+    const secondModel: aiModule.Model = {
+      provider: "anthropic",
+      model: "claude-second",
+      baseURL: "https://api.anthropic.com",
+      key: "k2",
+    };
+    let activeModel: aiModule.Model | undefined = firstModel;
+    const session = await Session.open("proj-live-media", {
+      dataDirectory,
+      coreDbPath: ":memory:",
+      tenantId: "ws-live-media",
+      model: firstModel,
+      savedModel: async () => activeModel,
+      forwarder,
+      access: {
+        hasCredential: async () => false,
+        credential: async () => undefined,
+        preferences: () => ({}),
+        pluginSettings: () => ({}),
+        workStanding: async () => ({ admitted: true }),
+      },
+    });
+
+    try {
+      await session.tell("Turn 1");
+      await session.core.waitIdle(session.project.coreRunId);
+      activeModel = secondModel;
+      await session.tell("Turn 2");
+      await session.core.waitIdle(session.project.coreRunId);
+
+      expect(seenModels).toEqual(["gpt-first", "claude-second"]);
+
+      activeModel = undefined;
+      await session.tell("Turn 3");
+      await session.core.waitIdle(session.project.coreRunId);
+      const events = await session.core.runtime.events(
+        session.project.coreRunId,
+      );
+      const recordedError = events.findLast(
+        (event) => event.kind === "builder:errorRecorded",
+      );
+      expect(recordedError?.data).toMatchObject({
+        data: { code: "not-found", message: WORDING.noModel },
+      });
     } finally {
       await session.close();
       inferenceSpy.mockRestore();

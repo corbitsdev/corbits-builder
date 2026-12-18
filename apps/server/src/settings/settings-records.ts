@@ -186,7 +186,8 @@ export function liveCatalogRows(vault: Vault, tenantId: string): CatalogRow[] {
       row.tenantId === tenantId &&
       !row.disabled &&
       (row.credentialId === null ||
-        !vault.isUserSecretCredential(tenantId, row.credentialId)),
+        (vault.isActive(tenantId, row.credentialId) &&
+          !vault.isUserSecretCredential(tenantId, row.credentialId))),
   );
 }
 

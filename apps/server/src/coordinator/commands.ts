@@ -535,7 +535,7 @@ export function coordinatorTools(session: SessionContext): HostTool[] {
     ...discoveryTools(session),
     ...projectTools(session),
     ...conversationTools(session),
-    ...searchTools(session.options.model, {
+    ...searchTools(session.model, {
       fallbackEnabled: isSearchFallbackEnabled(session),
     }),
     lookCommand(() => session.coordinatorTarget),

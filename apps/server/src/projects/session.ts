@@ -6,6 +6,8 @@ import {
   createShellTool,
   defineBuilderDirector,
   type Inference,
+  type Model,
+  type ModelInferenceOptions,
   type TokenUsage,
 } from "@corbits-builder/ai";
 import type { Working } from "@corbits-builder/plugin";
@@ -16,6 +18,7 @@ import {
 } from "@corbits-builder/schemas/conversation";
 import { type } from "arktype";
 import { openCore, totalUsage, type Core } from "../core/runtime.ts";
+import { refreshRefused } from "../credentials/chatgpt-oauth.ts";
 import { env, ISOLATION_MODE } from "../db/environment.ts";
 import { CATALOG, type Catalog } from "../plugins/catalog.ts";
 import { execute, executePause } from "../plugins/execute.ts";
@@ -80,6 +83,12 @@ import {
   type SessionContext,
   type SessionOptions,
 } from "./shared.ts";
+import { WORDING } from "./wording.ts";
+
+type InferenceFailure = Extract<
+  Awaited<ReturnType<Inference["complete"]>>,
+  { ok: false }
+>;
 
 const FeedbackResumeCall = type({
   command: "'feedback'",
@@ -131,12 +140,13 @@ export function isAppWorkflow(
 
 async function openContainerSandbox(
   create: TargetFactory,
-  tools: readonly HostTool[],
+  tools: readonly HostTool[] | (() => readonly HostTool[]),
   options: Omit<TargetOptions, "token" | "hostPort" | "hostToken">,
   containerBridge = true,
 ): Promise<{ target: Target; close: () => Promise<void> }> {
   let target: Target | undefined;
-  const httpHost = await serveTargetHttp(() => tools, {
+  const resolveTools = typeof tools === "function" ? tools : () => tools;
+  const httpHost = await serveTargetHttp(resolveTools, {
     containerBridge,
     shown: (text) => target?.modelText(text) ?? text,
   });
@@ -293,6 +303,69 @@ function projectDenyRead(
   return [...new Set([homedir(), dataDirectory, dirname(projectRoot)])];
 }
 
+function modelKeyOf(model: Model): string {
+  return typeof model.key === "function" ? model.key() : model.key;
+}
+
+function isAbortError(cause: unknown): boolean {
+  return cause instanceof Error && cause.name === "AbortError";
+}
+
+function errorMessage(cause: unknown, fallback: string): string {
+  if (cause instanceof Error && cause.message.trim() !== "") {
+    return cause.message;
+  }
+  if (typeof cause === "string" && cause.trim() !== "") {
+    return cause;
+  }
+  return fallback;
+}
+
+function inferenceFailure(
+  code: InferenceFailure["error"]["code"],
+  message: string,
+): InferenceFailure {
+  return {
+    ok: false,
+    error: {
+      code,
+      message,
+      retryable: false,
+    },
+  };
+}
+
+function abortedFailure(): InferenceFailure {
+  return inferenceFailure("aborted", "Stopped by user.");
+}
+
+function applyLiveModel(
+  input: Parameters<Inference["complete"]>[0],
+  liveModel: Model,
+): Parameters<Inference["complete"]>[0] {
+  const nextOptions = { ...input.options };
+  if (liveModel.maxTokens !== undefined) {
+    nextOptions.maxTokens = liveModel.maxTokens;
+  } else {
+    delete nextOptions.maxTokens;
+  }
+  if (liveModel.effort !== undefined) {
+    nextOptions.effort = liveModel.effort;
+  } else {
+    delete nextOptions.effort;
+  }
+  const nextInput: Parameters<Inference["complete"]>[0] = {
+    ...input,
+    source: { ...input.source, model: liveModel.model },
+  };
+  if (Object.keys(nextOptions).length > 0) {
+    nextInput.options = nextOptions;
+  } else {
+    delete nextInput.options;
+  }
+  return nextInput;
+}
+
 /**
  * One open project: Builder's coordinator as an agent on the host whose tools are commands in its
  * sandbox, and the agents its execute calls start, each in a sandbox of its own. The coordinator's
@@ -327,6 +400,10 @@ export class Session implements SessionContext {
   get actingUserId(): string | undefined {
     return this._actingUserId;
   }
+  private currentModel: Model;
+  get model(): Model {
+    return this.currentModel;
+  }
   private liveIntentId: string | undefined;
   private liveText = "";
   private liveThinking = "";
@@ -357,6 +434,7 @@ export class Session implements SessionContext {
     this._core = core;
     this.ownsCore = ownsCore;
     this._actingUserId = options.userId;
+    this.currentModel = options.model;
     this.appFolder = join(project.root, "app");
     this.cacheDir = join(project.root, ".cache");
     this.coordinatorWorkspace = join(project.root, "coordinator", "workspace");
@@ -440,13 +518,12 @@ export class Session implements SessionContext {
   private async startCoordinator() {
     const root = join(this.project.root, "coordinator");
     const runs = join(this.project.root, "runs");
-    const tools = coordinatorTools(this);
     await mkdir(this.appFolder, { recursive: true });
     await hydrateAppFolder(this.project, this.appFolder);
     await mkdir(runs, { recursive: true });
     const { target, close } = await this.sandbox(
       root,
-      tools,
+      () => coordinatorTools(this),
       this.coordinatorWorkspace,
       {
         readable: [runs, this.appFolder],
@@ -460,7 +537,7 @@ export class Session implements SessionContext {
     const systemPrompt = () => {
       const currentPrefs = this.options.access.preferences(this.actingUserId);
       const basePrompt = coordinatorPrompt(
-        tools,
+        coordinatorTools(this),
         persona()
           .fromValues(preferenceValues(currentPrefs))
           .fromValues(this.project.data.values)
@@ -500,12 +577,12 @@ export class Session implements SessionContext {
     const coordinatorDirector = defineBuilderDirector({
       id: "coordinator",
       systemPrompt,
-      model: this.options.model,
+      model: () => this.currentModel,
       tools: [shellTool],
       rules,
     });
     const activeIntentSignals = new Map<string, AbortSignal>();
-    const baseInference = createModelInference(this.options.model, {
+    const inferenceOptions: ModelInferenceOptions = {
       onDelta: (delta, context) => {
         const callSignal = activeIntentSignals.get(context.intentId);
         if (
@@ -537,22 +614,60 @@ export class Session implements SessionContext {
           },
         });
       },
-    });
+    };
+    const { savedModel } = this.options;
+    const baseInference =
+      savedModel === undefined
+        ? createModelInference(this.currentModel, inferenceOptions)
+        : {
+            complete: async (
+              input: Parameters<Inference["complete"]>[0],
+              context: Parameters<Inference["complete"]>[1],
+              combined: AbortSignal,
+            ) => {
+              let liveModel: Model | undefined;
+              let resolvedKey = "";
+              try {
+                liveModel = await savedModel();
+                if (combined.aborted) return abortedFailure();
+                if (liveModel !== undefined) {
+                  resolvedKey = modelKeyOf(liveModel);
+                }
+              } catch (cause) {
+                if (combined.aborted || isAbortError(cause)) {
+                  return abortedFailure();
+                }
+                const detail = errorMessage(cause, "");
+                return detail === ""
+                  ? inferenceFailure("not-found", WORDING.noModel)
+                  : inferenceFailure(
+                      refreshRefused(cause) ? "unauthorized" : "provider-error",
+                      detail,
+                    );
+              }
+              if (liveModel === undefined || resolvedKey.trim() === "") {
+                return inferenceFailure("not-found", WORDING.noModel);
+              }
+              this.currentModel = liveModel;
+              return createModelInference(liveModel, inferenceOptions).complete(
+                applyLiveModel(input, liveModel),
+                context,
+                combined,
+              );
+            },
+          };
     const inference: Inference = {
       complete: async (input, context, signal) => {
         const turnSignal =
           context.runId === this.project.coreRunId
             ? this.turnAbort?.signal
             : undefined;
-        if (this.closeAbort.signal.aborted || turnSignal?.aborted) {
-          return {
-            ok: false,
-            error: {
-              code: "aborted",
-              message: "Stopped by user.",
-              retryable: false,
-            },
-          };
+        if (
+          signal.aborted ||
+          this.closeAbort.signal.aborted ||
+          turnSignal?.aborted
+        ) {
+          return abortedFailure();
         }
         const signals = [signal, this.closeAbort.signal];
         if (turnSignal) signals.push(turnSignal);
@@ -561,15 +676,8 @@ export class Session implements SessionContext {
         try {
           return await baseInference.complete(input, context, combined);
         } catch (cause) {
-          if (this.closeAbort.signal.aborted || turnSignal?.aborted) {
-            return {
-              ok: false,
-              error: {
-                code: "aborted",
-                message: "Stopped by user.",
-                retryable: false,
-              },
-            };
+          if (combined.aborted || isAbortError(cause)) {
+            return abortedFailure();
           }
           throw cause;
         } finally {
@@ -595,16 +703,33 @@ export class Session implements SessionContext {
     return this.coordinatorTarget.link(join(AGENTS_FOLDER, runId), workspace);
   }
 
+  async refreshModel(): Promise<Model> {
+    if (this.options.savedModel === undefined) return this.currentModel;
+    try {
+      const liveModel = await this.options.savedModel();
+      if (liveModel !== undefined && modelKeyOf(liveModel).trim() !== "") {
+        this.currentModel = liveModel;
+      }
+    } catch (cause) {
+      // Credential lookup failures surface when inference runs; keep the error visible in server logs.
+      process.stderr.write(
+        `Model refresh failed for ${this.project.id}: ${errorMessage(cause, "unknown error")}\n`,
+      );
+    }
+    return this.currentModel;
+  }
+
   /** A workspace, home and tool socket for one agent, sandboxed so it reaches only its own folder. */
   async sandbox(
     root: string,
-    tools: readonly HostTool[],
+    tools: readonly HostTool[] | (() => readonly HostTool[]),
     workspace = join(root, "workspace"),
     reach: Pick<
       TargetOptions,
       "writable" | "readable" | "allowLocalPorts" | "network"
     > = {},
   ): Promise<{ target: Target; close: () => Promise<void> }> {
+    const resolveTools = typeof tools === "function" ? tools : () => tools;
     const create = resolveTargetFactory(ISOLATION_MODE);
     const paths = {
       workspace,
@@ -619,7 +744,7 @@ export class Session implements SessionContext {
     if (usesHttpBridge(ISOLATION_MODE)) {
       return openContainerSandbox(
         create,
-        tools,
+        resolveTools,
         {
           paths,
           commands: ["builder"],
@@ -640,7 +765,7 @@ export class Session implements SessionContext {
     const host = await serveTarget(
       paths.socket,
       token,
-      () => tools,
+      resolveTools,
       (text) => target?.modelText(text) ?? text,
     );
     try {
@@ -679,6 +804,7 @@ export class Session implements SessionContext {
     mapPrefix: string;
     hash: string;
   }> {
+    await this.refreshModel();
     await writeInputs(this, this.coordinatorWorkspace, DESIGN_INPUTS, true);
     const map = buildProjectMap({
       data: this.project.data,

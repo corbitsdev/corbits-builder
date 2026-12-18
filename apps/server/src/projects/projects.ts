@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
+import type { Model } from "@corbits-builder/ai";
 import type { AppSnapshotState } from "@corbits-builder/schemas/artifact";
 import { deliveredText } from "@corbits-builder/schemas/conversation";
 import type { PlanView } from "@corbits-builder/schemas/plan";
@@ -148,10 +149,16 @@ export class Projects {
       this.store.state.workspaces.find(
         (workspace) => workspace.id === record.tenantId,
       )?.ownerId;
-    const profile =
-      record.profile ?? this.settings.profileFor(record.tenantId, ownerId);
-    if (!profile)
-      throw new Refused(409, "model_provider_missing", WORDING.noModel);
+    const savedModel = (): Promise<Model | undefined> => {
+      const profile = this.settings.profileFor(
+        record.tenantId,
+        ownerId,
+        record.profile ?? undefined,
+      );
+      return profile
+        ? this.settings.modelFor(record.tenantId, profile, ownerId)
+        : Promise.resolve(undefined);
+    };
     const holder: { current?: Promise<Session> } = {};
     const opening = (async () => {
       try {
@@ -167,11 +174,17 @@ export class Projects {
           throw new Refused(404, "project_not_found", WORDING.projectMissing);
         if (isArchived())
           throw new Refused(409, "project_archived", WORDING.archived);
-        const model = await this.settings.modelFor(
-          record.tenantId,
-          profile,
-          ownerId,
-        );
+        let model: Model | undefined;
+        try {
+          model = await savedModel();
+        } catch (cause) {
+          if (cause instanceof Refused) throw cause;
+          const message =
+            cause instanceof Error && cause.message.trim() !== ""
+              ? cause.message
+              : WORDING.noModel;
+          throw new Refused(409, "model_provider_missing", message);
+        }
         if (!model)
           throw new Refused(409, "model_provider_missing", WORDING.noModel);
         if (this.stopped)
@@ -187,6 +200,7 @@ export class Projects {
         const session = await Session.open(record.projectId, {
           dataDirectory: this.dataDirectory,
           model,
+          savedModel,
           access: this.settings.pluginAccess(record.tenantId),
           tenantId: record.tenantId,
           ...(ownerId !== undefined ? { userId: ownerId } : {}),

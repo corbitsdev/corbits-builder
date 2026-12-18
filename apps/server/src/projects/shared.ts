@@ -27,6 +27,8 @@ import type { Project, RunRecord } from "./project.ts";
 export type SessionOptions = {
   dataDirectory: string;
   model: Model;
+  // The model as Settings has it now, read before each call while the project stays open.
+  savedModel?: () => Promise<Model | undefined>;
   access: PluginAccess;
   tenantId: string;
   userId?: string;
@@ -47,6 +49,8 @@ export type Live = {
 export type SessionContext = {
   readonly project: Project;
   readonly options: SessionOptions;
+  readonly model: Model;
+  refreshModel(): Promise<Model>;
   readonly actingUserId: string | undefined;
   readonly core: Core;
   readonly live: Map<string, Live>;
@@ -62,7 +66,7 @@ export type SessionContext = {
   linkAgent(runId: string, workspace: string): Promise<void>;
   sandbox(
     root: string,
-    tools: readonly HostTool[],
+    tools: readonly HostTool[] | (() => readonly HostTool[]),
     workspace?: string,
     reach?: Pick<TargetOptions, "writable" | "readable" | "allowLocalPorts">,
   ): Promise<{ target: Target; close: () => Promise<void> }>;
