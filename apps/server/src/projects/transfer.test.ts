@@ -13,7 +13,7 @@ import { unzip, zip, ZipError } from "@corbits/zip";
 import { SINGLE_USER } from "../auth/local-session.ts";
 import { Router } from "../auth/router.ts";
 import { openCore } from "../core/runtime.ts";
-import { CodexKeys } from "../credentials/logins.ts";
+import { ChatGptKeys } from "../credentials/logins.ts";
 import { PluginCredentials } from "../credentials/plugin-credentials.ts";
 import { Vault } from "../credentials/vault.ts";
 import * as dbModule from "../db/db.ts";
@@ -71,7 +71,7 @@ async function makeTransferFixture(
     const settings = new Settings(
       store,
       vault,
-      new CodexKeys(vault),
+      new ChatGptKeys(vault),
       pluginCredentials,
     );
     return { store, settings };

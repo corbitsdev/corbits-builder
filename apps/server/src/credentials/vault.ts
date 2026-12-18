@@ -1,5 +1,6 @@
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { currentProvider } from "@corbits-builder/schemas/models";
 import { readDoc, writeDoc } from "../db/db.ts";
 import { env, readEnv } from "../db/environment.ts";
 import { createSerialQueue } from "../db/serial-queue.ts";
@@ -161,9 +162,17 @@ export class Vault {
         ? { revokedSecretIds: raw.revokedSecretIds }
         : {}),
     };
-    // Legacy ChatGPT sign-ins were saved as "oauth"; normalize them to "oauth_token" on read.
-    for (const row of data.credentials)
+    for (const row of data.providers) {
+      if (row.plugin === "codex" && row.name === "byok-codex")
+        row.name = "byok-chatgpt";
+      row.plugin = currentProvider(row.plugin);
+    }
+    for (const row of data.catalog) row.plugin = currentProvider(row.plugin);
+    for (const row of data.credentials) {
+      row.providerId = currentProvider(row.providerId);
+      // Legacy ChatGPT sign-ins were saved as "oauth"; normalize them to "oauth_token" on read.
       if (row.type === "oauth") row.type = "oauth_token";
+    }
     const vault = new Vault(
       await loadKey(keyPath, data.credentials.length > 0),
       data,

@@ -1,4 +1,3 @@
-import { CODEX_BASE_URL, CODEX_PROVIDER } from "@corbits/codex-provider";
 import type { Model } from "@corbits-builder/ai";
 import {
   CustomProviderCreate,
@@ -23,7 +22,7 @@ import {
   requireParam,
   type Router,
 } from "../auth/router.ts";
-import type { CodexKeys } from "../credentials/logins.ts";
+import type { ChatGptKeys } from "../credentials/logins.ts";
 import type { PluginCredentials } from "../credentials/plugin-credentials.ts";
 import type { CatalogRow, Vault } from "../credentials/vault.ts";
 import type { Store } from "../db/store.ts";
@@ -36,6 +35,8 @@ import {
 } from "../plugins/settings.ts";
 import {
   AGENT_TIER,
+  CHATGPT_BASE_URL,
+  CHATGPT_PROVIDER,
   CUSTOM_APIS,
   DEFAULT_MAX_OUTPUT_TOKENS,
   EFFORTS,
@@ -81,7 +82,7 @@ export class Settings {
   constructor(
     private readonly store: Store,
     private readonly vault: Vault,
-    private readonly codexKeys: CodexKeys,
+    private readonly chatGptKeys: ChatGptKeys,
     private readonly credentials: PluginCredentials,
   ) {}
 
@@ -206,7 +207,7 @@ export class Settings {
     return this.catalog(tenantId).automaticProfile;
   }
 
-  private async codexModel(
+  private async chatGptModel(
     tenantId: string,
     row: CatalogRow,
     credentialId: string,
@@ -214,23 +215,20 @@ export class Settings {
     contextWindow: number | undefined,
     effort: Effort,
   ): Promise<Model> {
-    const { key, accountId } = await this.codexKeys.keyFor(
+    const { key, accountId } = await this.chatGptKeys.keyFor(
       tenantId,
       credentialId,
     );
     return {
       provider: row.plugin,
-      baseURL: row.baseURL || CODEX_BASE_URL,
+      // Never the row's own URL, since a workspace admin can point that at any host.
+      baseURL: CHATGPT_BASE_URL,
       model,
       key,
       maxTokens: DEFAULT_MAX_OUTPUT_TOKENS,
       effort,
       ...(contextWindow ? { contextWindow } : {}),
-      quirks: {
-        productName: "Builder",
-        environmentTagName: "builder_environment",
-        ...(accountId ? { accountId } : {}),
-      },
+      ...(accountId ? { quirks: { accountId } } : {}),
     };
   }
 
@@ -270,8 +268,8 @@ export class Settings {
       undefined,
     );
     if (!row) return undefined;
-    if (row.plugin === CODEX_PROVIDER && row.credentialId) {
-      return this.codexModel(
+    if (row.plugin === CHATGPT_PROVIDER && row.credentialId) {
+      return this.chatGptModel(
         tenantId,
         row,
         row.credentialId,

@@ -8,7 +8,7 @@ export type ModelCapabilities = {
 };
 
 export type Model = {
-  /** Provider adapter id: anthropic, openai, openai-responses, openai-compatible, google-genai, or codex. */
+  /** Provider adapter id: anthropic, openai, openai-responses, openai-compatible, google-genai, or chatgpt. */
   provider: string;
   baseURL: string;
   model: string;

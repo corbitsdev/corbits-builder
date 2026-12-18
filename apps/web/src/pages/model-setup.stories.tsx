@@ -8,7 +8,7 @@ const providers: ProviderTilesProps = {
   fault: null,
   tiles: {
     logins: [
-      { id: "codex", label: "ChatGPT", hint: "Your Plus or Pro plan" },
+      { id: "chatgpt", label: "ChatGPT", hint: "Your Plus or Pro plan" },
       { id: "xai", label: "Grok", hint: "Your SuperGrok plan" },
     ],
     apiKeys: [
@@ -50,7 +50,7 @@ export const UnreadableAfterARead: Story = {
 };
 
 export const SigningIn: Story = {
-  args: { providers: { ...providers, signingIn: "codex" } },
+  args: { providers: { ...providers, signingIn: "chatgpt" } },
 };
 
 /** The same tiles over an open project. */

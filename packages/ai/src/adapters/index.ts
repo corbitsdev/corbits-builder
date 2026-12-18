@@ -1,4 +1,3 @@
-import { CODEX_PROVIDER } from "@corbits/codex-provider";
 import {
   callTool,
   createInferenceScripted,
@@ -6,7 +5,7 @@ import {
 } from "@corbits-experimental/core-adapter-inference-scripted";
 import type { Fetch, OnDelta } from "@corbits-experimental/core-adapter-kit";
 import type { Inference } from "@corbits-experimental/core-protocol";
-import { CUSTOM_APIS } from "../catalog.ts";
+import { CHATGPT_PROVIDER, CUSTOM_APIS } from "../catalog.ts";
 import { getModelFamily, resolveModelFamily } from "../families/index.ts";
 import type { Model } from "../models.ts";
 import {
@@ -28,16 +27,15 @@ import {
   type OpenaiInferenceOptions,
 } from "./openai.ts";
 import {
-  buildResponsesBody,
   createResponsesInference,
   openaiApi,
+  withoutSealedReasoning,
   xaiApi,
   type ResponsesInferenceOptions,
 } from "./responses.ts";
 
 export {
   anthropicApi,
-  buildResponsesBody,
   callTool,
   createAnthropicInference,
   createInferenceScripted,
@@ -68,7 +66,7 @@ export type ModelInferenceOptions = {
 };
 
 const RESPONSES_PROVIDERS = new Set([
-  CODEX_PROVIDER,
+  CHATGPT_PROVIDER,
   "openai-responses",
   "openai-compatible-responses",
   "xai",
@@ -114,6 +112,18 @@ function hostOf(model: Model): string | undefined {
   return URL.parse(model.baseURL)?.hostname;
 }
 
+/** Lets a conversation that began on the Responses API carry on with a provider that cannot read its reasoning. */
+function withReadableReasoning(inference: Inference): Inference {
+  return {
+    complete: (input, context, signal) =>
+      inference.complete(
+        { ...input, turns: withoutSealedReasoning(input.turns) },
+        context,
+        signal,
+      ),
+  };
+}
+
 function selectNonChatInference(
   model: Model,
   options: ModelInferenceOptions,
@@ -138,7 +148,10 @@ export function createModelInference(
 ): Inference {
   const host = hostOf(model);
   const nonChat = selectNonChatInference(model, options);
-  const inference = nonChat ?? createOpenaiInference(model, options);
+  const selected = nonChat ?? createOpenaiInference(model, options);
+  const inference = RESPONSES_PROVIDERS.has(model.provider)
+    ? selected
+    : withReadableReasoning(selected);
   const isZen = host === "opencode.ai";
   const guideToResponses = nonChat === undefined && host === "api.openai.com";
   if (!isZen && !guideToResponses) return inference;

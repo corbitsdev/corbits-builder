@@ -3,7 +3,7 @@ import { startServer } from "./app.ts";
 import { isSingleUserMode, localBootTokenValue } from "./auth/local-session.ts";
 import { mountMembers } from "./auth/members.ts";
 import { Forwarder } from "./credentials/forward.ts";
-import { CodexKeys, mountLogins } from "./credentials/logins.ts";
+import { ChatGptKeys, mountLogins } from "./credentials/logins.ts";
 import { PluginCredentials } from "./credentials/plugin-credentials.ts";
 import { Vault } from "./credentials/vault.ts";
 import { mountVault } from "./credentials/vault-routes.ts";
@@ -45,7 +45,7 @@ const { server } = await startServer(
     const settings = new Settings(
       store,
       vault,
-      new CodexKeys(vault),
+      new ChatGptKeys(vault),
       pluginCredentials,
     );
     settings.mount(router);

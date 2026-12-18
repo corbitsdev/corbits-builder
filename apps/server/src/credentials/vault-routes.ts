@@ -1,3 +1,4 @@
+import { CHATGPT_PROVIDER } from "@corbits-builder/ai/catalog";
 import { isBlockedHost } from "@corbits-builder/isolation/private-ip";
 import { type } from "arktype";
 import { requireWorkspaceChange } from "../auth/auth.ts";
@@ -11,6 +12,7 @@ import {
 import { readEnv } from "../db/environment.ts";
 import type { Store } from "../db/store.ts";
 import { CATALOG } from "../plugins/catalog.ts";
+import { SealedChatGptTokens } from "./chatgpt-oauth.ts";
 import {
   stamp,
   type CatalogRow,
@@ -312,6 +314,22 @@ function mountVaultCatalog(
           400,
           "invalid_credential",
           "Plugin credentials cannot be attached to a model provider.",
+        );
+      }
+      // Told by its contents, since an admin can edit the provider row it was saved under. Opened even when
+      // revoked, since an admin can make it active again.
+      const secret = await vault.open(
+        credential.sealed,
+        `${tenantId}:${credential.id}`,
+      );
+      if (
+        input.plugin !== CHATGPT_PROVIDER &&
+        !(SealedChatGptTokens(secret) instanceof type.errors)
+      ) {
+        return refuse(
+          400,
+          "invalid_credential",
+          "A ChatGPT sign-in can only be attached to the ChatGPT provider.",
         );
       }
     }

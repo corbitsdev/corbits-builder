@@ -424,6 +424,63 @@ describe("aimock HTTP/SSE wire-protocol integration", () => {
     });
   }
 
+  test("ChatGPT gets a stateless request and the encrypted reasoning it issued", async () => {
+    const inference = createModelInference(
+      {
+        provider: "chatgpt",
+        baseURL: `${serverUrl}/backend-api`,
+        model: "gpt-6.2-sol",
+        key: "test-chatgpt-key",
+      },
+      {
+        // aimock refuses reasoning it did not issue only when asked to be strict.
+        fetch: (url, init) => {
+          const headers = new Headers(init?.headers);
+          headers.set("x-aimock-strict", "true");
+          return fetch(url, { ...init, headers });
+        },
+      },
+    );
+    const complete = (turns: Turn[]) =>
+      inference.complete(
+        {
+          source: { sourceId: "default", model: "gpt-6.2-sol" },
+          turns,
+          tools: [WEATHER_TOOL],
+          options: { effort: "medium" },
+        },
+        makeContext(),
+        new AbortController().signal,
+      );
+    mock.onMessage("first", { reasoning: "plan", content: "Done" });
+    mock.onMessage("second", { content: "Again" });
+
+    const first = await complete(userTurn("first"));
+    if (!first.ok) throw new Error(first.error.message);
+    const request = mock.getLastRequest();
+    expect(request?.path).toBe("/backend-api/codex/responses");
+    expect(request?.requestBody).toMatchObject({
+      stream: true,
+      store: false,
+      include: ["reasoning.encrypted_content"],
+    });
+
+    const second = await complete([
+      ...userTurn("first"),
+      first.output.turn,
+      ...userTurn("second"),
+    ]);
+    expect(second).toMatchObject({ ok: true });
+    expect(mock.getLastRequest()?.requestBody).toMatchObject({
+      input: [
+        { role: "user" },
+        { type: "reasoning", encrypted_content: expect.any(String) },
+        { role: "assistant" },
+        { role: "user" },
+      ],
+    });
+  });
+
   describe("hosted web tool wire injection", () => {
     const webCapableCases = ADAPTER_CASES.filter(
       (

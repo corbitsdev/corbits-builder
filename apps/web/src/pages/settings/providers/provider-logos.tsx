@@ -23,7 +23,7 @@ const OPENCODE_ZEN =
 
 const MARKS: Readonly<Record<string, string>> = {
   openai: OPENAI,
-  codex: OPENAI,
+  chatgpt: OPENAI,
   // A custom endpoint's API type, shown with the mark of the API it speaks.
   "openai-compatible": OPENAI,
   "openai-responses": OPENAI,

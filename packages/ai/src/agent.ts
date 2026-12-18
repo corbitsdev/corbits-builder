@@ -178,6 +178,9 @@ const SHELL_TOOL_DEFINITION = {
     required: ["command"],
   },
 } as const;
+// A reply that reaches the output limit ends inside its last call, whose arguments then hold no command.
+const NO_COMMAND =
+  "Not run: this call had no readable command, because its arguments were cut off or malformed. Send it again. If it was long, split it into smaller calls, such as writing a large file in parts.";
 
 /** Creates a shared `shell` tool that delegates each call to the run's project-scoped `shell` tool. */
 export function createRoutedShellTool(
@@ -209,8 +212,9 @@ export function createShellTool(options: ShellToolOptions): Tool {
   return defineTool({
     ...SHELL_TOOL_DEFINITION,
     async handler(args, use) {
-      const command =
-        typeof args["command"] === "string" ? args["command"] : "";
+      const command = args["command"];
+      if (typeof command !== "string")
+        return { content: NO_COMMAND, isError: true };
       const raw = Number(args["timeout_seconds"]);
       const seconds =
         Number.isFinite(raw) && raw > 0

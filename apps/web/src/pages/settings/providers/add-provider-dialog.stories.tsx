@@ -26,7 +26,7 @@ const pick: AddProviderStep = {
   kind: "pick",
   choices: [
     {
-      id: "codex",
+      id: "chatgpt",
       label: "ChatGPT",
       hint: "Your Plus or Pro plan",
       group: "login",
@@ -105,7 +105,7 @@ export const WaitingForSignIn: Story = {
   args: {
     step: {
       ...pick,
-      chosenId: "codex",
+      chosenId: "chatgpt",
       chosenLabel: "ChatGPT",
       chosenKind: "login",
     },
