@@ -1,7 +1,24 @@
+/* No scrollbar on this screen, ever. Below the desktop window's minimum, in a small browser
+   window, the form can outgrow the viewport and must stay reachable, so the layout scrolls
+   itself rather than the page, with its bar hidden. */
+.layout {
+  height: 100svh;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
 .setup {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+}
+
+/* Below 64rem, Tailwind's lg, the layout hides its decorative panel and the form stands alone in
+   the window, so its heading centres over it, as the skip link below already does. */
+@media (width < 64rem) {
+  .setup [data-slot="entry-heading"] {
+    text-align: center;
+  }
 }
 
 .later p {

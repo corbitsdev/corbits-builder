@@ -65,7 +65,7 @@ function ProviderTiles({
 
 export function ModelSetupView({ providers, onLater }: ModelSetupViewProps) {
   return (
-    <AuthLayout panel={<DitherCanvas />}>
+    <AuthLayout className={styles.layout ?? ""} panel={<DitherCanvas />}>
       <div className={styles.setup}>
         <EntryHeading title={copy.connect} lead={copy.noneHint} />
         <ProviderTiles {...providers} />
