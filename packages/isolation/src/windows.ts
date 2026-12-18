@@ -501,6 +501,19 @@ export function withBunShellEnvironment(
   ].join("\n");
 }
 
+/**
+ * Experiment only: BUILDER_SHELL_EXE (and BUILDER_SHELL_ARGS, a JSON array) name a shell for the
+ * runner to use as it stands, with no rewriting. shell-bench.ts sets them to compare shells.
+ */
+export function shellOverride(): { exe: string; args: string[] } | undefined {
+  const exe = process.env["BUILDER_SHELL_EXE"];
+  if (!exe) return undefined;
+  const args = JSON.parse(
+    process.env["BUILDER_SHELL_ARGS"] ?? "[]",
+  ) as string[];
+  return { exe, args };
+}
+
 const LOGGED_TEXT = 4000;
 
 /**

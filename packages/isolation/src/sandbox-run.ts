@@ -6,6 +6,7 @@ import { isBlockedHost, unwrapHostname } from "./private-ip.ts";
 import {
   bunBinShell,
   commandLogger,
+  shellOverride,
   ensureWindowsSandbox,
   environmentOf,
   posixQuote,
@@ -224,6 +225,16 @@ if (import.meta.main) {
   const spawned = await orTooLong(async () => {
     if (!windows) return undefined;
     const cwd = process.cwd();
+    // Experiment only (scripts/shell-bench.ts): run the command, untouched, in a shell of the bench's choosing.
+    const override = shellOverride();
+    if (override)
+      return SandboxManager.wrapWithSandboxArgv(
+        command,
+        override,
+        undefined,
+        undefined,
+        cwd,
+      );
     // `sent` is the command after the rewrites and before the variables are exported in front of it:
     // those hold Builder's tokens, which a log must not carry.
     if (windowsShell() === "bun") {

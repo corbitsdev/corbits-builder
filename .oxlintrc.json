@@ -129,6 +129,7 @@
         "apps/server/src/db/environment.ts",
         "apps/web/environment.ts",
         "packages/isolation/scripts/windows-sandbox-smoke.ts",
+        "packages/isolation/scripts/shell-bench.ts",
         "packages/isolation/src/shim.ts",
         "packages/isolation/src/windows.ts",
         "test/**"
