@@ -262,6 +262,47 @@
   }
 }
 
+/* Adds no box, so each screen lays itself out against the page as it would alone. */
+.titleBarFrame {
+  display: contents;
+}
+
+.titleBar {
+  display: none;
+}
+
+/* In the desktop app a screen without the shell's header still needs a title bar to drag the window
+   by. The strip is first in the tree and below every layer, so the drag regions of what is drawn over
+   it come after its own and win, and the page, not the strip, takes presses that reach it. */
+:root[data-title-bar="hidden-inset"] .titleBar {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline: 0;
+  z-index: -1;
+  display: block;
+  height: var(--shell-header-height);
+  -webkit-app-region: drag;
+}
+
+/* What is pressed over the strip opts out of the drag, or the window would take the press. */
+:root[data-title-bar="hidden-inset"]
+  .titleBarFrame
+  :is(
+    a[href],
+    button,
+    input,
+    label,
+    select,
+    summary,
+    textarea,
+    [contenteditable]:not([contenteditable="false"]),
+    [role="button"],
+    [role="link"],
+    [tabindex]:not([tabindex="-1"])
+  ) {
+  -webkit-app-region: no-drag;
+}
+
 .bootScreen {
   position: fixed;
   inset: 0;
