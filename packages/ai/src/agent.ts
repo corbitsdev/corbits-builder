@@ -37,7 +37,7 @@ import {
   joinSignedText,
   type ModelInferenceOptions,
 } from "./adapters/index.ts";
-import { compactAtTokens, keepRecent } from "./compaction.ts";
+import { compactAtTokens, keepRecent, promptTokens } from "./compaction.ts";
 import type { Model } from "./models.ts";
 import { detectThrash } from "./thrash.ts";
 import type { ShellTarget } from "./tools.ts";
@@ -291,9 +291,7 @@ export function defineBuilderDirector(
   options: BuilderDirectorOptions,
 ): Director {
   const { model, deadline = () => undefined, onOutOfTime } = options;
-  const isDynamicModel = typeof model === "function";
-  const resolveModel = isDynamicModel ? model : () => model;
-  const threshold = isDynamicModel ? undefined : compactAtTokens(model);
+  const resolveModel = typeof model === "function" ? model : () => model;
   const compactor =
     options.compactor ?? keepRecent(resolveModel, options.rules);
   const defaultInference = (): Omit<InferenceOptions, "systemPrompt"> => {
@@ -315,7 +313,6 @@ export function defineBuilderDirector(
     inference: options.inferenceOptions ?? defaultInference,
     conversation: "open",
     ...(options.tools !== undefined ? { tools: options.tools } : {}),
-    ...(threshold !== undefined ? { compactAtTokens: threshold } : {}),
     compactor,
     maxTurns: options.maxTurns ?? DEFAULT_MAX_TURNS,
     before(ctx) {
@@ -342,19 +339,19 @@ export function defineBuilderDirector(
       if (thrash !== undefined) return thrash;
       const custom = options.before?.(ctx);
       if (custom !== undefined) return custom;
-      if (isDynamicModel) {
-        const liveThreshold = compactAtTokens(resolveModel());
-        const last = ctx.state.usage.last;
-        if (
-          liveThreshold !== undefined &&
-          last !== undefined &&
-          last.usage.input + last.usage.output >= liveThreshold &&
-          ctx.state.conversation.some(
-            (entry) => entry.turn.role === "assistant",
-          )
-        ) {
-          return { compact: "context-budget" };
-        }
+      // Core's own compactAtTokens check counts only uncached input, which
+      // misses a prompt served mostly from the cache, so Builder checks here.
+      const current = resolveModel();
+      const threshold = compactAtTokens(current);
+      const last = ctx.state.usage.last;
+      if (
+        threshold !== undefined &&
+        last !== undefined &&
+        promptTokens(current.provider, last.usage) + last.usage.output >=
+          threshold &&
+        ctx.state.conversation.some((entry) => entry.turn.role === "assistant")
+      ) {
+        return { compact: "context-budget" };
       }
       return undefined;
     },
