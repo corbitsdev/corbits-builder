@@ -5,7 +5,37 @@ import { wording } from "../config.ts";
 const STATUS_LINE =
   /^(?:bad request|unauthorized|forbidden|not found|method not allowed|not acceptable|conflict|gone|unprocessable content|too many requests|internal server error|not implemented|bad gateway|service unavailable|gateway timeout)$/i;
 
-const INTERNAL = /\b(?:run_[A-Za-z0-9_-]+|[0-9a-f]{64}|HTTP\s*\d{3})\b/i;
+const INTERNAL =
+  /\b(?:run_[A-Za-z0-9_-]+|agent-[0-9a-f]{8}|[0-9a-f]{64}|HTTP\s*\d{3})\b/i;
+
+const RAW_SERVER_DETAIL =
+  /^[a-z0-9._-]+\s+(?:\d{3}|stream(?:\s+(?:error|failed))?|network\s+error)\b(?:\s*:|\s*$)|^(?:director|agent)\s+\S+\s+(?:threw|reached\s+maxTurns)\b|^(?:no credential|unknown sidecar|unknown tool)\b|\b[a-z0-9_-]+\s+may not use\b|\bstatus(?:\s+code)?\s*[:=]?\s*\d{3}\b|[{}[\]]|https?:\/\/|\/v\d+\/|\b(?:invalid_api_key|rate_limit_exceeded|context_length_exceeded|insufficient_quota|authentication_error|permission_error)\b|\n\s+at\s+/i;
+
+const SENTENCE_END = /[.!?]$/u;
+
+function isPlainHumanMessage(raw: string): boolean {
+  const text = raw.trim();
+  return (
+    text.length > 0 &&
+    SENTENCE_END.test(text) &&
+    !STATUS_LINE.test(text) &&
+    !INTERNAL.test(text) &&
+    !RAW_SERVER_DETAIL.test(text)
+  );
+}
+
+function cleanFaultMessage(raw: string, fallback: string): string {
+  const text = raw.trim();
+  if (
+    text.length === 0 ||
+    STATUS_LINE.test(text) ||
+    INTERNAL.test(text) ||
+    RAW_SERVER_DETAIL.test(text)
+  ) {
+    return fallback;
+  }
+  return text;
+}
 
 function faultForStatus(status: number, fallback: string): string {
   const text = wording.fault.status;
@@ -23,14 +53,21 @@ function faultForStatus(status: number, fallback: string): string {
 export function humanFault(cause: unknown, fallback: string): string {
   if (cause instanceof ProductApiError)
     return faultForStatus(cause.response.status, fallback);
-  const message = cause instanceof Error ? cause.message.trim() : "";
-  if (
-    message.length === 0 ||
-    STATUS_LINE.test(message) ||
-    INTERNAL.test(message)
-  )
-    return fallback;
-  return message;
+  const message = cause instanceof Error ? cause.message : "";
+  return cleanFaultMessage(message, fallback);
+}
+
+/** Why a reply failed, keeping clean human sentences or mapping raw Core failures by `Failure.code`. */
+export function replyFault(
+  reason: string,
+  code?: string,
+  fallback: string = wording.message.coordinatorStopped,
+): string {
+  const trimmed = reason.trim();
+  if (isPlainHumanMessage(trimmed)) return trimmed;
+  const mapped = code === undefined ? undefined : wording.fault.core[code];
+  if (mapped !== undefined) return mapped;
+  return cleanFaultMessage(reason, fallback);
 }
 
 /** The `code` in a failed response's body, when there is one. */

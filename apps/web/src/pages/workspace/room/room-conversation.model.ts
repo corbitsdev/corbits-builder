@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { showsScreen } from "@corbits-builder/schemas/conversation";
 import { useProjectStream } from "../../../api/project-stream.ts";
+import { replyFault } from "../../../lib/human-fault.ts";
 import { keys } from "../../../queries/keys.ts";
 import { suggestedReplies } from "../chat/suggested-replies.ts";
 import {
@@ -166,13 +167,17 @@ export function useRoomConversation(props: ReadyRoomProps) {
   const latestAssistant = [...committed]
     .reverse()
     .find((turn) => turn.role === "assistant")?.text;
-  const conversationError =
+  const hasConversationError =
     !archived &&
     conversation.status === "error" &&
-    conversation.error !== undefined &&
-    conversation.error.trim() !== ""
-      ? conversation.error
-      : null;
+    (conversation.errorCode !== undefined ||
+      (conversation.error !== undefined && conversation.error.trim() !== ""));
+  const conversationError = hasConversationError
+    ? replyFault(conversation.error ?? "", conversation.errorCode)
+    : null;
+  const conversationErrorCode = hasConversationError
+    ? conversation.errorCode
+    : undefined;
 
   return {
     archived,
@@ -181,6 +186,7 @@ export function useRoomConversation(props: ReadyRoomProps) {
       ? null
       : conversation.pendingDocumentApproval,
     conversationError,
+    conversationErrorCode,
     reload,
     reloadAsync,
     composer,

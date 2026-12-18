@@ -139,11 +139,13 @@ describe("what the composer shows in the dock", () => {
         composer: {
           ...ready.composer,
           conversationFault: "Provider rate limit exceeded.",
+          conversationFaultCode: "rate-limited",
           onRetryConversation: onRetry,
         },
       }),
     ).toMatchObject({
       conversationFault: "Provider rate limit exceeded.",
+      conversationFaultCode: "rate-limited",
       onRetryConversation: onRetry,
     });
     const withoutRetry = roomDock({

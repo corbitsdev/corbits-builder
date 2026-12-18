@@ -26,7 +26,7 @@ export type ProjectEvent =
   | { type: "question"; question: Question }
   | { type: "question-withdrawn"; id: string }
   | { type: "answer"; id: string; answer: QuestionAnswer }
-  | { type: "error"; text: string };
+  | { type: "error"; code?: string; text: string };
 
 export type Stamped<E> = E & { seq: number; at: string };
 export type Input = Stamped<

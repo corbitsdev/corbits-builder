@@ -212,7 +212,16 @@ export function projectCoreEvents(
     if (event.kind === "builder:errorRecorded") {
       const d = parseModule(event, builderEvents.errorRecorded);
       if (d) {
-        push({ type: "error", text: d.message }, seq, d.at);
+        const code = d.code.trim();
+        push(
+          {
+            type: "error",
+            ...(code !== "" ? { code } : {}),
+            text: d.message,
+          },
+          seq,
+          d.at,
+        );
         flush(seq, d.at);
       }
       continue;

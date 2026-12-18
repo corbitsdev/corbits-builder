@@ -135,6 +135,29 @@ test("ProjectConversation validates Core-backed conversation state and pendingDo
   });
   expect(state).not.toBeInstanceOf(type.errors);
 
+  const errored = ProjectConversation({
+    messages: [],
+    questions: [],
+    pendingDocumentApproval: null,
+    status: "error",
+    activeRun: null,
+    seq: 5,
+    error: "openai 401: Unauthorized",
+    errorCode: "unauthorized",
+  });
+  expect(errored).not.toBeInstanceOf(type.errors);
+  expect(
+    ProjectConversation({
+      messages: [],
+      questions: [],
+      pendingDocumentApproval: null,
+      status: "error",
+      activeRun: null,
+      seq: 5,
+      errorCode: "",
+    }),
+  ).toBeInstanceOf(type.errors);
+
   const answerBody = AnswerQuestionBody({
     questionId: "q-new",
     answer: { output: { path: "inspiration", ideas: "Clean editorial look" } },

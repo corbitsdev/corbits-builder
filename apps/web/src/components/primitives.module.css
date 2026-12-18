@@ -115,13 +115,17 @@
   align-items: flex-start;
   gap: var(--space-2);
   margin: 0;
-  color: var(--wb-foreground);
+  color: var(--wb-destructive);
   font-size: var(--font-size-ui);
   line-height: 1.6;
 }
 
 .fault > p {
   margin: 0;
+}
+
+.fault > [data-slot="button"] {
+  color: var(--wb-foreground);
 }
 
 .field {

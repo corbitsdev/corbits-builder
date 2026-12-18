@@ -1046,4 +1046,46 @@ describe("Core-backed project routes and conversation cutover", () => {
       await projects?.stop();
     }
   });
+
+  test("GET /conversation surfaces Core Failure.code alongside error", async () => {
+    inferenceSpy.mockImplementationOnce(() => ({
+      complete: async () => ({
+        ok: false as const,
+        error: {
+          code: "rate-limited",
+          message: "openai 429: Too many requests",
+          retryable: false,
+        },
+      }),
+    }));
+    const failingSession = await Session.open("proj-error", {
+      dataDirectory: tempDir,
+      model: TEST_MODEL,
+      access: TEST_ACCESS,
+      tenantId: record.tenantId,
+      forwarder,
+      coreDbPath: ":memory:",
+    });
+    try {
+      const failingRouter = makeRouter(failingSession, {
+        ...record,
+        projectId: "proj-error",
+      });
+      const done = waitForRunEnd(failingSession);
+      await failingSession.tell("Say hello");
+      await done;
+      const convRes = await failingRouter.handle(
+        new Request(
+          "http://localhost/api/tenants/ws-cutover/projects/proj-error/conversation",
+        ),
+      );
+      expect(convRes?.status).toBe(200);
+      const conv = ProjectConversation.assert(await convRes?.json());
+      expect(conv.status).toBe("error");
+      expect(conv.errorCode).toBe("rate-limited");
+      expect(conv.error).toBe("openai 429: Too many requests");
+    } finally {
+      await failingSession.close();
+    }
+  });
 });
