@@ -20,6 +20,7 @@ import {
   rasterImageMediaType,
   readArtifactContent,
   readProjectBytes,
+  StaleDocumentVersionError,
   versionOf,
   type Artifact,
   type ProjectData,
@@ -253,11 +254,18 @@ export function mountArtifactRoutes(
             "artifact_version_mismatch",
             "The document changed before it was approved.",
           );
-        const recorded = await session.project.approve(
-          artifact.artifactId,
-          body.version,
-          "pane",
-        );
+        let recorded: boolean;
+        try {
+          recorded = await session.project.approve(
+            artifact.artifactId,
+            body.version,
+            "pane",
+          );
+        } catch (error) {
+          if (error instanceof StaleDocumentVersionError)
+            return refuse(409, "stale_document_version", error.message);
+          throw error;
+        }
         if (recorded) {
           await session.note(
             `The person approved ${artifact.kind} v${String(body.version)} ("${artifact.title}").`,

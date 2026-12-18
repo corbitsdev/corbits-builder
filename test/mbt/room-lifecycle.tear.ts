@@ -378,6 +378,7 @@ async function runApproveDoc(
 ): Promise<{ key: string; wasAlreadyApproved: boolean }> {
   const key = `${artifactId}@${String(version)}`;
   const wasAlreadyApproved = app.approvedKeys.has(key);
+  const latest = app.session.project.artifact(artifactId)?.versions.at(-1);
   const response = await app.router.handle(
     new Request(`${BASE_URL}/artifacts/${artifactId}/approval`, {
       method: "POST",
@@ -385,6 +386,13 @@ async function runApproveDoc(
       body: JSON.stringify({ version }),
     }),
   );
+  if (latest && version < latest.version) {
+    if (response?.status !== 409 || app.wakeCount !== wakesBefore)
+      throw new Error(
+        "Stale approval must return 409 without waking the coordinator",
+      );
+    return { key, wasAlreadyApproved };
+  }
   if (response?.status !== 200) {
     throw new Error(`POST approval failed with ${String(response?.status)}`);
   }

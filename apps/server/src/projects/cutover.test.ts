@@ -35,7 +35,7 @@ import {
   pendingDocumentApproval,
   type RouteContext,
 } from "./project-routes-helpers.ts";
-import { wakingUnhandled } from "./project.ts";
+import { StaleDocumentVersionError, wakingUnhandled } from "./project.ts";
 import { Projects } from "./projects.ts";
 import { makeStubTarget } from "./session-mbt-harness.ts";
 import { Session } from "./session.ts";
@@ -380,6 +380,55 @@ describe("Core-backed project routes and conversation cutover", () => {
         { method: "POST", ...init },
       ),
     );
+
+  test("a queued pane approval checks the version after the preceding filing", async () => {
+    const { project } = session;
+    const brief = { kind: "problem_brief", title: "Brief", content: "First" };
+    const first = await project.file(brief);
+    const revision = project.file({ ...brief, content: "Second" });
+    const approval = project.approve(first.artifactId, first.version, "pane");
+    await rejects(approval, StaleDocumentVersionError);
+    await revision;
+    expect(project.artifact(first.artifactId)?.approvedVersion).toBeUndefined();
+    const recorded = await project.approve(
+      first.artifactId,
+      first.version,
+      "screen",
+    );
+    expect(recorded).toBe(true);
+    expect(project.artifact(first.artifactId)?.approvedVersion).toBe(
+      first.version,
+    );
+  });
+
+  test("stale pane approval returns 409 without recording or waking, then the latest version succeeds", async () => {
+    const { project } = session;
+    const plan = { kind: "build_plan", title: "Plan", content: "First" };
+    const first = await project.file(plan);
+    const latest = await project.file({ ...plan, content: "Second" });
+    const approve = (version: number, sha256: string) =>
+      post(`artifacts/${first.artifactId}/approval`, {
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ version, sha256 }),
+      });
+    const before = project.history().length;
+    const stale = await approve(first.version, first.sha256);
+    expect(stale?.status).toBe(409);
+    const error = await stale?.json();
+    expect(error).toMatchObject({ code: "stale_document_version" });
+    expect(project.history()).toHaveLength(before);
+    expect(project.artifact(first.artifactId)?.approvedVersion).toBeUndefined();
+    expect(inferenceCalls).toHaveLength(0);
+
+    const done = waitForRunEnd(session);
+    const current = await approve(latest.version, latest.sha256);
+    expect(current?.status).toBe(200);
+    await done;
+    expect(project.artifact(first.artifactId)?.approvedVersion).toBe(
+      latest.version,
+    );
+    expect(inferenceCalls).toHaveLength(1);
+  });
 
   const uploadFile = async (file: File, fields: Record<string, string>) => {
     const form = new FormData();
