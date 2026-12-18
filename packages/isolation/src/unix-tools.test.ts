@@ -40,7 +40,30 @@ describe("head", () => {
   });
 });
 
+describe("head on a producer that never ends", () => {
+  test("prints what it was asked for and exits, which stops the producer", async () => {
+    const producer = Bun.spawn(
+      [process.execPath, "-e", "setInterval(() => process.stdout.write('x\\n'), 5)"],
+      { stdout: "pipe", stderr: "ignore" },
+    );
+    const head = Bun.spawn([process.execPath, TOOLS, "head", "-n", "3"], {
+      stdin: producer.stdout,
+      stdout: "pipe",
+    });
+    const timeout = Bun.sleep(15_000).then(() => "timed out");
+    const result = await Promise.race([new Response(head.stdout).text(), timeout]);
+    producer.kill();
+    head.kill();
+    expect(result).toBe("x\nx\nx\n");
+  });
+});
+
 describe("tail", () => {
+  test("keeps only the end of a long input", async () => {
+    const long = Array.from({ length: 5000 }, (_, i) => `line ${String(i)}\n`).join("");
+    expect((await run(["tail", "-n", "2"], long)).stdout).toBe("line 4998\nline 4999\n");
+    expect((await run(["tail", "-n", "+4999"], long)).stdout).toBe("line 4998\nline 4999\n");
+  });
   test("takes the last lines, and +N starts at line N", async () => {
     expect((await run(["tail", "-n", "2"], five)).stdout).toBe("d\ne\n");
     expect((await run(["tail", "-1"], five)).stdout).toBe("e\n");
