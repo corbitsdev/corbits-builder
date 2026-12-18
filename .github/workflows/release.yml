@@ -63,6 +63,8 @@ jobs:
           Image: \`$IMAGE:$VERSION\`
 
           Choose a channel with \`BUILDER_VERSION\`: \`$VERSION\` pins this release, \`rc\` follows the newest release candidate, \`latest\` the newest stable release and \`main\` every merge. [USER_MANUAL.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/USER_MANUAL.md) covers self-hosting.
+
+          Desktop app (macOS, Apple silicon): download the .dmg under Assets and drag Corbits Builder to Applications. This build is not notarized, so macOS blocks it the first time you open it. Open System Settings, go to Privacy & Security, and choose Open Anyway beside the Corbits Builder message.
           EOF
           prerelease=()
           if [[ "$VERSION" == *-* ]]; then

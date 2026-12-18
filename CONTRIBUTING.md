@@ -22,3 +22,10 @@ bun run --cwd apps/web build-storybook
 - Keep tests fast, deterministic, and isolated from your local home directory.
 - Do not bypass lint or boundary rules; fix the coupling instead.
 - Never commit secrets, tokens, or personal environment files.
+
+## Releasing
+
+1. Bump `version` in `apps/web/package.json` in a pull request and merge it. The release tag, the interface and the desktop installers all take their version from that file.
+2. Wait for the Publish workflow to finish on `main` for the merge commit. The release fails until the Docker image for that commit exists.
+3. Push the tag `vX.Y.Z` (or `vX.Y.Z-rc.N` for a release candidate) on that commit. The Release workflow publishes the image, creates the Release and attaches the desktop installers.
+4. If a job fails, use "Re-run failed jobs" on the run. "Re-run all jobs" tries to create the Release again, which fails because it already exists.
