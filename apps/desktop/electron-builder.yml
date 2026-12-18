@@ -29,3 +29,6 @@ win:
   # electron-builder makes the .ico from this 512 px PNG.
   icon: assets/icons/blueprint.png
   # Unsigned for now; the first launch shows SmartScreen's warning.
+# The uninstaller also removes the Windows sandbox user and firewall filter the first run created.
+nsis:
+  include: build/installer.nsh
