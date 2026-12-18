@@ -10,6 +10,7 @@ import {
 import { type } from "arktype";
 import { DEFAULT_MAX_OUTPUT_TOKENS } from "../catalog.ts";
 import type { Model, ModelCapabilities } from "../models.ts";
+import { isGoogleThinking } from "./google-genai.ts";
 
 export type AnthropicInferenceOptions = {
   fetch?: Fetch;
@@ -130,7 +131,8 @@ async function normalizeTextDocument(
 
 /**
  * Normalizes text/* document blocks into plain text blocks for Anthropic Messages and strips
- * stored citation blocks, unsigned thinking, and the assistant turns this empties from replay history.
+ * stored citation blocks, unsigned thinking, Google-only parts, empty text, and the assistant turns
+ * this empties from replay history.
  */
 export async function normalizeAnthropicTurns(
   turns: readonly Turn[],
@@ -143,6 +145,9 @@ export async function normalizeAnthropicTurns(
       for (const block of turn.content) {
         if (block.type === "citation") continue;
         if (block.type === "thinking" && !block.signature) continue;
+        if (isGoogleThinking(block, turn.model)) continue;
+        // Gemini can sign an empty text part, and Anthropic rejects empty text.
+        if (block.type === "text" && block.text === "") continue;
         if (block.type === "document") {
           content.push(await normalizeTextDocument(block, bytes, signal));
           continue;

@@ -1,6 +1,6 @@
 import { createInferenceOpenai } from "@corbits-experimental/core-adapter-inference-openai";
 import type { Fetch, OnDelta } from "@corbits-experimental/core-adapter-kit";
-import type { Inference, Turn } from "@corbits-experimental/core-protocol";
+import type { Inference } from "@corbits-experimental/core-protocol";
 import { type } from "arktype";
 import {
   DEFAULT_FAMILY,
@@ -8,6 +8,7 @@ import {
   type ModelFamilyProfile,
 } from "../families/index.ts";
 import type { Model } from "../models.ts";
+import { isGoogleThinking } from "./google-genai.ts";
 
 export type OpenaiInferenceOptions = {
   fetch?: Fetch;
@@ -256,17 +257,6 @@ function normalizeSseBody(
   );
 }
 
-function stripReplayCitations(turns: Turn[]): Turn[] {
-  const hasCitations = turns.some((turn) =>
-    turn.content.some((block) => block.type === "citation"),
-  );
-  if (!hasCitations) return turns;
-  return turns.map((turn) => ({
-    ...turn,
-    content: turn.content.filter((block) => block.type !== "citation"),
-  }));
-}
-
 function resolveKey(model: Model): string {
   return typeof model.key === "function" ? model.key() : model.key;
 }
@@ -303,20 +293,24 @@ export function createOpenaiInference(
         fetch: compatFetch,
         ...(options.onDelta ? { onDelta: options.onDelta } : {}),
       });
-      const turns = profile.stripReplayCitations
-        ? stripReplayCitations(input.turns)
-        : input.turns;
-      const nextOptions =
-        input.options?.maxTokens !== undefined || model.maxTokens === undefined
-          ? input.options
-          : { ...input.options, maxTokens: model.maxTokens };
-      return adapter.complete(
-        nextOptions !== undefined
-          ? { ...input, turns, options: nextOptions }
-          : { ...input, turns },
-        context,
-        signal,
-      );
+      const turns = input.turns.map((turn) => ({
+        ...turn,
+        content: turn.content.filter(
+          (block) =>
+            block.type !== "citation" &&
+            block.type !== "redacted_thinking" &&
+            (block.type !== "thinking" ||
+              (block.signature === undefined &&
+                !isGoogleThinking(block, turn.model))),
+        ),
+      }));
+      const request = { ...input, turns };
+      if (
+        input.options?.maxTokens === undefined &&
+        model.maxTokens !== undefined
+      )
+        request.options = { ...input.options, maxTokens: model.maxTokens };
+      return adapter.complete(request, context, signal);
     },
   };
 }

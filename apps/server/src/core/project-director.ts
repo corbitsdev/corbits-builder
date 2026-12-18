@@ -1,18 +1,20 @@
+import { joinSignedText } from "@corbits-builder/ai";
 import {
   deliveredAnswer,
   GivenQuestionAnswer,
 } from "@corbits-builder/schemas/conversation";
 import { extend, type LayerContext } from "@corbits-experimental/core";
-import type {
-  Cause,
-  Command,
-  Director,
-  Envelope,
-  InboundMessage,
-  IntentEvent,
-  ModuleIntentEvent,
-  RunState,
-  Turn,
+import {
+  textOf,
+  type Cause,
+  type Command,
+  type Director,
+  type Envelope,
+  type InboundMessage,
+  type IntentEvent,
+  type ModuleIntentEvent,
+  type RunState,
+  type Turn,
 } from "@corbits-experimental/core-protocol";
 import { type } from "arktype";
 import { builderModule } from "./project-module.ts";
@@ -34,10 +36,7 @@ const ZERO_USAGE = {
 const ContextPrefixPayload = type({ contextPrefix: "string" });
 
 function turnText(turn: Turn): string {
-  return turn.content
-    .flatMap((b) => (b.type === "text" ? [b.text] : []))
-    .join("\n")
-    .trim();
+  return textOf(joinSignedText(turn.content));
 }
 
 function turnAppend(turn: Turn): Command {
@@ -211,12 +210,9 @@ function sanitizeInnerCommands(
               const stripped = turn.content.filter(
                 (b) => b.type !== "tool_call",
               );
-              const hasText = stripped.some(
-                (b) => b.type === "text" && b.text.trim().length > 0,
-              );
               return {
                 ...turn,
-                content: hasText
+                content: textOf(stripped)
                   ? stripped
                   : [...stripped, { type: "text" as const, text: fallback }],
               };
@@ -225,13 +221,7 @@ function sanitizeInnerCommands(
       if (!callsTools || hasFailure) emittedResting = true;
       output.push(nextTurn === turn ? cmd : turnAppend(nextTurn));
       const text = turnText(nextTurn);
-      const recordText =
-        nextTurn === turn ||
-        turn.content.some(
-          (b) => b.type === "text" && b.text.trim().length > 0,
-        ) ||
-        isMaxTurns;
-      if (text && recordText) {
+      if (text && (nextTurn === turn || isMaxTurns || turnText(turn))) {
         output.push(
           builderModule.events.assistantTurnRecorded.append({ text, at }),
         );
