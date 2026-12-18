@@ -4,10 +4,6 @@ on:
   push:
     branches:
       - main
-      # TEMP: drop before the PR. A workflow_dispatch only runs from the default branch.
-      - feat/cl-63-macos-arm64
-      - feat/cl-63-macos-x64
-      - feat/cl-63-windows
   # Builds the installer on a branch without releasing anything.
   workflow_dispatch:
   # The release workflow calls this one once it has made the Release, to attach the installers to it.
