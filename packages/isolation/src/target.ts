@@ -9,6 +9,7 @@ import {
 } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import type { Subprocess } from "bun";
+import { windowsSystemEnvironment } from "./windows.ts";
 
 export type FilesystemPolicy = Readonly<{
   denyRead: readonly string[];
@@ -441,6 +442,7 @@ export async function createTarget(options: TargetOptions): Promise<Target> {
   await register(inHome, paths.home, "~");
 
   const environment = (extra: Record<string, string> = {}) => ({
+    ...(process.platform === "win32" ? windowsSystemEnvironment() : {}),
     PATH:
       process.platform === "win32"
         ? [paths.bin, bunDirectory, process.env["PATH"] ?? ""].join(";")
