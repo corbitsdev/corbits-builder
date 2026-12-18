@@ -24,14 +24,14 @@ import type {
 } from "@corbits-builder/schemas/plugin-settings";
 import { type } from "arktype";
 import {
+  isDirectorAction,
   isReadyPlan,
-  isScreenAction,
-  isWorkflowAction,
+  isSurfaceAction,
   type Action,
   type Catalog,
-  type ScreenAction,
+  type DirectorAction,
   type SpecialistPlugin,
-  type WorkflowAction,
+  type SurfaceAction,
 } from "./catalog.ts";
 import {
   Execute,
@@ -70,13 +70,13 @@ export type ExecutePause = {
 type ExecuteCall =
   | { refused: string }
   | {
-      screen: ScreenAction;
+      surface: SurfaceAction;
       input: Record<string, unknown>;
       waits: PlanViewChild[];
     }
   | {
       plugin: SpecialistPlugin;
-      action: WorkflowAction;
+      action: DirectorAction;
       checked: unknown;
       stepId: string | undefined;
       ready: Readiness;
@@ -155,7 +155,11 @@ function startedText(
   return lines.join("\n");
 }
 
-const RawRecord = type("Record<string, unknown>");
+const StringInputCall = type({
+  plugin: "string",
+  action: "string",
+  input: "string",
+});
 
 function requirementRefusal(
   catalog: Catalog,
@@ -163,7 +167,7 @@ function requirementRefusal(
   ready: Readiness,
 ) {
   if (isReady(ready)) return undefined;
-  const not = isScreenAction(action) ? "opened" : "started";
+  const not = isSurfaceAction(action) ? "opened" : "started";
   const makers = makersIn(catalog);
   const factText = (fact: Fact) => catalog.factText(fact);
   const lines = [`${action.name} was not ${not}.`];
@@ -215,16 +219,14 @@ async function readValues(
 async function screenRefusal(
   catalog: Catalog,
   project: Project,
-  screen: ScreenAction,
+  screen: SurfaceAction,
   input: unknown,
 ) {
   const values = await readValues(project, screen.builder.reads ?? []);
-  const refused = screen.refusal(
-    input,
-    Object.fromEntries(
-      Object.entries(values).map(([name, value]) => [name, value ?? undefined]),
-    ),
-  );
+  const normalized: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(values))
+    normalized[name] = value ?? undefined;
+  const refused = screen.refusal(input, normalized);
   if (refused !== undefined || screen.builder.requires === undefined)
     return refused;
   const { facts, personFacts, asksApprovals } = await project.state();
@@ -294,7 +296,7 @@ const stepDeclined = (name: string, title: string) =>
 
 async function resolveScreenCall(
   project: Project,
-  action: ScreenAction,
+  action: SurfaceAction,
   input: Record<string, unknown>,
 ): Promise<ExecuteCall> {
   const { steps } = await project.plan();
@@ -311,14 +313,14 @@ async function resolveScreenCall(
           !step.finished && effectiveAfter(step.after, stepStanding) === id,
       ),
   );
-  return { screen: action, input, waits };
+  return { surface: action, input, waits };
 }
 
 async function resolveWorkflowCall(
   catalog: Catalog,
   project: Project,
   plugin: SpecialistPlugin,
-  action: WorkflowAction,
+  action: DirectorAction,
   asked: typeof Execute.infer,
   settings: ResolvedPluginSettings | undefined,
 ): Promise<ExecuteCall> {
@@ -364,15 +366,11 @@ async function resolveWorkflowCall(
 }
 
 function coerceInstructionInput(catalog: Catalog, raw: unknown): unknown {
-  if (!RawRecord.allows(raw) || typeof raw["input"] !== "string") return raw;
-  const plugin = typeof raw["plugin"] === "string" ? raw["plugin"] : undefined;
-  const actionName =
-    typeof raw["action"] === "string" ? raw["action"] : undefined;
-  if (plugin === undefined || actionName === undefined) return raw;
-  const action = catalog.action(plugin, actionName);
-  if (!action || !isWorkflowAction(action) || !action.acceptsInstruction)
+  if (!StringInputCall.allows(raw)) return raw;
+  const action = catalog.action(raw.plugin, raw.action);
+  if (!action || !isDirectorAction(action) || !action.acceptsInstruction)
     return raw;
-  return { ...raw, input: { instruction: raw["input"] } };
+  return { ...raw, input: { instruction: raw.input } };
 }
 
 async function executing(
@@ -394,7 +392,7 @@ async function executing(
   if (asked.step !== undefined) work.step = asked.step;
   const standing = await project.workStanding(work);
   if (!standing.admitted) return { refused: standing.hint };
-  if (isScreenAction(action))
+  if (isSurfaceAction(action))
     return resolveScreenCall(project, action, asked.input ?? {});
   return resolveWorkflowCall(
     catalog,
@@ -407,7 +405,7 @@ async function executing(
 }
 
 const pauseOnScreen = (
-  screen: ScreenAction,
+  screen: SurfaceAction,
   input: ExecutePause["input"],
   resume: ExecutePause["resume"],
 ): ExecutePause => ({
@@ -438,10 +436,10 @@ async function waitedScreen(
     input: step.input,
     step: step.id,
   });
-  if (!("screen" in call)) return undefined;
+  if (!("surface" in call)) return undefined;
   const pause =
-    (await screenRefusal(catalog, project, call.screen, call.input)) ??
-    pauseOnScreen(call.screen, call.input, resume);
+    (await screenRefusal(catalog, project, call.surface, call.input)) ??
+    pauseOnScreen(call.surface, call.input, resume);
   return typeof pause === "string" ? undefined : pause;
 }
 
@@ -485,45 +483,48 @@ async function credentialPause(
   catalog: Catalog,
   project: Project,
   plugin: SpecialistPlugin,
-  action: WorkflowAction,
+  action: DirectorAction,
 ): Promise<ExecutePause | string | undefined> {
-  const credentials = Object.entries(plugin.builder.credentials);
-  const instead = credentials.flatMap(([, declaration]) => {
-    const notNeededWhile = notNeededWhileOf(declaration);
-    return notNeededWhile === undefined ? [] : [notNeededWhile];
-  });
+  const provisioned = new Set(action.builder.provisions ?? []);
+  const needed = Object.entries(plugin.builder.credentials).filter(
+    ([name]) => !provisioned.has(name),
+  );
+  const instead: string[] = [];
+  for (const [, declaration] of needed) {
+    const key = notNeededWhileOf(declaration);
+    if (key !== undefined) instead.push(key);
+  }
   const set = await readValues(project, instead);
-  const saved = await Promise.all(
-    credentials.map(async ([name, declaration]) => {
-      const notNeededWhile = notNeededWhileOf(declaration);
-      if (
-        notNeededWhile !== undefined &&
-        notNeededValueActive(
-          set[notNeededWhile],
-          notNeededMaxAgeMsOf(declaration),
-        )
+  let held: (typeof needed)[number] | undefined;
+  for (const entry of needed) {
+    const [name, declaration] = entry;
+    const notNeededWhile = notNeededWhileOf(declaration);
+    if (
+      notNeededWhile !== undefined &&
+      notNeededValueActive(
+        set[notNeededWhile],
+        notNeededMaxAgeMsOf(declaration),
       )
-        return true;
-      return project.hasCredential(credentialProvider(name));
-    }),
-  );
-  const missing = credentials.filter(
-    ([name], index) =>
-      !saved[index] && !(action.builder.provisions ?? []).includes(name),
-  );
-  const held =
-    missing.find(([, declaration]) => "screen" in declaration) ?? missing[0];
+    )
+      continue;
+    if (await project.hasCredential(credentialProvider(name))) continue;
+    if ("screen" in declaration) {
+      held = entry;
+      break;
+    }
+    held ??= entry;
+  }
   if (!held) return undefined;
   const [name, declaration] = held;
   if (!("screen" in declaration)) {
     const makers = plugin.actions
-      .filter(isWorkflowAction)
+      .filter(isDirectorAction)
       .filter(({ builder }) => builder.provisions?.includes(name))
       .filter((maker) => !takesDown(catalog, maker))
       .map((maker) => maker.name);
     return `${action.name} was not started: it needs ${declaration.about}, which ${makers.join(" or ")} makes. Start ${forCount(makers.length, "it", "one of them")} first, or wait for the agent making it; then run builder execute ${action.name} again.`;
   }
-  const form = catalog.screens.find(
+  const form = catalog.surfaces.find(
     (screen) =>
       screen.plugin === action.plugin && screen.action === declaration.screen,
   );
@@ -546,7 +547,7 @@ async function approvalPause(
   const awaited = ready.steps.flatMap(({ goAhead }) => goAhead);
   if (awaited.length === 0)
     return waitedScreen(catalog, project, waits, "rerun");
-  const approving = catalog.screens.filter((screen) =>
+  const approving = catalog.surfaces.filter((screen) =>
     awaited.every((fact) =>
       (screen.builder.returns ?? []).some((made) => makes(made, fact)),
     ),
@@ -566,12 +567,12 @@ export async function executePause(
 ): Promise<ExecutePause | string | undefined> {
   const call = await executing(catalog, project, raw);
   if ("refused" in call) return undefined;
-  if ("screen" in call) {
+  if ("surface" in call) {
     const earlier = await waitedScreen(catalog, project, call.waits);
     if (earlier !== undefined) return earlier;
     return (
-      (await screenRefusal(catalog, project, call.screen, call.input)) ??
-      pauseOnScreen(call.screen, call.input, "result")
+      (await screenRefusal(catalog, project, call.surface, call.input)) ??
+      pauseOnScreen(call.surface, call.input, "result")
     );
   }
   const { plugin, action, ready, waits } = call;
@@ -588,9 +589,9 @@ export async function execute(
 ): Promise<Outcome> {
   const call = await executing(catalog, project, raw);
   if ("refused" in call) return { content: call.refused, isError: true };
-  if ("screen" in call)
+  if ("surface" in call)
     throw new Error(
-      `${call.screen.name} is a screen, which the call pauses on before it runs`,
+      `${call.surface.name} is a surface, which the call pauses on before it runs`,
     );
   const { action, stepId, ready } = call;
   const refused = requirementRefusal(catalog, action, ready);

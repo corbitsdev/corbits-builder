@@ -16,7 +16,7 @@ export const planStep = (
   action: id,
   input: {},
   askFirst: false,
-  kind: "workflow",
+  kind: "director",
   state,
   finished: isFinished(state),
   ...fields,
@@ -102,7 +102,7 @@ export const coordinatorPlan: OutlineInput = {
     }),
     planStep("ask", "needs_you", {
       title: "Ask which format to read",
-      kind: "screen",
+      kind: "surface",
       plugin: "worker",
       action: "ask",
     }),

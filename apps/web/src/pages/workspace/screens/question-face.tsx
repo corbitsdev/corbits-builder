@@ -12,7 +12,7 @@ import {
   SettledAnswers,
   SettledFrame,
 } from "@corbits-builder/plugin-ui/screen-card";
-import type { PromptAsk } from "@corbits-builder/plugin-ui/screen-actions";
+import type { PromptAsk } from "@corbits-builder/plugin-ui/composer-bridge";
 import type { PromptQuestion } from "@corbits-builder/schemas/conversation";
 import { wording } from "../../../config.ts";
 import {

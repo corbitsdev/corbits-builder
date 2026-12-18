@@ -87,7 +87,7 @@ const PlanViewChild = StoredPlanChild.merge({
   state: PlanStepStateName,
   // Nothing more will happen to it unless the plan changes.
   finished: "boolean",
-  kind: "'workflow' | 'screen' | 'check'",
+  kind: "'director' | 'surface' | 'check'",
   // One plain line: the check's summary, the run's last activity, or why it failed.
   "summary?": "string > 0",
   "evidence?": "string[]",

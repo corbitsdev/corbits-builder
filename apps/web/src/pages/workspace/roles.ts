@@ -1,8 +1,8 @@
 import { type } from "arktype";
 import {
-  isScreen,
-  screenPlacement,
+  isSurface,
   SpecialistBuilder,
+  surfacePlacement,
 } from "@corbits-builder/plugin";
 
 /** What a person reads of a screen in the conversation, from its definition. */
@@ -54,9 +54,9 @@ export function installRoles({
     plugins.flatMap(({ folder, builder }) =>
       Object.keys(builder.actions).flatMap((action) => {
         const screen = definitionOf.get(`${folder} ${action}`);
-        if (!isScreen(screen) || screen.describe.says === undefined) return [];
+        if (!isSurface(screen) || screen.describe.says === undefined) return [];
         const { label, chose } = screen.describe.says;
-        const box = screenPlacement(screen).promptBox;
+        const box = surfacePlacement(screen).promptBox;
         const words: ScreenWords = {
           label: (raw) => {
             const input = screen.input(raw);
@@ -70,7 +70,7 @@ export function installRoles({
           },
           reply: box?.reply,
           decides: box?.decision !== undefined,
-          shows: screen.shows,
+          shows: screen.artifactKind,
           settlesOnMaterials: typeof screen.settlesOnMaterials === "function",
         };
         return [[`${builder.handle} ${action}`, words] as const];

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CATALOG, isWorkflowAction } from "../plugins/catalog.ts";
+import { CATALOG, isDirectorAction } from "../plugins/catalog.ts";
 import type { Project } from "../plugins/discover.ts";
 import { execute, executePause } from "../plugins/execute.ts";
 import { setPlanCommand } from "../coordinator/command-handlers.ts";
@@ -259,9 +259,9 @@ describe("deep starter build_plan gate", () => {
     const changeAction = CATALOG.action("coder", "change");
     if (
       !buildAction ||
-      !isWorkflowAction(buildAction) ||
+      !isDirectorAction(buildAction) ||
       !changeAction ||
-      !isWorkflowAction(changeAction)
+      !isDirectorAction(changeAction)
     ) {
       throw new Error("Expected coder build and change workflow actions");
     }

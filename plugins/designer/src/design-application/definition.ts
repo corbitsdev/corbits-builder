@@ -1,5 +1,5 @@
 import { type } from "arktype";
-import { defineScreen, type ProjectValues } from "@corbits-builder/plugin";
+import { defineSurface, type ProjectValues } from "@corbits-builder/plugin";
 import {
   fromTokenFile,
   readTokenSet,
@@ -254,17 +254,12 @@ function savedDraft(project: ProjectValues): Draft | null {
   return { path: "quick", design: theme };
 }
 
-export default defineScreen({
-  places: {
-    "main-pane": { opensOverProject: true },
-    "prompt-box": {
-      size: "sm",
-      reply: "Choose a look, or tell me what you would like instead.",
-    },
-  },
+export default defineSurface({
+  slot: "stage",
+  reply: "Choose a look, or tell me what you would like instead.",
   input: Input,
   output: Output,
-  prepare: (input, _data, project): Prepared => {
+  prepare: (input, project): Prepared => {
     const prepared: Prepared = { saved: savedDraft(project) };
     if (input.inspiration !== undefined)
       prepared.inspiration = input.inspiration;

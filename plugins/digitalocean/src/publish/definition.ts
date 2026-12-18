@@ -1,7 +1,7 @@
-import { defineWorkflow, Instruction } from "@corbits-builder/plugin";
+import { defineDirector, Instruction } from "@corbits-builder/plugin";
 import { type } from "arktype";
 
-export default defineWorkflow({
+export default defineDirector({
   input: type({
     "+": "reject",
     instruction: Instruction.default(

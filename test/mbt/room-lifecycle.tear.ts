@@ -376,11 +376,10 @@ async function askQuestion(
   app.activeSpace = {
     key: `question:${asked.id}`,
     shows: null,
-    opensOverProject: true,
   };
   app.choice = choiceOnWait(
     app.choice,
-    { key: app.activeSpace.key, opensOverProject: true },
+    { key: app.activeSpace.key },
     { projectOpen: app.projectOpen, writing: app.writingInProject },
   );
 }

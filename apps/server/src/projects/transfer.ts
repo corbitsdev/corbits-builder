@@ -31,6 +31,7 @@ import {
   projectRoot,
   type Artifact,
   type ArtifactVersion,
+  type ProjectData,
 } from "./project.ts";
 import {
   attachment,
@@ -51,6 +52,31 @@ const UNPACKED_KINDS: ReadonlySet<string> = new Set([
   "app",
   APPROVAL_PACKAGE_KIND,
 ]);
+
+/**
+ * Parses and validates an approval package manifest.json against the schema and
+ * verifies every declared packed source artifact exists at its declared version.
+ */
+export function validateApprovalPackageManifest(
+  rawJson: string,
+  projectData: ProjectData,
+): typeof ApprovalPackageManifest.infer | string {
+  const manifest = PackageManifest(rawJson);
+  if (manifest instanceof type.errors)
+    return `The package's manifest.json does not read: ${manifest.summary}`;
+  for (const source of manifest.sources) {
+    if (UNPACKED_KINDS.has(source.kind)) continue;
+    const artifact = projectData.artifacts.find(
+      (each) => each.artifactId === source.artifactId,
+    );
+    const hasVersion = artifact?.versions.some(
+      (each) => each.version === source.version,
+    );
+    if (!hasVersion)
+      return `The ${source.kind} v${String(source.version)} its manifest names is not saved.`;
+  }
+  return manifest;
+}
 
 // Where the materials route keeps the person's attached files; they are the project's materials.
 const inputsOf = (dataDirectory: string, projectId: string) =>
@@ -230,9 +256,11 @@ async function packageArchive(
 > {
   const written = folder["manifest.json"];
   if (!written) return "The package folder has no manifest.json.";
-  const manifest = PackageManifest(new TextDecoder().decode(written));
-  if (manifest instanceof type.errors)
-    return `The package's manifest.json does not read: ${manifest.summary}`;
+  const manifest = validateApprovalPackageManifest(
+    new TextDecoder().decode(written),
+    project.data,
+  );
+  if (typeof manifest === "string") return manifest;
   const documents: { path: string; data: string }[] = [];
   for (const source of manifest.sources) {
     if (UNPACKED_KINDS.has(source.kind)) continue;

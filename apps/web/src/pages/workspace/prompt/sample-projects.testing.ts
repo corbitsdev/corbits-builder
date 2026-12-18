@@ -20,7 +20,7 @@ function step(
     askFirst: false,
     state,
     finished: isFinished(state),
-    kind: "workflow",
+    kind: "director",
     ...more,
   };
 }

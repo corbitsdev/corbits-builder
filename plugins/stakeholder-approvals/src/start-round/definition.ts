@@ -1,4 +1,4 @@
-import { defineTask } from "@corbits-builder/plugin";
+import { defineIntent } from "@corbits-builder/plugin";
 import { type } from "arktype";
 import {
   createRound,
@@ -15,7 +15,7 @@ const Input = type({
   reviewers: ReviewersList,
 });
 
-export default defineTask({
+export default defineIntent({
   says: "The person started a stakeholder approval round.",
   input: Input,
   describe: {

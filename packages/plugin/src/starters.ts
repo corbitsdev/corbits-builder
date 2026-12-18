@@ -1,5 +1,5 @@
 import { type, type Type } from "arktype";
-import type { Fact, WorkflowActionBuilder } from "./manifest.ts";
+import type { DirectorActionBuilder, Fact } from "./manifest.ts";
 import type { AppStarter } from "./stack.ts";
 
 /** Each run a workflow action started, and each part of it that did not start, with why. */
@@ -108,7 +108,7 @@ export type StarterProject = {
 /** A starter a plugin brings, which starts its run in the project with the action's skill packs. */
 export type Starter = {
   // Why a start block is wrong for this starter, or undefined when it takes it.
-  check(start: WorkflowActionBuilder["start"]): string | undefined;
+  check(start: DirectorActionBuilder["start"]): string | undefined;
   // The input fields it reads, which every action it starts must take.
   reads: readonly string[];
   run(

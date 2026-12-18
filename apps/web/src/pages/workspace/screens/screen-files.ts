@@ -17,10 +17,6 @@ installRoles({ manifests, definitions });
 installScreens({
   manifests,
   definitions,
-  data: import.meta.glob("@plugins/*/src/*/data.json", {
-    eager: true,
-    import: "default",
-  }),
   views: import.meta.glob<ScreenFiles["views"][string]>(
     "@plugins/*/src/*/view.tsx",
     { eager: true, import: "default" },

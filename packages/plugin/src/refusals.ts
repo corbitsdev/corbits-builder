@@ -2,10 +2,10 @@ import { type, type ArkErrors, type Type } from "arktype";
 import type { DescribedField as Field } from "@corbits-builder/schemas/described-schema";
 import {
   isRecord,
+  type Director,
+  type Intent,
   type ProjectValues,
-  type Screen,
-  type Task,
-  type Workflow,
+  type Surface,
   type WrongField,
 } from "./definitions.ts";
 
@@ -74,11 +74,10 @@ function fineFields(raw: unknown, errors: ArkErrors) {
   );
 }
 
-export function validateInput<In, Out, Data, Prepared, Resources>(
+export function validateInput<In, Out, Prepared, Resources>(
   handle: string,
-  screen: Screen<In, Out, Data, Prepared, Resources>,
+  screen: Surface<In, Out, Prepared, Resources>,
   rawInput: unknown,
-  data: Type<Data>["infer"],
   project: ProjectValues,
 ):
   | { ok: true; input: Type<In>["infer"]; prepared: Prepared | undefined }
@@ -91,14 +90,14 @@ export function validateInput<In, Out, Data, Prepared, Resources>(
       schemaRefusal(screen.describe.fields, input),
       fineFields(rawInput, input),
     );
-  const wrong = screen.validate?.(input, data, project) ?? [];
+  const wrong = screen.validate?.(input, project) ?? [];
   if (wrong.length > 0) return refused(handle, SHOWN, { wrong }, input);
-  return { ok: true, input, prepared: screen.prepare?.(input, data, project) };
+  return { ok: true, input, prepared: screen.prepare?.(input, project) };
 }
 
-export function validateOutput<In, Out, Data, Prepared, Resources>(
+export function validateOutput<In, Out, Prepared, Resources>(
   handle: string,
-  screen: Screen<In, Out, Data, Prepared, Resources>,
+  screen: Surface<In, Out, Prepared, Resources>,
   rawOutput: unknown,
 ): { ok: true; output: Type<Out>["infer"] } | Refused {
   const output = screen.output(rawOutput);
@@ -112,9 +111,9 @@ export function validateOutput<In, Out, Data, Prepared, Resources>(
   return { ok: true, output };
 }
 
-export function validateWorkflowInput<In>(
+export function validateActionInput<In>(
   handle: string,
-  workflow: Pick<Workflow<In> | Task<In>, "input" | "describe">,
+  workflow: Pick<Director<In> | Intent<In>, "input" | "describe">,
   rawInput: unknown,
 ): { ok: true; input: Type<In>["infer"] } | Refused {
   const input = workflow.input(rawInput);
@@ -135,9 +134,9 @@ function columns(rows: Record<string, string>, indent: string) {
   );
 }
 
-export function guidanceText<In, Out, Data, Prepared, Resources>(
+export function guidanceText<In, Out, Prepared, Resources>(
   handle: string,
-  screen: Screen<In, Out, Data, Prepared, Resources>,
+  screen: Surface<In, Out, Prepared, Resources>,
   reads: readonly string[],
 ) {
   const { summary, when, unless, fields } = screen.describe;
@@ -189,7 +188,7 @@ function wrongText({ wrong }: Refusal) {
   });
 }
 
-export function refusalText(
+function refusalText(
   handle: string,
   outcome: string,
   refusal: Refusal,

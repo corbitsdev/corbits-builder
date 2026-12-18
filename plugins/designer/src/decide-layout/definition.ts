@@ -1,6 +1,6 @@
 import { type } from "arktype";
 import {
-  defineScreen,
+  defineSurface,
   type ProjectValues,
   type WrongField,
 } from "@corbits-builder/plugin";
@@ -287,21 +287,17 @@ export function recordsNavigation(
   return asked.unpickedNavigation;
 }
 
-export default defineScreen({
-  // A card in the prompt box is too small to show two layouts side by side.
-  places: {
-    "main-pane": { opensOverProject: true },
-    "prompt-box": { size: "sm" },
-  },
+export default defineSurface({
+  slot: "stage",
   input: Input,
   output: Output,
-  validate: (_input, _data, project) => {
+  validate: (_input, project) => {
     if (heldOnPlan(project)) return [];
     const asked = asking(project);
     if ("field" in asked) return [asked];
     return [];
   },
-  prepare: (_input, _data, project) => {
+  prepare: (_input, project) => {
     if (heldOnPlan(project)) return NOTHING_ASKED;
     const asked = asking(project);
     // validate refuses this project first, so the host never prepares it.

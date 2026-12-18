@@ -45,6 +45,13 @@
   width: var(--width);
   height: calc(100% - 2 * var(--inset));
   pointer-events: none;
+  transition: height var(--speed) var(--ease-out);
+}
+
+/* On desktop, cap the sidebar stack at 60vh so expanding the header or upper cards dynamically
+   shrinks the scrollable sections beneath them instead of stretching down the entire window. */
+.sidebar:not([data-drawer]) .stack {
+  height: min(60vh, calc(100% - 2 * var(--inset)));
 }
 
 .stack :is(.surface, .toggle) {

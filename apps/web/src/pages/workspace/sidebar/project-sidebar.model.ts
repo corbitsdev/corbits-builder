@@ -14,7 +14,12 @@ import {
 } from "./project-outline.ts";
 import type { ProjectSidebarViewProps } from "./project-sidebar.types.ts";
 import type { RoomSession } from "../room-session.ts";
-import type { SidebarSectionsProps } from "./sidebar-sections.tsx";
+import type { PluginTab } from "../screens/plugin-screens.tsx";
+import type {
+  SidebarSection,
+  SidebarSectionsProps,
+  SidebarStatusTone,
+} from "./sidebar-sections.tsx";
 import { LIVE_TAB, MANUAL_TAB } from "../tab-follow.ts";
 
 const words = wording.projectShell;
@@ -40,6 +45,8 @@ export type ProjectSidebarInput = SidebarWays & {
   manualShown: boolean;
   /** The document opened from what waits in the prompt box, while it still waits; else null. */
   waitsOn: string | null;
+  /** Active plugin tabs (such as Published). */
+  pluginTabs?: readonly PluginTab[] | undefined;
 };
 
 export function useProjectSidebar(
@@ -83,12 +90,13 @@ export function useProjectSidebar(
         },
       },
       files: filesProps(input.documents, session.shown, open, input.title),
-      sections: sectionsProps(
-        outline.app,
-        session.shown,
-        input.manualShown,
+      sections: sectionsProps({
+        app: outline.app,
+        shown: session.shown,
+        manualShown: input.manualShown,
+        pluginTabs: input.pluginTabs ?? [],
         open,
-      ),
+      }),
     },
     projectMenu:
       input.project === undefined
@@ -117,28 +125,71 @@ function filesProps(
   };
 }
 
-/** The sections, each a card: the app's preview once there is an app, and its user manual. */
-function sectionsProps(
-  app: OutlineAppState,
-  shown: string | null,
-  manualShown: boolean,
-  open: (tab: string) => void,
-): SidebarSectionsProps | undefined {
-  if (app === "not_built") return undefined;
-  const preview = {
-    id: LIVE_TAB,
-    label: words.preview,
-    icon: "monitor-play" as const,
-    selected: shown === LIVE_TAB,
-  };
-  const manual = {
-    id: MANUAL_TAB,
-    label: words.userManual,
-    icon: "book-open" as const,
-    selected: shown === MANUAL_TAB,
-  };
+function appStatusTone(app: OutlineAppState): SidebarStatusTone {
+  switch (app) {
+    case "running":
+      return "success";
+    case "starting":
+      return "warning";
+    case "failed":
+      return "destructive";
+    case "stopped":
+    case "not_built":
+      return "neutral";
+  }
+}
+
+function pluginTabStatusTone(tab: PluginTab): SidebarStatusTone {
+  const status = tab.entries[0]?.status;
+  if (status === undefined) return "neutral";
+  if (status.mark === "failed") return "destructive";
+  if (status.tone !== undefined) return status.tone;
+  if (status.mark === "needs_you") return "needs_you";
+  return "neutral";
+}
+
+/** Live surfaces (Preview and active plugin tabs) plus the user manual. */
+function sectionsProps(args: {
+  app: OutlineAppState;
+  shown: string | null;
+  manualShown: boolean;
+  pluginTabs: readonly PluginTab[];
+  open: (tab: string) => void;
+}): SidebarSectionsProps | undefined {
+  const { app, shown, manualShown, pluginTabs, open } = args;
+  const sections: SidebarSection[] = [];
+  if (app !== "not_built") {
+    sections.push({
+      id: LIVE_TAB,
+      label: words.preview,
+      icon: "monitor-play",
+      status: appStatusTone(app),
+      group: "live",
+      selected: shown === LIVE_TAB,
+    });
+  }
+  for (const tab of pluginTabs) {
+    sections.push({
+      id: tab.value,
+      label: tab.label,
+      icon: "globe",
+      status: pluginTabStatusTone(tab),
+      group: "live",
+      selected: shown === tab.value,
+    });
+  }
+  if (app !== "not_built" && manualShown) {
+    sections.push({
+      id: MANUAL_TAB,
+      label: words.userManual,
+      icon: "book-open",
+      group: "more",
+      selected: shown === MANUAL_TAB,
+    });
+  }
+  if (sections.length === 0) return undefined;
   return {
-    sections: manualShown ? [preview, manual] : [preview],
+    sections,
     onOpen: open,
   };
 }

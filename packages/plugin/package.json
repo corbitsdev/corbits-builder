@@ -6,7 +6,6 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./server-key": "./src/server-key.ts",
     "./settings": "./src/settings.ts"
   },
   "dependencies": {

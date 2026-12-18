@@ -1,7 +1,7 @@
-import { defineWorkflow, Instruction } from "@corbits-builder/plugin";
+import { defineDirector, Instruction } from "@corbits-builder/plugin";
 import { type } from "arktype";
 
-export default defineWorkflow({
+export default defineDirector({
   // A take-down starts on what the person agreed to and nothing else, so it needs no words of the
   // coordinator's.
   input: type({

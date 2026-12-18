@@ -30,6 +30,7 @@ import {
 } from "../documents/comments.ts";
 import type { ProjectComments } from "../documents/document-page.model.ts";
 import type { SpaceScreenProps } from "../screens/plugin-screens.tsx";
+import type { AnswerOptions } from "../screens/questions-model.ts";
 import { screenWords } from "../roles.ts";
 import { roomStatus, type RoomStatusFacts } from "./room-status.ts";
 import type { BoxWaiting } from "./prompt-box.types.ts";
@@ -53,7 +54,11 @@ import { LIVE_TAB } from "../tab-follow.ts";
 export type PromptBoxRoom = {
   /** The coordinator's open question, if any. */
   openQuestion: ConversationQuestion | undefined;
-  onAnswer: (questionId: string, answer: QuestionAnswer) => Promise<boolean>;
+  onAnswer: (
+    questionId: string,
+    answer: QuestionAnswer,
+    options?: AnswerOptions,
+  ) => Promise<boolean>;
   /** Durable pending document approval from GET /conversation. */
   pendingDocumentApproval: PendingDocumentApproval | null;
   onApprovePending?: (approval: PendingDocumentApproval) => Promise<void>;
@@ -87,9 +92,8 @@ export type PromptBox = {
   space: {
     key: string;
     title: string;
-    place: "page" | "box";
+    place: "page" | "box" | "modal";
     shows: string | null;
-    opensOverProject: boolean;
   } | null;
   spaceScreen: SpaceScreenProps | null;
   /** The pill's line and button. */
@@ -175,7 +179,8 @@ function buildSpaceScreen(params: {
         projectValues: room.projectValues,
         answer: undefined,
         disabled: room.sending || session.archived,
-        onAnswer: (answer) => room.onAnswer(openQuestion.questionId, answer),
+        onAnswer: (answer, options) =>
+          room.onAnswer(openQuestion.questionId, answer, options),
         supplies: room.supplies,
       },
     };
@@ -265,10 +270,17 @@ function resolveWaitingState(session: RoomSession, room: PromptBoxRoom) {
   const firstScreen = first?.from === "question" ? questionScreen : shown;
   const installed =
     firstScreen === undefined ? undefined : screenOf(firstScreen);
-  const place: "page" | "box" = installed?.placement.mainPane ? "page" : "box";
+  const place: "page" | "box" | "modal" =
+    installed?.placement.slot === "modal"
+      ? "modal"
+      : installed?.placement.mainPane
+        ? "page"
+        : "box";
   const held =
-    first !== undefined && place === "box" && card?.key !== first.key;
-  return { card, decides, first, shown, installed, place, held };
+    first !== undefined &&
+    (place === "box" || place === "modal") &&
+    card?.key !== first.key;
+  return { card, decides, first, shown, place, held };
 }
 
 export function usePromptBox(
@@ -280,8 +292,10 @@ export function usePromptBox(
     queryFn: skipToken,
     enabled: room.hasApp,
   }).data;
-  const { card, decides, first, shown, installed, place, held } =
-    resolveWaitingState(session, room);
+  const { card, decides, first, shown, place, held } = resolveWaitingState(
+    session,
+    room,
+  );
   const [approvingPending, setApprovingPending] = useState(false);
   const approvingPendingRef = useRef(false);
   const approvePending = () => {
@@ -345,7 +359,6 @@ export function usePromptBox(
             title: first.title,
             place,
             shows: screenWords(first.plugin, first.action)?.shows ?? null,
-            opensOverProject: installed?.placement.opensOverProject === true,
           },
     spaceScreen: buildSpaceScreen({ first, held, shown, session, room }),
     status: buildStatusPill(session, facts),

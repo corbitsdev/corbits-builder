@@ -7,7 +7,14 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as aiModule from "@corbits-builder/ai";
@@ -35,6 +42,7 @@ import {
 } from "./project-routes-helpers.ts";
 import { fold, Project, unhandled } from "./project.ts";
 import { Session } from "./session.ts";
+import { saveCommand } from "./session-files.ts";
 import {
   assertStateMachineInvariants,
   attachRunEndInvariant,
@@ -58,7 +66,8 @@ const dbSpies: { mockRestore(): void }[] = [];
 const tempDirs: string[] = [];
 let forwarder: Forwarder;
 
-beforeAll(() => {
+beforeAll(async () => {
+  await dbModule.migrate();
   forwarder = new Forwarder({
     resolve: async () => undefined,
     has: () => false,
@@ -1352,6 +1361,169 @@ describe("Core hard cutover and failure surfacing regressions", () => {
         },
       });
       expect(stepStateNow()).toBe("done");
+    } finally {
+      await session.close();
+    }
+  });
+
+  test("stakeholder sign-off declines the step when skipped", async () => {
+    const dataDirectory = await mkdtemp(
+      join(tmpdir(), "builder-signoff-skip-"),
+    );
+    tempDirs.push(dataDirectory);
+    const { session } = await openTestSession({
+      projectId: "proj-signoff-skip",
+      dataDirectory,
+      forwarder,
+    });
+    try {
+      await session.project.record({
+        type: "plan.saved",
+        plan: {
+          updatedAt: new Date().toISOString(),
+          steps: [
+            {
+              id: "step-signoff",
+              title: "Stakeholder sign-off",
+              plugin: "stakeholder-approvals",
+              action: "sign-off",
+              input: {},
+            },
+          ],
+        },
+      });
+      const stepStateNow = () =>
+        session
+          .planSteps()
+          .flatMap((step) => ("steps" in step ? step.steps : [step]))
+          .find((step) => step.id === "step-signoff")?.state;
+
+      const question = await session.project.ask({
+        asked: {
+          plugin: "stakeholder-approvals",
+          action: "sign-off",
+          input: {},
+        },
+      });
+      expect(stepStateNow()).toBe("needs_you");
+      await session.answer(question.id, { output: { chose: "skip" } });
+      expect(stepStateNow()).toBe("skipped");
+    } finally {
+      await session.close();
+    }
+  });
+
+  test("approval_package filing refuses missing, malformed, and schema-invalid manifests without creating versions", async () => {
+    const dataDirectory = await mkdtemp(
+      join(tmpdir(), "builder-package-validate-"),
+    );
+    tempDirs.push(dataDirectory);
+    const { session } = await openTestSession({
+      projectId: "proj-package-validate",
+      dataDirectory,
+      forwarder,
+    });
+    try {
+      const prd = await session.project.file({
+        kind: "product_requirements",
+        title: "PRD",
+        content: "# PRD\nBody.",
+      });
+      const cwd = session.coordinatorWorkspace;
+      const runSave = (folderName: string) =>
+        saveCommand(
+          session,
+          {
+            operation: "save",
+            path: join(cwd, folderName),
+            kind: "approval_package",
+          },
+          cwd,
+        );
+
+      // 1. Markdown-only folder (no manifest.json) is refused.
+      const markdownOnly = join(cwd, "pkg-markdown-only");
+      await mkdir(markdownOnly, { recursive: true });
+      await writeFile(join(markdownOnly, "notes.md"), "# Notes\n");
+      const missingRes = await runSave("pkg-markdown-only");
+      expect(missingRes.isError).toBe(true);
+      expect(missingRes.content).toContain("manifest.json");
+      expect(session.project.artifact("approval_package")).toBeUndefined();
+
+      // 2. Malformed JSON manifest.json is refused.
+      const malformed = join(cwd, "pkg-malformed");
+      await mkdir(malformed, { recursive: true });
+      await writeFile(join(malformed, "manifest.json"), "{not-valid-json");
+      const malformedRes = await runSave("pkg-malformed");
+      expect(malformedRes.isError).toBe(true);
+      expect(malformedRes.content).toContain("manifest.json does not read");
+      expect(session.project.artifact("approval_package")).toBeUndefined();
+
+      // 3. Schema-invalid manifest.json (missing required fields / empty sources) is refused.
+      const invalidSchema = join(cwd, "pkg-invalid-schema");
+      await mkdir(invalidSchema, { recursive: true });
+      await writeFile(
+        join(invalidSchema, "manifest.json"),
+        JSON.stringify({ audience: "CFO", sources: [] }),
+      );
+      const schemaRes = await runSave("pkg-invalid-schema");
+      expect(schemaRes.isError).toBe(true);
+      expect(schemaRes.content).toContain("manifest.json does not read");
+      expect(session.project.artifact("approval_package")).toBeUndefined();
+
+      // 4. Schema-valid manifest naming a missing source artifact or version is refused at filing time.
+      const missingSource = join(cwd, "pkg-missing-source");
+      await mkdir(missingSource, { recursive: true });
+      await writeFile(
+        join(missingSource, "manifest.json"),
+        JSON.stringify({
+          audience: "Alice (CTO)",
+          decisionNeeded: "Approve architecture",
+          tone: "executive",
+          length: "short",
+          sources: [
+            {
+              artifactId: prd.artifactId,
+              kind: "product_requirements",
+              title: "PRD",
+              version: prd.version + 1,
+              sha256: prd.sha256,
+            },
+          ],
+        }),
+      );
+      const missingSourceRes = await runSave("pkg-missing-source");
+      expect(missingSourceRes.isError).toBe(true);
+      expect(missingSourceRes.content).toContain("is not saved");
+      expect(session.project.artifact("approval_package")).toBeUndefined();
+
+      // 5. Valid manifest.json saves cleanly as v1.
+      const validDir = join(cwd, "pkg-valid");
+      await mkdir(validDir, { recursive: true });
+      await writeFile(
+        join(validDir, "manifest.json"),
+        JSON.stringify({
+          audience: "Alice (CTO)",
+          decisionNeeded: "Approve architecture",
+          tone: "executive",
+          length: "short",
+          sources: [
+            {
+              artifactId: prd.artifactId,
+              kind: "product_requirements",
+              title: "PRD",
+              version: prd.version,
+              sha256: prd.sha256,
+            },
+          ],
+        }),
+      );
+      await writeFile(join(validDir, "index.html"), "<h1>Deck</h1>");
+      const validRes = await runSave("pkg-valid");
+      expect(validRes.isError).toBeUndefined();
+      const saved = session.project.artifact("approval_package");
+      expect(saved?.versions).toHaveLength(1);
+      expect(saved?.versions[0]?.version).toBe(1);
     } finally {
       await session.close();
     }

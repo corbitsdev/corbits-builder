@@ -21,15 +21,14 @@ import {
 } from "../rounds.ts";
 import styles from "../sign-off.module.css";
 import { text } from "../text.ts";
-import type { Decision, Output } from "./schema.ts";
+import type { Decision } from "./schema.ts";
+import { SKIPPED, SkipButton, type SignOffAnswer } from "./skip.tsx";
 
 type Decision = typeof Decision.infer;
-type Answer = typeof Output.infer;
 // What the person heard back from one reviewer, or that they skip them.
 type Heard = Decision["choice"];
 
 const HEARD: readonly Heard[] = ["approve", "feedback", "skip"];
-const SKIPPED: Answer = { chose: "skip" };
 const DECISIONS = HEARD.map((id) => ({ id, label: text.signOff.choices[id] }));
 
 // What the round already records, read back as the card's choice.
@@ -203,7 +202,7 @@ function ReviewerRow({
           name={reviewer.name}
           deckId={deck}
           deckOpen={deckOpen}
-          canDownload={packages.is === "read"}
+          canDownload={packages.bundles.has(version)}
           onToggleDeck={() => setDeckOpen(!deckOpen)}
           onDownload={onDownload}
         />
@@ -276,15 +275,11 @@ function ResponseActions({
       >
         {hasFeedback ? text.signOff.sendChanges : text.signOff.proceed}
       </Button>
-      <Button
-        type="button"
-        size="sm"
-        variant="ghost"
+      <SkipButton
+        label={text.signOff.skipSignOff}
         disabled={submitting}
-        onClick={onSkip}
-      >
-        {text.signOff.skipSignOff}
-      </Button>
+        onSkip={onSkip}
+      />
     </ScreenActions>
   );
 }
@@ -294,7 +289,7 @@ type ResponsesProps = {
   round: Round;
   rounds: readonly Round[];
   documents: ProjectDocuments;
-  onSubmit: (answer: Answer) => Promise<void>;
+  onSubmit: (answer: SignOffAnswer) => Promise<void>;
   submitting: boolean;
   fault: string | undefined;
 };
@@ -321,10 +316,11 @@ function ReviewerList({
   return (
     <ul className={styles.reviewers}>
       {round.reviewers.map((reviewer) => {
-        const version =
-          packages.is === "read"
-            ? reviewerVersion(reviewer, round.packageVersion, packages.bundles)
-            : round.packageVersion;
+        const version = reviewerVersion(
+          reviewer,
+          round.packageVersion,
+          packages.bundles,
+        );
         return (
           <ReviewerRow
             key={reviewer.id}

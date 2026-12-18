@@ -271,7 +271,7 @@ describe("stakeholder-approvals sign-off", () => {
     };
     const values = { [ROUNDS_VALUE]: [settled] };
 
-    const refused = signOff.validate?.({}, undefined, values);
+    const refused = signOff.validate?.({}, values);
     expect(refused).toHaveLength(1);
     expect(refused?.[0]?.field).toBe("reviewers");
     expect(refused?.[0]?.problem).toContain("already settled");
@@ -279,7 +279,6 @@ describe("stakeholder-approvals sign-off", () => {
     expect(
       signOff.validate?.(
         { reviewers: [{ name: "Sam Patel", persona: "Security" }] },
-        undefined,
         values,
       ),
     ).toEqual([]);

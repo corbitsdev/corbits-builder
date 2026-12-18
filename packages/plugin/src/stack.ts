@@ -72,15 +72,3 @@ export function declaredRun(
   if (run === undefined || run === null) return undefined;
   return AppRun(run);
 }
-
-/**
- * How the project's program runs in production, from the project's stack.production: undefined
- * when it has none, so nothing says how to publish it, else the block or why it is not one.
- */
-export function declaredProduction(
-  values: Readonly<Record<string, unknown>> | undefined,
-) {
-  const production = values?.["stack.production"];
-  if (production === undefined || production === null) return undefined;
-  return AppProduction(production);
-}

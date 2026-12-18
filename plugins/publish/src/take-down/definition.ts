@@ -1,5 +1,5 @@
 import {
-  defineScreen,
+  defineSurface,
   parsed,
   type ReadyPlanOffer,
 } from "@corbits-builder/plugin";
@@ -70,11 +70,12 @@ function takenDown(
   };
 }
 
-export default defineScreen({
+export default defineSurface({
+  slot: "modal",
   input: Input,
   output: Output,
   // With nothing to take down, the screen would ask for a go-ahead that removes nothing.
-  validate: (_input, _data, project) =>
+  validate: (_input, project) =>
     parsed(PublishRelease(project[PUBLISH_RELEASE])) === undefined &&
     parsed(PublishHolding(project[PUBLISH_HOLDING])) === undefined
       ? [

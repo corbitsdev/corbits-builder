@@ -114,6 +114,7 @@ function stepState(
 
 const PlanMark = type({ by: "string > 0", at: "string > 0" });
 const StepMeta = type({
+  "+": "delete",
   "askFirst?": "boolean",
   "goAhead?": PlanMark,
   "cancelled?": PlanMark,
@@ -134,18 +135,7 @@ function storedMeta(step: PlanStep): StepMeta {
 
 /** Extracts approval and scheduling metadata from a stored step so plan replacements preserve it. */
 export function preservedStepMeta(step: PlanStep | undefined): StepMeta {
-  if (!step) return {};
-  const meta = storedMeta(step);
-  return {
-    ...(meta.askFirst !== undefined ? { askFirst: meta.askFirst } : {}),
-    ...(meta.goAhead ? { goAhead: meta.goAhead } : {}),
-    ...(meta.cancelled ? { cancelled: meta.cancelled } : {}),
-    ...(meta.optional !== undefined ? { optional: meta.optional } : {}),
-    ...(meta.approval ? { approval: meta.approval } : {}),
-    ...(meta.requires ? { requires: meta.requires } : {}),
-    ...(meta.after !== undefined ? { after: meta.after } : {}),
-    ...(meta.answered ? { answered: meta.answered } : {}),
-  };
+  return step ? storedMeta(step) : {};
 }
 
 function declaredStepMeta(
@@ -155,8 +145,7 @@ function declaredStepMeta(
 ): StepMeta {
   if (step.plan === undefined) return {};
   const plugin = catalog.installed(step.plan);
-  if (!plugin || typeof plugin.builder !== "object" || !isReadyPlan(plugin))
-    return {};
+  if (!plugin || !isReadyPlan(plugin)) return {};
   const declared = plugin.builder.steps.find(
     (each) => isActionStep(each) && same(each, step),
   );
@@ -222,7 +211,7 @@ function stepView(
     ...meta,
     state,
     finished: isFinished(state),
-    kind: catalog.action(step.plugin, step.action)?.kind ?? "workflow",
+    kind: catalog.action(step.plugin, step.action)?.kind ?? "director",
     ...(step.skipped
       ? { declined: { by: step.skipped.by, at: step.skipped.at } }
       : {}),
@@ -267,7 +256,7 @@ function ownView(step: OutcomeStep, data: ProjectData): PlanViewChild {
     askFirst: stored.askFirst ?? false,
     state,
     finished: isFinished(state),
-    kind: "workflow",
+    kind: "director",
     makes: [step.kind],
     ...(stored.optional ? { optional: true } : {}),
     ...(stored.goAhead ? { goAhead: stored.goAhead } : {}),
@@ -399,7 +388,9 @@ export function planText(steps: readonly PlanViewStep[]): string {
       : undefined;
   const lines = children.map((step) => {
     const state = step === next ? "next" : step.state.replace("_", " ");
-    const why = step.summary ? `: ${step.summary.slice(0, 120)}` : "";
+    const why = step.summary
+      ? `: ${step.summary.replace(/\s+/g, " ").slice(0, 120)}`
+      : "";
     const kind = own(step);
     const by = kind ? `you save ${kind}` : `${step.plugin} ${step.action}`;
     return `${step.id}  ${state.padEnd(11)} ${step.title} (${by})${why}`;

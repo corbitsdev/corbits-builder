@@ -14,6 +14,7 @@
 }
 
 .main {
+  position: relative;
   display: flex;
   grid-column: 2;
   flex-direction: column;
@@ -32,13 +33,93 @@
   gap: var(--space-1);
 }
 
+/* Below 90rem, the rail renders as a bottom sheet anchored strictly above the prompt composer. */
+.rail {
+  position: absolute;
+  inset-inline-start: calc(var(--frame-left) + var(--frame-edge));
+  inset-inline-end: var(--frame-edge);
+  inset-block-end: calc(var(--dock-height, 6.5rem) + var(--space-2));
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  max-height: min(45dvh, calc(100% - var(--dock-height, 6.5rem) - 4rem));
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--wb-border);
+  border-radius: var(--radius-panel);
+  background: var(--wb-background);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+}
+
 /* Over its own column, and over the page where it is a drawer. */
 .left {
   position: absolute;
   inset-block: 0;
   inset-inline-start: 0;
-  z-index: 2;
+  z-index: 3;
   display: flex;
+}
+
+/* Centered popup dialog over a dimmed backdrop on every viewport, strictly separate from the rail. */
+.modalBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: color-mix(in srgb, var(--wb-foreground) 40%, transparent);
+}
+
+.modalDialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(36rem, 100%);
+  max-height: min(85dvh, 100%);
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--wb-border);
+  border-radius: var(--radius-panel);
+  background: var(--wb-background);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 18%);
+}
+
+.modalClose {
+  position: absolute;
+  inset-block-start: var(--space-2);
+  inset-inline-end: var(--space-2);
+  z-index: 1;
+}
+
+.modalBody {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* Wide desktop: rail occupies a dedicated 22rem 3rd column outside .main so nothing in .main overlaps it. */
+@media (min-width: 90rem) {
+  .frame[data-rail] {
+    grid-template-columns: var(--frame-left) minmax(0, 1fr) 22rem;
+  }
+
+  .rail {
+    position: static;
+    grid-column: 3;
+    grid-row: 1;
+    inset: auto;
+    z-index: auto;
+    max-height: none;
+    min-width: 0;
+    min-height: 0;
+    border: 0;
+    border-inline-start: 1px solid var(--wb-border);
+    border-radius: 0;
+    box-shadow: none;
+  }
 }
 
 /* Where the sidebar is a drawer over the page, the pane takes the whole window, and the sidebar's

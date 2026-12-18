@@ -8,6 +8,7 @@ import { stopRun } from "../../../api/activity.ts";
 import { approveDocument } from "../../../api/artifacts.ts";
 import { wording } from "../../../config.ts";
 import { humanFaultWithCode } from "../../../lib/human-fault.ts";
+import type { AnswerOptions } from "../screens/questions-model.ts";
 import type { EnableAiDialogProps } from "../../model-setup.model.ts";
 import type { ProjectMenuHost } from "../../project-menu.model.ts";
 import { useAppPreview } from "../app/app-preview.model.ts";
@@ -60,13 +61,17 @@ function useRoomDocumentsAndDelivery(
     onChanged,
     closeProject: () => setProjectOpen(false),
   });
-  const answerScreen = async (questionId: string, given: QuestionAnswer) => {
+  const answerScreen = async (
+    questionId: string,
+    given: QuestionAnswer,
+    options?: AnswerOptions,
+  ) => {
     const isCurrent =
       conv.screenQuestion !== undefined &&
       questionId === conv.screenQuestion.questionId;
     const accepted = conv.screenDecides && isCurrent && "output" in given;
-    const requestedChanges =
-      conv.screenDecides && isCurrent && "reply" in given;
+    const isFeedback = "reply" in given && options?.cancel !== true;
+    const requestedChanges = conv.screenDecides && isCurrent && isFeedback;
     const targetTab = requestedChanges
       ? screenShowsTab(conv.screenAsks?.shows, docs.paneDocuments)
       : null;
@@ -185,6 +190,7 @@ function useRoomWorkspace(
     appShown: base.liveApp !== null,
     manualShown: base.userManual !== null,
     waitsOn: base.screenData.waitsOn,
+    pluginTabs: base.screenData.pluginScreens.tabs,
   });
   return {
     ...base,

@@ -26,6 +26,7 @@ export const text = {
     decksFailed: "The slides could not be read.",
     proceed: "Proceed to build",
     sendChanges: "Send changes",
+    retry: "Retry",
     skip: "Skip",
     skipSignOff: "Skip approval",
     generate: "Generate approval packages",

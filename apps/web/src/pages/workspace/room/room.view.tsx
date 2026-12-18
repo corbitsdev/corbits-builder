@@ -43,6 +43,9 @@ export type RoomSlots = {
   paneParts: ArtifactPaneSlots;
   pluginSpace: ReactNode;
   chat?: ReactNode;
+  rail?: ReactNode;
+  modal?: ReactNode;
+  onDismissModal?: (() => void) | undefined;
   projectMenu?: ProjectSidebarViewProps["menu"];
 };
 
@@ -106,6 +109,7 @@ function RoomOverlayLayers(args: {
 
 function resolveRoomDockContent(args: {
   sheetShown: boolean;
+  modalShown: boolean;
   projectShown: boolean;
   waitedOnShown: boolean;
   waiting: BoxWaiting | null;
@@ -125,7 +129,7 @@ function resolveRoomDockContent(args: {
       <ActionOnly value={actionOnly}>{args.pluginSpace}</ActionOnly>
     ) : null;
   const card =
-    args.sheetShown && args.waiting?.kind === "screen"
+    (args.sheetShown || args.modalShown) && args.waiting?.kind === "screen"
       ? undefined
       : waitingCard(args.waiting, args.openSpace, boxSpace);
   const spaceScreen =
@@ -179,8 +183,25 @@ export function RoomView(props: RoomViewProps) {
   useDockMetrics(mainRef, dockRef);
   const [paneShown, setPaneShown] = useState<string | null>(null);
   const [chatUp, setChatUp] = useState(false);
+  const [dismissedModalKey, setDismissedModalKey] = useState<string | null>(
+    null,
+  );
+  const activeModalSpace = space?.place === "modal" ? space : null;
+  if (
+    dismissedModalKey !== null &&
+    (activeModalSpace === null || activeModalSpace.key !== dismissedModalKey)
+  ) {
+    setDismissedModalKey(null);
+  }
+  const modalDismissed =
+    activeModalSpace !== null && dismissedModalKey === activeModalSpace.key;
+  const hasModal =
+    (props.modal !== undefined && props.modal !== null) ||
+    (activeModalSpace !== null && !modalDismissed);
   const spaceState = useRoomSpaceState({
     space,
+    modalDismissed,
+    hasModal,
     projectOpen: layout.projectOpen,
     paneShown,
     closeProject: layout.onCloseProject,
@@ -191,15 +212,37 @@ export function RoomView(props: RoomViewProps) {
   const covered = spaceState.cover.kind !== "chat";
   const sheetShown = spaceState.cover.kind === "space";
   const ports = useBoxPorts();
+  const modalNode =
+    props.modal ??
+    (activeModalSpace !== null && !modalDismissed ? (
+      <InBox ports={ports} as={null}>
+        {props.pluginSpace}
+      </InBox>
+    ) : undefined);
+  const modalShown = modalNode !== undefined && modalNode !== null;
+  const dismissModal =
+    activeModalSpace !== null && !modalDismissed
+      ? () => {
+          setDismissedModalKey(activeModalSpace.key);
+        }
+      : props.onDismissModal;
+  const openSpace = () => {
+    if (activeModalSpace !== null) {
+      setDismissedModalKey(null);
+      return;
+    }
+    spaceState.openSpace();
+  };
   const dockContent = resolveRoomDockContent({
     sheetShown,
+    modalShown,
     projectShown: spaceState.cover.kind === "project",
     waitedOnShown: layout.waitedOnShown,
     waiting,
     space,
     side: spaceState.side,
     pluginSpace: props.pluginSpace,
-    openSpace: spaceState.openSpace,
+    openSpace,
     ports,
   });
   const entriesShown =
@@ -222,7 +265,14 @@ export function RoomView(props: RoomViewProps) {
   );
   return (
     <StageView aria-label={wording.conversation.of(title)}>
-      <RoomFrame sidebar={sidebarNode} actions={actions}>
+      <RoomFrame
+        sidebar={sidebarNode}
+        actions={actions}
+        rail={props.rail}
+        modal={modalNode}
+        modalTitle={activeModalSpace?.title}
+        onDismissModal={dismissModal}
+      >
         <div ref={mainRef} className={styles.main} data-slot="room-main">
           <RoomConversationPane
             conversation={conversation}

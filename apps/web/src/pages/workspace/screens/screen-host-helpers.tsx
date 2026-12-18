@@ -5,6 +5,7 @@ import type {
   ReviewedDesign,
 } from "@corbits-builder/plugin-ui/screen";
 import { ScreenSendAt } from "./question-outcome.tsx";
+import type { AnswerOptions } from "./questions-model.ts";
 import {
   use,
   useContext,
@@ -23,11 +24,7 @@ import type {
   AskedScreen,
   ShownScreen,
 } from "@corbits-builder/schemas/project";
-import {
-  usePromptSend,
-  type DecisionControls,
-  type PromptTake,
-} from "@corbits-builder/plugin-ui/screen-actions";
+import type { DecisionControls } from "@corbits-builder/plugin-ui/screen-actions";
 import { wording } from "../../../config.ts";
 import { httpStatusOf } from "../../../lib/app-navigation.ts";
 import { Fault } from "../../../components/primitives.tsx";
@@ -73,9 +70,9 @@ export type ViewResources = {
   credentials: Credentials;
 };
 
-export type DeclaredDecision<Out> = Pick<
-  Decision<never, Out, never, never>,
-  "accept" | "sendBack"
+export type DeclaredDecision = Pick<
+  Decision<never, never, never, never>,
+  "accept"
 >;
 
 export type ScreenHostProps = {
@@ -84,7 +81,10 @@ export type ScreenHostProps = {
   output: ScreenOutput | undefined;
   projectValues: ProjectValuesStore;
   disabled: boolean;
-  onAnswer: (answer: QuestionAnswer) => Promise<boolean>;
+  onAnswer: (
+    answer: QuestionAnswer,
+    options?: AnswerOptions,
+  ) => Promise<boolean>;
   host: HostSupplies;
 };
 
@@ -120,7 +120,6 @@ type ScreenProject = {
 };
 
 const text = wording.questions;
-export const projectFacts: readonly string[] = [];
 
 export const SUPPLIED: ReadonlySet<string> = new Set<keyof ViewResources>([
   "design",
@@ -210,34 +209,8 @@ export function useSendState(
   return <Fault>{fault}</Fault>;
 }
 
-function pendingItems<Out>(
-  decision: DeclaredDecision<Out>,
-  sendBack: Out | undefined,
-): string | null {
-  if (
-    decision.sendBack === undefined ||
-    sendBack === undefined ||
-    sendBack === null
-  )
-    return null;
-  const { items, one, many } = decision.sendBack;
-  const held = sendBack[items];
-  const count = Array.isArray(held) ? held.length : 0;
-  if (count === 0) return null;
-  return text.items(count, one, many);
-}
-
-export function sentBack<Out>(
-  note: string,
-  sendBack: Out,
-  message: string | undefined,
-): Out {
-  if (message === undefined) return sendBack;
-  return Object.assign({}, sendBack, { [note]: message });
-}
-
 export function decisionControls<Out>(
-  decision: DeclaredDecision<Out>,
+  decision: DeclaredDecision,
   offer: Offer<Out> | undefined,
   room: { drafted: boolean; accept: (output: Out) => void },
 ): DecisionControls {
@@ -251,62 +224,8 @@ export function decisionControls<Out>(
       accept !== undefined && "unavailable" in accept
         ? accept.unavailable
         : undefined,
-    pending: pendingItems(decision, offer?.sendBack),
     drafted: room.drafted,
   };
-}
-
-export function usePromptSendBack<Out>(
-  settled: boolean,
-  decision: DeclaredDecision<Out> | undefined,
-  offer: Offer<Out> | undefined,
-  answerWith: (chosen: Out) => Promise<boolean>,
-) {
-  const pending =
-    decision === undefined ? null : pendingItems(decision, offer?.sendBack);
-  const staging =
-    !settled &&
-    decision?.sendBack !== undefined &&
-    offer?.sendBack !== undefined;
-  const note = decision?.sendBack?.note;
-  const offered = offer?.sendBack;
-  const sendBack = (message: string | undefined): Promise<boolean> => {
-    if (note === undefined || offered === undefined)
-      return Promise.resolve(false);
-    return answerWith(sentBack(note, offered, message));
-  };
-  let take: PromptTake | undefined;
-  let label: string | null = null;
-  if (staging) {
-    take = (words) => {
-      if (words !== "") return sendBack(words);
-      if (pending === null) return false;
-      return sendBack(undefined);
-    };
-    if (pending !== null) label = text.sendBack(pending);
-  }
-  usePromptSend(take, label);
-}
-
-const projectDocumentsCache = new WeakMap<
-  HostSupplies["documents"],
-  ProjectDocuments
->();
-
-function projectDocumentsOf(
-  documents: HostSupplies["documents"],
-): ProjectDocuments {
-  let cached = projectDocumentsCache.get(documents);
-  if (cached === undefined) {
-    cached = {
-      list: documents.list,
-      read: (kind, version, signal) => documents.read(kind, version, signal),
-      files: (kind, version) => documents.files(kind, version),
-      packageZip: (version, options) => documents.packageZip(version, options),
-    };
-    projectDocumentsCache.set(documents, cached);
-  }
-  return cached;
 }
 
 export function resourcesOf(
@@ -317,7 +236,7 @@ export function resourcesOf(
   return {
     design: host.design,
     earlierAnswer,
-    documents: projectDocumentsOf(host.documents),
+    documents: host.documents,
     designConcepts: host.designConcepts,
     credentials: host.credentials,
   };
@@ -371,7 +290,6 @@ function cachedProjectRead(
   }
   return pending;
 }
-
 export function useScreenProject(
   handle: string,
   questionId: string,

@@ -1,10 +1,10 @@
 import type { ScreenViewProps } from "@corbits-builder/plugin-ui/screen";
 import { Suspense, useState, type ComponentType } from "react";
 import type { Type } from "arktype";
-import {
-  screenPlacement,
-  type Screen,
-  type ScreenActionBuilder,
+import type {
+  Decision,
+  Surface,
+  SurfaceActionBuilder,
 } from "@corbits-builder/plugin";
 import { SettledFrame } from "@corbits-builder/plugin-ui/screen-card";
 import { wording } from "../../../config.ts";
@@ -12,11 +12,8 @@ import { SettledReply } from "./questions-card.tsx";
 import {
   SUPPLIED,
   ScreenLoading,
-  decisionControls,
   draftOf,
-  projectFacts,
   resourcesOf,
-  sentBack,
   useScreenAction,
   type HostSupplies,
   type ListedHostProps,
@@ -33,9 +30,6 @@ import {
 
 export {
   ActionOnly,
-  decisionControls,
-  draftOf,
-  sentBack,
   type HostSupplies,
   type ListedHostProps,
   type ProjectValuesStore,
@@ -47,11 +41,11 @@ export {
 const text = wording.questions;
 
 /** One plugin's screen action, by its name such as "designer choose", typed end to end, behind props every screen shares. */
-export function screenHost<In, Out, Data, Prepared>(
+export function screenHost<In, Out, Prepared>(
   handle: string,
-  builder: ScreenActionBuilder,
+  builder: SurfaceActionBuilder,
   plugin: {
-    screen: Screen<In, Out, Data, Prepared, ViewResources>;
+    screen: Surface<In, Out, Prepared, ViewResources>;
     view: ComponentType<
       ScreenViewProps<
         Type<In>["infer"],
@@ -60,29 +54,36 @@ export function screenHost<In, Out, Data, Prepared>(
         ViewResources
       >
     >;
-    data: Type<Data>["infer"];
   },
-  pluginHandle?: string,
+  pluginHandle: string | undefined,
+  placement: {
+    promptBox: {
+      size: "sm" | "md";
+      decision?: Decision<
+        Type<In>["infer"],
+        Type<Out>["infer"],
+        Prepared,
+        ViewResources
+      >;
+    } | null;
+  },
 ): ComponentType<ScreenHostProps> {
-  const { screen, view, data } = plugin;
+  const { screen, view } = plugin;
   const readDraft = draftOf(screen.output);
   const { reads = [], host: supplied = [] } = builder;
-  const { promptBox } = screenPlacement(screen);
+  const { promptBox } = placement;
   const unsupported = supplied.find((name) => !SUPPLIED.has(name));
   if (unsupported !== undefined)
     throw new Error(
       `${handle} asks for ${unsupported}, which this interface does not supply.`,
     );
 
-  const config: ScreenHostConfig<In, Out, Data, Prepared> = {
+  const config: ScreenHostConfig<In, Out, Prepared> = {
     handle,
-    builder,
     screen,
     view,
-    data,
     pluginHandle,
     reads,
-    supplied,
     usesDesign: supplied.includes("design"),
     readDraft,
     decision: promptBox?.decision,
@@ -118,7 +119,6 @@ export function listedHost(
           input: {},
           data: state,
           project: {},
-          facts: projectFacts,
           resources,
         }}
         draft={draft}
@@ -132,7 +132,6 @@ export function listedHost(
         }}
         submitting={screenAction.acting}
         answer={undefined}
-        place="card"
         fault={screenAction.fault}
         act={screenAction.run}
       />

@@ -1,4 +1,4 @@
-import { defineScreen } from "@corbits-builder/plugin";
+import { defineSurface } from "@corbits-builder/plugin";
 import {
   latestRound,
   parseRounds,
@@ -22,13 +22,11 @@ export function chose(output: Answer) {
   return text.signOff.picked(output.reviewers.map(({ name }) => name));
 }
 
-export default defineScreen({
-  places: {
-    "prompt-box": { size: "md" },
-  },
+export default defineSurface({
+  slot: "stage",
   input: Input,
   output: Output,
-  validate: (input, _data, values) => {
+  validate: (input, values) => {
     if (input.reviewers !== undefined) return [];
     if (latestRound(parseRounds(values[ROUNDS_VALUE]))?.status !== "settled")
       return [];

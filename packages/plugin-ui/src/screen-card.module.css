@@ -138,6 +138,18 @@
   opacity: 0.55;
 }
 
+/* Inside a centered modal dialog, the dialog itself bounds height to 85dvh and scrolls as one
+   container, so the card body expands freely without a nested 28rem scroll clip. */
+:global([data-slot="room-modal"]) .body {
+  max-height: none;
+  overflow-y: visible;
+}
+
+:global([data-slot="room-modal"]) .body::before,
+:global([data-slot="room-modal"]) .body::after {
+  display: none;
+}
+
 .tag {
   flex: none;
   padding: 1px var(--space-2);

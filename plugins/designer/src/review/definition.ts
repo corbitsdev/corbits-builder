@@ -1,4 +1,4 @@
-import { defineScreen, type Offer } from "@corbits-builder/plugin";
+import { defineSurface, type Offer } from "@corbits-builder/plugin";
 import type { ReviewedDesign } from "@corbits-builder/plugin-ui/screen";
 import { Input, Output } from "./schema.ts";
 
@@ -23,22 +23,17 @@ export const offerOf = ({
       : approval,
 });
 
-export default defineScreen({
-  shows: "design",
-  places: {
-    "main-pane": { opensOverProject: true },
-    "prompt-box": {
-      size: "sm",
-      reply: "Tell me what to change, or approve…",
-      decision: {
-        accept: "Approve",
-        offer: ({
-          resources: { design },
-        }: {
-          resources: { design: ReviewedDesign | null };
-        }) => (design === null ? undefined : offerOf(design)),
-      },
-    },
+export default defineSurface({
+  slot: "canvas",
+  artifactKind: "design",
+  reply: "Tell me what to change, or approve…",
+  decision: {
+    accept: "Approve",
+    offer: ({
+      resources: { design },
+    }: {
+      resources: { design: ReviewedDesign | null };
+    }) => (design === null ? undefined : offerOf(design)),
   },
   input: Input,
   output: Output,

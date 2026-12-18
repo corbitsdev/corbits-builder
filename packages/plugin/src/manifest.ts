@@ -1,5 +1,4 @@
 import { type } from "arktype";
-import { AppBuildPath } from "@corbits-builder/schemas/app-files";
 import { DocumentKind } from "@corbits-builder/schemas/artifact";
 import { PlanStepApprovalWrite } from "@corbits-builder/schemas/plan";
 import { Credentials } from "./credentials.ts";
@@ -32,7 +31,6 @@ export const FileValue = type({
 });
 
 const ValueType = type("'text' | 'json' | 'link' | 'file'");
-export type ValueType = typeof ValueType.infer;
 
 // A named piece of project data a plugin brings, such as "brand.guidelines": what it holds, in one
 // line, and what Builder checks a saved value against. text is a string; json is any JSON value;
@@ -79,28 +77,18 @@ export const lookOf = (design: DesignBuilder, label: string) =>
 
 // Something put in front of the person: the coordinator opens it with execute, naming the plugin
 // and the action, and the person's answer is the result.
-export const ScreenActionBuilder = type({
+export const SurfaceActionBuilder = type({
   "+": "reject",
   "requires?": Requires,
   "reads?": "string[]",
   "returns?": Facts,
   "host?": "string[]",
 });
-export type ScreenActionBuilder = typeof ScreenActionBuilder.infer;
-
-// The input of the heldBack screen: the plan step whose plugin is off, and that plugin by handle
-// and by its title in Settings.
-export const HeldBackInput = type({
-  "+": "reject",
-  step: "string > 0",
-  plugin: "string > 0",
-  title: "string > 0",
-});
-export type HeldBackInput = typeof HeldBackInput.infer;
+export type SurfaceActionBuilder = typeof SurfaceActionBuilder.infer;
 
 // Another agent does the work in its own run, with the facts it needs to start and the facts its
 // finished work makes.
-export const WorkflowActionBuilder = type({
+export const DirectorActionBuilder = type({
   "+": "reject",
   "requires?": Requires,
   returns: Facts,
@@ -111,14 +99,16 @@ export const WorkflowActionBuilder = type({
   "reads?": "string[]",
   writes: type("string[]").default(() => []),
   "provisions?": "string[] > 0",
-  "writesToFolder?": AppBuildPath,
   "presents?": "string[] > 0",
   "minutes?": "number > 0",
 });
-export type WorkflowActionBuilder = typeof WorkflowActionBuilder.infer;
+export type DirectorActionBuilder = typeof DirectorActionBuilder.infer;
 
-export const TaskActionBuilder = type({ "+": "reject", "requires?": Requires });
-export type TaskActionBuilder = typeof TaskActionBuilder.infer;
+export const IntentActionBuilder = type({
+  "+": "reject",
+  "requires?": Requires,
+});
+export type IntentActionBuilder = typeof IntentActionBuilder.infer;
 
 // The workspace an agent works in, as a plugin's module declares it: an app workspace is the
 // project's code, which the host serves from stack.run while someone looks; a design workspace holds
@@ -137,14 +127,13 @@ export const AgentBuilder = type({
   "files?": "string > 0",
   "workspace?": "string > 0",
   "inputs?": "string > 0",
-  "tools?": "string > 0",
   "network?": "'none'",
 });
 export type AgentBuilder = typeof AgentBuilder.infer;
 
 // One step of a ready-made plan: a plugin action, an outcome document the coordinator writes, or
 // an include of another plan's steps.
-export const ReadyPlanActionStep = type({
+const ReadyPlanActionStep = type({
   "+": "reject",
   plugin: "string > 0",
   action: "string > 0",
@@ -155,7 +144,7 @@ export const ReadyPlanActionStep = type({
   "title?": "string > 0",
   "input?": "Record<string, unknown>",
 });
-export type ReadyPlanActionStep = typeof ReadyPlanActionStep.infer;
+type ReadyPlanActionStep = typeof ReadyPlanActionStep.infer;
 
 const ReadyPlanOutcomeStep = type({
   "+": "reject",
@@ -163,21 +152,20 @@ const ReadyPlanOutcomeStep = type({
   kind: DocumentKind,
   "optional?": "boolean",
 });
-export type ReadyPlanOutcomeStep = typeof ReadyPlanOutcomeStep.infer;
+type ReadyPlanOutcomeStep = typeof ReadyPlanOutcomeStep.infer;
 
 const ReadyPlanIncludeStep = type({
   "+": "reject",
   include: "string > 0",
 });
-export type ReadyPlanIncludeStep = typeof ReadyPlanIncludeStep.infer;
+type ReadyPlanIncludeStep = typeof ReadyPlanIncludeStep.infer;
 
 export const ReadyPlanStepBuilder =
   ReadyPlanActionStep.or(ReadyPlanOutcomeStep);
 export type ReadyPlanStepBuilder = typeof ReadyPlanStepBuilder.infer;
 
-export const ReadyPlanDeclaredStep =
-  ReadyPlanStepBuilder.or(ReadyPlanIncludeStep);
-export type ReadyPlanDeclaredStep = typeof ReadyPlanDeclaredStep.infer;
+const ReadyPlanDeclaredStep = ReadyPlanStepBuilder.or(ReadyPlanIncludeStep);
+type ReadyPlanDeclaredStep = typeof ReadyPlanDeclaredStep.infer;
 
 export const isActionStep = (
   step: ReadyPlanDeclaredStep,
@@ -234,7 +222,7 @@ export const SpecialistBuilder = type({
 });
 export type SpecialistBuilder = typeof SpecialistBuilder.infer;
 
-export type PluginInput = Omit<
+type PluginInput = Omit<
   typeof SpecialistBuilder.inferIn,
   "runs" | "actions" | "agents" | "credentials" | "plans"
 > & {
@@ -244,12 +232,12 @@ export type PluginInput = Omit<
   plans?: readonly PlanInput[];
 };
 
-export type PlanStepInput =
+type PlanStepInput =
   | typeof ReadyPlanActionStep.inferIn
   | typeof ReadyPlanOutcomeStep.inferIn
   | typeof ReadyPlanIncludeStep.inferIn;
 
-export type PlanInput = Omit<typeof ReadyPlanDeclared.inferIn, "steps"> & {
+type PlanInput = Omit<typeof ReadyPlanDeclared.inferIn, "steps"> & {
   steps: readonly PlanStepInput[];
 };
 

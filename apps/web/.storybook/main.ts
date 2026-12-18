@@ -4,7 +4,10 @@ import { defineMain } from "@storybook/react-vite/node";
 // plugins the interface does.
 export default defineMain({
   framework: "@storybook/react-vite",
-  stories: ["../src/**/*.stories.tsx"],
+  stories: [
+    "../src/**/*.stories.tsx",
+    "../../../plugins/*/src/**/*.stories.tsx",
+  ],
   // Serves an MCP endpoint at /mcp on the dev server, so a coding agent can find, preview and
   // read the stories it is changing.
   addons: ["@storybook/addon-mcp"],

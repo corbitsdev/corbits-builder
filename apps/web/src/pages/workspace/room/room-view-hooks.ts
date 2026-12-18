@@ -12,17 +12,11 @@ import {
   choiceOnWait,
   coverOf,
   NO_CHOICE,
+  type RoomSpaceDescriptor,
   type SpaceChoice,
 } from "./overlay.ts";
 
-export type RoomSpaceDescriptor = {
-  key: string;
-  title: string;
-  place: "page" | "box";
-  shows: string | null;
-  /** It opens by itself over the project view as it starts to wait. */
-  opensOverProject: boolean;
-};
+export type { RoomSpaceDescriptor };
 
 const inHistory = (node: Node) =>
   node instanceof Element &&
@@ -51,14 +45,18 @@ export function useDockMetrics(
         box.querySelector('[data-slot="chat-sheet"]:not([data-state="closed"])')
       )
         return;
-      main.style.setProperty("--box-height", `${String(box.offsetHeight)}px`);
+      const boxHeight = `${String(box.offsetHeight)}px`;
+      main.style.setProperty("--box-height", boxHeight);
       const top = box.getBoundingClientRect().top;
       const reach =
         grip === null ? 0 : Math.max(0, top - grip.getBoundingClientRect().top);
-      main.style.setProperty(
-        "--dock-height",
-        `${String(Math.ceil(box.offsetHeight + reach))}px`,
-      );
+      const dockHeight = `${String(Math.ceil(box.offsetHeight + reach))}px`;
+      main.style.setProperty("--dock-height", dockHeight);
+      const frame = main.closest<HTMLElement>('[data-slot="room-frame"]');
+      if (frame !== null) {
+        frame.style.setProperty("--box-height", boxHeight);
+        frame.style.setProperty("--dock-height", dockHeight);
+      }
     };
     const observer = new ResizeObserver(measure);
     observer.observe(box);
@@ -98,6 +96,7 @@ function useRoomOverlayFocus(args: {
   projectOpen: boolean;
   paneRef: RefObject<HTMLElement | null>;
   covered: boolean;
+  hasModal: boolean;
   onEscape: () => void;
 }) {
   const {
@@ -109,6 +108,7 @@ function useRoomOverlayFocus(args: {
     projectOpen,
     paneRef,
     covered,
+    hasModal,
     onEscape,
   } = args;
 
@@ -130,7 +130,8 @@ function useRoomOverlayFocus(args: {
       active === null ||
       active === document.body ||
       (active instanceof HTMLElement &&
-        active.closest('[data-slot="plugin-space"]') !== null);
+        (active.closest('[data-slot="plugin-space"]') !== null ||
+          active.closest('[data-slot="room-modal"]') !== null));
     if (lost) inputRef?.current?.focus();
   }, [spaceKey, inputRef]);
 
@@ -145,19 +146,21 @@ function useRoomOverlayFocus(args: {
 
   const putAway = useEffectEvent(onEscape);
   useEffect(() => {
-    if (!covered) return;
+    if (!covered || hasModal) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       putAway();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [covered]);
+  }, [covered, hasModal]);
 }
 
 /** Tracks whether the conversation, project pane, or plugin space currently covers the room. */
 export function useRoomSpaceState(args: {
   space: RoomSpaceDescriptor | null;
+  modalDismissed?: boolean | undefined;
+  hasModal?: boolean | undefined;
   projectOpen: boolean;
   paneShown: string | null;
   closeProject: () => void;
@@ -167,6 +170,8 @@ export function useRoomSpaceState(args: {
 }) {
   const {
     space,
+    modalDismissed = false,
+    hasModal = false,
     projectOpen,
     paneShown,
     closeProject,
@@ -175,19 +180,28 @@ export function useRoomSpaceState(args: {
     chatUp,
   } = args;
   const side = space?.place === "page" ? space : null;
-  const spaceKey = space?.key ?? null;
-  const [prevSpaceKey, setPrevSpaceKey] = useState(spaceKey);
+  const sideKey = side?.key ?? null;
+  const activeSpaceKey =
+    sideKey ??
+    (space?.place === "modal"
+      ? modalDismissed
+        ? null
+        : space.key
+      : (space?.key ?? null));
+  const [prevSideKey, setPrevSideKey] = useState(sideKey);
   const [choice, setChoice] = useState<SpaceChoice>(NO_CHOICE);
-  if (prevSpaceKey !== spaceKey) {
-    setPrevSpaceKey(spaceKey);
-    if (space === null) setChoice(choiceOnGone(choice));
-    else
+  if (prevSideKey !== sideKey) {
+    setPrevSideKey(sideKey);
+    if (side === null) {
+      setChoice(choiceOnGone(choice));
+    } else {
       setChoice(
-        choiceOnWait(choice, space, {
+        choiceOnWait(choice, side, {
           projectOpen,
           writing: writingInProject(),
         }),
       );
+    }
   }
   const [focusHeadingSeq, setFocusHeadingSeq] = useState(0);
   const [refocusBoxSeq, setRefocusBoxSeq] = useState(0);
@@ -213,7 +227,7 @@ export function useRoomSpaceState(args: {
   };
 
   useRoomOverlayFocus({
-    spaceKey,
+    spaceKey: activeSpaceKey,
     focusHeadingSeq,
     refocusBoxSeq,
     headingRef,
@@ -221,6 +235,7 @@ export function useRoomSpaceState(args: {
     projectOpen,
     paneRef,
     covered: cover.kind !== "chat",
+    hasModal,
     onEscape: () => {
       if (chatUp) return;
       if (cover.kind === "space") closeSheet();

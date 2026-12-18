@@ -849,7 +849,7 @@ export class Session implements SessionContext {
       }
     }
     if ("plugin" in asked) {
-      const screen = this.catalog.screens.find(
+      const screen = this.catalog.surfaces.find(
         (each) => each.plugin === asked.plugin && each.action === asked.action,
       );
       if (!screen?.settlesOnMaterials) return false;
@@ -857,7 +857,7 @@ export class Session implements SessionContext {
       try {
         const output = PlainRecord(screen.settlesOnMaterials(payload));
         if (output instanceof type.errors) return false;
-        const checked = screen.answer(output, asked.input);
+        const checked = screen.answer(output);
         if (!checked.ok) return false;
         if (Object.keys(checked.values).length > 0)
           await this.project.record({
@@ -944,12 +944,12 @@ export class Session implements SessionContext {
       if (answer === undefined) continue;
       let settled = false;
       if ("output" in answer) {
-        const screen = this.catalog.screens.find(
+        const screen = this.catalog.surfaces.find(
           (each) =>
             each.plugin === asked.plugin && each.action === asked.action,
         );
         if (screen) {
-          const checked = screen.answer(answer.output, asked.input);
+          const checked = screen.answer(answer.output);
           settled = checked.ok && checked.settles;
         } else {
           settled = true;
@@ -1018,13 +1018,13 @@ export class Session implements SessionContext {
       let heard = "";
       let shouldResume = true;
       if ("plugin" in asked && "output" in given) {
-        const screen = this.catalog.screens.find(
+        const screen = this.catalog.surfaces.find(
           (each) =>
             each.plugin === asked.plugin && each.action === asked.action,
         );
         if (!screen)
           throw new Error(`${asked.plugin} ${asked.action} is not installed`);
-        const answered = screen.answer(given.output, asked.input);
+        const answered = screen.answer(given.output);
         if (!answered.ok) throw new Error(`refused: ${answered.text}`);
         shouldResume = answered.settles || answered.declines;
         await validateShownArtifacts(this.project, answered.approves);
