@@ -244,6 +244,85 @@ describe("Project.file concurrency", () => {
   });
 });
 
+describe("Project.file titles", () => {
+  const runOptions = {
+    tenantId: "ws-file-title",
+    workspaceId: "ws-file-title",
+    principal: undefined,
+  };
+
+  test("a new title on identical content renames the artifact live and after replay", async () => {
+    const core = openCore({ dbPath: ":memory:" });
+    try {
+      const project = await Project.open(
+        "proj-file-title",
+        "/tmp/proj-file-title",
+        core,
+        runOptions,
+      );
+      const first = await project.file({
+        kind: "product_requirements",
+        title: "Old title",
+        content: "# Same body",
+      });
+      const renamed = await project.file({
+        kind: "product_requirements",
+        title: "New title",
+        content: "# Same body",
+      });
+
+      expect(renamed.title).toBe("New title");
+      expect(renamed.version).toBe(first.version);
+      const live = project.artifact("product_requirements");
+      expect(live?.title).toBe("New title");
+      expect(live?.versions).toHaveLength(1);
+
+      const reopened = await Project.open(
+        "proj-file-title",
+        "/tmp/proj-file-title",
+        core,
+        runOptions,
+      );
+      expect(reopened.artifact("product_requirements")?.title).toBe(
+        "New title",
+      );
+      expect(reopened.data).toEqual(project.data);
+    } finally {
+      await core.close();
+    }
+  });
+
+  test("identical content and title files no new event or version", async () => {
+    const core = openCore({ dbPath: ":memory:" });
+    try {
+      const project = await Project.open(
+        "proj-file-title-same",
+        "/tmp/proj-file-title-same",
+        core,
+        runOptions,
+      );
+      const entry = {
+        kind: "product_requirements",
+        title: "Same title",
+        content: "# Same body",
+      };
+      await project.file(entry);
+      const headBefore = (await core.readSnapshot(project.coreRunId)).head;
+      const again = await project.file(entry);
+
+      expect(again.version).toBe(1);
+      expect((await core.readSnapshot(project.coreRunId)).head).toBe(
+        headBefore,
+      );
+      expect(project.artifact("product_requirements")?.versions).toHaveLength(
+        1,
+      );
+    } finally {
+      await core.close();
+    }
+  });
+});
+
 describe("single-writer app lock", () => {
   test("blocks a second concurrent inApp writer until the active writer releases", async () => {
     const dataDirectory = await mkdtemp(join(tmpdir(), "builder-app-lock-"));

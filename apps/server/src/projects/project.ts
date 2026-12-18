@@ -49,11 +49,12 @@ type RunLifecycleChange = Extract<
 type FiledArtifact = {
   artifactId: string;
   kind: string;
+  title: string;
   version: number;
   sha256: string;
 };
 
-export type AttachedFile = FiledArtifact & { title: string };
+export type AttachedFile = FiledArtifact;
 
 /** The kind of a file the coordinator saves without naming one. */
 export const FILE_KIND = "file";
@@ -791,14 +792,17 @@ export class Project {
           : entry.content,
       );
       const last = artifact?.versions.at(-1);
-      if (last?.sha256 === hash)
+      // Same content under a new title is a rename: record it, but keep the version.
+      const sameContent = last?.sha256 === hash;
+      if (sameContent && artifact?.title === entry.title)
         return {
           artifactId,
           kind: entry.kind,
+          title: entry.title,
           version: last.version,
           sha256: hash,
         };
-      const version = (last?.version ?? 0) + 1;
+      const version = sameContent ? last.version : (last?.version ?? 0) + 1;
       const filedAt = new Date().toISOString();
       const raw = new TextEncoder().encode(entry.content);
       // An app's content is its JSON bundle; every other kind's is Markdown.
@@ -826,7 +830,13 @@ export class Project {
           blob: bytes(raw, mediaType),
         },
       });
-      return { artifactId, kind: entry.kind, version, sha256: hash };
+      return {
+        artifactId,
+        kind: entry.kind,
+        title: entry.title,
+        version,
+        sha256: hash,
+      };
     });
   }
 
