@@ -37,6 +37,9 @@ export const text = {
   pin: (number: number, route: string) =>
     `Comment ${String(number)} on ${route}`,
   comment: "Comment",
+  commentTitle: "Leave a comment",
+  commentDesktopOnly: "Switch to desktop to comment.",
+  commentHint: "Click anywhere on the design to comment…",
   cancel: "Cancel",
   remove: "Remove",
   commentsPlaceholder: "Add to your comments…",
