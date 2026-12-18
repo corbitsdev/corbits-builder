@@ -4,7 +4,7 @@ on:
   push:
     branches:
       - main
-  # Builds the installer on a branch without releasing anything.
+  # Builds the installers on a branch without releasing anything.
   workflow_dispatch:
   # The release workflow calls this one once it has made the Release, to attach the installers to it.
   workflow_call:
@@ -38,10 +38,19 @@ jobs:
             artifact: corbits-builder-macos-arm64
             cache: true
             installer: .desktop-build/release/*.dmg
+          - label: Windows x64
+            runner: windows-2025
+            artifact: corbits-builder-windows-x64
+            cache: false
+            installer: .desktop-build/release/*.exe
     defaults:
       run:
         shell: bash
     steps:
+      # GitHub's Windows runners check files out with CRLF line endings unless told otherwise, and the
+      # package would ship them: text a model edits badly, and patches that no longer apply.
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -50,6 +59,20 @@ jobs:
           cache: ${{ matrix.cache }}
       - name: Package the app
         run: bun run --cwd apps/desktop package
+        # Windows signing is off until these exist; see apps/desktop/SIGNING.md. Unset, each is an
+        # empty string and the installer is built unsigned, as before.
+        env:
+          # A code-signing certificate file (base64 .pfx) and its password.
+          WIN_CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
+          # Azure Artifact Signing: the account's details, and the service principal that may use it.
+          WINDOWS_SIGN_PUBLISHER: ${{ vars.WINDOWS_SIGN_PUBLISHER }}
+          WINDOWS_SIGN_ENDPOINT: ${{ vars.WINDOWS_SIGN_ENDPOINT }}
+          WINDOWS_SIGN_ACCOUNT: ${{ vars.WINDOWS_SIGN_ACCOUNT }}
+          WINDOWS_SIGN_PROFILE: ${{ vars.WINDOWS_SIGN_PROFILE }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
       - name: Start the packaged server
         run: bun run --cwd apps/desktop smoke
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
