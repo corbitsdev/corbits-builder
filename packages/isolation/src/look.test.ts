@@ -31,9 +31,24 @@ const testWithBrowser =
 describe("look browser install", () => {
   let root: string;
 
+  // A Bun script, so the same fake runs where there is no /bin/sh. Windows starts it through a .cmd.
   const fakeCli = async (name: string, script: string) => {
-    const path = join(root, name);
-    await writeFile(path, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+    const body = join(root, `${name}.ts`);
+    await writeFile(body, `const args = process.argv.slice(2);\n${script}\n`);
+    if (process.platform !== "win32") {
+      const path = join(root, name);
+      await writeFile(
+        path,
+        `#!/bin/sh\nexec "${process.execPath}" "${body}" "$@"\n`,
+        { mode: 0o755 },
+      );
+      return path;
+    }
+    const path = join(root, `${name}.cmd`);
+    await writeFile(
+      path,
+      `@echo off\r\n"${process.execPath}" "${body}" %*\r\n`,
+    );
     return path;
   };
 
@@ -48,7 +63,10 @@ describe("look browser install", () => {
   test("concurrent calls share one install", async () => {
     const home = join(root, "shared");
     const runs = join(root, "runs");
-    const cli = await fakeCli("install-ok", `echo "$1 $HOME" >> "${runs}"`);
+    const cli = await fakeCli(
+      "install-ok",
+      `require("node:fs").appendFileSync(${JSON.stringify(runs)}, args[0] + " " + process.env.HOME + "\\n");`,
+    );
     expect(
       await Promise.all([installBrowser(cli, home), installBrowser(cli, home)]),
     ).toEqual([undefined, undefined]);
@@ -57,11 +75,14 @@ describe("look browser install", () => {
 
   test("reports a failed install and lets the next call try again", async () => {
     const home = join(root, "retried");
-    const failing = await fakeCli("install-fail", "echo offline >&2; exit 1");
+    const failing = await fakeCli(
+      "install-fail",
+      `process.stderr.write("offline\\n"); process.exit(1);`,
+    );
     expect(await installBrowser(failing, home)).toBe(
       "Could not install a browser for look:\noffline",
     );
-    const working = await fakeCli("install-works", "exit 0");
+    const working = await fakeCli("install-works", "process.exit(0);");
     expect(await installBrowser(working, home)).toBeUndefined();
   });
 });

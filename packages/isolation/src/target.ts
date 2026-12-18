@@ -533,7 +533,9 @@ export async function createTarget(options: TargetOptions): Promise<Target> {
   });
   const argv = (command: string) =>
     options.isolation === "none"
-      ? ["/bin/sh", "-c", command]
+      ? process.platform === "win32"
+        ? [process.execPath, "exec", command]
+        : ["/bin/sh", "-c", command]
       : [
           process.execPath,
           "--no-env-file",

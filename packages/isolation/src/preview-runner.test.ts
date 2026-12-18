@@ -16,6 +16,13 @@ const HAS_IPV6_LOOPBACK = Object.values(networkInterfaces())
   .flat()
   .some((address) => address?.address === "::1");
 
+/** Windows has no `sleep`, and Bun's shell has none either, so there Bun itself waits. */
+function sleepCommand(seconds: number): string {
+  return process.platform === "win32"
+    ? `"${process.execPath}" -e "setTimeout(() => {}, ${String(seconds * 1000)})"`
+    : `sleep ${String(seconds)}`;
+}
+
 const unsandboxedTarget: TargetFactory = (options) =>
   createTarget({ ...options, isolation: "none" });
 
@@ -167,7 +174,7 @@ describe("Preview", () => {
 
   test("bumpRevision advances revision while running without restarting and is a no-op before answering or after close", async () => {
     const { root, folder } = await createPreviewFixture();
-    let run = { command: "sleep 30", port: "PORT", extraPorts: [] };
+    let run = { command: sleepCommand(30), port: "PORT", extraPorts: [] };
     const preview = new Preview({
       folder,
       root,
@@ -223,7 +230,7 @@ describe("Preview", () => {
       const proxyUrl = running.url;
 
       // Switch to a process that never binds $PORT so proxy requests hit ECONNREFUSED while starting.
-      run = { command: "sleep 30", port: "PORT", extraPorts: [] };
+      run = { command: sleepCommand(30), port: "PORT", extraPorts: [] };
       const restarting = await preview.keepAlive();
       expect(restarting.state).toBe("starting");
 
@@ -612,7 +619,11 @@ describe("Preview", () => {
       folder,
       root,
       values: () => ({
-        "stack.run": { command: "sleep 30", port: "PORT", extraPorts: [] },
+        "stack.run": {
+          command: sleepCommand(30),
+          port: "PORT",
+          extraPorts: [],
+        },
       }),
       hostname: "0.0.0.0",
       ports: { from: port, to: port },
@@ -685,7 +696,11 @@ describe("Preview", () => {
       folder,
       root,
       values: () => ({
-        "stack.run": { command: "sleep 30", port: "PORT", extraPorts: [] },
+        "stack.run": {
+          command: sleepCommand(30),
+          port: "PORT",
+          extraPorts: [],
+        },
       }),
       hostname: "0.0.0.0",
       ports: { from: port, to: port },
