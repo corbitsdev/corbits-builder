@@ -10,9 +10,11 @@ const ADDRESS_VALUE = "app.preview";
 export function useAppPreview({
   projectId,
   conversationSeq,
+  hasFiledManual = false,
 }: {
   projectId: string;
   conversationSeq: number;
+  hasFiledManual?: boolean;
 }) {
   // Only a project that says how its program starts or where it runs serves something to preview,
   // whatever its stack; a command-line tool has neither.
@@ -28,15 +30,20 @@ export function useAppPreview({
     void queryClient.invalidateQueries({
       queryKey: keys.projectValues.run(projectId),
     });
-    void queryClient.invalidateQueries({
-      queryKey: keys.userManual.of(projectId),
-    });
-  }, [queryClient, projectId, conversationSeq]);
+    if (!hasFiledManual) {
+      void queryClient.invalidateQueries({
+        queryKey: keys.userManual.of(projectId),
+      });
+    }
+  }, [queryClient, projectId, conversationSeq, hasFiledManual]);
   const servesApp =
     (declared.data?.[RUN_VALUE] ?? null) !== null ||
     (declared.data?.[ADDRESS_VALUE] ?? null) !== null;
   const liveApp = servesApp ? { projectId } : null;
-  const userManual = useUserManual(projectId, liveApp !== null);
+  const userManual = useUserManual(
+    projectId,
+    liveApp !== null && !hasFiledManual,
+  );
 
   return { liveApp, userManual };
 }

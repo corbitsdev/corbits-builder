@@ -199,6 +199,36 @@ describe("Markdown", () => {
     expect(html).toContain("Bad");
     expect(html).not.toContain("javascript:");
   });
+
+  test("renders diffed screenshots outside paragraphs and preserves DEL and INS cues", () => {
+    const images = new Map([
+      ["manual/01-home-v1.png", "data:image/png;base64,AAA"],
+      ["manual/01-home-v2.png", "data:image/png;base64,BBB"],
+      ["manual/02-new.png", "data:image/png;base64,CCC"],
+    ]);
+    const source = [
+      `${DEL}![Home](manual/01-home-v1.png)${END}`,
+      `${INS}![Home](manual/01-home-v2.png)${END}`,
+      "",
+      `${INS}![New](manual/02-new.png)${END}`,
+    ].join("\n");
+
+    const html = renderToStaticMarkup(
+      <Markdown source={source} images={images} />,
+    );
+
+    expect(html).toContain('data-diff=""');
+    expect(html).not.toMatch(/<p\b[^>]*>(?:(?!<\/p>)[\s\S])*?<figure\b/);
+    expect(html).toMatch(
+      /<del><figure[^>]*><img src="data:image\/png;base64,AAA" alt="Home"\/>/,
+    );
+    expect(html).toMatch(
+      /<ins><figure[^>]*><img src="data:image\/png;base64,BBB" alt="Home"\/>/,
+    );
+    expect(html).toMatch(
+      /<ins><figure[^>]*><img src="data:image\/png;base64,CCC" alt="New"\/>/,
+    );
+  });
 });
 
 describe("DocumentView", () => {

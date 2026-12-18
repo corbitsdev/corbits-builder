@@ -113,7 +113,7 @@ export function buildDocumentPane(args: {
     onSeen: markDocumentSeen,
     onReadVersion: async (version) => {
       if (selected === null) throw new Error(wording.versions.noneSelected);
-      const { content, filedAt, files } = await readArtifact(
+      const { content, filedAt, files, pictures } = await readArtifact(
         projectId,
         selected.artifactId,
         version,
@@ -125,7 +125,11 @@ export function buildDocumentPane(args: {
           filedAt,
         };
       }
-      return { content, filedAt };
+      return {
+        content,
+        filedAt,
+        ...(pictures === undefined ? {} : { pictures }),
+      };
     },
     ...(archived ? {} : { comments, onApprove: approveRead }),
     plugins,

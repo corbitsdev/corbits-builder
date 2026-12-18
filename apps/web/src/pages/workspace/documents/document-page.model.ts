@@ -7,6 +7,7 @@ import type { PageComments } from "./page-comments.tsx";
 import {
   documentFile,
   fileStem,
+  manualArchiveFile,
   markdownFile,
   useFileGroup,
 } from "./pane-file.ts";
@@ -80,12 +81,27 @@ export function pageComments(
   };
 }
 
+function picturesMap(
+  ...sources: readonly (Readonly<Record<string, string>> | undefined)[]
+): ReadonlyMap<string, string> | undefined {
+  const merged = new Map<string, string>();
+  for (const pictures of sources) {
+    if (pictures === undefined) continue;
+    for (const [path, dataUrl] of Object.entries(pictures)) {
+      merged.set(path, dataUrl);
+    }
+  }
+  return merged.size > 0 ? merged : undefined;
+}
+
 function buildDocumentBody(params: {
   changesOpen: boolean;
   compareWith: number | null;
   viewing: number;
   beforeText: string | null;
   afterText: string | null;
+  beforePictures: Readonly<Record<string, string>> | undefined;
+  afterPictures: Readonly<Record<string, string>> | undefined;
   lifted: ReturnType<typeof splitLeadingHeading> | null;
   onClose: () => void;
 }): WrittenDocumentViewProps["body"] {
@@ -95,6 +111,8 @@ function buildDocumentBody(params: {
     viewing,
     beforeText,
     afterText,
+    beforePictures,
+    afterPictures,
     lifted,
     onClose,
   } = params;
@@ -109,18 +127,27 @@ function buildDocumentBody(params: {
     const liftedBefore = splitLeadingHeading(beforeText);
     const sameHeading =
       lifted !== null && liftedBefore.heading === lifted.heading;
+    const images =
+      compareWith <= viewing
+        ? picturesMap(beforePictures, afterPictures)
+        : picturesMap(afterPictures, beforePictures);
     return {
       kind: "comparison",
       before: sameHeading ? liftedBefore.body : beforeText,
       after: sameHeading ? lifted.body : afterText,
       beforeVersion: compareWith,
       afterVersion: viewing,
+      ...(images === undefined ? {} : { images }),
       onClose,
     };
   }
-  return lifted === null
-    ? { kind: "reading" }
-    : { kind: "text", source: lifted.body };
+  if (lifted === null) return { kind: "reading" };
+  const images = picturesMap(afterPictures);
+  return {
+    kind: "text",
+    source: lifted.body,
+    ...(images === undefined ? {} : { images }),
+  };
 }
 
 export function useDocumentPage(
@@ -135,6 +162,20 @@ export function useDocumentPage(
     document.versions.find((item) => item.version === viewing)?.title ??
     document.title;
   const approveGroup = useApproveGroup(approval, viewing, document.version);
+  const afterPictures = versions.shown?.pictures;
+  const beforePictures = versions.before?.pictures;
+  const stem = fileStem(project, name, `v${String(viewing)}`);
+  const paneFile =
+    afterText === null
+      ? null
+      : (manualArchiveFile(stem, afterText, afterPictures, {
+          name: filed,
+          version: viewing,
+        }) ??
+        documentFile(markdownFile(stem, afterText), {
+          name: filed,
+          version: viewing,
+        }));
   const files = [
     ...approveGroup,
     ...versionMenu({
@@ -145,18 +186,7 @@ export function useDocumentPage(
       onView: versions.selectVersion,
       onComparePrevious: versions.comparePrevious,
     }),
-    ...useFileGroup(
-      afterText === null
-        ? null
-        : documentFile(
-            markdownFile(
-              fileStem(project, name, `v${String(viewing)}`),
-              afterText,
-            ),
-            { name: filed, version: viewing },
-          ),
-      true,
-    ),
+    ...useFileGroup(paneFile, true),
   ];
   const lifted = afterText === null ? null : splitLeadingHeading(afterText);
 
@@ -180,6 +210,8 @@ export function useDocumentPage(
       viewing,
       beforeText,
       afterText,
+      beforePictures,
+      afterPictures,
       lifted,
       onClose: versions.stopComparing,
     }),

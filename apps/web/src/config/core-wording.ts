@@ -207,10 +207,12 @@ export const coreWording = {
     downloadDesign: "Download the design",
     /** A filed folder, such as a design or a deck, as a zip of its files. */
     downloadFolder: "Download as a zip",
+    shareFolder: "Share as a zip",
     downloadSheet: "Download as CSV",
     shareSheet: "Share as CSV",
     downloaded: (name: string, version: number) =>
       `Downloaded ${name}, version ${String(version)}.`,
+    downloadedManual: (name: string) => `Downloaded ${name}.`,
     shareReady: (name: string) => `${name} is ready to share.`,
     shareNow: "Share now",
   },

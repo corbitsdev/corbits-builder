@@ -8,6 +8,7 @@ export type ReadVersion = {
   content: string;
   filedAt: string;
   files?: FilesAddress;
+  pictures?: Readonly<Record<string, string>>;
 };
 
 export type LoadedDeliverable = ReadVersion & {
@@ -164,6 +165,8 @@ export function useVersionReading({
     viewing,
     /** The version on show, read, or null while it is not. */
     shown: loader.readFor(viewing),
+    /** The version it is compared with, read, or null while it is not. */
+    before: compareWith === null ? null : loader.readFor(compareWith),
     /** The version on show's text, and the text it is compared with once that is read. */
     afterText: loader.textFor(viewing),
     beforeText: compareWith === null ? null : loader.textFor(compareWith),

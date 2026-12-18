@@ -68,6 +68,7 @@ async function loadDeliverable(
     content,
     filedAt: current.filedAt,
     ...(current.files === undefined ? {} : { files: current.files }),
+    ...(current.pictures === undefined ? {} : { pictures: current.pictures }),
     version: source.version,
     sha256: source.sha256,
     before: null,
@@ -161,11 +162,14 @@ export function usePaneDocuments({
   const selectedState: DeliverableState | undefined =
     selected === null
       ? undefined
-      : selectedBodyQuery.isPending || selectedBodyQuery.isFetching
-        ? { status: "loading" }
-        : selectedBodyQuery.isError
-          ? { status: "error", ...documentReadFailure(selectedBodyQuery.error) }
-          : { status: "ready", document: selectedBodyQuery.data };
+      : selectedBodyQuery.data !== undefined
+        ? { status: "ready", document: selectedBodyQuery.data }
+        : selectedBodyQuery.isError && !selectedBodyQuery.isFetching
+          ? {
+              status: "error",
+              ...documentReadFailure(selectedBodyQuery.error),
+            }
+          : { status: "loading" };
 
   const retryDocument = async () => {
     try {

@@ -46,6 +46,7 @@ export function WrittenDocumentView({
         beforeVersion={body.beforeVersion}
         afterVersion={body.afterVersion}
         prose
+        {...(body.images === undefined ? {} : { images: body.images })}
         onClose={body.onClose}
       />
     ) : (
