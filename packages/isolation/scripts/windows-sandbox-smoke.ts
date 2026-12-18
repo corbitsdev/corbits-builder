@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { serveTargetHttp } from "../src/host.ts";
-import { createTarget } from "../src/target.ts";
+import { createTarget, type Target, type TargetOptions } from "../src/target.ts";
 
 if (process.platform !== "win32") {
   console.log("This smoke test is for Windows.");
@@ -34,20 +34,28 @@ const host = await serveTargetHttp([
   },
 ]);
 
-const target = await createTarget({
-  paths: {
-    workspace: join(root, "workspace"),
-    home: join(root, "home"),
-    bin: join(root, "bin"),
-    state: join(root, "state"),
-    socket: join(root, "sock", "s.sock"),
-  },
-  commands: ["builder"],
-  token: host.token,
-  hostPort: host.port,
-  hostToken: host.token,
-  denyRead: [homedir()],
-});
+const targets: Target[] = [];
+async function open(extra: Partial<TargetOptions> = {}) {
+  const folder = await mkdtemp(join(base, "t-"));
+  const made = await createTarget({
+    paths: {
+      workspace: join(folder, "workspace"),
+      home: join(folder, "home"),
+      bin: join(folder, "bin"),
+      state: join(folder, "state"),
+      socket: join(folder, "sock", "s.sock"),
+    },
+    commands: ["builder"],
+    token: host.token,
+    hostPort: host.port,
+    hostToken: host.token,
+    ...extra,
+  });
+  targets.push(made);
+  return { target: made, folder };
+}
+const main = await open({ denyRead: [homedir()] });
+const target = main.target;
 
 let failures = 0;
 const report = (passed: boolean, line: string) => {
@@ -61,9 +69,10 @@ async function check(
   command: string,
   ok: (result: Result) => boolean,
   timeoutMs = 60_000,
+  on: Target = target,
 ) {
   const started = Date.now();
-  const result = await target.exec(command, { timeoutMs });
+  const result = await on.exec(command, { timeoutMs });
   const shown = result.output.replace(/\s+/g, " ").trim().slice(0, 160);
   const took = String(Date.now() - started);
   const timedOut = result.timedOut ? ", timed out" : "";
@@ -83,7 +92,7 @@ try {
     (r) => r.code === 0 && r.output.trim() === "marker123",
   );
   report(
-    await Bun.file(join(root, "workspace", "note.txt")).exists(),
+    await Bun.file(join(main.folder, "workspace", "note.txt")).exists(),
     "the file landed in the real workspace folder",
   );
   await check(
@@ -110,6 +119,91 @@ try {
     "builder ping",
     (r) => r.output.includes("pong from host"),
   );
+  // What models write out of habit.
+  await check(
+    "&& runs the right side after success",
+    "echo one && echo two",
+    (r) => r.code === 0 && r.output.includes("one") && r.output.includes("two"),
+  );
+  await check(
+    "&& skips the right side after failure, keeping the exit code",
+    "cmd /c exit 2 && echo never",
+    (r) => r.code === 2 && !r.output.includes("never"),
+  );
+  await check(
+    "|| runs the right side after failure",
+    "cmd /c exit 1 || echo recovered",
+    (r) => r.code === 0 && r.output.includes("recovered"),
+  );
+  await check("common shell commands work", "ls; git --version", (r) =>
+    r.output.includes("git version"),
+  );
+  await check(
+    "installs a package",
+    "bun init -y | Out-Null; bun add is-odd",
+    (r) => r.code === 0 && /packages? installed/.test(r.output),
+    180_000,
+  );
+
+  // What agents and previews need beyond the coordinator.
+  const offline = await open({ network: "none" });
+  await check(
+    "an offline agent cannot reach the internet",
+    `bun -e "fetch('https://example.com').then(r => console.log('reached')).catch(() => console.log('blocked'))"`,
+    (r) => r.output.includes("blocked"),
+    60_000,
+    offline.target,
+  );
+  // Folders an agent is given beyond its own: one it may only read, one it may also change.
+  const given = await mkdtemp(join(base, "given-"));
+  await mkdir(join(given, "read"));
+  await mkdir(join(given, "write"));
+  await writeFile(join(given, "read", "note.txt"), "from-host");
+  const reach = await open({
+    readable: [join(given, "read")],
+    writable: [join(given, "write")],
+  });
+  await check(
+    "an agent reads and writes the folders it was given",
+    `Get-Content '${join(given, "read", "note.txt")}'; Set-Content '${join(given, "write", "out.txt")}' from-agent`,
+    (r) => r.code === 0 && r.output.includes("from-host"),
+    60_000,
+    reach.target,
+  );
+  report(
+    (await Bun.file(join(given, "write", "out.txt")).text().catch(() => "")).includes("from-agent"),
+    "what the agent wrote there is on the host",
+  );
+  await check(
+    "it cannot change the folder it may only read",
+    `Set-Content '${join(given, "read", "planted.txt")}' x`,
+    (r) => /denied/i.test(r.output),
+    60_000,
+    reach.target,
+  );
+  const preview = await open({ allowLocalBinding: true });
+  const server = preview.target.start(
+    `bun -e "Bun.serve({ port: 5199, hostname: '127.0.0.1', fetch: () => new Response('hello from sandbox') }); setInterval(() => {}, 1000)"`,
+  );
+  let served = "";
+  for (let i = 0; i < 20 && served === ""; i += 1) {
+    await Bun.sleep(1000);
+    served = await fetch("http://127.0.0.1:5199/").then((r) => r.text(), () => "");
+  }
+  await preview.target.stop(server);
+  report(served === "hello from sandbox", "the host reaches a dev server running in the sandbox");
+  const [first, second] = await Promise.all([
+    open(),
+    open(),
+  ]);
+  const both = await Promise.all([
+    first.target.exec("echo first", { timeoutMs: 120_000 }),
+    second.target.exec("echo second", { timeoutMs: 120_000 }),
+  ]);
+  report(
+    both[0].output.includes("first") && both[1].output.includes("second"),
+    "two sandboxes run at once",
+  );
   const started = Date.now();
   await check(
     "stops a command that runs too long",
@@ -118,7 +212,7 @@ try {
     4_000,
   );
 } finally {
-  await target.close?.();
+  for (const each of targets) await each.close?.();
   await host.close();
   await rm(root, { recursive: true, force: true }).catch(() => undefined);
 }
