@@ -105,6 +105,13 @@ try {
     `echo x > '${join(outside, "planted.txt")}'`,
     (r) => r.code !== 0 && /denied|permission|not permitted/i.test(r.output),
   );
+  // The install's profile read grant would let commands list the home folder and read .gitconfig and
+  // .npmrc, which can hold tokens. Builder installs without it.
+  await check(
+    "cannot list or read the host user's home",
+    `ls '${homedir()}'; cat '${join(homedir(), ".gitconfig")}'`,
+    (r) => /not permitted|denied/i.test(r.output) && !r.output.includes("AppData"),
+  );
   await check("can run bun", "bun --version", (r) => r.code === 0);
   await check("passes an exit code back", "exit 3", (r) => r.code === 3);
   // curl.exe uses Windows' Schannel, which cannot get credentials under the sandbox's restricted
