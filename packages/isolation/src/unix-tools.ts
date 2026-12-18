@@ -77,10 +77,106 @@ function count(raw: string | undefined): { n: number; from: boolean } {
   return { n, from };
 }
 
+const flush = (text: string) =>
+  new Promise<void>((done) => {
+    process.stdout.write(text, () => done());
+  });
+
+/**
+ * head on stdin. It stops reading, and exits, as soon as it has what was asked for, so a producer
+ * that never ends (`yes`, a dev server) is cut off by the closed pipe instead of holding head open.
+ */
+async function headStdin(n: number, bytesMode: boolean): Promise<void> {
+  if (n === 0) return;
+  const decoder = new TextDecoder();
+  let out = "";
+  let lineCount = 0;
+  let byteCount = 0;
+  for await (const chunk of Bun.stdin.stream()) {
+    if (bytesMode) {
+      const take = Math.min(chunk.length, n - byteCount);
+      out += decoder.decode(chunk.slice(0, take), { stream: true });
+      byteCount += take;
+      if (byteCount >= n) break;
+      continue;
+    }
+    const piece = decoder.decode(chunk, { stream: true });
+    let start = 0;
+    for (;;) {
+      const newline = piece.indexOf("\n", start);
+      if (newline === -1) {
+        out += piece.slice(start);
+        break;
+      }
+      out += piece.slice(start, newline + 1);
+      start = newline + 1;
+      lineCount += 1;
+      if (lineCount >= n) {
+        await flush(out);
+        process.exit(0);
+      }
+    }
+  }
+  await flush(out);
+  process.exit(0);
+}
+
+/** tail on stdin, keeping only the lines or bytes it may still print, so memory stays small. */
+async function tailStdin(n: number, from: boolean, bytesMode: boolean): Promise<void> {
+  const decoder = new TextDecoder();
+  if (bytesMode) {
+    let kept = new Uint8Array(0);
+    let seen = 0;
+    for await (const chunk of Bun.stdin.stream()) {
+      if (from) {
+        const skip = Math.max(0, n - 1 - seen);
+        if (skip < chunk.length) await flush(decoder.decode(chunk.slice(skip), { stream: true }));
+        seen += chunk.length;
+      } else {
+        const joined = new Uint8Array(kept.length + chunk.length);
+        joined.set(kept);
+        joined.set(chunk, kept.length);
+        kept = joined.slice(Math.max(0, joined.length - n));
+      }
+    }
+    if (!from) await flush(text(kept));
+    return;
+  }
+  const last: string[] = [];
+  let pending = "";
+  let lineNumber = 0;
+  const take = async (line: string) => {
+    lineNumber += 1;
+    if (from) {
+      if (lineNumber >= n) await flush(line);
+      return;
+    }
+    if (n === 0) return;
+    last.push(line);
+    if (last.length > n) last.shift();
+  };
+  for await (const chunk of Bun.stdin.stream()) {
+    pending += decoder.decode(chunk, { stream: true });
+    let newline = pending.indexOf("\n");
+    while (newline !== -1) {
+      await take(pending.slice(0, newline + 1));
+      pending = pending.slice(newline + 1);
+      newline = pending.indexOf("\n");
+    }
+  }
+  if (pending !== "") await take(pending);
+  if (!from) await flush(last.join(""));
+}
+
 async function headOrTail(): Promise<void> {
   const { flags, files } = parse(["n", "c"], []);
   const bytesMode = flags.has("c");
   const { n, from } = count(bytesMode ? flags.get("c") : flags.get("n"));
+  if (files.length === 0) {
+    if (tool === "head") await headStdin(n, bytesMode);
+    else await tailStdin(n, from, bytesMode);
+    return;
+  }
   const all = await inputs(files);
   let out = "";
   all.forEach((input, index) => {

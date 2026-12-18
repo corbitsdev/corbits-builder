@@ -140,6 +140,17 @@ try {
     "echo one > n.txt; echo two >> n.txt; echo three >> n.txt; cat n.txt | head -n 2 | wc -l && tail -n 1 n.txt && which head",
     (r) => r.code === 0 && /^2$/m.test(r.output) && r.output.includes("three") && r.output.includes("head.cmd"),
   );
+  await check(
+    "arguments with & | % ^ < > and quotes reach the supplied commands",
+    `echo hi > 'a&b %x ^y.txt'; head -n 1 'a&b %x ^y.txt'; builder ping 'a&b|c %x% ^ <>'`,
+    (r) => r.output.includes("hi") && !r.output.includes("refusing to pass argument"),
+  );
+  await check(
+    "head ends a command that never stops",
+    "yes | head -n 2",
+    (r) => r.code === 0 && !r.timedOut && r.output.trim().split(/\s+/).length === 2,
+    30_000,
+  );
   await check("common shell commands work", "ls; git --version", (r) =>
     r.output.includes("git version"),
   );

@@ -2,14 +2,18 @@ import {
   SandboxManager,
   SandboxRuntimeConfigSchema,
 } from "@anthropic-ai/sandbox-runtime";
+import { join } from "node:path";
 import { isBlockedHost, unwrapHostname } from "./private-ip.ts";
 import {
   ensureWindowsSandbox,
   bunBinShell,
+  posixQuote,
+  UNIX_TOOLS,
   WINDOWS_SHELL,
   windowsShell,
   windowsSrtWin,
   withBunShellEnvironment,
+  withShimCommands,
   withWindowsEnvironment,
 } from "./windows.ts";
 
@@ -77,6 +81,16 @@ export function isAllowedSandboxHost(
   if (isCloudMetadataHost(clean)) return false;
   return true;
 }
+
+// On Windows these commands run as `bun <script> <name>` straight from the shell script; see
+// withShimCommands.
+const shimScripts = new Map<string, string>([
+  ...(process.env["BUILDER_COMMANDS"] ?? "")
+    .split(",")
+    .filter((name) => name !== "")
+    .map((name) => [name, join(import.meta.dir, "shim.ts")] as const),
+  ...UNIX_TOOLS.map((name) => [name, join(import.meta.dir, "unix-tools.ts")] as const),
+]);
 
 const SANDBOX_EXEC_PROFILE_PREFIX = "/usr/bin/sandbox-exec -p '";
 const SEATBELT_FILE_READ_MARKER = "\n; File read\n";
@@ -175,7 +189,14 @@ if (import.meta.main) {
   const spawned = windows
     ? windowsShell() === "bun"
       ? await SandboxManager.wrapWithSandboxArgv(
-          withBunShellEnvironment(command, process.env, process.cwd()),
+          withBunShellEnvironment(
+            withShimCommands(command, shimScripts, (name) => {
+              const script = shimScripts.get(name);
+              return `bun --no-env-file ${posixQuote(script ?? "")} ${name}`;
+            }),
+            process.env,
+            process.cwd(),
+          ),
           bunBinShell(),
           undefined,
           undefined,
