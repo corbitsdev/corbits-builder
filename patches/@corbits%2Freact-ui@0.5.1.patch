@@ -102,3 +102,51 @@ index a526142df8731ed27f979cb0c2459ea17a52e9f1..eb8e72dd4b7ff3cb77e168edba7387e8
          });
          observer.observe(canvas);
          if (reduce) {
+diff --git a/dist/ui/kind-card-grid.d.ts b/dist/ui/kind-card-grid.d.ts
+index ff9a5a5bfce45b597c0e56ddab21a471491c0718..15d634486cb533d380fdeffc10d18d117b34cf62 100644
+--- a/dist/ui/kind-card-grid.d.ts
++++ b/dist/ui/kind-card-grid.d.ts
+@@ -4,6 +4,8 @@ export type KindCardOption = {
+     readonly title: string;
+     readonly description?: string;
+     readonly icon?: ReactNode;
++    /** A short tag in the card's top-right corner, such as a `Badge`. */
++    readonly badge?: ReactNode;
+     readonly disabled?: boolean;
+ };
+ export type KindCardGridProps = {
+@@ -19,5 +21,10 @@ export type KindCardGridProps = {
+  * Selectable card grid for channel-kind, grant-effect, provider, and
+  * workbench-type pickers. Each card is a real button with `aria-pressed`;
+  * the group is labelled for assistive tech.
++ *
++ * The badge follows the title in the DOM, so a screen reader names the card
++ * before its tag, but is placed in the icon's cell of the top row, pushed to
++ * its end, so it shows in the corner whether or not there is an icon. Every
++ * part carries a `data-slot`, so a caller can lay the card out afresh.
+  */
+ export declare function KindCardGrid({ options, value, onChange, label, columns, className, }: KindCardGridProps): import("react").JSX.Element;
+diff --git a/dist/ui/kind-card-grid.js b/dist/ui/kind-card-grid.js
+index c5878f2975654ca2e479745ce9c6846d93df526a..536bc3341119beabbe77a38a6c473567279dd19b 100644
+--- a/dist/ui/kind-card-grid.js
++++ b/dist/ui/kind-card-grid.js
+@@ -10,12 +10,17 @@ const COLUMNS = {
+  * Selectable card grid for channel-kind, grant-effect, provider, and
+  * workbench-type pickers. Each card is a real button with `aria-pressed`;
+  * the group is labelled for assistive tech.
++ *
++ * The badge follows the title in the DOM, so a screen reader names the card
++ * before its tag, but is placed in the icon's cell of the top row, pushed to
++ * its end, so it shows in the corner whether or not there is an icon. Every
++ * part carries a `data-slot`, so a caller can lay the card out afresh.
+  */
+ export function KindCardGrid({ options, value, onChange, label, columns = 2, className, }) {
+     return (_jsx("div", { role: "group", "aria-label": label, className: cn("grid gap-2", COLUMNS[columns], className), children: options.map((option) => {
+             const selected = value === option.id;
+-            return (_jsxs("button", { type: "button", "aria-pressed": selected, disabled: option.disabled === true, onClick: () => onChange?.(option.id), className: cn("flex flex-col gap-1 border px-3.5 py-3 text-left transition-colors ease-out", "hover:bg-muted active:brightness-95 disabled:pointer-events-none disabled:opacity-50", selected
++            return (_jsxs("button", { type: "button", "aria-pressed": selected, disabled: option.disabled === true, onClick: () => onChange?.(option.id), className: cn("grid items-start gap-1 border px-3.5 py-3 text-left transition-colors ease-out", "hover:bg-muted active:brightness-95 disabled:pointer-events-none disabled:opacity-50", selected
+                     ? "border-primary-emphasis bg-primary/10"
+-                    : "border-border bg-card"), children: [option.icon === undefined ? null : (_jsx("span", { className: "mb-0.5 text-muted-foreground", "aria-hidden": true, children: option.icon })), _jsx("span", { className: "text-sm font-semibold", children: option.title }), option.description === undefined ? null : (_jsx("span", { className: "text-xs leading-snug text-muted-foreground", children: option.description }))] }, option.id));
++                    : "border-border bg-card"), children: [option.icon === undefined ? null : (_jsx("span", { "data-slot": "kind-card-icon", className: "col-start-1 row-start-1 mb-0.5 text-muted-foreground", "aria-hidden": true, children: option.icon })), _jsx("span", { "data-slot": "kind-card-title", className: "text-sm font-semibold", children: option.title }), option.badge === undefined ? null : (_jsx("span", { "data-slot": "kind-card-badge", className: "col-start-1 row-start-1 ms-auto", children: option.badge })), option.description === undefined ? null : (_jsx("span", { "data-slot": "kind-card-description", className: "text-xs leading-snug text-muted-foreground", children: option.description }))] }, option.id));
+         }) }));
+ }

@@ -140,6 +140,12 @@ export const settingsWording = {
       api_key: "API key providers",
       gateway: "Self-hosted and gateways",
     },
+    // A provider tile's tag: how it connects, by the catalog's kind.
+    kindTags: {
+      login: "Subscription",
+      api_key: "API key",
+      custom: "URL",
+    },
     searchPlaceholder: "Search providers…",
     clearSearch: "Clear search",
     searchEmpty: (query: string) => `No providers match "${query}".`,

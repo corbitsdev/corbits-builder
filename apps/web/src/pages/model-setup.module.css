@@ -28,14 +28,24 @@
   line-height: 1.5;
 }
 
-/* Each provider is a tile lifted a surface off the ground it stands on, the page or a dialog,
-   rather than outlined. Under the pointer it lifts as a project card does, by shadow, keeping its
-   surface: a fill toward the ground sank it into the page and read as a smudge. No cursor here:
-   the global button rules give an enabled tile the hand and a disabled one not-allowed. */
+/* Each provider is a row, one column of them, so names and tags line up down the list. A small
+   gap keeps a hovered row from merging into the one beside it. */
+.tiles {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+}
+
+/* Each row is a tile lifted a surface off the ground it stands on, the page or a dialog, rather
+   than outlined. Under the pointer it lifts as a project card does, by shadow, keeping its
+   surface: a fill toward the ground sank it into the page and read as a smudge. Every row is one
+   height whatever it holds, so the list reads as even. No cursor here: the global button rules
+   give an enabled tile the hand and a disabled one not-allowed. */
 .tiles > button {
-  gap: var(--space-2);
-  min-height: 7.5rem;
-  padding: var(--space-4);
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  height: 3rem;
+  padding: 0 var(--space-4);
   border: 0;
   border-radius: var(--radius-md);
   background: var(--surface-overlay);
@@ -46,10 +56,42 @@
   box-shadow: var(--wb-floating-shadow);
 }
 
+/* The card puts the tag in the logo's corner; a row gives each part the next cell, in the order a
+   screen reader reads them: logo, name, tag. */
+.tiles [data-slot="kind-card-icon"],
+.tiles [data-slot="kind-card-title"],
+.tiles [data-slot="kind-card-badge"] {
+  grid-row: 1;
+  grid-column: auto;
+  margin: 0;
+}
+
+/* Every logo sits in the same box, so the names start on one line whatever the mark's shape. */
+.tiles [data-slot="kind-card-icon"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+}
+
+/* The name is the row's only text, so a lighter weight keeps a list of them from shouting. */
+.tiles [data-slot="kind-card-title"] {
+  overflow: hidden;
+  font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .tiles > button svg {
   width: 24px;
   height: 24px;
   color: var(--wb-foreground);
+}
+
+.waiting {
+  color: var(--wb-muted-foreground);
+  font-size: var(--font-size-ui);
 }
 
 /* The subscriptions and the API keys are two groups, set apart by space rather than a rule. */
