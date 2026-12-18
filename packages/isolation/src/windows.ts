@@ -16,6 +16,43 @@ export const windowsSrtWin = { path: VENDORED_SRT_WIN_EXE } as const;
 /** The shell commands run in. PowerShell ships with every Windows, so nothing else is installed. */
 export const WINDOWS_SHELL = "powershell";
 
+/**
+ * The shell that runs a sandboxed command on Windows. Bun's own shell is the default: it is already
+ * bundled and speaks the Unix syntax models write (`&&`, `||`, `2>/dev/null`, pipes, `export`).
+ * BUILDER_WINDOWS_SHELL=powershell falls back to Windows PowerShell 5.1.
+ */
+export function windowsShell(): "bun" | "powershell" {
+  return process.env.BUILDER_WINDOWS_SHELL === "powershell" ? "powershell" : "bun";
+}
+
+/** `bun exec <script>`: the running Bun as the inner shell of the sandbox. */
+export function bunBinShell(): { exe: string; args: string[] } {
+  return { exe: process.execPath, args: ["exec"] };
+}
+
+/** A single-quoted string for Bun's shell, which reads `\` literally inside quotes. */
+const posixQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+
+/** The Bun-shell counterpart of {@link withWindowsEnvironment}: exports, then a move into `cwd`. */
+export function withBunShellEnvironment(
+  command: string,
+  env: Readonly<Record<string, string | undefined>>,
+  cwd: string,
+): string {
+  const assignments = Object.entries(env)
+    .filter(
+      (entry): entry is [string, string] =>
+        FORWARDED.test(entry[0]) && entry[1] !== undefined,
+    )
+    .map(([name, value]) => `export ${name}=${posixQuote(value)}`);
+  return [
+    ...assignments,
+    `export PWD=${posixQuote(cwd)}`,
+    `cd ${posixQuote(cwd)}`,
+    command,
+  ].join("\n");
+}
+
 let ready: Promise<void> | undefined;
 
 /**

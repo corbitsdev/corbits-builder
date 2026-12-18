@@ -111,6 +111,7 @@ export const targetSocketPath = (
 
 const RUNNER = join(import.meta.dir, "sandbox-run.ts");
 const SHIM = join(import.meta.dir, "shim.ts");
+const UNIX_TOOLS = join(import.meta.dir, "unix-tools.ts");
 const DEFAULT_TIMEOUT_MS = 120_000;
 const DRAIN_MS = 500;
 const STOP_GRACE_MS = 5_000;
@@ -226,9 +227,18 @@ export async function linkTarget(path: string): Promise<string | undefined> {
 
 async function installCommands(bin: string, commands: readonly string[]) {
   await mkdir(bin, { recursive: true });
+  if (process.platform === "win32") {
+    // Windows has no head, tail or wc, and Bun's shell does not either.
+    for (const tool of ["head", "tail", "wc"]) {
+      await writeFile(
+        join(bin, `${tool}.cmd`),
+        `@echo off\r\n"${process.execPath}" --no-env-file "${UNIX_TOOLS}" ${tool} %*\r\n`,
+      );
+    }
+  }
   for (const name of commands) {
     if (process.platform === "win32") {
-      // PowerShell and cmd both find `name.cmd` when the command is typed as `name`.
+      // The shell finds `name.cmd` when the command is typed as `name`.
       await writeFile(
         join(bin, `${name}.cmd`),
         `@echo off\r\n"${process.execPath}" --no-env-file "${SHIM}" ${name} %*\r\n`,
