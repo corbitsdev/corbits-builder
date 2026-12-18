@@ -12,6 +12,7 @@ import {
 } from "@corbits-builder/schemas/settings";
 import { type } from "arktype";
 import { generateRandomCodeVerifier, generateRandomState } from "oauth4webapi";
+import { isSingleUserMode } from "../auth/local-session.ts";
 import { Refused, type Router } from "../auth/router.ts";
 import { keepDoc, readDoc } from "../db/db.ts";
 import type { Store } from "../db/store.ts";
@@ -406,7 +407,8 @@ export class PluginCredentials {
   /**
    * The provider sends the person back here. The code is exchanged only when the returning browser
    * is signed in to Builder as the person who started the sign-in, so a link someone else started
-   * cannot take this person's account.
+   * cannot take this person's account. In single-user mode nobody else can start one, and the desktop
+   * app's sign-in returns in the system browser, which has no session: the random state is the proof.
    */
   private async callback(
     url: URL,
@@ -426,7 +428,7 @@ export class PluginCredentials {
       this.fail(entry, "sign_in_expired");
       return false;
     }
-    if (userId !== entry.userId) {
+    if (!isSingleUserMode() && userId !== entry.userId) {
       this.fail(entry, "sign_in_other_session");
       return false;
     }
