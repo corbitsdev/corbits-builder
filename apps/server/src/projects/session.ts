@@ -1107,7 +1107,7 @@ export class Session implements SessionContext {
           shouldResume = false;
           heard = `The person replied in chat instead of answering the ${asked.plugin} ${asked.action} screen (which closed it): ${delivered.reply}`;
         } else {
-          heard = `The person replied instead of answering: ${delivered.reply}`;
+          heard = `The person replied in chat instead of answering the question (which closed it; ask again with builder question if you still need an answer): ${delivered.reply}`;
         }
       } else {
         heard = `The person answered: ${json(delivered)}`;
