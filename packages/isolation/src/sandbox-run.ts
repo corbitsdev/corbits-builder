@@ -13,6 +13,8 @@ import {
   windowsShimScripts,
   windowsSrtWin,
   withBunShellEnvironment,
+  commandTooLongMessage,
+  withHereDocuments,
   withShimCommands,
   withWindowsEnvironment,
   withWorkingRedirects,
@@ -164,6 +166,23 @@ export function injectAllowedLocalPorts(
   return `${wrappedCommand.slice(0, insertAt)}\n${rules}${wrappedCommand.slice(insertAt)}`;
 }
 
+// The runtime refuses a Windows command line that is too long, with an error that prints its own
+// source around the message. Say it briefly, in words a model can act on.
+async function orTooLong<T>(
+  wrap: () => Promise<T>,
+  length: number,
+): Promise<T> {
+  try {
+    return await wrap();
+  } catch (error) {
+    if (Reflect.get(Object(error), "code") === "argv_too_long") {
+      console.error(commandTooLongMessage(length));
+      process.exit(1);
+    }
+    throw error;
+  }
+}
+
 if (import.meta.main) {
   const [settingsPath, command] = process.argv.slice(2);
   if (!settingsPath || command === undefined)
@@ -184,34 +203,39 @@ if (import.meta.main) {
       : config,
     ({ host }) => Promise.resolve(isAllowedSandboxHost(host)),
   );
-  const spawned = windows
-    ? windowsShell() === "bun"
-      ? await SandboxManager.wrapWithSandboxArgv(
-          withBunShellEnvironment(
-            // Temporary: Bun's shell loses output on `2>&1` on Windows; see withWorkingRedirects.
-            withShimCommands(
-              withWorkingRedirects(command),
-              shimScripts,
-              (name) => {
-                const script = shimScripts.get(name);
-                return `bun --no-env-file ${posixQuote(script ?? "")} ${name}`;
-              },
-            ),
-            process.cwd(),
-          ),
-          bunBinShell(),
-          undefined,
-          undefined,
-          process.cwd(),
-        )
-      : await SandboxManager.wrapWithSandboxArgv(
-          withWindowsEnvironment(command, process.cwd()),
-          WINDOWS_SHELL,
-          undefined,
-          undefined,
-          process.cwd(),
-        )
-    : undefined;
+  const spawned = await orTooLong(
+    async () =>
+      windows
+        ? windowsShell() === "bun"
+          ? SandboxManager.wrapWithSandboxArgv(
+              withBunShellEnvironment(
+                // Temporary: Bun's shell loses output on `2>&1` and rejects heredocs on Windows; see
+                // withWorkingRedirects and withHereDocuments.
+                withShimCommands(
+                  withWorkingRedirects(withHereDocuments(command)),
+                  shimScripts,
+                  (name) => {
+                    const script = shimScripts.get(name);
+                    return `bun --no-env-file ${posixQuote(script ?? "")} ${name}`;
+                  },
+                ),
+                process.cwd(),
+              ),
+              bunBinShell(),
+              undefined,
+              undefined,
+              process.cwd(),
+            )
+          : SandboxManager.wrapWithSandboxArgv(
+              withWindowsEnvironment(command, process.cwd()),
+              WINDOWS_SHELL,
+              undefined,
+              undefined,
+              process.cwd(),
+            )
+        : undefined,
+    command.length,
+  );
   const baseWrapped = windows
     ? ""
     : await SandboxManager.wrapWithSandbox(command, "/bin/sh");

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   withChainOperators,
+  withHereDocuments,
   withSetupLock,
   withShimCommands,
   withWorkingRedirects,
@@ -366,3 +367,143 @@ describe("withWorkingRedirects in Bun's shell", () => {
 function bunOlderThanFix(): boolean {
   return withWorkingRedirects("a 2>&1", Bun.version) !== "a 2>&1";
 }
+
+describe("withHereDocuments", () => {
+  test("leaves a command without a heredoc alone", () => {
+    for (const command of [
+      "cat a.txt",
+      "echo '<<EOF'",
+      'echo "x <<EOF y"',
+      "echo $((1<<2))",
+      "cat <<< 'a here-string'",
+      "out=$(cat <<EOF\nx\nEOF\n)",
+    ])
+      expect(withHereDocuments(command)).toBe(command);
+  });
+
+  test("turns a quoted heredoc into a pipe with the body in single quotes", () => {
+    expect(withHereDocuments("cat > f.txt <<'EOF'\nhello\nEOF")).toBe(
+      "echo -n 'hello\n' | cat > f.txt ",
+    );
+    expect(withHereDocuments('cat <<"END"\na $b\nEND')).toBe(
+      "echo -n 'a $b\n' | cat ",
+    );
+    expect(withHereDocuments("cat <<\\EOF\na $b\nEOF")).toBe(
+      "echo -n 'a $b\n' | cat ",
+    );
+  });
+
+  test("quotes a single quote inside the body", () => {
+    expect(withHereDocuments("cat <<'EOF'\nit's\nEOF")).toBe(
+      "echo -n 'it'\\''s\n' | cat ",
+    );
+  });
+
+  test("keeps expansions live when the delimiter is not quoted", () => {
+    expect(withHereDocuments("cat <<EOF\nhi $X $(echo sub)\nEOF")).toBe(
+      'echo -n "hi $X $(echo sub)\n" | cat ',
+    );
+    expect(withHereDocuments('cat <<EOF\nsay "hi" \\"there\\"\nEOF')).toBe(
+      'echo -n "say \\"hi\\" \\\\\\"there\\\\\\"\n" | cat ',
+    );
+  });
+
+  test("keeps what follows the operator and the lines after the body", () => {
+    expect(withHereDocuments("cat <<EOF > f\nhi\nEOF\necho done")).toBe(
+      'echo -n "hi\n" | cat  > f\necho done',
+    );
+    expect(withHereDocuments("cat <<'EOF' | grep h\nhi\nEOF")).toBe(
+      "echo -n 'hi\n' | cat  | grep h",
+    );
+  });
+
+  test("puts the pipe before the command, after && or ;", () => {
+    expect(withHereDocuments("cd d && cat > f <<'EOF'\nx\nEOF")).toBe(
+      "cd d && echo -n 'x\n' | cat > f ",
+    );
+    expect(withHereDocuments("echo a; cat <<'EOF'\nx\nEOF")).toBe(
+      "echo a; echo -n 'x\n' | cat ",
+    );
+  });
+
+  test("strips leading tabs for <<-", () => {
+    expect(withHereDocuments("cat <<-EOF\n\tone\n\t\ttwo\n\tEOF")).toBe(
+      'echo -n "one\ntwo\n" | cat ',
+    );
+  });
+
+  test("handles an empty body, a missing terminator and two heredocs in a row", () => {
+    expect(withHereDocuments("cat > e.txt <<'EOF'\nEOF")).toBe(
+      "echo -n '' | cat > e.txt ",
+    );
+    expect(withHereDocuments("cat <<'EOF'\nno end")).toBe(
+      "echo -n 'no end\n' | cat ",
+    );
+    expect(withHereDocuments("cat > a <<'A'\n1\nA\ncat > b <<'B'\n2\nB")).toBe(
+      "echo -n '1\n' | cat > a \necho -n '2\n' | cat > b ",
+    );
+  });
+});
+
+describe("withHereDocuments in Bun's shell", () => {
+  async function run(command: string, files: string[] = []) {
+    const folder = await mkdtemp(join(tmpdir(), "builder-heredoc-"));
+    try {
+      const done = Bun.spawnSync(
+        [process.execPath, "exec", withHereDocuments(command)],
+        {
+          cwd: folder,
+          env: { ...process.env, X: "5" },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      const written: Record<string, string> = {};
+      for (const name of files)
+        written[name] = await Bun.file(join(folder, name)).text();
+      return {
+        code: done.exitCode,
+        stdout: done.stdout.toString().replace(/\r/g, ""),
+        stderr: done.stderr.toString(),
+        written,
+      };
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  }
+
+  test("writes a file exactly, quotes, dollar signs and backslashes included", async () => {
+    const body =
+      'line one\nit\'s "quoted" $HOME `ls` \\n back\\slash \\\\ 100% \u00e9\u65e5\n\n  indented\n';
+    const r = await run(`cat > f.txt <<'EOF'\n${body}EOF`, ["f.txt"]);
+    expect(r.code).toBe(0);
+    expect(r.written["f.txt"]).toBe(body);
+  });
+
+  test("expands variables and substitutions when the delimiter is not quoted", async () => {
+    const r = await run("cat <<EOF\nvalue $X and $(echo sub) and \\$X\nEOF");
+    expect(r.stdout).toBe("value 5 and sub and $X\n");
+  });
+
+  test("keeps going after the heredoc, and with a pipe", async () => {
+    const r = await run("cat <<'EOF' | cat\nfirst\nEOF\necho second");
+    expect(r.stdout).toBe("first\nsecond\n");
+  });
+
+  test("an empty heredoc writes an empty file", async () => {
+    const r = await run("cat > e.txt <<'EOF'\nEOF", ["e.txt"]);
+    expect(r.written["e.txt"]).toBe("");
+  });
+
+  test("tripwire: Bun's shell still rejects a heredoc", () => {
+    if (process.platform !== "win32") return;
+    const done = Bun.spawnSync(
+      [process.execPath, "exec", "cat <<'EOF'\nhello\nEOF"],
+      { stdout: "pipe", stderr: "pipe" },
+    );
+    expect(
+      done.exitCode,
+      "Bun supports heredocs now: delete withHereDocuments, its tests and its call in sandbox-run.ts",
+    ).not.toBe(0);
+  });
+});

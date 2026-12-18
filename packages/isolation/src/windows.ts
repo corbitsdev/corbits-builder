@@ -321,6 +321,161 @@ export function withWorkingRedirects(
   return out;
 }
 
+/**
+ * For each character of `command`, whether it sits outside quotes, `$( )`, backticks and a
+ * backslash escape. Rewrites only touch such characters.
+ */
+function outsideQuotes(command: string): boolean[] {
+  const top = Array.from({ length: command.length }, () => false);
+  let quote: string | undefined;
+  let depth = 0;
+  let backtick = false;
+  let at = 0;
+  while (at < command.length) {
+    const c = command.charAt(at);
+    if (quote !== undefined) {
+      if (c === "\\" && quote === '"') at += 1;
+      else if (c === quote) quote = undefined;
+    } else if (c === "\\") {
+      at += 1;
+    } else if (c === "'" || c === '"') {
+      quote = c;
+    } else if (c === "`") {
+      backtick = !backtick;
+    } else if (c === "$" && command.charAt(at + 1) === "(") {
+      depth += 1;
+      at += 1;
+    } else if (depth > 0) {
+      if (c === "(") depth += 1;
+      else if (c === ")") depth -= 1;
+    } else if (!backtick) {
+      top[at] = true;
+    }
+    at += 1;
+  }
+  return top;
+}
+
+/** The first heredoc outside quotes, as where its command starts and what it spans. */
+function findHereDocument(command: string):
+  | {
+      commandStart: number;
+      operatorStart: number;
+      operatorEnd: number;
+      lineEnd: number;
+      bodyEnd: number;
+      body: string;
+      literal: boolean;
+    }
+  | undefined {
+  const top = outsideQuotes(command);
+  let commandStart = 0;
+  for (let at = 0; at < command.length; at += 1) {
+    if (!top[at]) continue;
+    const c = command.charAt(at);
+    const prev = command.charAt(at - 1);
+    const next = command.charAt(at + 1);
+    if (c === "\n" || c === ";" || c === "|" || c === "(") {
+      commandStart = at + 1;
+    } else if (c === "&" && prev !== ">" && next !== ">") {
+      commandStart = at + 1;
+    } else if (c === "<" && next === "<" && prev !== "<") {
+      if (command.charAt(at + 2) === "<") {
+        at += 2; // a here-string, which this does not rewrite
+        continue;
+      }
+      let cursor = at + 2;
+      const stripTabs = command.charAt(cursor) === "-";
+      if (stripTabs) cursor += 1;
+      while (/[ \t]/.test(command.charAt(cursor))) cursor += 1;
+      const word = /^(?:'([^'\n]*)'|"([^"\n]*)"|(\\?)([^\s;|&<>()'"\\]+))/.exec(
+        command.slice(cursor),
+      );
+      if (word === null) return undefined;
+      const delimiter = word[1] ?? word[2] ?? word[4] ?? "";
+      const literal = word[4] === undefined || word[3] === "\\";
+      const operatorEnd = cursor + word[0].length;
+      const lineEnd = command.indexOf("\n", operatorEnd);
+      if (lineEnd === -1) return undefined;
+      const lines: string[] = [];
+      let bodyEnd = command.length;
+      let lineStart = lineEnd + 1;
+      while (lineStart <= command.length) {
+        const newline = command.indexOf("\n", lineStart);
+        const stop = newline === -1 ? command.length : newline;
+        let line = command.slice(lineStart, stop);
+        const bare = line.replace(/\r$/, "");
+        if ((stripTabs ? bare.replace(/^\t+/, "") : bare) === delimiter) {
+          bodyEnd = stop;
+          break;
+        }
+        if (stripTabs) line = line.replace(/^\t+/, "");
+        lines.push(line);
+        if (newline === -1) break;
+        lineStart = newline + 1;
+      }
+      let start = commandStart;
+      while (/[ \t]/.test(command.charAt(start))) start += 1;
+      return {
+        commandStart: start,
+        operatorStart: at,
+        operatorEnd,
+        lineEnd,
+        bodyEnd,
+        body: lines.length === 0 ? "" : `${lines.join("\n")}\n`,
+        literal,
+      };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * TEMPORARY WORKAROUND for a bug in Bun's shell on Windows. Delete this function, its tests and its
+ * call in sandbox-run.ts when Bun supports heredocs (the tripwire test in windows.test.ts fails once
+ * it does). Neither Bun 1.4.5 nor the 1.5.0 canary does.
+ *
+ * Bun's shell rejects a heredoc (`cat > f <<'EOF' ... EOF`) with "expected a command or assignment
+ * but got: Redirect", and a here-string (`<<<`) the same way. Models write heredocs to create files,
+ * so each one cost a failed call.
+ *
+ * A heredoc is rewritten to the equivalent pipe, `echo -n '<body>' | cat > f`. The body is quoted
+ * exactly (single quotes, as written) when the delimiter is quoted (`<<'EOF'`, `<<"EOF"`, `<<\EOF`),
+ * and in double quotes, so that `$VAR`, `$( )` and backticks expand as they would, when it is not.
+ * `<<-` strips leading tabs. Only heredocs outside quotes, `$( )` and backticks are rewritten, and
+ * here-strings are left as they are.
+ *
+ * Limit: the whole command travels as one Windows command line, which holds about 32,000
+ * characters, so a body of that size still fails; the sandbox runner says so instead of crashing.
+ */
+export function withHereDocuments(command: string): string {
+  let out = command;
+  // One at a time: each rewrite moves the next heredoc's body up behind its own line.
+  for (let round = 0; round < 50; round += 1) {
+    const found = findHereDocument(out);
+    if (found === undefined) return out;
+    const body = found.literal
+      ? posixQuote(found.body)
+      : `"${found.body.replace(/\\"|"/g, (m) => (m === '"' ? '\\"' : '\\\\\\"'))}"`;
+    out =
+      out.slice(0, found.commandStart) +
+      `echo -n ${body} | ` +
+      out.slice(found.commandStart, found.operatorStart) +
+      out.slice(found.operatorEnd, found.lineEnd) +
+      out.slice(found.bodyEnd);
+  }
+  return out;
+}
+
+/**
+ * What a model is told when a command is too long to start. Windows passes the whole command as one
+ * command line of at most 32,767 characters, and Builder's own wrapper takes about 5,000 of them,
+ * so the command may hold about 25,000 (measured). Long file contents need to be written in pieces.
+ */
+export function commandTooLongMessage(length: number): string {
+  return `The command is too long for Windows (${String(length)} characters; about 25,000 is the most). Write the file in smaller pieces: create it with the first part, then add the rest with >> in further commands.`;
+}
+
 /** A single-quoted string for Bun's shell, which reads `\` literally inside quotes. */
 export const posixQuote = (value: string) =>
   `'${value.replaceAll("'", "'\\''")}'`;
