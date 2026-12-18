@@ -27,6 +27,26 @@ async function workspaces() {
   return found;
 }
 
+// electron-builder signs the .exe files it copies in as resources, such as bun.exe, but this hook adds
+// the server's node_modules afterwards, so two kinds of program in them go unsigned: the sandbox
+// helper (srt-win.exe) and native modules. Windows judges each program by its own signature. They go
+// through the same signing as the rest, which does nothing until a certificate is configured
+// (apps/desktop/SIGNING.md).
+async function signServerPrograms(context, server) {
+  if (context.electronPlatformName !== "win32") return;
+  const programs = [];
+  const visit = async (folder) => {
+    for (const entry of await fs.readdir(folder, { withFileTypes: true })) {
+      const file = path.join(folder, entry.name);
+      // A link is not entered, so the bun store is walked once, through its real folders.
+      if (entry.isDirectory()) await visit(file);
+      else if (/(^srt-win\.exe|\.node)$/i.test(entry.name)) programs.push(file);
+    }
+  };
+  await visit(server);
+  for (const file of programs) await context.packager.signIf(file);
+}
+
 exports.default = async function afterPack(context) {
   const hasStore = nodeFs.existsSync(path.join(STAGE, "node_modules/.bun"));
   const server = path.join(
@@ -41,6 +61,7 @@ exports.default = async function afterPack(context) {
         ...(hasStore ? { verbatimSymlinks: true } : { dereference: true }),
       });
   }
+  await signServerPrograms(context, server);
 
   // Ad-hoc, with no developer certificate yet: the bundle's contents are sealed, so Gatekeeper
   // judges the app as unidentified (a right-click Open gets past it) and not as damaged. Without
