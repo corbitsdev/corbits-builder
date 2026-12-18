@@ -22,6 +22,7 @@ import {
 } from "./db/server-runtime.ts";
 import { Store } from "./db/store.ts";
 import { mountDiagnostics } from "./diagnostics/diagnostics.ts";
+import { mountDictation, type DictationHandle } from "./dictation.ts";
 import { serveFiles } from "./projects/files.ts";
 import { Projects } from "./projects/projects.ts";
 import { mountTransfer } from "./projects/transfer.ts";
@@ -62,6 +63,7 @@ const settings = new Settings(
 );
 const projects = new Projects(initialStore, settings, dataDirectory, forwarder);
 const filesServer = await serveFiles(projects.core());
+let dictation: DictationHandle | undefined;
 
 const { server } = await startServer(
   {
@@ -78,6 +80,7 @@ const { server } = await startServer(
     settings.mount(router);
     projects.mount(router);
     mountTransfer(router, store, settings, dataDirectory, projects.core());
+    dictation = mountDictation(router, store, dataDirectory);
     mountDiagnostics(router, {
       store,
       settings,
@@ -107,6 +110,7 @@ async function shutdown(): Promise<void> {
     await filesServer.stop(true);
   } finally {
     await removeServerRuntime(dataDirectory);
+    dictation?.close();
     forwarder.stop();
     await closeDb();
     process.exit(0);

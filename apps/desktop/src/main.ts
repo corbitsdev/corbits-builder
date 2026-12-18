@@ -10,6 +10,7 @@ import {
   Menu,
   nativeImage,
   nativeTheme,
+  session,
   shell,
   type MenuItemConstructorOptions,
   type NativeImage,
@@ -22,7 +23,7 @@ import {
 } from "./app-icon.ts";
 import { COMMAND_CHANNEL, type DesktopCommand } from "./commands.ts";
 import { bunExecutable, interfaceOverride } from "./environment.ts";
-import { isAppURL, opensExternally } from "./navigation.ts";
+import { allowsPermission, isAppURL, opensExternally } from "./navigation.ts";
 import { startSidecar, type Sidecar } from "./sidecar.ts";
 import { WINDOW_RADIUS_SWITCH, windowCornerRadius } from "./window-corner.ts";
 
@@ -255,6 +256,50 @@ function installMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+function installPermissions(): void {
+  session.defaultSession.setPermissionCheckHandler(
+    (_webContents, permission, requestingOrigin, details) =>
+      allowsPermission(
+        {
+          permission,
+          requestingUrl:
+            requestingOrigin !== ""
+              ? requestingOrigin
+              : (details.securityOrigin ?? details.requestingUrl ?? ""),
+          ...(details.embeddingOrigin === undefined
+            ? {}
+            : { embeddingOrigin: details.embeddingOrigin }),
+          ...(details.mediaType === undefined
+            ? {}
+            : { mediaTypes: [details.mediaType] }),
+          ...(details.fileAccessType === undefined
+            ? {}
+            : { fileAccessType: details.fileAccessType }),
+        },
+        origin,
+      ),
+  );
+  session.defaultSession.setPermissionRequestHandler(
+    (_webContents, permission, callback, details) => {
+      const mediaTypes =
+        "mediaTypes" in details ? details.mediaTypes : undefined;
+      const fileAccessType =
+        "fileAccessType" in details ? details.fileAccessType : undefined;
+      callback(
+        allowsPermission(
+          {
+            permission,
+            requestingUrl: details.requestingUrl,
+            ...(mediaTypes === undefined ? {} : { mediaTypes }),
+            ...(fileAccessType === undefined ? {} : { fileAccessType }),
+          },
+          origin,
+        ),
+      );
+    },
+  );
+}
+
 // Only the windows' own origin loads in an app window. Every other address, such as a plugin's OAuth
 // sign-in or a published page, opens in the system browser.
 app.on("web-contents-created", (_event, contents) => {
@@ -309,6 +354,7 @@ if (app.requestSingleInstanceLock()) {
     appIcon = readAppIcon();
     showAppIcon();
     nativeTheme.on("updated", showAppIcon);
+    installPermissions();
     installMenu();
     void launch();
   });

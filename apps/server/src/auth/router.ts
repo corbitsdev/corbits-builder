@@ -59,29 +59,30 @@ export function requireParam(params: Params, name: string): string {
 
 const DEFAULT_MAX_JSON_BYTES = 1_048_576;
 
-/** Reads and parses a JSON request body with a byte limit, refusing non-JSON (415), oversize (413), or malformed (400) payloads. */
-export async function readJsonBody(
+/** Reads a request body as raw bytes with media-type validation, size ceiling, and abort cancellation. */
+export async function readBinaryBody(
   request: Request,
-  maxBytes = DEFAULT_MAX_JSON_BYTES,
-): Promise<unknown> {
+  options: {
+    mediaType: string;
+    maxBytes: number;
+    signal?: AbortSignal;
+  },
+): Promise<Uint8Array<ArrayBuffer>> {
   const contentType = request.headers.get("content-type");
   const mediaType = contentType?.split(";")[0]?.trim().toLowerCase();
-  if (contentType !== null && mediaType !== "application/json") {
+  if (contentType !== null && mediaType !== options.mediaType) {
     throw new Refused(
       415,
       "unsupported_media_type",
-      "Content-Type must be application/json.",
+      `Content-Type must be ${options.mediaType}.`,
     );
   }
+  const tooLargeMessage = "Request body exceeds the maximum allowed size.";
   const declared = request.headers.get("content-length");
   if (declared !== null) {
     const declaredBytes = Number(declared);
-    if (Number.isFinite(declaredBytes) && declaredBytes > maxBytes) {
-      throw new Refused(
-        413,
-        "payload_too_large",
-        "Request body exceeds the maximum allowed size.",
-      );
+    if (Number.isFinite(declaredBytes) && declaredBytes > options.maxBytes) {
+      throw new Refused(413, "payload_too_large", tooLargeMessage);
     }
   }
   const chunks: Uint8Array[] = [];
@@ -94,14 +95,14 @@ export async function readJsonBody(
         !next.done;
         next = await reader.read()
       ) {
-        total += next.value.byteLength;
-        if (total > maxBytes) {
+        if (options.signal?.aborted) {
           await reader.cancel();
-          throw new Refused(
-            413,
-            "payload_too_large",
-            "Request body exceeds the maximum allowed size.",
-          );
+          throw new DOMException("The request was aborted.", "AbortError");
+        }
+        total += next.value.byteLength;
+        if (total > options.maxBytes) {
+          await reader.cancel();
+          throw new Refused(413, "payload_too_large", tooLargeMessage);
         }
         chunks.push(next.value);
       }
@@ -109,12 +110,24 @@ export async function readJsonBody(
       reader.releaseLock();
     }
   }
-  const combined = new Uint8Array(total);
+  const combined = new Uint8Array(new ArrayBuffer(total));
   let offset = 0;
   for (const chunk of chunks) {
     combined.set(chunk, offset);
     offset += chunk.byteLength;
   }
+  return combined;
+}
+
+/** Reads and parses a JSON request body with a byte limit, refusing non-JSON (415), oversize (413), or malformed (400) payloads. */
+export async function readJsonBody(
+  request: Request,
+  maxBytes = DEFAULT_MAX_JSON_BYTES,
+): Promise<unknown> {
+  const combined = await readBinaryBody(request, {
+    mediaType: "application/json",
+    maxBytes,
+  });
   const text = new TextDecoder().decode(combined);
   try {
     return JSON.parse(text);

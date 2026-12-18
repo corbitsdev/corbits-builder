@@ -175,7 +175,7 @@ function ComposerInputArea({
   ports: BoxPorts;
   sub: ReturnType<typeof useComposerSubmission>;
 }) {
-  const canSubmit =
+  const readyToSend =
     !sub.busy &&
     (sub.typed || sub.label !== null || sub.commentsReady || sub.picked);
   const placeholder = resolveComposerPlaceholder({
@@ -198,21 +198,21 @@ function ComposerInputArea({
       />
       <Dictated
         onValueChange={props.onTextChange}
+        onSubmit={() => {
+          if (readyToSend) sub.send();
+        }}
         disabled={props.disabled || props.needsProvider || sub.busy}
       >
-        {(mic, stopDictation) => (
+        {({ mic, stop, submit, active, submitting }) => (
           <PromptInput
             value={props.text}
             onValueChange={(next) => {
-              stopDictation();
+              stop();
               props.onTextChange(next);
             }}
-            onSubmit={() => {
-              stopDictation();
-              sub.send();
-            }}
-            canSubmit={canSubmit}
-            status={sub.action.stops ? "streaming" : "ready"}
+            onSubmit={submit}
+            canSubmit={readyToSend || active}
+            status={sub.action.stops && !active ? "streaming" : "ready"}
             disabled={props.disabled || props.needsProvider}
           >
             <ComposerAttachButton
@@ -222,7 +222,7 @@ function ComposerInputArea({
             <ComposerEditor
               value={props.text}
               onValueChange={(next) => {
-                stopDictation();
+                stop();
                 props.onTextChange(next);
               }}
               placeholder={placeholder}
@@ -237,7 +237,8 @@ function ComposerInputArea({
               })}
               disabled={props.disabled || props.needsProvider}
               inputRef={props.inputRef}
-              {...editorHandlers}
+              onEnter={(event) => !active && editorHandlers.onEnter(event)}
+              onPaste={editorHandlers.onPaste}
             />
             <ComposerToolbar
               needsProvider={props.needsProvider}
@@ -246,7 +247,7 @@ function ComposerInputArea({
               onEnableAi={props.onEnableAi}
               setActionsAt={ports.setActionsAt}
               label={sub.label}
-              busy={sub.busy}
+              busy={sub.busy || submitting}
               onStop={props.onStop}
             />
           </PromptInput>

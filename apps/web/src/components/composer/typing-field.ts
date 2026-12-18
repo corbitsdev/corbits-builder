@@ -9,6 +9,7 @@ import {
   $isTextNode,
   $setSelection,
   getNearestEditorFromDOMNode,
+  SKIP_DOM_SELECTION_TAG,
   type ElementNode,
   type LexicalEditor,
   type LexicalNode,
@@ -113,6 +114,7 @@ function editorField(element: HTMLElement, editor: LexicalEditor): TypingField {
       return element.isConnected;
     },
     setSelectionRange(start, end) {
+      const focused = element.ownerDocument.activeElement === element;
       editor.update(
         () => {
           const selection = $createRangeSelection();
@@ -120,7 +122,7 @@ function editorField(element: HTMLElement, editor: LexicalEditor): TypingField {
           $setPoint(selection.focus, end);
           $setSelection(selection);
         },
-        { tag: FOLLOW_TAG },
+        { tag: focused ? FOLLOW_TAG : [FOLLOW_TAG, SKIP_DOM_SELECTION_TAG] },
       );
     },
   };

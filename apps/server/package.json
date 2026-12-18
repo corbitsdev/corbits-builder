@@ -23,6 +23,7 @@
     "@corbits-experimental/core-protocol": "catalog:",
     "@corbits/zip": "workspace:*",
     "@hono/bun": "^1.0.1",
+    "@moonshine-ai/moonshine-wasm": "0.1.6",
     "arktype": "catalog:",
     "better-auth": "1.7.14",
     "drizzle-orm": "^0.45.4",
