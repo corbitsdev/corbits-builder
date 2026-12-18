@@ -46,17 +46,12 @@ export type DiagnosticsDeps = {
   core: Core;
 };
 
-// A saved value reaches a log as an agent wrote it: a string as it is, anything else as JSON, and
-// each string inside it on its own, as when a tool prints just the link it holds.
-function writtenForms(value: unknown): string[] {
+// The strings a saved value holds, at any depth, as a tool prints just the link it holds. A number
+// or a true is never a secret, and removing "true" would garble every JSON answer.
+function secretStrings(value: unknown): string[] {
   if (typeof value === "string") return [value];
-  if (value === null || value === undefined) return [];
-  return [
-    JSON.stringify(value),
-    ...(typeof value === "object"
-      ? Object.values(value).flatMap(writtenForms)
-      : []),
-  ];
+  if (typeof value !== "object" || value === null) return [];
+  return Object.values(value).flatMap(secretStrings);
 }
 
 /**
@@ -79,7 +74,7 @@ async function privateProjectValues(
   return saved.flatMap((values) =>
     Object.entries(values)
       .filter(([name]) => isPrivateValue(name))
-      .flatMap(([, value]) => writtenForms(value)),
+      .flatMap(([, value]) => secretStrings(value)),
   );
 }
 
@@ -285,7 +280,7 @@ export function mountDiagnostics(router: Router, deps: DiagnosticsDeps) {
           : WorkspaceDiagnostics.assert(snapshot);
       // A failure message can quote what a request carried, so even the snapshot is scrubbed.
       const scrub = await secretScrub(deps, snapshot.tenantId);
-      return json(JSON.parse(scrub.text(JSON.stringify(checked))));
+      return json(scrub.json(checked));
     });
 
     // The bundle holds every run's whole log: only someone who may change the workspace packs it.

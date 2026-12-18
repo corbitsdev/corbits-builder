@@ -100,14 +100,16 @@ const FeedbackResumeCall = type({
 const UnknownArray = type("unknown[]");
 const PRIVATE_VALUE_PATTERN = /(?:claimurl|secret|token)/i;
 
+// A plugin's declaration decides; the name only guards a value nothing declares, such as a claim
+// link an agent saved under a name of its own.
 export function isPrivateValue(
   name: string,
   catalog: Catalog = CATALOG,
 ): boolean {
-  return (
-    catalog.values.get(name)?.private === true ||
-    PRIVATE_VALUE_PATTERN.test(name)
-  );
+  const declared = catalog.values.get(name);
+  return declared === undefined
+    ? PRIVATE_VALUE_PATTERN.test(name)
+    : declared.private === true;
 }
 
 export function projectValues(

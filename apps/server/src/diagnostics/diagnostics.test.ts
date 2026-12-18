@@ -349,6 +349,72 @@ test("a project's private value written in its run log does not reach the bundle
   }
 });
 
+test("a declared public value named like a token is read whole while private values are scrubbed", async () => {
+  const projectId = `sb-diag-${crypto.randomUUID().slice(0, 8)}`;
+  const now = new Date().toISOString();
+  const keep = "https://claim.example.test/keep?ticket=91c0d7aa";
+  const claim = "https://claim.example.test/site?ticket=4be21f0c";
+  const tokens = {
+    quick: {
+      color: { primary: { $type: "color", $value: "#3355ff" } },
+      $extensions: { dark: true, scale: 1000 },
+    },
+  };
+  const record: ProjectRecord = {
+    projectId,
+    tenantId: TENANT_ID,
+    title: "Tokens",
+    status: "active",
+    shippedAt: null,
+    profile: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const core = openCore({ dbPath: ":memory:" });
+  const { dir, call } = await fixture(core, record);
+  try {
+    const project = await Project.open(
+      projectId,
+      projectRoot(dir, projectId),
+      core,
+      {
+        tenantId: TENANT_ID,
+        workspaceId: TENANT_ID,
+        principal: SINGLE_USER.id,
+      },
+    );
+    await project.record({
+      type: "values.saved",
+      values: {
+        "design.tokens": tokens,
+        "publish.keep": { link: keep, until: now, place: "Cloudflare" },
+        "site.claimUrl": claim,
+      },
+    });
+    await project.recordShellDone("shell-1", `open ${keep}`, claim, 0);
+
+    const snapshot = await call(`/projects/${projectId}/diagnostics`);
+    expect(snapshot.status).toBe(200);
+    expect(await snapshot.text()).toContain('"enabled":true');
+
+    const bundle = await call(`/projects/${projectId}/diagnostics/bundle`, {
+      report: { openedAt: now, expected: "", happened: "" },
+      client: {},
+    });
+    expect(bundle.status).toBe(200);
+    const texts = (await unzip(new Uint8Array(await bundle.arrayBuffer()))).map(
+      (entry) => new TextDecoder().decode(entry.data),
+    );
+    expect(texts.join("\n")).toContain(JSON.stringify(tokens));
+    for (const text of texts) {
+      expect(text).not.toContain(keep);
+      expect(text).not.toContain(claim);
+    }
+  } finally {
+    await core.close();
+  }
+});
+
 test("a member reads the snapshot but may not pack a debug bundle", async () => {
   const core = openCore({ dbPath: ":memory:" });
   const { call } = await fixture(core, undefined, "member");

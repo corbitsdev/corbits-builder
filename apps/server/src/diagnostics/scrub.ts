@@ -8,6 +8,7 @@ const SHORTEST = 4;
 export type Scrub = {
   text(text: string): string;
   bytes(bytes: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer>;
+  json(value: unknown): unknown;
 };
 
 function indexOf(haystack: Uint8Array, needle: Uint8Array, from: number) {
@@ -35,8 +36,18 @@ export function scrubber(values: readonly string[]): Scrub {
   const encoded = forms.map((form) => new TextEncoder().encode(form));
   const text = (input: string) =>
     forms.reduce((out, form) => out.replaceAll(form, REMOVED), input);
+  // Each string on its own, so a secret holding a quote never cuts into the JSON around it.
+  const json = (value: unknown): unknown => {
+    if (typeof value === "string") return text(value);
+    if (Array.isArray(value)) return value.map(json);
+    if (typeof value !== "object" || value === null) return value;
+    return Object.fromEntries(
+      Object.entries(value).map(([key, each]) => [text(key), json(each)]),
+    );
+  };
   return {
     text,
+    json,
     bytes(input) {
       try {
         const decoded = new TextDecoder("utf-8", { fatal: true }).decode(input);
