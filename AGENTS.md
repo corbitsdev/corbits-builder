@@ -2,7 +2,7 @@
 
 Builder is an app in which a person talks to one coordinator that has
 specialists build, write or change what they ask for, on a hub built on
-vendored Interchange. Start with
+Corbits Core. Start with
 [ARCHITECTURE.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/ARCHITECTURE.md)
 and
 [IMPLEMENTATION.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/IMPLEMENTATION.md);
@@ -18,10 +18,9 @@ and the
 enforce most code conventions; run them before saying the tree passes.
 These are the ones no check catches:
 
-- Build on Interchange for anything it owns (agents, workflows, tools,
-  compaction, mail, approvals, credentials, isolation) rather than
-  reimplementing it, and raise what falls between Interchange, Corbits packages
-  and Builder before building it
+- Build on Corbits Core for anything it owns (runs, directors, gates,
+  children, compaction, the log) rather than reimplementing it, and raise what
+  falls between Core, Corbits packages and Builder before building it
   ([who owns what](https://github.com/corbitsdev/corbits-builder/blob/main/docs/IMPLEMENTATION.md#who-owns-what)).
 - A specialist lives entirely in its folder under `plugins/`: its manifest,
   roles, prompt, agent and workflow code, actions, screens, skills, starters
@@ -50,10 +49,12 @@ These are the ones no check catches:
   follows [apps/web/AGENTS.md](apps/web/AGENTS.md); end-to-end and integration
   tests follow [test/AGENTS.md](test/AGENTS.md).
 - The interface talks to the hub through `@corbits-builder/client`.
-- `vendor/interchange` is only added to, never reworded: a change adds what
-  Builder needs beside Interchange's own code. Each change is its own
-  `(vendor)` commit that also updates `vendor/interchange.manifest.json`, and
-  `bun run vendor:verify` fails on anything unrecorded.
+- Core is the npm dependency `@corbits-experimental/core*`, every package at
+  the one version in the root catalog. A change Builder needs from Core is made
+  in Core and published, never patched here. Only the five seam packages
+  (`run-control`, `agent-runtime`, `worker-host`, `inference-providers`,
+  `workspace-tools`) import it, and hub feature code knows runs only as
+  `RunControl`.
 - A schema change ships as one migration, generated with `bun run
   db:generate`. Its journal `when` must be later than every migration already
   merged; regenerate it if another merged first, and never move a merged one.

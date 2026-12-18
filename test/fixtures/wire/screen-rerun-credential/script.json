@@ -1,0 +1,265 @@
+{
+  "scenario": "screen-rerun-credential",
+  "description": "The coordinator executes keyholder use-key while the plugin's key is missing; the call pauses on keyholder key-form (resume rerun); the person saves the provider and key through the credential routes and answers the form; execute runs again and starts the keyholder specialist, whose check_keyholder tool calls the API with the key; its end notice reaches the coordinator.",
+  "capturedFrom": {
+    "repository": "corbits-builder main (baseline clone)",
+    "commit": "8e08799a62f027aad82d937f0ba485cae5527ee8",
+    "harness": "test/e2e/support/hub.ts startTestHub, recorded-model.ts startRecordedModelServer"
+  },
+  "start": {
+    "idea": "Check my Keyholder API key.",
+    "title": "Keyholder"
+  },
+  "model": {
+    "provider": "openai-compatible, model recorded-replay",
+    "streaming": {
+      "textPieces": 4,
+      "argumentPieces": 3
+    },
+    "runs": {
+      "coordinator": {
+        "role": "coordinator",
+        "turns": [
+          {
+            "when": {
+              "lastMessageRole": "user",
+              "toolResults": [],
+              "userTextContains": "Keyholder API key"
+            },
+            "reply": {
+              "text": "Tell me when to check it."
+            },
+            "requiredTools": [
+              "execute",
+              "question"
+            ]
+          },
+          {
+            "when": {
+              "lastMessageRole": "user",
+              "toolResults": [],
+              "userTextContains": "Check it now"
+            },
+            "reply": {
+              "text": "Checking the key.",
+              "toolCalls": [
+                {
+                  "id": "c_key",
+                  "name": "execute",
+                  "arguments": {
+                    "plugin": "keyholder",
+                    "action": "use-key",
+                    "input": {
+                      "instruction": "Check the Keyholder API with the saved key and report what it answered."
+                    }
+                  }
+                }
+              ]
+            },
+            "requiredTools": [
+              "execute",
+              "question"
+            ]
+          },
+          {
+            "when": {
+              "lastMessageRole": "tool",
+              "toolResults": [
+                {
+                  "callId": "c_key",
+                  "toolName": "execute",
+                  "isError": false
+                }
+              ]
+            },
+            "reply": {
+              "text": "The key checker is on it."
+            },
+            "requiredTools": [
+              "execute",
+              "question"
+            ]
+          },
+          {
+            "when": {
+              "lastMessageRole": "user",
+              "toolResults": [],
+              "userTextContains": "The Keyholder API answered the check."
+            },
+            "reply": {
+              "text": "Your key works."
+            },
+            "requiredTools": [
+              "execute",
+              "question"
+            ]
+          }
+        ]
+      },
+      "keyholder": {
+        "role": "writer",
+        "turns": [
+          {
+            "when": {
+              "lastMessageRole": "user",
+              "toolResults": [],
+              "userTextContains": "Keyholder API"
+            },
+            "reply": {
+              "toolCalls": [
+                {
+                  "id": "k_check",
+                  "name": "check_keyholder",
+                  "arguments": {}
+                }
+              ]
+            },
+            "requiredTools": [
+              "check_keyholder"
+            ]
+          },
+          {
+            "when": {
+              "lastMessageRole": "tool",
+              "toolResults": [
+                {
+                  "callId": "k_check",
+                  "toolName": "check_keyholder",
+                  "isError": false,
+                  "contains": "Keyholder checked the request."
+                }
+              ]
+            },
+            "reply": {
+              "text": "The Keyholder API answered the check."
+            },
+            "requiredTools": [
+              "check_keyholder"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "person": [
+    {
+      "action": "mail",
+      "run": "coordinator",
+      "content": "Check it now."
+    },
+    {
+      "action": "save-credential",
+      "provider": {
+        "name": "plugin.keyholder-api",
+        "plugin": "http-header",
+        "apiBaseUrl": "<upstream>"
+      },
+      "credential": {
+        "name": "plugin.keyholder-api",
+        "type": "api_key",
+        "secret": {
+          "header": "x-api-key",
+          "prefix": "Token",
+          "value": "e2e-only-keyholder-key-0123456789"
+        }
+      }
+    },
+    {
+      "action": "answer",
+      "question": "the open screen of conversation/events (keyholder key-form)",
+      "request": {
+        "signalName": "__signal__:fd7fa505-977f-420f-8dd1-00a43c520a0e",
+        "answer": {
+          "output": {
+            "saved": true
+          }
+        }
+      }
+    }
+  ],
+  "observed": {
+    "exchanges": [
+      {
+        "at": 1797202678546,
+        "role": "coordinator",
+        "runKey": "coordinator",
+        "index": 0,
+        "received": {
+          "user": "[From: 36e01fcd06a14742a48cc540364c85da@quiet-fern-heron.localhost]\n\nBackground: the person's standing settings for how they want to work (what they say in the conversation takes precedence).\r\n- Questions: Only essentials. Ask only what you cannot reasonably decide, and record the rest as assumptions they can correct.\r\n- Replies: Concise. Keep what the person reads short: the news and what it means for them.\r\n- Technical detail: Plain. The person is not an engineer: use plain words in anything they read, without code, file names or jargon.\r\n- Document approvals: You approve each. The person approves each document before work that builds on it goes ahead.\r\n- Open questions: Answered first. A document goes to the person for approval once its open questions are answered.\r\n- Nitpicky review: Real problems. Reviews raise real problems, not polish.\r\n\r\nThe person's new message:\r\n\r\nCheck my Keyholder API key."
+        }
+      },
+      {
+        "at": 1797202678845,
+        "role": "coordinator",
+        "runKey": "coordinator",
+        "index": 1,
+        "received": {
+          "user": "[From: 36e01fcd06a14742a48cc540364c85da@quiet-fern-heron.localhost]\n\nCheck it now."
+        }
+      },
+      {
+        "at": 1797202680698,
+        "role": "coordinator",
+        "runKey": "coordinator",
+        "index": 2,
+        "received": {
+          "toolResults": [
+            {
+              "callId": "c_key",
+              "isError": false,
+              "text": "{\"started\":true,\"plugin\":\"keyholder\",\"action\":\"use-key\",\"runs\":[{\"runId\":\"run_b008ce32e336476a4d271c402eb8c3b6\",\"role\":\"keyholder\",\"status\":\"pending\"}]}"
+            }
+          ]
+        }
+      },
+      {
+        "at": 1797202683193,
+        "role": "writer",
+        "runKey": "keyholder",
+        "index": 0,
+        "received": {
+          "user": "[From: run_671682779c10cd85d6d57dad06458b47@quiet-fern-heron.localhost]\n\nCheck the Keyholder API with the saved key and report what it answered.\r\n\r\nNothing is filed in the project yet.\r\n\r\nHow the person wants to work:\r\n- Technical detail: Plain. The person is not an engineer: use plain words in anything they read, without code, file names or jargon."
+        }
+      },
+      {
+        "at": 1797202683197,
+        "role": "writer",
+        "runKey": "keyholder",
+        "index": 1,
+        "received": {
+          "toolResults": [
+            {
+              "callId": "k_check",
+              "isError": false,
+              "text": "{\"status\":200,\"body\":\"Keyholder checked the request.\"}"
+            }
+          ]
+        }
+      },
+      {
+        "at": 1797202683274,
+        "role": "coordinator",
+        "runKey": "coordinator",
+        "index": 3,
+        "received": {
+          "user": "[From: run_b008ce32e336476a4d271c402eb8c3b6@quiet-fern-heron.localhost]\n\nThe Keyholder API answered the check."
+        }
+      }
+    ],
+    "refusals": [],
+    "specialistRuns": [
+      {
+        "run_id": "run_b008ce32e336476a4d271c402eb8c3b6",
+        "plugin": "keyholder",
+        "action": "use-key"
+      }
+    ],
+    "coordinatorRunId": "run_671682779c10cd85d6d57dad06458b47",
+    "streams": {
+      "coordinator": "run_671682779c10cd85d6d57dad06458b47",
+      "specialist": "run_b008ce32e336476a4d271c402eb8c3b6"
+    },
+    "modelFailure": null,
+    "unconsumed": []
+  }
+}

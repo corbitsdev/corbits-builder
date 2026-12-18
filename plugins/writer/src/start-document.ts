@@ -5,13 +5,12 @@ import { DOCUMENT_WRITER_PACKAGE, writerTask } from "./task.ts";
 // Any document the coordinator names, written from every other filed document. The known kinds
 // keep their own writers for the fields and templates those carry.
 export default defineStarter(
-  type({ "+": "reject", workflow: "'writer-document'" }),
+  type({ "+": "reject", agent: "'writer-document'" }),
   type({ kind: "string", title: "string", instruction: "string" }),
   async (_start, { kind, title, instruction }, project) => ({
     runs: [
-      await project.deploy({
-        workflow: DOCUMENT_WRITER_PACKAGE,
-        correlation: "writer-" + kind,
+      await project.startConcurrent({
+        agent: DOCUMENT_WRITER_PACKAGE,
         assignment: ({ versions, document }) =>
           writerTask(
             {

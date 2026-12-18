@@ -23,9 +23,9 @@ function Section(args: CollaboratorsViewProps) {
 }
 
 const roles = [
-  { id: "role_owner", name: "Owner", description: "Everything" },
-  { id: "role_editor", name: "Editor", description: "Works in projects" },
-  { id: "role_viewer", name: "Viewer", description: null },
+  { id: "role_owner", name: "Owner" },
+  { id: "role_editor", name: "Editor" },
+  { id: "role_viewer", name: "Viewer" },
 ];
 
 const meta = {

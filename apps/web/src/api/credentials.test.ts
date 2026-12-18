@@ -1,13 +1,11 @@
 import { afterAll, beforeEach, expect, mock, test } from "bun:test";
 import { createProductApiClient } from "@corbits-builder/client";
 import * as actualTransport from "./transport.ts";
-import { interchange } from "./interchange-stub.testing.ts";
+import { credentialFields, hubStub } from "./hub-stub.testing.ts";
 
-const stamp = { createdAt: "2026-01-01", updatedAt: "2026-01-01" };
-
-let stub: ReturnType<typeof interchange>;
+let stub: ReturnType<typeof hubStub>;
 beforeEach(() => {
-  stub = interchange();
+  stub = hubStub();
 });
 
 const realTransport = { ...actualTransport };
@@ -27,71 +25,61 @@ const { revokeCredential, screenCredentials } =
   await import("./credentials.ts");
 const credentials = screenCredentials({ project: "p1", workspace: "ws" });
 
-test("an API key is saved in the project under the workspace's provider, sent as its plugin declares", async () => {
+test("an API key is saved in the project, sent as its plugin declares", async () => {
   await credentials.apiKey.save(
     "project",
     "exa",
     { origin: "https://api.exa.ai", sends: { header: "x-api-key" } },
     "KEY",
   );
-  expect(stub.providers).toMatchObject([
+  expect(stub.credentials).toMatchObject([
     {
-      tenantId: "ws",
+      tenantId: "p1",
       name: "plugin.exa",
-      plugin: "http-header",
-      apiBaseUrl: "https://api.exa.ai",
+      kind: "http-header",
+      origin: "https://api.exa.ai",
+      sends: { header: "x-api-key" },
+      secret: "KEY",
     },
   ]);
-  expect(stub.credentials).toMatchObject([
-    { tenantId: "p1", providerId: stub.providers[0]?.id, name: "plugin.exa" },
-  ]);
-  expect(JSON.parse(String(stub.credentials[0]?.["secret"]))).toEqual({
-    header: "x-api-key",
-    value: "KEY",
-  });
 });
 
-test("revoking a server key removes the project's provider for that server, and revoking an API key leaves the workspace's provider", async () => {
-  // As the hub saves a connected server's key: a provider pinned to the server in the project.
-  stub.providers.push({
-    id: "server-row",
+test("saving a key where the project holds one puts it in that credential, active again", async () => {
+  stub.credentials.push({
+    id: "project-key",
     tenantId: "p1",
-    name: "plugin.server",
-    plugin: "ssh",
-    apiBaseUrl: "ssh://203.0.113.5:22",
-    ...stamp,
+    name: "plugin.exa",
+    kind: "http",
+    origin: "https://api.exa.ai",
+    address: null,
+    status: "revoked",
+    ...credentialFields,
   });
+  await credentials.apiKey.save(
+    "project",
+    "exa",
+    { origin: "https://api.exa.ai", sends: "bearer" },
+    "NEW",
+  );
+  expect(stub.credentials).toMatchObject([
+    { id: "project-key", status: "active", secret: "NEW" },
+  ]);
+});
+
+test("revoking a credential deletes it", async () => {
   stub.credentials.push({
     id: "server-key",
     tenantId: "p1",
-    providerId: "server-row",
     name: "plugin.server",
-    type: "api_key",
+    kind: "ssh",
+    origin: null,
+    address: "ssh://203.0.113.5:22",
     status: "active",
-    ...stamp,
-  });
-  stub.providers.push({
-    id: "api-row",
-    tenantId: "ws",
-    name: "plugin.exa",
-    plugin: "http-header",
-    apiBaseUrl: "https://api.exa.ai",
-    ...stamp,
-  });
-  stub.credentials.push({
-    id: "api-key",
-    tenantId: "p1",
-    providerId: "api-row",
-    name: "plugin.exa",
-    type: "api_key",
-    status: "active",
-    ...stamp,
+    ...credentialFields,
   });
   await revokeCredential("p1", "server-key");
-  await revokeCredential("p1", "api-key");
 
   expect(stub.credentials).toEqual([]);
-  expect(stub.providers.map((row) => row.id)).toEqual(["api-row"]);
 });
 
 test("a refused call rejects with only the refusal's code, and a server key never issued reads as none", async () => {
@@ -102,7 +90,7 @@ test("a refused call rejects with only the refusal's code, and a server key neve
     credentials.serverKey.connect("server", { host: "203.0.113.5" }),
   ).rejects.toThrow(new Error("server_unreachable"));
 
-  // Interchange names its refusals under `error`.
+  // The credential routes name their refusals under `error`.
   await expect(revokeCredential("p1", "missing")).rejects.toThrow(
     new Error("not_found"),
   );

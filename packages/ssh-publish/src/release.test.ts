@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { SshCredentialError } from "@corbits-builder/plugin/tools";
 import {
   PUBLISH_RELEASE,
   PublishRelease,
@@ -9,6 +10,7 @@ import {
   unpublish,
   type Deps,
   type Outcome,
+  type Server,
 } from "./release.ts";
 import { BUN } from "./runtime.ts";
 import { SCRIPT_NAMES, serverScript, type ScriptName } from "./scripts.ts";
@@ -77,6 +79,7 @@ function setup(
   values: Record<string, unknown> = { "stack.production": PRODUCTION },
   outside = true,
   writesTo?: string,
+  address: Server["address"] = { host: "203.0.113.7", port: 22 },
 ) {
   const ran: Ran[] = [];
   const recorded: (PublishRelease | null)[] = [];
@@ -91,7 +94,7 @@ function setup(
   );
   const deps: Deps = {
     server: async () => ({
-      address: { host: "203.0.113.7", port: 22 },
+      address,
       exec: async (argv, options) => {
         const [, , text = "", , ...args] = argv;
         const script = SCRIPT_NAMES.find((name) => text === serverScript(name));
@@ -99,7 +102,14 @@ function setup(
         ran.push({
           script,
           args,
-          ...(options.stdin === undefined ? {} : { stdin: options.stdin }),
+          ...(options?.stdin === undefined
+            ? {}
+            : {
+                stdin:
+                  typeof options.stdin === "string"
+                    ? new TextEncoder().encode(options.stdin)
+                    : options.stdin,
+              }),
         });
         const answer = answers[script] ?? READY[script];
         if (answer instanceof Error) throw answer;
@@ -107,7 +117,6 @@ function setup(
           code: 0,
           stdout: report(answer),
           stderr: NOISE,
-          truncated: false,
         };
       },
     }),
@@ -138,6 +147,12 @@ function setup(
       },
       revokeServerKey: async () => {
         throw new Error("a server publish never asks the hub for a key");
+      },
+      savedResult: async () => {
+        throw new Error("a server publish never reads a saved result");
+      },
+      fileArtifact: async () => {
+        throw new Error("a server publish never files an artifact");
       },
       record: async (values) => {
         const release = values[PUBLISH_RELEASE];
@@ -494,10 +509,7 @@ test("a release saves the publish folder only once the server is ready for it, t
 
   for (const answers of [
     {
-      check: Object.assign(new Error("unreachable"), {
-        name: "SshCredentialError",
-        failure: "unreachable",
-      }),
+      check: new SshCredentialError("unreachable"),
     },
     {
       check: { ...PREPARED, prepared: "no", code: "ok" },
@@ -507,5 +519,36 @@ test("a release saves the publish folder only once the server is ready for it, t
     const refused = setup(answers, undefined, true, FOLDER);
     expect(await release(TARGET, refused.deps)).toMatchObject({ ok: false });
     expect(refused.savedFolders).toEqual([]);
+  }
+});
+
+test("the publish folder reaches the server on the port its address names, and the app is opened on the server's host", async () => {
+  for (const [address, server, url] of [
+    [
+      { host: "203.0.113.7", port: 22 },
+      "root@203.0.113.7",
+      "http://203.0.113.7/",
+    ],
+    [
+      { host: "203.0.113.7", port: 2222 },
+      "ssh://root@203.0.113.7:2222",
+      "http://203.0.113.7/",
+    ],
+    [
+      { host: "2001:db8::7", port: 2222 },
+      "ssh://root@[2001:db8::7]:2222",
+      "http://[2001:db8::7]/",
+    ],
+    [
+      { host: "2001:db8::7", port: 22 },
+      "root@2001:db8::7",
+      "http://[2001:db8::7]/",
+    ],
+  ] as const) {
+    const { deps, savedFolders } = setup({}, undefined, true, FOLDER, address);
+    expect(await release(TARGET, deps)).toEqual({ ok: true, url });
+    expect(savedFolders[0]?.["settings"]).toContain(
+      `PUBLISH_SERVER=${server}\n`,
+    );
   }
 });

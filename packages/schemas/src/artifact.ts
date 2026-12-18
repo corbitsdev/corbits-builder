@@ -275,7 +275,7 @@ export const AppSnapshotState = type({
   ready: "false",
   code: "'forbidden' | 'coder_run_not_found' | 'app_workspace_unavailable'",
   "runId?": "string > 0",
-  "reason?": "'not_on_local_sidecar' | 'workspace_missing' | 'workspace_empty'",
+  "reason?": "'workspace_missing' | 'workspace_empty'",
 });
 export type AppSnapshotState = typeof AppSnapshotState.infer;
 // Versions newest first.
@@ -302,8 +302,6 @@ export const ArtifactReceipt = type({
   artifact: ArtifactRef,
   "designChosen?": "true",
 });
-
-export const HubArtifactReceipt = ArtifactReceipt.onDeepUndeclaredKey("ignore");
 
 // A snapshot names the version that now holds the workspace; filed is false when the latest
 // version already held exactly these files.
@@ -411,14 +409,14 @@ export const RunProgress = type({
   lastActivityAt: "string > 0",
 });
 export type RunProgress = typeof RunProgress.infer;
-// A specialist run Interchange reports as deployed or running in the project.
+// A specialist run at work in the project.
 export const InFlightRun = type({
   "+": "reject",
   runId: "string > 0",
   role: RoleName,
   startedAt: "string > 0",
-  // Interchange's run status: deployed until its first assignment arrives, then running.
-  status: "'deployed' | 'running'",
+  // Deployed until its first turn starts, then running.
+  status: "'pending' | 'running'",
   // Mid-turn; parked between turns waiting for mail, which is idle, not at work; or mid-turn but
   // held on an approval only the person can give, so nothing moves until they answer.
   state: "'working' | 'waiting' | 'approval'",
@@ -429,7 +427,7 @@ export const InFlightRun = type({
   "progress?": RunProgress,
 });
 export type InFlightRun = typeof InFlightRun.infer;
-// A specialist run Interchange settled as failed, with the error its terminal event carries.
+// A specialist run that ended failed, with the failure it ended with.
 export const FailedRun = type({
   "+": "reject",
   runId: "string > 0",
@@ -447,19 +445,11 @@ export const RunAction = type({
   action: "string > 0",
   "step?": "string > 0",
 });
-// A run's action as the coordinator records it on starting the run, with what the action's start
-// keeps for the run: a record, as the action's definition declares one, and project values the
-// action writes.
-export const RunActionStart = RunAction.merge({
-  "+": "reject",
-  "record?": "unknown",
-  "values?": { "[string]": "unknown" },
-});
 // A run the coordinator started in the project, at work or ended lately.
 export const ProjectRun = RunAction.merge({
   "concept?": "string > 0",
-  // Interchange's run status.
-  status: "'deployed' | 'running' | 'completed' | 'failed' | 'cancelled'",
+  // Deployed until its first turn starts, running until it ends, then how it ended.
+  status: "'pending' | 'running' | 'completed' | 'failed' | 'cancelled'",
   // While it runs, as inFlight says it: working, waiting between turns, or held on an approval; or
   // starting, before its first turn.
   "state?": "'starting' | 'working' | 'waiting' | 'approval'",
@@ -474,7 +464,6 @@ export const ProjectRun = RunAction.merge({
   "blocked?": RunBlock,
 });
 export type ProjectRun = typeof ProjectRun.infer;
-export const ProjectRuns = type({ "+": "reject", runs: ProjectRun.array() });
 // How long one run of a check may take on the hub, attempts of a retrying check each.
 export const CHECK_MS = 30_000;
 
@@ -588,11 +577,6 @@ export const DecidedApproval = type({
   scope: "'once' | 'always' | null",
   createdAt: "string > 0",
   resolvedAt: "string > 0 | null",
-  documents: type({
-    "+": "reject",
-    kind: "string > 0",
-    version: "number.integer > 0",
-  }).array(),
 });
 export type DecidedApproval = typeof DecidedApproval.infer;
 
@@ -618,7 +602,7 @@ export const MaterialRemovedReceipt = type({
 });
 export type MaterialRemovedReceipt = typeof MaterialRemovedReceipt.infer;
 
-// The attachment types the project's coordinator model reads, and Interchange's attachment limits.
+// The attachment types the project's coordinator model reads, and the hub's attachment limits.
 // Empty when the model's catalog offering declares neither vision-input nor document-input.
 export const AcceptedMaterials = type({
   "+": "reject",

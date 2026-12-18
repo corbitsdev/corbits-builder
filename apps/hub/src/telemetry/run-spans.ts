@@ -1,56 +1,27 @@
-import { type } from "arktype";
-import { parseInferenceEvent } from "@intx/types/runtime";
+import type { RunEvent } from "@corbits-builder/run-control";
 import {
   ATTR_GEN_AI_OPERATION_NAME,
-  ATTR_GEN_AI_REQUEST_MODEL,
+  ATTR_GEN_AI_OUTPUT_MESSAGES,
   ATTR_GEN_AI_PROVIDER_NAME,
+  ATTR_GEN_AI_REQUEST_MODEL,
   ATTR_GEN_AI_RESPONSE_MODEL,
-  ATTR_GEN_AI_USAGE_INPUT_TOKENS,
+  ATTR_GEN_AI_TOOL_CALL_ARGUMENTS,
+  ATTR_GEN_AI_TOOL_CALL_ID,
+  ATTR_GEN_AI_TOOL_CALL_RESULT,
+  ATTR_GEN_AI_TOOL_NAME,
   ATTR_GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS,
   ATTR_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
-  ATTR_SESSION_ID,
+  ATTR_GEN_AI_USAGE_INPUT_TOKENS,
   ATTR_GEN_AI_USAGE_OUTPUT_TOKENS,
-  ATTR_GEN_AI_TOOL_NAME,
-  ATTR_GEN_AI_TOOL_CALL_ID,
-  ATTR_GEN_AI_OUTPUT_MESSAGES,
-  ATTR_GEN_AI_TOOL_CALL_ARGUMENTS,
-  ATTR_GEN_AI_TOOL_CALL_RESULT,
+  ATTR_SESSION_ID,
 } from "@opentelemetry/semantic-conventions/incubating";
 
+/** What is known of a run for its spans, from its record. */
 export type RunContext = {
   tenantId?: string | undefined;
   projectId?: string | undefined;
   role?: string | undefined;
-  effort?: string | undefined;
-  profile?: string | undefined;
-  packageVersion?: string | undefined;
 };
-
-function agentAttributes(
-  address: string,
-  runId: string,
-  context: RunContext,
-): FinishedSpan["attributes"] {
-  const attributes: FinishedSpan["attributes"] = {
-    "corbits.run.id": runId,
-    "corbits.agent.address": address,
-  };
-  if (context.tenantId !== undefined)
-    attributes["corbits.tenant.id"] = context.tenantId;
-  if (context.projectId !== undefined) {
-    attributes[ATTR_SESSION_ID] = context.projectId;
-    attributes["corbits.project.id"] = context.projectId;
-  }
-  if (context.role !== undefined)
-    attributes["corbits.agent.role"] = context.role;
-  if (context.effort !== undefined)
-    attributes["corbits.model.effort"] = context.effort;
-  if (context.profile !== undefined)
-    attributes["corbits.model.profile"] = context.profile;
-  if (context.packageVersion !== undefined)
-    attributes["corbits.agent.package.version"] = context.packageVersion;
-  return attributes;
-}
 
 export type FinishedSpan = {
   traceKey: string;
@@ -64,207 +35,253 @@ export type FinishedSpan = {
   error?: string;
 };
 
-const MAX_SPANS = 1000;
+const MAX_RUNS = 1000;
+const UNFINISHED = "Turn ended before work completed";
 
-function finish(span: FinishedSpan, at: number, error: string): FinishedSpan {
-  span.endTime = at;
-  span.error = error;
-  return span;
+function runAttributes(
+  runId: string,
+  context: RunContext,
+): FinishedSpan["attributes"] {
+  const attributes: FinishedSpan["attributes"] = { "corbits.run.id": runId };
+  if (context.tenantId !== undefined)
+    attributes["corbits.tenant.id"] = context.tenantId;
+  if (context.projectId !== undefined) {
+    attributes[ATTR_SESSION_ID] = context.projectId;
+    attributes["corbits.project.id"] = context.projectId;
+  }
+  if (context.role !== undefined)
+    attributes["corbits.agent.role"] = context.role;
+  return attributes;
 }
 
-export function createRunSpans(options: { captureContent: boolean }) {
-  const agents = new Map<
-    string,
+type Turn = {
+  turn: FinishedSpan;
+  open: Map<string, FinishedSpan>;
+  // A model call's usage and reply are recorded just after its outcome, so its span waits for them.
+  settling: FinishedSpan | undefined;
+};
+
+// An input wakes the run: the turn is the work it does until it rests, waits on the person or ends.
+const WAKES: ReadonlySet<RunEvent["kind"]> = new Set([
+  "started",
+  "message",
+  "gate-answered",
+  "child-ended",
+  "timer",
+]);
+
+function outputMessages(event: Extract<RunEvent, { kind: "turn" }>): string {
+  return JSON.stringify([
     {
-      turn: FinishedSpan;
-      open: Map<string, FinishedSpan>;
-      // When the turn's last step ended. Interchange holds a model call's events until the call
-      // returns, so its start event arrives at the end; the call really began when the step before it
-      // finished.
-      idleSince: number;
+      role: "assistant",
+      parts: event.entry.content.flatMap((block): Record<string, unknown>[] => {
+        switch (block.type) {
+          case "text":
+            return [{ type: "text", content: block.text }];
+          case "thinking":
+            return [{ type: "reasoning", content: block.thinking }];
+          case "tool_call":
+            return [
+              {
+                type: "tool_call",
+                id: block.id,
+                name: block.name,
+                arguments: block.arguments,
+              },
+            ];
+          default:
+            return [];
+        }
+      }),
+    },
+  ]);
+}
+
+/** GenAI spans from a run's events: a turn per wake, a model span per call, a tool span per call. */
+export function createRunSpans(options: { captureContent: boolean }) {
+  const runs = new Map<string, Turn>();
+
+  const flush = (state: Turn): FinishedSpan[] => {
+    const settled = state.settling;
+    state.settling = undefined;
+    return settled === undefined ? [] : [settled];
+  };
+
+  const close = (runId: string, at: number, error?: string): FinishedSpan[] => {
+    const state = runs.get(runId);
+    if (state === undefined) return [];
+    runs.delete(runId);
+    const spans = flush(state);
+    for (const span of state.open.values()) {
+      span.endTime = at;
+      span.error = error ?? UNFINISHED;
+      spans.push(span);
     }
-  >();
-  const close = (
-    address: string,
-    at: number,
-    error?: string,
-  ): FinishedSpan[] => {
-    const state = agents.get(address);
-    if (!state) return [];
-    agents.delete(address);
-    const spans: FinishedSpan[] = [];
-    for (const span of state.open.values())
-      spans.push(finish(span, at, error ?? "Turn ended before work completed"));
     state.turn.endTime = at;
     if (error !== undefined) state.turn.error = error;
-    else if (spans.length > 0)
-      state.turn.error = "Turn ended before work completed";
+    else if (state.open.size > 0) state.turn.error = UNFINISHED;
     spans.push(state.turn);
     return spans;
   };
+
+  const child = (
+    state: Turn,
+    runId: string,
+    context: RunContext,
+    span: Pick<FinishedSpan, "name" | "kind" | "key">,
+    at: number,
+  ): FinishedSpan => ({
+    ...span,
+    traceKey: state.turn.traceKey,
+    parentKey: state.turn.key,
+    startTime: at,
+    endTime: at,
+    attributes: runAttributes(runId, context),
+  });
+
   return {
     shutdown(at: number): FinishedSpan[] {
-      const spans: FinishedSpan[] = [];
-      for (const address of agents.keys())
-        spans.push(
-          ...close(address, at, "Hub shut down before turn completed"),
-        );
-      return spans;
+      return [...runs.keys()].flatMap((runId) =>
+        close(runId, at, "Hub shut down before turn completed"),
+      );
     },
+
     accept(
-      address: string,
       runId: string,
       context: RunContext,
-      raw: unknown,
-      at: number,
+      event: RunEvent,
     ): FinishedSpan[] {
-      const event = parseInferenceEvent(raw);
-      if (event instanceof type.errors) return [];
-      if (event.type === "message.run.started") {
-        const spans = close(address, at, "Turn replaced before completion");
-        agents.set(address, {
+      const at = Date.parse(event.at);
+      let state = runs.get(runId);
+      const spans: FinishedSpan[] = [];
+      if (state === undefined) {
+        if (!WAKES.has(event.kind)) return [];
+        state = {
           turn: {
-            traceKey: event.data.messageRunId,
+            traceKey: `${runId}:${String(event.seq)}`,
             name: "agent turn",
             kind: "turn",
             key: "turn",
             startTime: at,
             endTime: at,
-            attributes: agentAttributes(address, runId, context),
+            attributes: runAttributes(runId, context),
           },
           open: new Map(),
-          idleSince: at,
-        });
-        if (agents.size > MAX_SPANS) {
-          const oldest = agents.keys().next().value;
+          settling: undefined,
+        };
+        runs.set(runId, state);
+        if (runs.size > MAX_RUNS) {
+          const oldest = runs.keys().next().value;
           if (oldest !== undefined)
             spans.push(...close(oldest, at, "Turn evicted before completion"));
         }
+      }
+      if (event.kind === "usage" && state.settling !== undefined) {
+        const model = state.settling;
+        if (event.source.model !== undefined) {
+          model.name = `chat ${event.source.model}`;
+          model.attributes[ATTR_GEN_AI_REQUEST_MODEL] = event.source.model;
+          model.attributes[ATTR_GEN_AI_RESPONSE_MODEL] = event.source.model;
+        }
+        model.attributes[ATTR_GEN_AI_PROVIDER_NAME] = event.source.sourceId;
+        // Core counts cached tokens apart from input; the convention counts them in it.
+        model.attributes[ATTR_GEN_AI_USAGE_INPUT_TOKENS] =
+          event.input + event.cacheRead + event.cacheWrite;
+        model.attributes[ATTR_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS] =
+          event.cacheRead;
+        model.attributes[ATTR_GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS] =
+          event.cacheWrite;
+        model.attributes[ATTR_GEN_AI_USAGE_OUTPUT_TOKENS] = event.output;
         return spans;
       }
-      const state = agents.get(address);
-      if (!state) return [];
-      if (event.type === "message.run.ended") {
-        if (event.data.messageRunId !== state.turn.traceKey) return [];
-        let error: string | undefined;
-        if (event.data.status === "failed")
-          error = event.data.error?.message ?? event.data.status;
-        return close(address, at, error);
+      if (event.kind === "turn" && state.settling !== undefined) {
+        if (options.captureContent && event.entry.role === "assistant")
+          state.settling.attributes[ATTR_GEN_AI_OUTPUT_MESSAGES] =
+            outputMessages(event);
+        return spans;
       }
-      let opened: FinishedSpan | undefined;
-      switch (event.type) {
-        case "inference.start":
-          opened = {
-            traceKey: state.turn.traceKey,
-            name: `chat ${event.data.model}`,
-            kind: "model",
-            key: `model:${event.seq}`,
-            parentKey: state.turn.key,
-            startTime: state.idleSince,
-            endTime: at,
-            attributes: agentAttributes(address, runId, context),
-          };
-          opened.attributes[ATTR_GEN_AI_OPERATION_NAME] = "chat";
-          opened.attributes[ATTR_GEN_AI_REQUEST_MODEL] = event.data.model;
-          break;
-        case "tool.start":
-          opened = {
-            traceKey: state.turn.traceKey,
-            name: `execute_tool ${event.data.call.name}`,
-            kind: "tool",
-            key: `tool:${event.data.call.id}`,
-            parentKey: state.turn.key,
-            startTime: at,
-            endTime: at,
-            attributes: agentAttributes(address, runId, context),
-          };
-          opened.attributes[ATTR_GEN_AI_OPERATION_NAME] = "execute_tool";
-          opened.attributes[ATTR_GEN_AI_TOOL_NAME] = event.data.call.name;
-          opened.attributes[ATTR_GEN_AI_TOOL_CALL_ID] = event.data.call.id;
-          if (options.captureContent)
-            opened.attributes[ATTR_GEN_AI_TOOL_CALL_ARGUMENTS] = JSON.stringify(
-              event.data.call.arguments,
-            );
-          break;
-        case "inference.done":
-        case "inference.error": {
-          const model = [...state.open.values()].find(
-            (span) => span.kind === "model",
+      spans.push(...flush(state));
+      switch (event.kind) {
+        case "inference-issued": {
+          const model = child(
+            state,
+            runId,
+            context,
+            { name: "chat", kind: "model", key: `model:${event.intentId}` },
+            at,
           );
-          if (!model) return [];
+          model.attributes[ATTR_GEN_AI_OPERATION_NAME] = "chat";
+          state.open.set(model.key, model);
+          break;
+        }
+        case "inference-settled": {
+          const model = state.open.get(`model:${event.intentId}`);
+          if (model === undefined) break;
           state.open.delete(model.key);
           model.endTime = at;
-          state.idleSince = at;
-          if (event.type === "inference.error")
-            model.error = event.data.error.message;
+          if (event.ok) state.settling = model;
           else {
-            model.attributes[ATTR_GEN_AI_PROVIDER_NAME] =
-              event.data.source.provider;
-            model.attributes[ATTR_GEN_AI_RESPONSE_MODEL] =
-              event.data.source.model;
-            // Interchange counts cached tokens apart from input; the convention counts them in it.
-            let inputTokens = event.data.usage.input;
-            if (event.data.usage.cacheRead !== undefined) {
-              inputTokens += event.data.usage.cacheRead;
-              model.attributes[ATTR_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS] =
-                event.data.usage.cacheRead;
-            }
-            if (event.data.usage.cacheWrite !== undefined) {
-              inputTokens += event.data.usage.cacheWrite;
-              model.attributes[ATTR_GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS] =
-                event.data.usage.cacheWrite;
-            }
-            model.attributes[ATTR_GEN_AI_USAGE_INPUT_TOKENS] = inputTokens;
-            model.attributes[ATTR_GEN_AI_USAGE_OUTPUT_TOKENS] =
-              event.data.usage.output;
-            if (options.captureContent)
-              model.attributes[ATTR_GEN_AI_OUTPUT_MESSAGES] = JSON.stringify([
-                {
-                  role: "assistant",
-                  parts: event.data.turn.content.flatMap(
-                    (block): Record<string, unknown>[] => {
-                      switch (block.type) {
-                        case "text":
-                          return [{ type: "text", content: block.text }];
-                        case "thinking":
-                          return [
-                            { type: "reasoning", content: block.thinking },
-                          ];
-                        case "tool_call":
-                          return [
-                            {
-                              type: "tool_call",
-                              id: block.id,
-                              name: block.name,
-                              arguments: block.arguments,
-                            },
-                          ];
-                        default:
-                          return [];
-                      }
-                    },
-                  ),
-                },
-              ]);
+            model.error = event.failure?.message ?? "failed";
+            spans.push(model);
           }
-          return [model];
+          break;
         }
-        case "tool.done": {
-          const tool = state.open.get(`tool:${event.data.result.callId}`);
-          if (!tool) return [];
+        case "tool-issued": {
+          const tool = child(
+            state,
+            runId,
+            context,
+            {
+              name: `execute_tool ${event.name}`,
+              kind: "tool",
+              key: `tool:${event.callId}`,
+            },
+            at,
+          );
+          tool.attributes[ATTR_GEN_AI_OPERATION_NAME] = "execute_tool";
+          tool.attributes[ATTR_GEN_AI_TOOL_NAME] = event.name;
+          tool.attributes[ATTR_GEN_AI_TOOL_CALL_ID] = event.callId;
+          if (options.captureContent)
+            tool.attributes[ATTR_GEN_AI_TOOL_CALL_ARGUMENTS] = JSON.stringify(
+              event.arguments,
+            );
+          state.open.set(tool.key, tool);
+          break;
+        }
+        case "tool-settled": {
+          const tool = state.open.get(`tool:${event.callId}`);
+          if (tool === undefined) break;
           state.open.delete(tool.key);
           tool.endTime = at;
-          state.idleSince = at;
-          if (event.data.result.isError) tool.error = "Tool execution failed";
+          if (event.isError === true) tool.error = "Tool execution failed";
           if (options.captureContent)
             tool.attributes[ATTR_GEN_AI_TOOL_CALL_RESULT] = JSON.stringify(
-              event.data.result.content,
+              event.content,
             );
-          return [tool];
+          spans.push(tool);
+          break;
         }
+        case "rested":
+          spans.push(...close(runId, at));
+          break;
+        case "gate-opened":
+          if (event.gate.type === "answer") spans.push(...close(runId, at));
+          break;
+        case "ended":
+          spans.push(
+            ...close(
+              runId,
+              at,
+              event.status === "failed"
+                ? (event.failure?.message ?? event.status)
+                : undefined,
+            ),
+          );
+          break;
+        default:
+          break;
       }
-      if (opened) state.open.set(opened.key, opened);
-      return [];
+      return spans;
     },
   };
 }

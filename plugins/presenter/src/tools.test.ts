@@ -12,8 +12,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type } from "arktype";
-import { createRuntimeCapabilities } from "@intx/types/runtime-capabilities";
-import type { NativeSpecialistDeployment } from "@corbits-builder/schemas/native-specialist";
+import type { RunHub } from "@corbits-builder/plugin/run-hub";
+import type { PluginTool, ToolResult } from "@corbits-builder/plugin/tools";
 import tools, {
   DECK_CHECK,
   DECK_JSON,
@@ -43,19 +43,47 @@ const passingDeck = {
   ],
 };
 
-const deployment: NativeSpecialistDeployment = {
-  source: {
-    kind: "asset",
-    assetId: "asset",
-    package: { format: "tarball" },
-  },
-  entry: "entry",
-  pin: "@corbits-builder/presenter@1.0.0",
-  sourceOfferingIds: ["offering"],
-  defaultSourceOfferingId: "offering",
-};
+type Filed = { kind: string; title: string; content: string };
 
-const PostedPackage = type({
+// The presenter's tools as the host runs them: arguments checked against each tool's input, every
+// call in workspace, and artifacts filed into filed.
+function presenter(workspace: string, filed: Filed[] = []) {
+  const byName = new Map(
+    tools.map((tool): [string, PluginTool] => [tool.name, tool]),
+  );
+  const hub = {
+    fileArtifact: async (artifact: Filed) => {
+      filed.push(artifact);
+      return {
+        artifactId: "pkg-1",
+        kind: "approval_package",
+        version: 1,
+        sha256: "e".repeat(64),
+      };
+    },
+  } as unknown as RunHub;
+  return async (name: string, args: unknown = {}) => {
+    const tool = byName.get(name);
+    if (tool === undefined) throw new Error(`no tool ${name}`);
+    const input = tool.input.assert(args);
+    const result: ToolResult = await tool.run(input, {
+      role: "presenter",
+      call: { id: `call-${name}`, name },
+      signal: new AbortController().signal,
+      hub,
+      workspace,
+      credentials: {
+        http: async () => undefined,
+        ssh: async () => undefined,
+      },
+    });
+    if (typeof result === "string") return { content: result };
+    if ("pending" in result) throw new Error("no deck tool holds a call");
+    return result;
+  };
+}
+
+const FiledPackage = type({
   kind: "string",
   title: "string",
   content: type("string.json.parse").to({
@@ -72,67 +100,8 @@ const PostedPackage = type({
 
 test("file_package refuses until check_deck passes on the current deck, then files approval_package with pinned sources", async () => {
   const workspace = await mkdtemp(join(tmpdir(), "sb-package-tools-test-"));
-  const posted: { path: string; body: unknown }[] = [];
-  const fetch = async (path: string, init: RequestInit) => {
-    if (path === "/api/workflow-project-scope") {
-      return Response.json({
-        tenantId: "tenant-1",
-        projectId: "00000000-0000-4000-8000-000000000001",
-        domain: "example.invalid",
-        role: "presenter",
-        workflows: {
-          "writer-product-requirements": deployment,
-          "writer-build-plan": deployment,
-          "writer-document": deployment,
-          reviewer: deployment,
-          coder: deployment,
-          designer: deployment,
-          presenter: deployment,
-        },
-        openNetwork: false,
-        firstBuild: false,
-        toolchains: { paths: [], dataDir: "/unused" },
-        build: {
-          assetDirectory: "/tmp",
-          browserCli: "/tmp/browser",
-          childPath: "/tmp/child",
-          dependencyRoots: ["/tmp"],
-          ripgrepPath: "/tmp/rg",
-          runtimeVersion: "1.0.0",
-        },
-      });
-    }
-    if (path.endsWith("/artifacts") && init.method === "POST") {
-      const body = JSON.parse(String(init.body));
-      posted.push({ path, body });
-      return Response.json({
-        artifact: {
-          artifactId: "pkg-1",
-          kind: "approval_package",
-          version: 1,
-          sha256: "e".repeat(64),
-        },
-      });
-    }
-    return Response.json({ code: "unexpected_route" }, { status: 404 });
-  };
-  const capabilities = createRuntimeCapabilities({
-    credentials: {
-      resolve: async () => ({
-        kind: "http",
-        dispose: async () => undefined,
-        fetch,
-      }),
-    },
-  });
-  const [packageTools] = tools({
-    role: "presenter",
-  });
-  if (packageTools === undefined) throw new Error("package_tools_missing");
-  const runner = packageTools({
-    toolCwd: workspace,
-    capabilities,
-  } as never);
+  const filed: Filed[] = [];
+  const run = presenter(workspace, filed);
   try {
     await writePackageAssignment(workspace, {
       audience: "ceo",
@@ -152,10 +121,7 @@ test("file_package refuses until check_deck passes on the current deck, then fil
       ],
     });
 
-    const wrote = await runner.run(
-      { id: "w1", name: "write_deck", arguments: { deck: passingDeck } },
-      new AbortController().signal,
-    );
+    const wrote = await run("write_deck", { deck: passingDeck });
     expect(wrote.isError).toBeUndefined();
     expect(JSON.parse(String(wrote.content))).toMatchObject({
       slides: 1,
@@ -164,18 +130,12 @@ test("file_package refuses until check_deck passes on the current deck, then fil
     });
 
     // Filing before check_deck must refuse with deck_check_failed.
-    const beforeCheck = await runner.run(
-      { id: "f1", name: "file_package", arguments: {} },
-      new AbortController().signal,
-    );
+    const beforeCheck = await run("file_package");
     expect(beforeCheck.isError).toBe(true);
     expect(beforeCheck.content).toStartWith("deck_check_failed:");
-    expect(posted).toHaveLength(0);
+    expect(filed).toHaveLength(0);
 
-    const checked = await runner.run(
-      { id: "c1", name: "check_deck", arguments: {} },
-      new AbortController().signal,
-    );
+    const checked = await run("check_deck");
     expect(checked.isError).toBeUndefined();
     expect(checked.content).toStartWith("check passed:");
 
@@ -185,10 +145,7 @@ test("file_package refuses until check_deck passes on the current deck, then fil
       JSON.stringify({ ...passingDeck, slides: [...passingDeck.slides] }),
       "utf8",
     );
-    const staleCheck = await runner.run(
-      { id: "f2", name: "file_package", arguments: {} },
-      new AbortController().signal,
-    );
+    const staleCheck = await run("file_package");
     expect(staleCheck.isError).toBe(true);
     expect(staleCheck.content).toStartWith("deck_check_failed:");
 
@@ -198,66 +155,44 @@ test("file_package refuses until check_deck passes on the current deck, then fil
       JSON.stringify({ passed: true }),
       "utf8",
     );
-    const hashlessCheck = await runner.run(
-      { id: "f2b", name: "file_package", arguments: {} },
-      new AbortController().signal,
-    );
+    const hashlessCheck = await run("file_package");
     expect(hashlessCheck.isError).toBe(true);
     expect(hashlessCheck.content).toStartWith("deck_check_failed:");
 
     // Re-check, then mutate deck.pdf on disk: file_package must refuse because pdfSha256 changed.
-    await runner.run(
-      { id: "c2a", name: "check_deck", arguments: {} },
-      new AbortController().signal,
-    );
+    await run("check_deck");
     const originalPdf = await Bun.file(join(workspace, DECK_PDF)).bytes();
     await writeFile(join(workspace, DECK_PDF), "%PDF-1.4\ntampered", "utf8");
-    const tamperedPdfRes = await runner.run(
-      { id: "f2c", name: "file_package", arguments: {} },
-      new AbortController().signal,
-    );
+    const tamperedPdfRes = await run("file_package");
     expect(tamperedPdfRes.isError).toBe(true);
     expect(tamperedPdfRes.content).toContain(".builder/deck.pdf changed");
     await writeFile(join(workspace, DECK_PDF), originalPdf);
 
-    await runner.run(
-      { id: "w2", name: "write_deck", arguments: { deck: passingDeck } },
-      new AbortController().signal,
-    );
-    const invalidated = await runner.run(
-      { id: "f-invalidated", name: "file_package", arguments: {} },
-      new AbortController().signal,
-    );
+    await run("write_deck", { deck: passingDeck });
+    const invalidated = await run("file_package");
     expect(invalidated.isError).toBe(true);
     expect(invalidated.content).toBe(
       "deck_check_failed: check_deck has not run on the current deck yet",
     );
-    expect(posted).toHaveLength(0);
+    expect(filed).toHaveLength(0);
 
     // Re-check and verify file_package refuses overriding sealed audience or sources.
-    await runner.run(
-      { id: "c2", name: "check_deck", arguments: {} },
-      new AbortController().signal,
-    );
-    const mismatchedAudience = await runner.run(
-      {
-        id: "f2d",
-        name: "file_package",
-        arguments: { audience: "investor" },
-      },
-      new AbortController().signal,
-    );
+    await run("check_deck");
+    const mismatchedAudience = await run("file_package", {
+      audience: "investor",
+    });
     expect(mismatchedAudience.isError).toBe(true);
     expect(mismatchedAudience.content).toStartWith(
       "invalid_package_assignment:",
     );
-    const filed = await runner.run(
-      { id: "f3", name: "file_package", arguments: {} },
-      new AbortController().signal,
-    );
-    expect(filed.isError).toBeUndefined();
-    expect(posted).toHaveLength(1);
-    const body = PostedPackage.assert(posted[0]?.body);
+    const filing = await run("file_package");
+    expect(filing.isError).toBeUndefined();
+    expect(JSON.parse(filing.content)).toMatchObject({
+      artifactId: "pkg-1",
+      kind: "approval_package",
+    });
+    expect(filed).toHaveLength(1);
+    const body = FiledPackage.assert(filed[0]);
     expect(body.kind).toBe("approval_package");
     expect(body.title).toBe("CEO Sign-Off: Phase 1 Kickoff");
     const bundle = body.content;
@@ -286,14 +221,8 @@ test("file_package refuses until check_deck passes on the current deck, then fil
 
 test("check_deck reports invalid JSON as such and throws other failures", async () => {
   const workspace = await mkdtemp(join(tmpdir(), "sb-check-deck-errors-"));
-  const [packageTools] = tools({ role: "presenter" });
-  if (packageTools === undefined) throw new Error("package_tools_missing");
-  const runner = packageTools({ toolCwd: workspace } as never);
-  const checkDeck = () =>
-    runner.run(
-      { id: "c", name: "check_deck", arguments: {} },
-      new AbortController().signal,
-    );
+  const run = presenter(workspace);
+  const checkDeck = () => run("check_deck");
 
   try {
     await mkdir(join(workspace, ".builder"));
@@ -325,9 +254,7 @@ test("check_deck reports invalid JSON as such and throws other failures", async 
 
 test("check_deck validates the deck.json bytes it hashes", async () => {
   const workspace = await mkdtemp(join(tmpdir(), "sb-check-deck-snapshot-"));
-  const [packageTools] = tools({ role: "presenter" });
-  if (packageTools === undefined) throw new Error("package_tools_missing");
-  const runner = packageTools({ toolCwd: workspace } as never);
+  const run = presenter(workspace);
   const deckText = JSON.stringify(passingDeck);
 
   try {
@@ -339,10 +266,7 @@ test("check_deck validates the deck.json bytes it hashes", async () => {
     expect(Bun.spawnSync(["mkfifo", join(workspace, DECK_PDF)]).exitCode).toBe(
       0,
     );
-    const checking = runner.run(
-      { id: "c", name: "check_deck", arguments: {} },
-      new AbortController().signal,
-    );
+    const checking = run("check_deck");
     const pdf = await open(join(workspace, DECK_PDF), "w");
     await writeFile(join(workspace, DECK_JSON), JSON.stringify({ slides: [] }));
     await pdf.writeFile("pdf");

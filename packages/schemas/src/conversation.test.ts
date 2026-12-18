@@ -1,33 +1,15 @@
 import { expect, test } from "bun:test";
+import { type } from "arktype";
 import {
+  AskedQuestion,
+  answeredWith,
   clippedTurnText,
+  deliveredAnswer,
   deliveredText,
   maxTurnText,
-  coordinatorQuestions,
-  deliveredAnswer,
+  type ConversationQuestion,
 } from "./conversation.ts";
 
-const asked = (signalName: string, question: unknown, stepId = "ask") => ({
-  seq: 0,
-  type: "SignalAwaited",
-  body: {
-    parkKind: "question",
-    signalName,
-    stepId,
-    at: "2026-11-10T10:00:00.000Z",
-    question,
-  },
-});
-const answered = (signalName: string, payload: unknown) => ({
-  seq: 0,
-  type: "SignalReceived",
-  body: { signalName, payload },
-});
-const stepEvent = (type: string, stepId: string) => ({
-  seq: 0,
-  type,
-  body: { stepId },
-});
 const audience = {
   questions: [
     {
@@ -40,96 +22,53 @@ const audience = {
     },
   ],
 };
-const smallTeams = { answers: { "q-audience": ["Small teams"] } };
-const statuses = (
-  events: Parameters<typeof coordinatorQuestions>[0],
-  live = true,
-) => coordinatorQuestions(events, live).map(({ status }) => status);
+const screen = { plugin: "coder", action: "pick", input: { choices: 2 } };
+const open = (asked: ConversationQuestion["asked"]) =>
+  ({
+    at: 0,
+    gateRef: "run_1~gate_1",
+    asked,
+    status: "open",
+  }) as ConversationQuestion;
 
-test("a stored question that does not parse is skipped, and an answer that does not parse closes its question", () => {
-  const questions = coordinatorQuestions(
-    [
-      asked("question-1", { questions: [] }),
-      answered("question-1", smallTeams),
-      asked("question-2", audience),
-      answered("question-2", { answers: "Small teams" }),
+test("a prompt with no options and no typed answer is refused", () => {
+  const asked = AskedQuestion({
+    questions: [
+      { id: "q", header: "H", question: "Q?", options: [], custom: false },
     ],
-    true,
-  );
-  expect(questions).toEqual([
-    {
-      at: Date.parse("2026-11-10T10:00:00.000Z"),
-      signalName: "question-2",
-      asked: audience,
-      status: "closed",
-    },
-  ]);
+  });
+  expect(asked).toBeInstanceOf(type.errors);
 });
 
-test("a second answer to a question does not replace the first, which the agent received", () => {
-  const [question] = coordinatorQuestions(
-    [
-      asked("question-1", audience),
-      answered("question-1", smallTeams),
-      answered("question-1", { reply: "Everyone" }),
+test("a prompt whose option labels repeat is refused", () => {
+  const option = { label: "Same", description: "" };
+  const asked = AskedQuestion({
+    questions: [
+      { id: "q", header: "H", question: "Q?", options: [option, option] },
     ],
-    true,
-  );
-  expect(question).toMatchObject({ status: "answered", answer: smallTeams });
+  });
+  expect(asked).toBeInstanceOf(type.errors);
 });
 
-test("an unanswered question is open until the run ends, then closed", () => {
-  const events = [
-    asked("question-1", audience),
-    answered("question-1", smallTeams),
-    asked("question-2", audience),
-  ];
-  expect(statuses(events)).toEqual(["answered", "open"]);
-  for (const end of ["RunFailed", "RunCancelled", "RunCompleted"])
-    expect(statuses([...events, { seq: 0, type: end, body: {} }])).toEqual([
-      "answered",
-      "closed",
-    ]);
+test("a screen parses as a screen, never as prompts", () => {
+  expect(AskedQuestion(screen)).toEqual(screen);
 });
 
-test("an earlier run's question is never open", () => {
-  expect(
-    statuses(
-      [
-        asked("question-1", audience),
-        answered("question-1", smallTeams),
-        asked("question-2", audience),
-      ],
-      false,
-    ),
-  ).toEqual(["answered", "closed"]);
-});
-
-test("another step's later event does not close an open question", () => {
-  expect(
-    statuses([
-      asked("question-1", audience, "ask"),
-      stepEvent("StepCompleted", "build"),
-    ]),
-  ).toEqual(["open"]);
-});
-
-test("a deadline the asking step arms does not close its question", () => {
-  expect(
-    statuses([
-      asked("question-1", audience, "ask"),
-      stepEvent("TimerSet", "ask"),
-    ]),
-  ).toEqual(["open"]);
-});
-
-test("the asking step's later event closes its question", () => {
-  expect(
-    statuses([
-      asked("question-1", audience, "ask"),
-      stepEvent("StepFailed", "ask"),
-    ]),
-  ).toEqual(["closed"]);
+test("prompts take answers and a screen takes its output, each refused in the other's form", () => {
+  const prompts = open(audience);
+  const shown = open(screen);
+  const picked = { answers: { "q-audience": ["Small teams"] } };
+  const output = { output: { choice: 1 } };
+  expect(answeredWith(prompts, picked)).toMatchObject({
+    status: "answered",
+    answer: picked,
+  });
+  expect(answeredWith(shown, output)).toMatchObject({
+    status: "answered",
+    answer: output,
+  });
+  expect(() => answeredWith(prompts, output)).toThrow();
+  expect(() => answeredWith(shown, picked)).toThrow();
 });
 
 test("a 200,000-space run inside a line stays while the line's trailing blanks go", () => {

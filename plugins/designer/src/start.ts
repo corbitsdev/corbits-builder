@@ -111,9 +111,9 @@ function designChosen(values: Readonly<Record<string, unknown>>) {
 // One designer for the call's concept, from whatever documents the project has filed, once the call
 // has a theme and guidance. A concept whose designer is still at work is refused at once.
 export default defineStarter(
-  type({ "+": "reject", workflow: "'designer'" }),
+  type({ "+": "reject", agent: "'designer'" }),
   Input,
-  async ({ workflow }, input, project, skills) => {
+  async ({ agent }, input, project, skills) => {
     const values = await project.values([
       ...actions.mockup.reads,
       TOKENS,
@@ -161,8 +161,7 @@ export default defineStarter(
     )
       throw new StartRefusal(notOnFile(concept.label, [...onFile]));
     const [outcome] = await project.startConcepts({
-      workflow,
-      correlation: "designer",
+      agent,
       concepts: [concept],
       assignment: (filed, item) =>
         (filed.startHere(DESIGNER_INPUTS, false) ?? "") +

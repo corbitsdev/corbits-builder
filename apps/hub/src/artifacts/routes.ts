@@ -1,31 +1,18 @@
 import { type } from "arktype";
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { contentDispositionHeader } from "@corbits/artifacts";
-import { PER_MESSAGE_TOTAL_LIMIT_BYTES } from "@intx/types";
 import { describeRoute, resolver } from "hono-openapi";
-import { getLogger } from "@intx/log";
-import {
-  APP_VERSION_HEADER,
-  AppBuildRefusal,
-  AppFolderSave,
-  AppFolderSaved,
-  AppFolderRefusal,
-} from "@corbits-builder/schemas/app-files";
-import type { TenantEnv } from "@intx/hub-api";
+import { contentDispositionHeader } from "./content-disposition.ts";
+import { APP_VERSION_HEADER } from "@corbits-builder/schemas/app-files";
 import {
   AcceptanceChecklist,
   AcceptedMaterials,
   UserManual,
   AppSnapshotReceipt,
   AppVersionList,
-  ArtifactApprovalReceipt,
-  ArtifactApprovalRecord,
   ArtifactContent,
-  ArtifactKindWrite,
   ArtifactList,
   type ArtifactRead,
-  ArtifactReceipt,
   DecidedApprovalList,
   DesignChoice,
   DesignChoiceReceipt,
@@ -37,56 +24,25 @@ import {
   LiveApp,
   MaterialReceipt,
   MaterialRemovedReceipt,
-  ProjectRuns,
-  RunAction,
-  RunActionStart,
-  DesignConceptRecord,
 } from "@corbits-builder/schemas/artifact";
-import { ProjectActivity, RunBlock } from "@corbits-builder/schemas/activity";
-import { showsScreen } from "@corbits-builder/schemas/conversation";
+import { ProjectActivity } from "@corbits-builder/schemas/activity";
 import {
   EXPORT_SECTIONS,
   ExportSection,
   ProjectExport,
 } from "@corbits-builder/schemas/project";
-import { actorOf } from "../projects/authorization.ts";
-import { logRefusals, ProjectError } from "../projects/errors.ts";
-import { body, security } from "../http/route-parts.ts";
-import { mailRunAsCaller } from "../mail/caller-mail.ts";
-import { documentApprovedNote } from "../config/answers.ts";
-import { askedQuestions } from "../plugins/question.ts";
-import type { Checks } from "../plugins/checks.ts";
-import {
-  CATALOG,
-  callingAction,
-  catalogOf,
-  isWorkflowAction,
-  ProjectFollowing,
-  READY_PLANS,
-  unfinishedPlans,
-} from "../plugins/catalog.ts";
-import type { createArtifactService } from "./service.ts";
-import { APP_BUILD_TIMEOUT_MS, type AppBuilds } from "./app-build.ts";
-import { projectValueWrites } from "../values/project-values.ts";
+import { actorOf, type AccessEnv } from "../access/index.ts";
 import type { Answer } from "../answers/answer.ts";
-
-const log = getLogger(["corbits-builder", "app-folder"]);
-
-// The body of a build's refusal: one of its codes, with the details the code names.
-const AppBuildRefusalBody = type({ code: AppBuildRefusal, "+": "ignore" });
-// The body of a refusal to save a run's files into its folder, which the run acts on.
-const folderRefusal = {
-  content: {
-    "application/json": {
-      schema: resolver(type({ code: AppFolderRefusal, "+": "ignore" })),
-    },
-  },
-};
+import { documentApprovedNote } from "../config/answers.ts";
+import { MATERIAL_LIMITS } from "../config/materials.ts";
+import { body, security } from "../http/route-parts.ts";
+import { catalogFor } from "../plugins/catalog.ts";
+import { RequestError } from "../http/errors.ts";
+import type { ProjectRuns } from "../projects/project-runs.ts";
+import type { ArtifactService } from "./service.ts";
 
 // The fact a document's approval makes true, followed by its kind.
 const APPROVED = "approved:";
-
-const IdleTimeoutServer = type({ timeout: "Function" });
 
 // The app version a download or an export names, or undefined for the saved app.
 function appVersionQuery(c: {
@@ -95,26 +51,18 @@ function appVersionQuery(c: {
   const query = c.req.query("version");
   const version = query === undefined ? undefined : Number(query);
   if (version !== undefined && !(Number.isInteger(version) && version > 0))
-    throw new ProjectError(400, "invalid_app_version", { version: query });
+    throw new RequestError(400, "invalid_app_version", { version: query });
   return version;
 }
 
-// Mounted inside the authenticated project route group; the project tenant
-// middleware has already switched the request into the project's tenant.
+/**
+ * The project's documents, design, app and runs as the person's interface reads and acts on them,
+ * mounted inside the authenticated project route group.
+ */
 export function mountArtifactRoutes(
-  app: Hono<TenantEnv>,
-  service: ReturnType<typeof createArtifactService>,
-  {
-    answer,
-    nativeFetch,
-    checks,
-    appBuilds,
-  }: {
-    answer: Answer;
-    nativeFetch?: ((request: Request) => Promise<Response>) | undefined;
-    checks?: Pick<Checks, "latest"> | undefined;
-    appBuilds?: AppBuilds | undefined;
-  },
+  app: Hono<AccessEnv>,
+  service: ArtifactService,
+  { answer, runs }: { answer: Answer; runs: ProjectRuns },
 ) {
   app.get(
     "/:projectId/artifacts",
@@ -139,11 +87,11 @@ export function mountArtifactRoutes(
       tags: ["Artifacts"],
       operationId: "readProjectActivity",
       description:
-        "The runs at work in the project: the coordinator while a message run is in progress, and every writer, reviewer, designer and coder run Interchange reports deployed or running. Each carries the latest tool calls and assistant text from the run's own inference events, as far as this hub has seen them since it started.",
+        "The runs at work in the project: the coordinator while a message run is in progress, and every specialist run Core reports pending or running. Each carries the latest tool calls and assistant text from the run's own inference events, as far as this hub has seen them since it started.",
       security,
       responses: {
         200: {
-          description: "Runs at work and their latest native activity",
+          description: "Runs at work and their latest activity",
           content: {
             "application/json": { schema: resolver(ProjectActivity) },
           },
@@ -151,9 +99,7 @@ export function mountArtifactRoutes(
       },
     }),
     async (c) => {
-      return c.json(
-        await service.activity(actorOf(c), c.req.param("projectId")),
-      );
+      return c.json(await runs.activity(actorOf(c), c.req.param("projectId")));
     },
   );
   app.get(
@@ -162,7 +108,7 @@ export function mountArtifactRoutes(
       tags: ["Artifacts"],
       operationId: "listDecidedApprovals",
       description:
-        "The project's native approvals that are no longer pending, oldest first: the tool and arguments asked, how the record settled it and with what scope, and the document versions the hub recorded it approving. Requires the tenant-wide approval grant the native pending list requires.",
+        "The project's tool approvals that are no longer pending, oldest first: the tool and arguments asked, how the person settled it and with what scope, and the document versions the hub recorded it approving. Requires manage access to the project.",
       security,
       responses: {
         200: {
@@ -177,39 +123,7 @@ export function mountArtifactRoutes(
     }),
     async (c) => {
       return c.json(
-        await service.decidedApprovals(actorOf(c), c.req.param("projectId")),
-      );
-    },
-  );
-  app.post(
-    "/:projectId/artifacts",
-    describeRoute({
-      tags: ["Artifacts"],
-      operationId: "writeProjectArtifact",
-      security,
-      requestBody: {
-        required: true,
-        content: {
-          "application/json": { schema: resolver(ArtifactKindWrite) },
-        },
-      },
-      responses: {
-        200: {
-          description:
-            "The version of the project's artifact of this kind that now holds this content: the next one, or the current one when an app or a design is filed again unchanged",
-          content: {
-            "application/json": { schema: resolver(ArtifactReceipt) },
-          },
-        },
-      },
-    }),
-    async (c) => {
-      return c.json(
-        await service.write(
-          actorOf(c),
-          c.req.param("projectId"),
-          await body(c),
-        ),
+        await runs.decidedApprovals(actorOf(c), c.req.param("projectId")),
       );
     },
   );
@@ -250,213 +164,13 @@ export function mountArtifactRoutes(
       );
     },
   );
-  app.get(
-    "/:projectId/design-draft/previous",
-    describeRoute({
-      tags: ["Artifacts"],
-      operationId: "readPreviousDesignDraft",
-      description:
-        "For the calling design run: the draft the design continues from, with its DESIGN.md. The newest earlier design run of this project for the same design concept decides. It is that run's workspace while it runs, or once it ended unless the concept's design option, or the design without a concept, was filed since. Else it is that filed design at its latest version, with the look the person saved. A draft made in another set of design tokens than the project's set in use has that set written into its stylesheet.",
-      security,
-      responses: {
-        200: {
-          description:
-            "The earlier designer's DESIGN.md and designs/ as it left them, or as last filed",
-          content: { "application/json": { schema: resolver(DesignDraft) } },
-        },
-        404: {
-          description:
-            "No earlier designer left a draft for this concept and none is filed",
-        },
-      },
-    }),
-    async (c) => {
-      return c.json(
-        await service.previousDesignDraft(actorOf(c), c.req.param("projectId")),
-      );
-    },
-  );
-  app.get(
-    "/:projectId/following",
-    describeRoute({
-      tags: ["Artifacts"],
-      operationId: "readProjectFollowing",
-      description:
-        "The handles of the ready-made plans the project is following, none when it follows none. A plan whose ending fact holds is finished and no longer followed.",
-      security,
-      responses: {
-        200: {
-          description: "The ready-made plans the project is following",
-          content: {
-            "application/json": { schema: resolver(ProjectFollowing) },
-          },
-        },
-        503: { description: "The hub cannot read the project's records" },
-      },
-    }),
-    async (c) => {
-      const current = actorOf(c);
-      const projectId = c.req.param("projectId");
-      if (!checks) throw new ProjectError(503, "following_unavailable");
-      const { facts } = await checks.latest(current, projectId);
-      return c.json({
-        following: unfinishedPlans(
-          await service.projectFollowing(current, projectId),
-          facts,
-        ),
-      });
-    },
-  );
-  app.post(
-    "/:projectId/following",
-    describeRoute({
-      tags: ["Artifacts"],
-      operationId: "setProjectFollowing",
-      description:
-        "Sets the installed ready-made plans the project is following, by their handles; none stops it following any.",
-      security,
-      requestBody: {
-        required: true,
-        content: {
-          "application/json": { schema: resolver(ProjectFollowing) },
-        },
-      },
-      responses: {
-        200: {
-          description: "The ready-made plans the project is now following",
-          content: {
-            "application/json": { schema: resolver(ProjectFollowing) },
-          },
-        },
-        400: {
-          description: "A handle that is not an installed ready-made plan",
-        },
-      },
-    }),
-    async (c) => {
-      const input = ProjectFollowing(await body(c));
-      if (input instanceof type.errors)
-        throw new ProjectError(400, "invalid_project_following", {
-          issues: input,
-        });
-      const unknown = input.following.find(
-        (handle) => !READY_PLANS.has(handle),
-      );
-      if (unknown !== undefined)
-        throw new ProjectError(400, "unknown_ready_plan", { plan: unknown });
-      return c.json({
-        following: await service.setFollowing(
-          actorOf(c),
-          c.req.param("projectId"),
-          input.following,
-        ),
-      });
-    },
-  );
-  app.post(
-    "/:projectId/run-actions",
-    describeRoute({
-      tags: ["Artifacts"],
-      operationId: "recordRunAction",
-      description:
-        "Records the plugin action the coordinator just started a specialist run for, before the run's assignment reaches it, and the id of the plan step it does when the coordinator could tell which. The run is then listed among the coordinator's runs, the plan shows it on that step, the coordinator may stop it, and it may save the project values that action writes. What the action's start keeps for the run comes with it: a record, checked against the record the action's definition declares and stored against the run, and project values, each one the action writes, checked against its declared type and stored as the values route stores it.",
-      security,
-      requestBody: {
-        required: true,
-        content: { "application/json": { schema: resolver(RunActionStart) } },
-      },
-      responses: {
-        200: {
-          description: "The recorded run and action",
-          content: { "application/json": { schema: resolver(RunAction) } },
-        },
-        400: {
-          description:
-            "A record the action does not declare, a value it does not write or its type refuses, or a run started as a role other than the one the action starts",
-        },
-        404: {
-          description:
-            "No specialist run by that id in the project, or no installed action by that name",
-        },
-      },
-    }),
-    async (c) => {
-      const current = actorOf(c);
-      const projectId = c.req.param("projectId");
-      const input = RunActionStart(await body(c));
-      if (input instanceof type.errors)
-        throw new ProjectError(400, "invalid_run_action", { issues: input });
-      const catalog = await catalogOf(service.projectState, current, projectId);
-      const action = catalog.actions
-        .filter(isWorkflowAction)
-        .find(
-          (installed) =>
-            installed.plugin === input.plugin &&
-            installed.action === input.action,
-        );
-      if (!action)
-        throw new ProjectError(404, "action_not_installed", {
-          plugin: input.plugin,
-          action: input.action,
-        });
-      const kept = action.keep(input);
-      if (!kept.ok)
-        throw new ProjectError(400, "invalid_run_keep", {
-          text: kept.problem,
-        });
-      const values = input.values ?? {};
-      // A start clears a value it writes with null, as a first build that names no starter does.
-      projectValueWrites(
-        Object.fromEntries(
-          Object.entries(values).filter(([, value]) => value !== null),
-        ),
-        await service.projectState(current, projectId),
-        CATALOG.values,
-      );
-      return c.json(
-        await service.recordRunAction(
-          current,
-          projectId,
-          {
-            runId: input.runId,
-            plugin: input.plugin,
-            action: input.action,
-            role: catalog.packages.get(action.workflow)?.role,
-            step: input.step,
-            record: kept.record,
-          },
-          values,
-        ),
-      );
-    },
-  );
-  app.get(
-    "/:projectId/runs",
-    describeRoute({
-      tags: ["Artifacts"],
-      operationId: "listCoordinatorRuns",
-      description:
-        "The runs the coordinator started in the project for a plugin action: every one still at work, with its state and latest activity as far as this hub saw it, and the latest that ended, with why when one failed.",
-      security,
-      responses: {
-        200: {
-          description: "The coordinator's runs, newest first",
-          content: { "application/json": { schema: resolver(ProjectRuns) } },
-        },
-      },
-    }),
-    async (c) =>
-      c.json({
-        runs: await service.runs(actorOf(c), c.req.param("projectId")),
-      }),
-  );
   app.post(
     "/:projectId/runs/:runId/stop",
     describeRoute({
       tags: ["Artifacts"],
       operationId: "stopCoordinatorRun",
       description:
-        "Stops a run the coordinator started in the project, for the person or the coordinator, through Interchange's cancellation; the coordinator's note on its end says which stopped it. What the run filed or pushed before it stopped is kept.",
+        "Stops a run the coordinator started in the project, for the person or the coordinator, through Core's cancellation; the coordinator's note on its end says which stopped it. What the run filed or pushed before it stopped is kept.",
       security,
       responses: {
         200: { description: "The stop was requested" },
@@ -469,58 +183,12 @@ export function mountArtifactRoutes(
     }),
     async (c) =>
       c.json(
-        await service.stopRun(
+        await runs.stopRun(
           actorOf(c),
           c.req.param("projectId"),
           c.req.param("runId"),
-          c.get("principal")?.kind === "user" ? "person" : "coordinator",
         ),
       ),
-  );
-  app.post(
-    "/:projectId/run-block",
-    describeRoute({
-      tags: ["Artifacts"],
-      operationId: "recordRunBlock",
-      description:
-        "A specialist run records what stops its work and what it tried, in its own words or in Builder's for it. The run shows as blocked once it ends, and the coordinator's note on its end leads with the block.",
-      security,
-      requestBody: {
-        required: true,
-        content: { "application/json": { schema: resolver(RunBlock) } },
-      },
-      responses: {
-        200: { description: "The block was recorded" },
-        400: { description: "No reason or nothing tried" },
-        403: {
-          description: "The caller is not a run started for a plugin action",
-        },
-      },
-    }),
-    async (c) => {
-      const input = RunBlock(await body(c));
-      if (input instanceof type.errors)
-        throw new ProjectError(400, "invalid_run_block", { issues: input });
-      return c.json(
-        await service.recordBlock(actorOf(c), c.req.param("projectId"), input),
-      );
-    },
-  );
-  app.post(
-    "/:projectId/run-block/end",
-    describeRoute({
-      tags: ["Artifacts"],
-      operationId: "endBlockedRun",
-      description:
-        "Ends the calling specialist run once its block is recorded, through Interchange's cancellation with the reason blocked, as a stop does.",
-      security,
-      responses: {
-        200: { description: "The end was requested" },
-        409: { description: "The run has recorded no block" },
-      },
-    }),
-    async (c) =>
-      c.json(await service.endBlockedRun(actorOf(c), c.req.param("projectId"))),
   );
   app.post(
     "/:projectId/artifacts/:artifactId/approval",
@@ -557,39 +225,23 @@ export function mountArtifactRoutes(
       const artifactId = c.req.param("artifactId");
       const input = DocumentApproval(await body(c));
       if (input instanceof type.errors)
-        throw new ProjectError(400, "invalid_document_approval", {
+        throw new RequestError(400, "invalid_document_approval", {
           issues: input,
         });
       const { kind } = await service.read(current, projectId, { artifactId });
-      // Read before recording, so a conversation that cannot be read refuses with nothing recorded.
-      const { runId, questions } = await askedQuestions(
-        c,
-        nativeFetch,
-        projectId,
-      );
+      // Read before recording, so gates that cannot be read refuse with nothing recorded.
+      const open = await runs.openScreens(current, projectId);
       await service.approveShown(
         current,
         projectId,
         [{ artifactId, version: input.version }],
         [APPROVED + kind],
-        (coordinator, content) =>
-          mailRunAsCaller(
-            c,
-            nativeFetch,
-            current.tenantId,
-            coordinator,
-            content,
-          ),
       );
-      // The open question whose answer approves this document too, with every kind it approves.
-      const { screens } = await catalogOf(
-        service.projectState,
-        current,
-        projectId,
+      // The open screen whose answer approves this document too, with every kind it approves.
+      const { screens } = catalogFor(
+        await service.projectState(current, projectId),
       );
-      const [asking] = questions.flatMap((question) => {
-        if (question.status !== "open" || !showsScreen(question)) return [];
-        const { signalName, asked } = question;
+      const [asking] = open.flatMap(({ gateRef, asked }) => {
         const screen = screens.find(
           ({ plugin, action }) =>
             plugin === asked.plugin && action === asked.action,
@@ -600,12 +252,12 @@ export function mountArtifactRoutes(
           .flatMap((fact) =>
             fact.startsWith(APPROVED) ? [fact.slice(APPROVED.length)] : [],
           );
-        return kinds.includes(kind) ? [{ signalName, kinds }] : [];
+        return kinds.includes(kind) ? [{ gateRef, kinds }] : [];
       });
       if (asking !== undefined) {
-        const shown = (await service.list(current, projectId)).artifacts.filter(
-          (artifact) => asking.kinds.includes(artifact.kind),
-        );
+        const shown = (
+          await service.documents(current, projectId)
+        ).artifacts.filter((artifact) => asking.kinds.includes(artifact.kind));
         const covered = asking.kinds.every((each) =>
           shown.some(
             (artifact) =>
@@ -615,31 +267,33 @@ export function mountArtifactRoutes(
         );
         // As the approve screen answers: each document it asked for, at the version on show.
         if (covered) {
-          await answer(c, projectId, asking.signalName, {
-            output: {
-              approved: shown.map((artifact) => ({
-                kind: artifact.kind,
-                artifactId: artifact.artifactId,
-                version: artifact.version,
-              })),
+          await answer(
+            { id: current.id, tenantId: current.tenantId },
+            projectId,
+            asking.gateRef,
+            {
+              output: {
+                approved: shown.map((artifact) => ({
+                  kind: artifact.kind,
+                  artifactId: artifact.artifactId,
+                  version: artifact.version,
+                })),
+              },
             },
-          });
+          );
           return c.json({
             artifactId,
             kind,
             version: input.version,
-            answered: asking.signalName,
+            answered: asking.gateRef,
           });
         }
       }
-      if (runId !== null)
-        await mailRunAsCaller(
-          c,
-          nativeFetch,
-          current.tenantId,
-          runId,
-          documentApprovedNote(kind, input.version),
-        );
+      await runs.tell(
+        current,
+        projectId,
+        documentApprovedNote(kind, input.version),
+      );
       return c.json({ artifactId, kind, version: input.version });
     },
   );
@@ -674,8 +328,6 @@ export function mountArtifactRoutes(
           current,
           c.req.param("projectId"),
           await body(c),
-          (runId, content) =>
-            mailRunAsCaller(c, nativeFetch, current.tenantId, runId, content),
         ),
       );
     },
@@ -716,8 +368,6 @@ export function mountArtifactRoutes(
           current,
           c.req.param("projectId"),
           await body(c),
-          (runId, content) =>
-            mailRunAsCaller(c, nativeFetch, current.tenantId, runId, content),
         ),
       );
     },
@@ -728,7 +378,7 @@ export function mountArtifactRoutes(
       tags: ["Artifacts"],
       operationId: "readAcceptedMaterials",
       description:
-        "The file types the project's coordinator model reads, from the vision-input and document-input capabilities its catalog offering declares, with Interchange's attachment limits. Empty mimeTypes means no attachment is accepted.",
+        "The file types the project's coordinator model reads, from the vision-input and document-input capabilities its catalog offering declares, with the attachment limits. Empty mimeTypes means no attachment is accepted.",
       security,
       responses: {
         200: {
@@ -748,14 +398,14 @@ export function mountArtifactRoutes(
   app.post(
     "/:projectId/materials",
     bodyLimit({
-      maxSize: PER_MESSAGE_TOTAL_LIMIT_BYTES + 1024 * 1024,
+      maxSize: MATERIAL_LIMITS.maxTotalBytes + 1024 * 1024,
       onError: (c) => c.json({ code: "oversize_total" }, 413),
     }),
     describeRoute({
       tags: ["Artifacts"],
       operationId: "attachMaterials",
       description:
-        "Uploads one or more files to the project as materials and sends them to the coordinator, with your `message` or, if you leave it out, a short note listing the files. Uploading a file with the same name as an existing material saves it as a new version of that material. The upload is rejected with material_type_not_accepted if the coordinator's model can't read the file type, and with Interchange's attachment error codes if the files are too large or too many.",
+        "Uploads one or more files to the project as materials and sends them to the coordinator, with your `message` or, if you leave it out, a short note listing the files. Uploading a file with the same name as an existing material saves it as a new version of that material. The upload is rejected with material_type_not_accepted if the coordinator's model can't read the file type, and with the attachment error codes if the files are too large or too many.",
       security,
       requestBody: {
         required: true,
@@ -796,7 +446,7 @@ export function mountArtifactRoutes(
         form = await c.req.formData();
       } catch (error) {
         if (!(error instanceof TypeError)) throw error;
-        throw new ProjectError(400, "invalid_form", {}, { cause: error });
+        throw new RequestError(400, "invalid_form", {}, { cause: error });
       }
       const message = form.get("message");
       return c.json(
@@ -807,15 +457,6 @@ export function mountArtifactRoutes(
             .getAll("file")
             .filter((value): value is File => value instanceof File),
           typeof message === "string" ? message : "",
-          (runId, content, attachments) =>
-            mailRunAsCaller(
-              c,
-              nativeFetch,
-              current.tenantId,
-              runId,
-              content,
-              attachments,
-            ),
         ),
       );
     },
@@ -845,36 +486,9 @@ export function mountArtifactRoutes(
           current,
           c.req.param("projectId"),
           c.req.param("artifactId"),
-          (runId, content) =>
-            mailRunAsCaller(c, nativeFetch, current.tenantId, runId, content),
         ),
       );
     },
-  );
-  app.post(
-    "/:projectId/run-concepts",
-    describeRoute({
-      tags: ["Artifacts"],
-      operationId: "recordRunConcept",
-      description:
-        "Records the design concept a run the coordinator just deployed works on, before its assignment; the design it files is filed as that concept's design_option.",
-      security,
-      requestBody: {
-        required: true,
-        content: {
-          "application/json": { schema: resolver(DesignConceptRecord) },
-        },
-      },
-      responses: { 200: { description: "The concept as stored" } },
-    }),
-    async (c) =>
-      c.json(
-        await service.recordDesignConcept(
-          actorOf(c),
-          c.req.param("projectId"),
-          await body(c),
-        ),
-      ),
   );
   app.get(
     "/:projectId/manual",
@@ -1102,172 +716,6 @@ export function mountArtifactRoutes(
       });
     },
   );
-  app.post(
-    "/:projectId/app/folder",
-    bodyLimit({
-      maxSize: 1024 * 1024,
-      onError: (c) => c.json({ code: "app_folder_too_large" }, 413),
-    }),
-    describeRoute({
-      tags: ["Artifacts"],
-      operationId: "saveAppFolder",
-      description:
-        "A live specialist run whose plugin action declares `writesToFolder` saves files into that one folder of the saved app, by their paths inside it, as a new version of the app repository's main. Files main holds already are not written again, so sending the same folder twice adds no version. Other paths of the app are never changed.",
-      security,
-      requestBody: {
-        required: true,
-        content: { "application/json": { schema: resolver(AppFolderSave) } },
-      },
-      responses: {
-        200: {
-          description:
-            "The saved app's version that holds the folder, as the saved app's archive names it",
-          content: { "application/json": { schema: resolver(AppFolderSaved) } },
-        },
-        400: {
-          description: "A path that is not a plain path inside the folder",
-        },
-        403: {
-          description:
-            "`folder_not_writable`: the run's action can write to no folder, or a caller that is not a live run started for an installed action",
-          ...folderRefusal,
-        },
-        404: {
-          description: "`app_not_filed`: the app repository holds no app yet",
-          ...folderRefusal,
-        },
-        409: {
-          description:
-            "`app_being_written`: a run that writes the project's code is working",
-          ...folderRefusal,
-        },
-        413: { description: "`app_folder_too_large`: over 1 MiB" },
-      },
-    }),
-    async (c) => {
-      const actor = actorOf(c);
-      const projectId = c.req.param("projectId");
-      const asked: Record<string, string> = { projectId };
-      return c.json(
-        await logRefusals(
-          log,
-          "A run's folder was not saved: {code}",
-          asked,
-          async () => {
-            const input = AppFolderSave(await body(c));
-            if (input instanceof type.errors)
-              throw new ProjectError(400, "invalid_app_folder", {
-                issues: input,
-              });
-            const { run, action } = await callingAction(
-              service,
-              actor,
-              projectId,
-              true,
-            );
-            Object.assign(asked, { plugin: run.plugin, action: run.action });
-            const folder = action?.builder.writesToFolder;
-            if (folder === undefined)
-              throw new ProjectError(403, "folder_not_writable", {
-                hint: `${run.plugin} ${run.action} can write to no folder of the app, so this run saves none.`,
-              });
-            return service.saveAppFolder(actor, projectId, folder, input.files);
-          },
-        ),
-      );
-    },
-  );
-  if (appBuilds)
-    app.get(
-      "/:projectId/app/build-archive",
-      describeRoute({
-        tags: ["Artifacts"],
-        operationId: "downloadAppBuild",
-        description:
-          "Builds the saved app, the one `downloadApp` serves without a version, with the project's own `stack.production` install and then build commands, in the sandbox the checks use and on the network its builds reach, and answers with a zip of only the paths asked for as they are after the build, by their paths from the app's root. The caller names no command. A person must manage the project; a run started for one of its actions needs only to read it. Links are never followed: a requested path that is or passes through a link is refused, and a link inside a requested folder is left out. Nothing the build prints is returned; a failure is one of the codes below, each a 4xx answer's `code` the caller may act on, or `app_build_unavailable`. One command runs against a project's app at a time, a build may take up to five minutes, and a caller that goes away stops it.",
-        security,
-        parameters: [
-          {
-            name: "path",
-            in: "query",
-            required: true,
-            description:
-              "A folder or file inside the app to return, such as client/dist; repeat for up to 8. Relative, without empty, . or .. segments, a leading or trailing slash, a backslash or a control character.",
-            schema: { type: "array", items: { type: "string" }, maxItems: 8 },
-            style: "form",
-            explode: true,
-          },
-        ],
-        responses: {
-          200: {
-            description:
-              "The requested paths after the build, at most 10,000 files and 100 MiB before compression",
-            headers: {
-              [APP_VERSION_HEADER]: {
-                description:
-                  "The version that was built, as the saved app's archive names it: its commit, or v<N> for a filed version",
-                schema: { type: "string" },
-              },
-            },
-            content: {
-              "application/zip": {
-                schema: { type: "string", format: "binary" },
-              },
-            },
-          },
-          400: { description: "`invalid_build_paths`: a path is not allowed" },
-          403: {
-            description:
-              "`forbidden`: the person may not manage the project, or the run may not read it",
-          },
-          404: {
-            description: "`app_not_filed`: no app is saved yet",
-            content: {
-              "application/json": { schema: resolver(AppBuildRefusalBody) },
-            },
-          },
-          409: {
-            description:
-              "`stack_production_missing` or `invalid_stack_production`: the project does not say how it is built for production; `app_command_running`: another build or check command is running against this project's app",
-            content: {
-              "application/json": { schema: resolver(AppBuildRefusalBody) },
-            },
-          },
-          422: {
-            description:
-              "`install_failed` or `build_failed`: that command exited non-zero; `build_timed_out`; `build_path_missing` or `build_path_is_link` with the `path`; `build_output_too_large` with `maxFiles` and `maxBytes`",
-            content: {
-              "application/json": { schema: resolver(AppBuildRefusalBody) },
-            },
-          },
-          503: {
-            description: "`app_build_unavailable`: the sandbox could not run",
-          },
-        },
-      }),
-      async (c) => {
-        // A build outlasts the server's idle timeout; a request served in process has no server.
-        if (IdleTimeoutServer.allows(c.env))
-          c.env.timeout(c.req.raw, APP_BUILD_TIMEOUT_MS / 1000 + 60);
-        // A caller that goes away stops the build, which frees the project's command slot.
-        const { version, archive } = await appBuilds.build(
-          actorOf(c),
-          c.req.param("projectId"),
-          c.req.queries("path") ?? [],
-          c.req.raw.signal,
-        );
-        return new Response(archive, {
-          headers: {
-            "content-type": "application/zip",
-            [APP_VERSION_HEADER]: version,
-            "content-disposition": contentDispositionHeader(
-              "attachment",
-              `build-${version.slice(0, 7)}.zip`,
-            ),
-          },
-        });
-      },
-    );
   app.get(
     "/:projectId/artifacts/:artifactId",
     describeRoute({
@@ -1354,7 +802,7 @@ export function mountArtifactRoutes(
         query === undefined ? EXPORT_SECTIONS : query.split(","),
       );
       if (sections instanceof type.errors)
-        throw new ProjectError(400, "invalid_export_sections", {
+        throw new RequestError(400, "invalid_export_sections", {
           issues: sections,
         });
       const { filename, archive } = await service.exportArchive(
@@ -1372,38 +820,6 @@ export function mountArtifactRoutes(
           ),
         },
       });
-    },
-  );
-  app.post(
-    "/:projectId/artifact-approvals",
-    describeRoute({
-      tags: ["Artifacts"],
-      operationId: "recordArtifactApproval",
-      security,
-      requestBody: {
-        required: true,
-        content: {
-          "application/json": { schema: resolver(ArtifactApprovalRecord) },
-        },
-      },
-      responses: {
-        200: {
-          description:
-            "The exact artifact versions the newest resolved deploy approval covers",
-          content: {
-            "application/json": { schema: resolver(ArtifactApprovalReceipt) },
-          },
-        },
-      },
-    }),
-    async (c) => {
-      return c.json(
-        await service.recordApproval(
-          actorOf(c),
-          c.req.param("projectId"),
-          await body(c),
-        ),
-      );
     },
   );
   app.get(
@@ -1449,7 +865,7 @@ export function mountArtifactRoutes(
       const rawVersion = c.req.param("version");
       const version = Number(rawVersion);
       if (!Number.isInteger(version) || version < 1) {
-        throw new ProjectError(400, "invalid_package_version", {
+        throw new RequestError(400, "invalid_package_version", {
           version: rawVersion,
         });
       }

@@ -75,8 +75,10 @@ the app or in `.env.hub`
 - [AGENTS.md](https://github.com/corbitsdev/corbits-builder/blob/main/AGENTS.md): conventions for coding agents.
 - [skills/](https://github.com/corbitsdev/corbits-builder/tree/main/skills): agent skills to install Builder, drive it through its API and import a repository as a project.
 
-Builder runs on [Interchange](https://github.com/faremeter/interchange), which
-runs the agents and handles their messages, approvals and credentials.
+Builder runs its agents on Corbits Core, the npm packages
+`@corbits-experimental/core*`: Core
+records every run as a log, decides it in a worker and holds each question to a
+person as a gate until it is answered.
 
 ## License
 

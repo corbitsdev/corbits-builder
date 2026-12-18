@@ -2,69 +2,55 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { describeRoute, resolver } from "hono-openapi";
 import {
-  createResolveTenant,
-  requireAuth,
-  type TenantEnv,
-  type AppEnv,
-} from "@intx/hub-api";
-import type { DB, PrincipalKeyStore } from "@intx/db";
-import {
   CreateInvitation,
   Invitation,
   InvitationCreation,
   InvitationDeliveryFailure,
   InvitationList,
 } from "@corbits-builder/schemas/invitation";
+import {
+  actorOf,
+  requireSession,
+  type AccessEnv,
+  type SessionEnv,
+} from "../access/index.ts";
 import { isDeviceSession } from "../auth.ts";
-import { ProjectError } from "../projects/errors.ts";
+import type { Database } from "../db/index.ts";
+import { RequestError } from "../http/errors.ts";
 import { createInvitationService } from "./service.ts";
 
 export function invitationSessionGuard(
   isDevice: (id: string) => Promise<boolean>,
-): MiddlewareHandler<AppEnv> {
+): MiddlewareHandler<SessionEnv> {
   return async (c, next) => {
     c.header("cache-control", "no-store");
-    const person = c.get("user");
     const session = c.get("session");
-    if (
-      !person ||
-      !session ||
-      session.userId !== person.id ||
-      (await isDevice(session.id))
-    )
-      throw new ProjectError(403, "human_session_required");
+    if (!session || (await isDevice(session.id)))
+      throw new RequestError(403, "human_session_required");
     if (
       c.req.method === "POST" &&
       c.req.header("content-type")?.split(";", 1)[0]?.trim() !==
         "application/json"
     )
-      throw new ProjectError(400, "json_body_required");
+      throw new RequestError(400, "json_body_required");
     await next();
   };
 }
 
 export function createInvitationRoutes(options: {
-  db: DB["db"];
-  principalKeyStore: PrincipalKeyStore;
+  db: Database["db"];
   publicURL: URL;
   notify?:
     | ((email: string, path: string, expiresAt: string) => Promise<void>)
     | undefined;
 }) {
-  const service = createInvitationService(
-    options.db,
-    options.principalKeyStore,
-  );
+  const service = createInvitationService(options.db);
   const session = invitationSessionGuard((id) =>
     isDeviceSession(options.db, id),
   );
-  const management = new Hono<TenantEnv>();
-  management.use(
-    "*",
-    requireAuth,
-    createResolveTenant({ db: options.db }),
-    session,
-  );
+  const management = new Hono<AccessEnv>();
+  // Mounted behind the tenant middleware, which has resolved the person's membership.
+  management.use("*", session);
   management.use(
     "*",
     bodyLimit({
@@ -88,14 +74,7 @@ export function createInvitationRoutes(options: {
         },
       },
     }),
-    async (c) =>
-      c.json(
-        await service.list({
-          tenantId: c.get("tenant").id,
-          principalId: c.get("principal").id,
-          userId: c.get("user")!.id,
-        }),
-      ),
+    async (c) => c.json(await service.list(actorOf(c))),
   );
   management.post(
     "/",
@@ -133,16 +112,9 @@ export function createInvitationRoutes(options: {
       try {
         input = await c.req.json();
       } catch {
-        throw new ProjectError(400, "invalid_invitation");
+        throw new RequestError(400, "invalid_invitation");
       }
-      const result = await service.create(
-        {
-          tenantId: c.get("tenant").id,
-          principalId: c.get("principal").id,
-          userId: c.get("user")!.id,
-        },
-        input,
-      );
+      const result = await service.create(actorOf(c), input);
       const path = `/api/invitations/${encodeURIComponent(result.invitation.id)}`;
       const body = { invitation: result.invitation, invitationPath: path };
       if (!result.created)
@@ -176,22 +148,13 @@ export function createInvitationRoutes(options: {
       responses: { 200: responseSchema },
     }),
     async (c) =>
-      c.json(
-        await service.revoke(
-          {
-            tenantId: c.get("tenant").id,
-            principalId: c.get("principal").id,
-            userId: c.get("user")!.id,
-          },
-          c.req.param("invitationId"),
-        ),
-      ),
+      c.json(await service.revoke(actorOf(c), c.req.param("invitationId"))),
   );
 
   // A pending recipient has no tenant membership yet. Resolve the session here,
   // then let the service match the verified email before disclosing tenant data.
-  const recipient = new Hono<AppEnv>();
-  recipient.use("*", requireAuth, session);
+  const recipient = new Hono<SessionEnv>();
+  recipient.use("*", requireSession, session);
   recipient.use(
     "*",
     bodyLimit({

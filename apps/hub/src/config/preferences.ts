@@ -271,6 +271,7 @@ export function invalidPreference(choices: Preferences): string | undefined {
   )?.[0];
 }
 
+// The preferences the coordinator works by. It is the hub's own agent, so no plugin role names them.
 /** Every preference, the person's choice where they made one. */
 export function resolvePreferences(chosen: Preferences | null): Preferences {
   return Object.fromEntries(

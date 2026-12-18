@@ -20,9 +20,9 @@ import type {
   SettingsSave,
   SettingsRecord,
   SettingsReceipt,
+  CredentialResponse,
 } from "@corbits-builder/schemas/settings";
 import type { HttpCredentialDeclaration } from "@corbits-builder/plugin";
-import type { CredentialResponse } from "@intx/types";
 import type {
   ExportSection,
   ProjectExport,
@@ -86,8 +86,8 @@ export type ProductApiClientOptions = Readonly<{
   fetch?: (request: Request) => Promise<Response>;
 }>;
 
-/** A native approval park: the tool call awaiting a human and its arguments. */
-export type NativeApproval = {
+/** A tool call waiting on a person's approval, and its arguments. `id` is the gate's ref id. */
+export type ToolApproval = {
   id: string;
   anchorRunId: string;
   status: string;
@@ -96,7 +96,7 @@ export type NativeApproval = {
   createdAt: string;
 };
 
-/** "always" turns the ask into a standing grant for the rest of the run (AUTH.md). */
+/** "always" turns the approval into a standing grant of the tool for the rest of the run. */
 export type ApprovalScope = "once" | "always";
 
 export type PackageZipReviewerQuery = {
@@ -107,18 +107,18 @@ export type PackageZipReviewerQuery = {
 /** One row of the artifact list route: the current version of a project document. */
 export type ProjectArtifact = ArtifactListItem;
 
-export type MePrincipal = Readonly<{
-  principalId: string;
+/** One of the signed-in person's memberships, with the tenant it is in and the roles it holds. */
+export type Membership = Readonly<{
+  membershipId: string;
   tenantId: string;
   tenantName: string;
   tenantSlug: string;
-  kind: string;
   status: string;
   roles: Readonly<{ id: string; name: string }>[];
 }>;
 
-export type MePrincipalsPage = Readonly<{
-  data: MePrincipal[];
+export type MembershipPage = Readonly<{
+  data: Membership[];
   nextCursor: string | null;
 }>;
 
@@ -128,15 +128,13 @@ export type Workspace = Readonly<{
   name: string;
 }>;
 
-/** A role from the native Interchange role listing, as the hub returned it. */
+/** A role of the tenant, as the hub returned it. */
 export type TenantRoleView = Readonly<{
   id: string;
   tenantId: string;
   name: string;
-  description: string | null;
   isSystem: boolean;
   createdAt: string;
-  updatedAt: string;
 }>;
 
 export type TenantRolePage = Readonly<{
@@ -157,12 +155,6 @@ export type ModelCredentialInput = Readonly<{
 }>;
 
 export type ModelCredentialReceipt = Readonly<{
-  provider: Readonly<{
-    id: string;
-    name: string;
-    plugin: string;
-    baseURL: string;
-  }>;
   credential: Readonly<{ id: string; name: string }>;
   modelProvider: Readonly<{
     id: string;
@@ -179,15 +171,11 @@ export type ModelLoginState = Readonly<
   | { status: "failed"; message: string }
 >;
 
-/** A plugin credential Interchange holds, without its secret. */
-export type HeldCredential = typeof CredentialResponse.infer;
+/** A plugin credential the hub holds, without its secret. */
+export type HeldCredential = CredentialResponse;
 
 /** Where an API key is sent, and how, as its plugin declares it. */
 export type ApiKeySending = Pick<HttpCredentialDeclaration, "origin" | "sends">;
-
-/** The tenant a key is saved in, the project or the workspace, and the workspace that keeps the
- * provider it is sent through. */
-export type KeyOwner = { owner: string; workspace: string };
 
 export type ProductApiClient = Readonly<{
   addModelCredential(
@@ -249,33 +237,30 @@ export type ProductApiClient = Readonly<{
     name: string,
     signal?: AbortSignal,
   ): Promise<HeldCredential | undefined>;
-  /** The servers the tenant has keys for: each server's address, keyed by the id of the provider
-   * its key is pinned to. */
+  /** The servers the tenant has keys for: each server's address as a person types it, keyed by the
+   * name of the credential that signs in to it. */
   heldServers(
     tenantId: string,
     signal?: AbortSignal,
   ): Promise<Record<string, string>>;
-  /** Saves an API key for the plugin credential `name` in `tenants.owner`, under the workspace's
-   * provider for it. */
+  /** Saves an API key for the plugin credential `name` in the tenant, the project or the
+   * workspace, sent the way its plugin declares. */
   saveApiKey(
-    tenants: KeyOwner,
+    tenantId: string,
     name: string,
     sending: ApiKeySending,
     key: string,
     signal?: AbortSignal,
   ): Promise<void>;
-  /** Puts a new key in the owner's credential `credentialId`, sent the way its plugin declares. */
+  /** Puts a new key in the tenant's credential `credentialId`, sent the way its plugin declares. */
   replaceCredential(
-    tenants: KeyOwner,
+    tenantId: string,
     credentialId: string,
-    name: string,
     sending: ApiKeySending,
     key: string,
     signal?: AbortSignal,
   ): Promise<void>;
-  /** Deletes one of the tenant's credentials. For a server key it also deletes the tenant's
-   * provider row for that server, so the old address does not shadow a key saved for the next
-   * server. */
+  /** Deletes one of the tenant's credentials. */
   revokeCredential(
     tenantId: string,
     credentialId: string,
@@ -397,18 +382,18 @@ export type ProductApiClient = Readonly<{
     invitationId: string,
     signal?: AbortSignal,
   ): Promise<Invitation>;
-  nativeApprovals(
+  toolApprovals(
     tenantId: string,
     signal?: AbortSignal,
-  ): Promise<{ data: NativeApproval[] }>;
-  decideNativeApproval(
+  ): Promise<{ data: ToolApproval[] }>;
+  decideToolApproval(
     tenantId: string,
     approvalId: string,
     decision: "approve" | "reject",
     scope?: ApprovalScope,
     message?: string,
     signal?: AbortSignal,
-  ): Promise<NativeApproval>;
+  ): Promise<ToolApproval>;
   sendMessage(
     projectTenantId: string,
     coordinatorRunId: string,
@@ -430,14 +415,14 @@ export type ProductApiClient = Readonly<{
   answerQuestion(
     tenantId: string,
     projectId: string,
-    signalName: string,
+    gateRef: string,
     answer: GivenQuestionAnswer,
     signal?: AbortSignal,
   ): Promise<void>;
-  mePrincipals(
+  memberships(
     query?: { cursor?: string; limit?: number },
     signal?: AbortSignal,
-  ): Promise<MePrincipalsPage>;
+  ): Promise<MembershipPage>;
   /** The caller's workspaces under the install root, oldest first. */
   workspaces(signal?: AbortSignal): Promise<{ data: Workspace[] }>;
   /** A new workspace under the install root; the hub picks its slug and makes the caller its owner. */

@@ -7,18 +7,19 @@ the concrete technology and layout are in
 
 ## Overview
 
-Builder is a control plane (the hub) on top of an agent runtime (Interchange).
-The runtime owns agents, workflows, mail between them, approvals, credentials,
-sandboxed workers and run lifecycles. The hub adds what is specific to
-Builder: projects, versioned documents, the plugins that say what work can be
-done, the plan each project follows, the app repository and live preview,
+Builder is a hub on top of an agent runtime, Corbits Core. Core records each
+run as a log, decides runs in a worker, holds a question to a person as a gate
+until it is answered, starts child runs and tells the parent when one ends, and
+compacts long conversations. The hub adds what is specific to Builder:
+projects, versioned documents, the plugins that say what work can be done, the
+plan each project follows, credentials, the app repository and live preview,
 preferences, and an API for the interface.
 
 ```
-person -> interface -> client API -> hub -> runtime (workflows, mail, approvals)
+person -> interface -> client API -> hub -> Core node (runs, logs, gates, children)
                           ^           |  |        |
-                          |           |  |        +-> sidecars running the agents
-           plugin screens +           |  |
+                          |           |  |        +-> worker: the coordinator and specialists,
+           plugin screens +           |  |            their tools, one sandbox per workspace
                                       |  +-> plugins/ (specialists, plans, skill packs)
                                       +-> documents, plan, values, app repository, live app
 ```
@@ -35,77 +36,80 @@ by hand, so they happen the same way whichever model runs it.
 
 ```mermaid
 flowchart TD
-  subgraph apps["Apps"]
+  subgraph apps["L5 Apps"]
     hub["apps/hub"]
     web["apps/web"]
   end
-  subgraph hostlayer["Plugin host"]
+  subgraph above["L4 Plugins and the coordinator"]
+    plugins["plugins/*"]
+    coord["workflows/coordinator"]
+  end
+  subgraph features["L3 Hub features and the plugin host"]
+    hubfeatures["apps/hub/src/(feature)"]
     host["packages/plugin-host"]
   end
-  subgraph pluginlayer["Plugins"]
-    plugins["plugins/*"]
+  subgraph seam["L2 Seam"]
+    rc["run-control"]
+    ar["agent-runtime"]
+    wh["worker-host"]
+    ip["inference-providers"]
+    wt["workspace-tools"]
   end
-  subgraph shared["Plugin API, UI kit and shared packages"]
-    api["packages/plugin"]
-    ui["packages/plugin-ui"]
-    client["packages/client"]
-    checks["packages/app-checks"]
-    contract["packages/publish-contract"]
-    ssh["packages/ssh-publish"]
+  subgraph libs["L1 Builder libraries"]
+    api["plugin, plugin-ui, schemas, client, plan"]
+    lib["log, environment, artifact-store, credential-vault, app-repository"]
+    shared["app-checks, publish-contract, ssh-publish"]
   end
-  subgraph planlayer["Plan rules"]
-    plan["packages/plan"]
-  end
-  subgraph base["Schemas"]
-    schemas["packages/schemas"]
-  end
-  subgraph framework["Framework"]
-    intx["vendor/interchange (@intx/*)"]
+  subgraph core["L0 Corbits Core"]
+    corbits["@corbits-experimental/core*"]
   end
 
-  hub --> host
-  hub --> api
-  hub --> plan
-  hub --> schemas
-  hub --> intx
-  web --> client
-  web --> ui
+  hub --> hubfeatures
+  hub --> wh
+  hub --> coord
   web --> api
-  web --> plan
-  web --> schemas
+  hubfeatures --> rc
+  hubfeatures --> host
+  hubfeatures --> lib
   host --> api
-  host --> plan
-  host --> schemas
   plugins --> api
-  plugins --> ui
-  plugins --> checks
-  plugins --> contract
-  plugins --> ssh
-  plugins --> schemas
-  api --> plan
-  api --> schemas
-  plan --> schemas
-  contract --> api
-  ssh --> api
-  ssh --> contract
-  client --> schemas
+  plugins --> shared
+  coord --> api
+  rc --> corbits
+  ar --> corbits
+  wh --> ar
+  wh --> ip
+  wh --> corbits
+  ip --> corbits
+  wt --> corbits
+  shared --> api
 ```
 
-An arrow means "may import". Code imports only along the arrows, never against
-them, so nothing points back up. That is why a plugin can be
-added, renamed or removed without touching the hub, the web app or any other
+A layer imports only layers below it, so nothing points back up. That is why a
+plugin can be added, renamed or removed without touching the hub, the web app
+or any other plugin, why the hub can change how runs work without touching a
 plugin, and why imports cannot form a cycle. `bun run boundaries`
-(dependency-cruiser) checks the plugin, host and package rules and rejects
-run-time circular imports on every pull request.
+(dependency-cruiser) checks these rules and rejects circular imports, type-only
+ones included, on every pull request:
 
-Not allowed:
-
-- A plugin importing the hub, the web app, the plugin host or another plugin.
-- Anything other than the hub importing the plugin host.
-- A package importing an app or a plugin.
-- `packages/schemas` importing anything but other schemas.
-- `packages/plan` importing anything but `packages/schemas`.
-- `packages/plugin-ui` importing plugin-domain schemas (it may only import core host schemas).
+- Only the five seam packages import `@corbits-experimental/core*`. What they export to the
+  rest of Builder is Builder's own types.
+- Hub feature code knows runs only as `RunControl`. Only
+  `apps/hub/src/worker/` imports the worker-side seam packages (`agent-runtime`,
+  `worker-host`, `inference-providers`, `workspace-tools`) by value; other hub
+  code may import their types. The sandbox process's entry,
+  `apps/hub/src/builds/posix-child.ts`, imports `workspace-tools`.
+- `run-control` and the worker-side seam packages never import each other, and
+  no seam package imports an app, a plugin, the plugin host, drizzle or Hono.
+- The plugin API, the UI kit, the plugin host, the schemas, the client, the
+  plugins and the coordinator import no seam package.
+- A plugin never imports the hub, the web app, the plugin host or another
+  plugin; nothing in `apps/`, `packages/` or `workflows/coordinator` imports a
+  plugin.
+- `packages/schemas` imports only other schemas, and `packages/plan` only
+  `packages/schemas`.
+- `packages/plugin-ui` imports no plugin-domain schemas (it may only import
+  core host schemas).
 
 ## The hub
 
@@ -113,18 +117,29 @@ The hub is the server and the system of record. It:
 
 - signs people in and holds tenancy: an install has workspaces, and each
   project is its own tenant under its workspace, holding the project's
-  principals, documents, approvals and runs;
-- creates projects and starts each project's coordinator;
+  members, documents, approvals and runs;
+- creates projects and starts each project's coordinator run with the first
+  message;
 - loads the plugins folder once at start, and refuses to start if any
   manifest or action folder is wrong;
-- stores documents and their versions, the project's values and plan, and the
-  records of its checks and runs;
-- provides the tools agents call;
+- stores documents and their versions, the project's values and plan, its
+  credentials, and the records of its checks and of the runs the coordinator
+  started;
+- runs the Core node in its process and, unless it leaves that to separate
+  worker processes, the worker that runs every agent;
+- provides the tools agents call, as functions of its own services;
 - hosts each project's app repository and runs its live preview;
-- answers the interface's API and streams run progress to it.
+- answers the interface's API and streams run progress to it, merging each
+  run's events with the model's live output.
 
-It embeds the runtime's control plane in the same process and composes it
-directly.
+A run is not a principal. What a run's tool may do in its project is decided by
+the hub service it calls, from what the run's role declares and the action the
+run was started for. What a person may do is decided by the hub's access rules
+over their roles, and every call the hub makes to Core carries an actor scoped
+to the tenant the request resolved.
+
+Live model output is fanned out in the hub's memory, so one hub process serves
+it. External workers post their output to that hub.
 
 ## How a request becomes work
 
@@ -145,8 +160,8 @@ same size however many plugins are installed.
 - `plan` keeps the project's plan. It is the only way a plan is set.
 - `runs` lists the runs the coordinator started or stops one.
 - `question` asks the person something in words: up to a handful of questions,
-  each with options, and their answers come back as the call's result. It is
-  Interchange's question tool, offered with Builder's wording. A choice that a
+  each with options, and their answers come back as the call's result. The
+  question is a gate the person answers through the hub. A choice that a
   plugin has a screen for is opened with `execute`, never asked this way.
 - `read_artifact` lists and reads the project's documents; the coordinator
   files none itself. `read_file` reads back a tool result that was cut short.
@@ -173,8 +188,8 @@ A plugin is one of three kinds, by its `runs`:
 - A specialist (`runs: "specialist"`) is work the coordinator composes into a
   plan, such as the writer, the designer or the coder. It declares its
   actions, and may declare the roles its runs play, the model settings and
-  output budgets those roles name, the workflow packages and starters it
-  brings, agents the host builds from a prompt alone, starters a first build
+  output budgets those roles name, the agents the host builds from a prompt
+  and the starters that write their assignments, starters a first build
   can begin from (`appStarters`), a design workspace with its themes and looks
   (`design`), workspace settings (`toggleable` or `pluginSettings` via
   `defineSettings`, read through `ProjectRead.setting(key)`), the facts its
@@ -209,7 +224,7 @@ folder, not written down:
 - With ready-made proofs (`all` or `any`) in the manifest, or a `defineCheck`
   definition, the action is a check.
 - Otherwise it starts work: a `defineWorkflow` definition, and a manifest entry
-  naming the workflow it starts (or the agent the plugin declares), the facts
+  naming the agent it starts, the facts
   it `requires` and `returns`, the values it `reads` and `writes`, the screens
   that can show what it made (`presents`), and the checks it must pass before
   it counts as finished (`done`).
@@ -253,8 +268,10 @@ may save. A starter can refuse too, in its own words. Only one coder works on a
 project's code at a time, because the project has one app repository. A
 designer refuses a concept with no theme, or a call with nothing saying what to
 design. `execute` returns at once with the run ids, the screens that can
-present the result and any advice from the plan; the run's report arrives later
-as a message that begins with its run id.
+present the result and any advice from the plan. Each run starts as a child of
+the coordinator's run; when it ends, Core hands its end to the coordinator, and
+the hub's note names the run, its outcome and the screens that can present its
+work.
 
 The run is recorded against the action and, when `execute` could tell, the plan
 step it does. That record lists the run among the coordinator's runs, lets the
@@ -264,16 +281,15 @@ it may save.
 ### Screens
 
 A screen holds the coordinator's call open until the person answers, with no
-time limit, and the person's answer is the call's result. This uses a hook
-Builder adds to its vendored Interchange: a tool may check a call before it
-runs and park it on Interchange's question wait instead. The question waits in
-the run log, so the screen survives a reload and a hub restart.
+time limit, and the person's answer is the call's result. `execute`'s guard
+holds the call on a gate before it runs; the gate is in the run's log, so the
+screen survives a reload and a hub restart.
 
 When `execute` names a screen, the hub reads the values the screen declares,
 validates the input against the screen's schema and its own `validate`, and
 checks what the screen `requires`. If anything is wrong, the call is refused
 before anything is shown. Otherwise the interface reads the open question from
-the run log, finds the plugin's view by package and action, and draws it in the
+the run's gates, finds the plugin's view by package and action, and draws it in the
 conversation or, for a screen placed on the page, over the whole room with the
 prompt box still in reach. A view receives everything as props and never
 touches the run or the network itself.
@@ -288,9 +304,9 @@ screen's plan step unless the screen's `settles` returns false, and declines
 the step when `declines` returns true. While a question screen is open,
 `ScreenHost` also passes `act` so the view can run its plugin's `defineTask`
 actions mid-screen to update declared project values without closing the
-question. Then the hub delivers the answer to the run through Interchange's
-signal route as the person. A run's own token cannot call this route, so an
-agent can never answer for the person.
+question. Then the hub answers the gate as the person. Only the answers and
+approvals routes answer gates, and no tool can, so an agent can never answer for
+the person.
 
 Whatever is on screen, the person can type a sentence instead. That closes the
 screen, and the call returns `{ reply }` with their words.
@@ -440,7 +456,8 @@ its label, the model setting and output budget it runs on, the hub tools its
 agent gets, its one-run-at-a-time slot, its status wording, the preferences its
 assignment carries, and what it does (writes code, drafts the design, files
 documents). The hub and the interface read roles only from there and tell a
-run's role by the `role` tag on its agent. The coordinator is the one role no
+run's role from the director it was started for
+(`specialist/<plugin>/<agent>`), never from a label. The coordinator is the one role no
 plugin declares; the hub declares it.
 
 The specialists installed today:
@@ -529,8 +546,8 @@ The skill packs installed today, each for the coder or a pack it narrows:
 `desktop-app-skills`; `chat-bot-skills`; and `publish-skills`, narrowed by
 `serverless-skills`, itself narrowed by `workers-skills`.
 
-Every specialist run is triggered by mail, takes exactly one assignment and
-ends; only the coordinator keeps its agent and takes each later message as
+Every specialist run is a child of the coordinator's run, takes exactly one
+assignment and ends; only the coordinator keeps its agent and takes each later message as
 another turn. A later design pass or code change is a fresh run that starts
 from what the earlier one left. Anything tied to a run ends with it: a
 person's "always allow" for package installs covers one build or one change,
@@ -733,7 +750,7 @@ can reach an app the person has not kept yet. The person decides on the
 question the button leads to.
 
 The hub makes and saves the key for a person's server (below). A Cloudflare
-token is saved to Interchange like any plugin key. A temporary Cloudflare
+token is saved in the hub's credential vault like any plugin key. A temporary Cloudflare
 account's token lives in the tool's memory for the one release that made the
 account.
 The keep link is `publish.keep`, a private value: only someone who manages the
@@ -744,7 +761,7 @@ project reads it, and no model does.
 The hub makes every server key (`apps/hub/src/credentials/`), both for a
 person connecting their own server and for a target that rents a server for
 them, so no browser ever holds a private key. For each server it makes an
-Ed25519 pair and an unguessable label and stores them in `sb_server_key`, one
+Ed25519 pair and an unguessable label and stores them in `server_key`, one
 row per project and credential name, with the private half sealed under the
 credential cipher and the issuer recorded: `person`, or `plugin:<handle>` for
 the plugin whose run asked. A live run of an action that provisions the
@@ -760,7 +777,7 @@ address or a port other than 22, and never replaces or revokes a key that a
 person or another plugin made.
 
 A person connects their own server through the same module, on their session
-and only with the grants to save a provider and a credential in the project.
+and only with the roles that may save a credential in the project.
 They get a key, the same one until it is connected or they ask for a new one,
 and name the server by the address or host name their provider shows. The hub
 takes the host key the server presents on first contact, since the person typed
@@ -789,7 +806,7 @@ the person pays for.
 A target whose account key declares `signIn` lets the person sign in at the
 provider instead of pasting the key (`apps/hub/src/credentials/sign-ins.ts`).
 The hub registers itself once at the provider as a public client, per public
-address and credential name, and keeps the client id in `sb_sign_in_client`.
+address and credential name, and keeps the client id in `sign_in_client`.
 A sign-in starts only in a project's tenant, never a workspace's, so a token
 that can spend money is held for one project. The hub makes the PKCE pair and
 state and answers with the provider's authorize address, which the person opens
@@ -798,9 +815,9 @@ in a new tab. The provider sends that tab back to `/api/oauth/callback` below
 Builder session of the person who started the sign-in; in any other browser the
 sign-in fails and nothing is exchanged. Otherwise someone could start a sign-in
 in their own project, send the provider's address to another person, and
-receive that person's account. The token is saved as the plugin's tenant-owned
-`oauth_token` credential in the project, under the workspace's `http` provider
-for the declared origin, as a pasted key is. It keeps its id when the person
+receive that person's account. The token is saved in the vault as the
+project's `plugin.<name>` credential, kind `oauth`, for the declared origin,
+under the same name a pasted key takes. It keeps its id when the person
 signs in again, and it replaces a pasted key of that name. Its metadata holds
 strings only: the provider key the refresher matches and, where the manifest's
 `account` says the token answer names them, the account and its id; never an
@@ -812,10 +829,10 @@ also renews model logins, renews a signed-in credential with the manifest's
 token address and the hub's own client id. It never reads them from the
 credential row, whose metadata anyone who may manage the credential can change.
 It renews no row that names a provider the hub did not register, nor a sign-in
-whose credential's name is not the provider it names. A renewed token is pushed
-to every running run in the tenant or below it that was given the credential,
-since a specialist's run keeps the credentials it started with. A tool that
-opts in retries a 401 once that is done
+whose credential's name is not the provider it names. A run's tool resolves
+the credential again on every call, so a running run uses the renewed token on
+its next call. A tool that uses `signedInHttpJson` retries a 401 while a
+renewal may be under way
 ([DEV.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/DEV.md#the-folder-and-the-manifest)).
 When the provider refuses to renew a token, the credential is marked `error`,
 which the plugin's screen and Settings show as signed out. Disconnecting
@@ -860,7 +877,7 @@ found gone.
 The provisioning steps live in `plugins/digitalocean/src/provision.ts`, written
 against a small seam (`account`, `price`, `find`, `server`, `create`,
 `destroy`, `settle`) that DigitalOcean's API client implements over the shared
-`workflowHttpJson`. The client retries only after a refused sign-in, so a
+`signedInHttpJson`. The client retries only after a refused sign-in, so a
 create that timed out or failed is never sent twice. One call of
 `digitalocean_create` keeps these promises:
 
@@ -963,44 +980,44 @@ and never from what an agent reported.
 - A person who hands approvals to Builder, on the project plugin's screen or in
   Settings, has every filed planning document count as approved. A plan step
   whose approval is required still waits for their own.
-- Interchange's own approvals remain for tool calls inside a run, such as the
-  coder adding a package that no approved build plan names while New packages
-  is set to Ask me first.
+- A tool marked `approval: "ask"` asks the person before a call inside a run,
+  such as the coder adding a package that no approved build plan names while
+  New packages is set to Ask me first. "Always" stands for the rest of that
+  run.
 
 ## Questions
 
 A question asked with `question`, or a screen opened with `execute`, pauses the
 coordinator's call until the person answers, with no timer of its own. The
-question waits in the run log, so it survives a reload and a restart. The hub
+question is a gate in the run's log, so it survives a reload and a restart. The hub
 lists the run's questions with their status, and the interface answers through
 the hub, by the id the run gave each question. Anything the person types while
 a question is open is their answer. Questions are never modeled as approvals.
 
-A replaced coordinator (an upgrade, a restart after a failure) starts a new
-run, so the hub also reads the project's earlier runs' questions from their own
-run logs: the conversation route returns them ahead of the current run's, and
-the new coordinator's briefing lists each one with the person's answer, or as
-left unanswered. A question whose run ended before it was answered stays in the
+A coordinator run that has grown long or ended is replaced by a new run that
+opens on the earlier conversation, so the hub also reads the project's earlier
+coordinator runs' questions from their own logs: the conversation route returns
+them ahead of the current run's. A question whose run ended before it was answered stays in the
 conversation, closed to answers.
 
 ## The app repository and live preview
 
 Each project has one git repository for its code, and its main branch is the
-saved app. A coder run gets push access to main, scoped to that run and revoked
-when the run ends; a passing check is filed as an app version once its push
-lands. A first build that names a starter has the starter's files written onto
-main before the coder clones it, with the starter's checks and run command
+saved app. It is a bare repository on the hub's data volume, written in
+process; no run gets access to it. When a coder's checks pass, the hub saves the
+workspace's app to main and files it as an app version. A first build that names a starter has the starter's files written onto
+main before the coder's workspace opens, with the starter's checks and run command
 saved as the project's `stack.*` values. A project whose main holds no app,
 such as an imported one, shows its last filed app instead.
 
 A workflow action may also declare `writesToFolder`, one folder of the app's
-code it can write files to. Its live run saves files by posting them to the
-hub's `app/folder` route, and the hub commits them to main under that folder
+code it can write files to. Its live run saves files through its tools' `hub`,
+and the hub commits them to main under that folder
 as itself and answers main's version. Files main
 already holds make no commit. The write adds and replaces files and deletes
 none. The hub refuses when the run's action can write to no folder, when the app
 repository holds no app, and while a run that writes code is working, because
-that run can push only on top of the main it started from.
+that run saves only on top of the main it started from.
 
 The live preview runs the project's program in its own sandboxed process per
 project, when the project's `stack.run` value says how it starts; a project
@@ -1014,13 +1031,21 @@ cookies never reach the app.
 
 ## Sandboxes
 
-The designer and coder run on sidecars that offer a POSIX runtime. Their shell,
-file and browser tools run inside a sandbox with a file policy (the workspace
+The designer's and coder's shell, file and browser tools run inside a sandbox,
+one process per open workspace, with a file policy (the workspace
 is writable; filed inputs, skill packs and the design are read-only) and a
 network policy (any public website unless the person limits it to the npm
 registry). Browser tools reach only the app running in the same sandbox. The
 sandbox reads the system's own folders, the workspace and Bun; an operator
-lists any other toolchain's folders in `SANDBOX_TOOLCHAIN_PATHS`.
+lists any other toolchain's folders in `SANDBOX_TOOLCHAIN_PATHS`. A workspace
+belongs to a project slot, not a run, so installed packages stay between runs; a
+run that ends without its work saved leaves the slot to be rebuilt from the
+saved app.
+
+The worker runs the agents and their tools, and is trusted: the coordinator,
+every specialist and every plugin tool are Builder's own code, and a
+credential's material is in the worker's memory while a tool uses it. What the
+model directs runs in the sandbox.
 
 ## Models and profiles
 
@@ -1061,9 +1086,11 @@ they change behavior (approval gating, package installs, network access).
 
 ## What the hub stores
 
-The hub's own tables are in `apps/hub/src/db/schema.ts`; identities, grants,
-approvals of tool calls, runs and run logs are Interchange's. The plugin
-machinery added these:
+Builder's tables are in `apps/hub/src/db/schema.ts`, in the database's
+`public` schema: people and sessions, tenants, memberships and roles, projects,
+documents, credentials, settings and the records below. Runs and their logs are
+Core's, in the `core` schema, and the hub reads them only through `RunControl`.
+The plugin machinery uses these:
 
 - `project.plan`: the saved plan, its steps and the person's marks on them;
   null until the coordinator or the person first saves one.
@@ -1071,16 +1098,19 @@ machinery added these:
   style-token value once the project has a filed design.
 - `project.following`: the handles of the ready-made plans the project
   follows, each until the fact that ends it holds or its group leaves the plan.
-- `sb_run_action`: one row per specialist run the coordinator started, keyed by
+- `project_coordinator`: each project's coordinator runs, one of them active.
+- `run_action`: one row per specialist run the coordinator started, keyed by
   the run: the plugin and action, the plan step it does when `execute` could
   tell, the record the action's start kept for it, and what blocked it when it
   reported a block.
-- `sb_check_run`: one row per run of a check, or per person's skip of one: the
+- `check_run`: one row per run of a check, or per person's skip of one: the
   plugin, action and input, the versions of everything it read, pass, fail or
   skipped, its summary and evidence, and who triggered or skipped it.
-- `sb_answered_question`: one row per question the person answered, by project
-  and signal name, taken before an answer saves anything, so a second answer to
-  the same question is refused.
+- `gate_answer`: one row per gate the person answered, by run and gate, taken
+  before an answer saves anything, so a second answer to the same question is
+  refused.
+- `tool_grant`: an "always" answer to a tool's approval, for the rest of that
+  run.
 
 ## The client API and interface
 
@@ -1108,9 +1138,9 @@ browser. So a new plugin folder needs the interface rebuilt.
   renaming a specialist changes only its own folder.
 - Agent behavior lives in agent definitions and tools. Prompts describe the
   task and the domain. Turn order, reply termination and loop detection are
-  the runtime's job. Hub code covers human decisions and tenant state.
-- Use the runtime's machinery. Loops, retries, waits, timeouts, mail,
-  approvals and failure records come from the runtime rather than being
+  the agent loop's job. Hub code covers human decisions and tenant state.
+- Use the runtime's machinery. Runs, the agent loop, gates, child runs,
+  compaction, leases and failure records come from Core rather than being
   rebuilt in the hub.
 - Native state over model output. Progress, where a plan step stands, the
   person's next step and decisions are read from run status, run events, check
@@ -1135,25 +1165,25 @@ browser. So a new plugin folder needs the interface rebuilt.
   do instead, and the underlying error code passes through unchanged.
 - A helper that loses access hands back. An access refusal is a tool result
   like any other: the helper replies with what it finished and what remains,
-  and the coordinator starts a fresh one. Interchange's invoker grants last a
-  day, and Builder does not extend them.
+  and the coordinator starts a fresh one.
 - Run outcomes come from the run. A failed run's cause is read from its own
   terminal events.
-- A specialist that ends without answering is noticed by a reconciler, which
-  mails the coordinator once with the reason so it can start the work again.
-- A coordinator that ended is replaced with a fresh run when the project is
-  next opened; the earlier runs and filed documents are carried to it as
-  context with the person's next message, and the plan is still on the
-  project for it to read.
-- Upgrades move running agents onto a new deploy on their own, once a project
-  is quiet: every agent waiting for input or not yet started, nothing on its
-  way to it and no approval pending. An outdated coordinator is replaced at
-  once and its specialists stop with it; an outdated specialist alone stops,
-  and starts again when the coordinator next needs it. A coder saves a version
-  after each change, so an upgrade loses only edits whose save failed.
+- A specialist's end always reaches the coordinator. Core hands every child's
+  end, failed or cancelled included, to its parent, and the hub's note says
+  what happened so the coordinator can start the work again.
+- The coordinator does not end by failure. A model failure, a brake or a
+  compaction failure becomes a reply to the person, and the run stays usable.
+  It ends only when the project is archived or deleted, or when a run that
+  opens on its conversation replaces it.
+- A restart loses no run. Runs continue from their logs; a model call cut off
+  by a worker that stopped is asked again, and every tool that changes the hub
+  is safe to run twice.
+- A changed agent definition takes over the runs in flight: a worker serving
+  the new definition decides runs that name an earlier one.
 - Runaway model output that repeats one passage is cut off and sampled again,
   and long histories are compacted to fit the model's context.
 - Unavailable is a state. A project with no usable model provider says why and
   waits; nothing falls back silently to another provider.
-- Capacity. Work is placed on a sidecar with room; a placement refused for room
-  is retried by the runtime.
+- Capacity. A worker decides up to `WORKER_CONCURRENCY` runs at once; a run
+  that waits for a worker counts as not working, and the run stream tells the
+  interface when no worker has taken a run for a while.

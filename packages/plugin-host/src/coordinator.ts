@@ -20,7 +20,6 @@ import {
   isScreenAction,
   isSpecialist,
   isWorkflowAction,
-  startsAgent,
   offersReportValues,
   type Catalog,
 } from "./catalog.ts";
@@ -120,7 +119,7 @@ export type Run = {
   runId: string;
   plugin: string;
   action: string;
-  status: "deployed" | "running" | "completed" | "failed" | "cancelled";
+  status: "pending" | "running" | "completed" | "failed" | "cancelled";
 };
 
 /** What running a check answers: its result, or, for one that keeps trying, the id it reports by. */
@@ -136,21 +135,25 @@ export type CheckRan =
     }
   | { started: true; plugin: string; action: string; checkId: string };
 
-/** What the coordinator's tools need from the project they act on, which only the host can do. */
-export type Project = StarterProject & {
+/**
+ * What the coordinator's tools need from the project they act on, which only the host can do. Spawn
+ * is the host's record of a run a start admitted, which execute hands back for the host to start.
+ */
+export type Project<Spawn = unknown> = StarterProject & {
   // Runs a check on its checked input against the project as saved.
   check(action: CheckAction, input: unknown): Promise<CheckRan>;
   // The handles of the ready-made plans the project is following, none whose ending fact holds.
   following(): Promise<readonly string[]>;
   setFollowing(handles: readonly string[]): Promise<unknown>;
-  // Starts a workflow action on its checked input, its run's assignment ending with values, the
-  // block of project values it reads and writes; each run is recorded as doing the plan step step.
+  // Admits a workflow action's runs on its checked input, each run's assignment ending with values,
+  // the block of project values it reads and writes; each run is recorded as doing the plan step
+  // step. It answers the runs as the coordinator reads them, and the spawns the host starts them by.
   start(
     action: WorkflowAction,
     input: unknown,
     values: string,
     step: string | undefined,
-  ): Promise<Started>;
+  ): Promise<Started & { readonly spawns: readonly Spawn[] }>;
   // The runs the coordinator started in the project that are at work or ended lately.
   runs(): Promise<readonly Run[]>;
   // Stops a run the coordinator started that is still at work.
@@ -159,7 +162,7 @@ export type Project = StarterProject & {
   plan(): Promise<{ steps: readonly PlanViewStep[] }>;
   // Replaces the plan; a step saved with its id keeps the person's marks on it.
   savePlan(steps: readonly PlanStepWrite[]): Promise<unknown>;
-  // Whether a credential of this name that deploy can use reaches the project, saved in its tenant or one above it.
+  // Whether a credential of this name that a run can use reaches the project, saved in its tenant or one above it.
   hasCredential(name: string): Promise<boolean>;
   // Whether the hub lets this work start now; it alone decides for a turned-off plugin.
   workStanding(work: WorkAdmission): Promise<WorkStanding>;
@@ -426,6 +429,11 @@ type PlannedEntry = PlannedStep | { steps: readonly PlannedStep[] };
 type ProjectState = Awaited<ReturnType<typeof projectState>>;
 
 export type Outcome = { content: string; isError?: true };
+
+/** What execute answers: the model's result and, for a workflow action it started, the spawns. */
+export type ExecuteOutcome<Spawn> = Outcome & {
+  readonly spawns?: readonly Spawn[];
+};
 
 /** What execute answers for a workflow action it started. */
 type Result = {
@@ -1292,12 +1300,11 @@ export async function executePause(
   }
   const { plugin, action, ready } = call;
   if (!isWorkflowAction(action) || ready.own.length > 0) return undefined;
-  // Only the credentials the started run binds hold it back, which for an agent are the ones its
-  // tools use. A workflow that is not an agent may bind any of the plugin's credentials.
+  // Only the credentials the started run binds hold it back, which for an agent the default starter
+  // starts are the ones its tools use. A plugin's own starter may bind any of its credentials.
   let binds: readonly string[] | undefined;
-  if (startsAgent(action.builder.start)) {
-    const started = catalog.packages.get(action.workflow);
-    if (started && "agent" in started) binds = started.agent.credentials;
+  if (plugin.builder.starters?.[action.agent] === undefined) {
+    binds = catalog.agents.get(action.agent)?.credentials;
   }
   const credentials = Object.entries(plugin.builder.credentials).filter(
     ([name]) => binds === undefined || binds.includes(name),
@@ -1375,11 +1382,11 @@ export async function executePause(
  * without and the person's go-ahead hold. A screen never reaches here: the call pauses on it before
  * it runs. A ready-made plan is taken up with plan add, never here.
  */
-export async function execute(
+export async function execute<Spawn>(
   catalog: Catalog,
-  project: Project,
+  project: Project<Spawn>,
   raw: unknown,
-): Promise<Outcome> {
+): Promise<ExecuteOutcome<Spawn>> {
   const call = await executing(catalog, project, raw);
   if ("refused" in call) return { content: call.refused, isError: true };
   if ("screen" in call)
@@ -1394,7 +1401,7 @@ export async function execute(
       content: JSON.stringify(await project.check(action, call.checked)),
     };
   const { reads = [], writes = [], presents } = action.builder;
-  const role = catalog.packages.get(action.workflow)?.role;
+  const role = catalog.agents.get(action.agent)?.role.name;
   let canReadArtifact = false;
   if (role !== undefined) {
     const declaredRole = catalog.role(role);
@@ -1432,11 +1439,11 @@ export async function execute(
     result.presents = presents.map((name) => `${action.plugin} ${name}`);
   const advice = stepAdvice(ready.steps, makersIn(catalog), catalog.factText);
   if (advice !== "") result.advice = advice;
-  return { content: JSON.stringify(result) };
+  return { content: JSON.stringify(result), spawns: started.spawns };
 }
 
 export const ended = (run: Run) =>
-  run.status !== "deployed" && run.status !== "running";
+  run.status !== "pending" && run.status !== "running";
 
 function wrongRunsCall(wrong: Problem[]): Outcome {
   return {

@@ -1,9 +1,7 @@
-import { join } from "node:path";
 import { type, type Type } from "arktype";
-import { HUB_CREDENTIAL_HANDLE } from "@intx/types/credential-delivery";
 import {
   CHECK_MS,
-  WriterDocumentKind,
+  type WriterDocumentKind,
 } from "@corbits-builder/schemas/artifact";
 import {
   CheckActionBuilder,
@@ -51,6 +49,7 @@ import {
   type ValueDeclaration,
   type ValueType,
   type Workflow,
+  type WorkspaceInputs,
 } from "@corbits-builder/plugin";
 import {
   checkMs,
@@ -112,12 +111,6 @@ export type Host = {
   budgets: ReadonlyMap<string, OutputBudget>;
 };
 
-type Start = WorkflowActionBuilder["start"];
-/** Whether a start block names an agent the plugin declares rather than an installed workflow. */
-export const startsAgent = (
-  start: Start,
-): start is Exclude<Start, { workflow: string }> => !("workflow" in start);
-
 const AgentInput = type({ instruction: "string", "[string]": "unknown" });
 
 const StarterExport = type({
@@ -166,11 +159,6 @@ const NonEmptyPrompt = type("string").narrow(
 );
 const PromptVariants = type({ "[string]": NonEmptyPrompt });
 type PromptVariants = typeof PromptVariants.infer;
-const PromptTarget = type({
-  provider: "string > 0",
-  model: "string > 0",
-});
-type PromptTarget = typeof PromptTarget.infer;
 const AgentPromptModule = NonEmptyPrompt.or({
   "+": "reject",
   default: NonEmptyPrompt,
@@ -181,38 +169,32 @@ type LoadedAgentPrompt = {
   promptVariants?: PromptVariants;
 };
 
-// A declared agent as the host builds its workflow package: the prompt's text, the role it plays,
-// what its declaration says, its inputs and tools modules' paths in the plugins folder, each skill's files by
-// path with SKILL.md first, what the actions
-// that start it name: the screens that show its finished work, and the checks the hub runs on the
-// saved result before its reply counts as done; the credentials its plugin's tools may use; and
-// which of those a run may start without, because a value stands in for it or the hub makes it.
-export const AgentPackage = type({
-  "+": "reject",
-  name: "string > 0",
-  prompt: "string > 0",
-  "promptVariants?": PromptVariants,
-  role: Role,
-  skills: { "[string]": { "[string]": "string" } },
-  files: WriterDocumentKind.or("null"),
-  workspace: Workspace.or("null"),
-  inputs: "string | null",
-  tools: "string | null",
-  fileBeforeDone: "boolean",
-  presents: "string | null",
-  done: type({
-    "+": "reject",
-    plugin: "string > 0",
-    checks: type("string > 0").array().atLeastLength(1),
-  }).or("null"),
-  credentials: "string[]",
-  optional: "string[]",
-});
-export type AgentPackage = typeof AgentPackage.infer;
-
-type PluginPackage =
-  | { role: string; entry: string }
-  | { role: string; agent: AgentPackage };
+/**
+ * A declared agent as the host builds it, with its tools and inputs modules loaded: the prompt's
+ * text, the role it plays, each skill's files by path with SKILL.md first, what the actions that
+ * start it name (the screens that show its finished work, and the checks the hub runs on the saved
+ * result before its reply counts as done), the credentials its plugin's tools may use, and which of
+ * those a run may start without, because a value stands in for it or the hub makes it.
+ */
+export type Agent = {
+  readonly name: string;
+  readonly prompt: string;
+  readonly promptVariants?: PromptVariants;
+  readonly role: Role;
+  readonly skills: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  readonly files: WriterDocumentKind | null;
+  readonly workspace: Workspace | null;
+  readonly inputs: WorkspaceInputs | null;
+  readonly tools: AgentTools | null;
+  readonly fileBeforeDone: boolean;
+  readonly presents: string | null;
+  readonly done: {
+    readonly plugin: string;
+    readonly checks: readonly string[];
+  } | null;
+  readonly credentials: readonly string[];
+  readonly optional: readonly string[];
+};
 
 /**
  * The installed plugins as one project sees them: one plugin per handle, the one its selection names
@@ -246,9 +228,8 @@ export type Catalog = {
   values: ReadonlyMap<string, ValueDeclaration>;
   // Every credential name an installed plugin declares, whichever of a shared handle a project uses.
   credentials: readonly PluginCredential[];
-  // Each workflow package a plugin brings, by name, with the name of the role its runs play: its
-  // entry's path in the plugins folder, or the agent it declares, which the host builds.
-  packages: ReadonlyMap<string, PluginPackage>;
+  // Each agent a plugin declares, which the host builds, by name.
+  agents: ReadonlyMap<string, Agent>;
   // Every role the installed plugins declare, whichever of a shared handle a project uses, since a
   // run of any of them may still be live; and one of them by name.
   roles: readonly Role[];
@@ -257,10 +238,8 @@ export type Catalog = {
   // plugin's.
   settings: ReadonlyMap<string, ModelSetting>;
   budgets: ReadonlyMap<string, OutputBudget>;
-  // The code a first build can start from, by name, with its files, of every installed plugin;
-  // and the one a project with code but no recorded starter is taken to have started from.
+  // The code a first build can start from, by name, with its files, of every installed plugin.
   appStarters: ReadonlyMap<string, StarterFiles>;
-  legacyStarter: { name: string; starter: AppStarter } | undefined;
   // What design workspaces start from and the looks they offer, when a plugin drafts designs.
   design: Design | undefined;
   // Each handle several installed plugins share, with the one this catalog uses.
@@ -327,27 +306,6 @@ export const hasDocumentTools = (role: Pick<Role, "tools">) =>
   role.tools.includes("write_artifact") ||
   role.tools.includes("report_values");
 
-/** Resolves an agent's system prompt by provider/model, model, provider, then default. */
-export function resolveAgentPrompt(
-  defaultPrompt: string,
-  variants: PromptVariants | undefined,
-  target: PromptTarget,
-): string {
-  if (variants === undefined) return defaultPrompt;
-  const keys = [
-    `${target.provider}/${target.model}`,
-    target.model,
-    target.provider,
-  ];
-  for (const key of keys) {
-    if (Object.hasOwn(variants, key)) {
-      const matched = variants[key];
-      if (matched !== undefined) return matched;
-    }
-  }
-  return defaultPrompt;
-}
-
 function lines(
   name: string,
   { when, unless }: { when: string; unless: string },
@@ -378,7 +336,7 @@ function sameSends(
  * which its tools save, is not offered it.
  */
 export function offersReportValues(
-  catalog: Pick<Catalog, "actions" | "packages" | "role" | "values">,
+  catalog: Pick<Catalog, "actions" | "agents" | "role" | "values">,
   role: string,
 ) {
   const declared = catalog.role(role);
@@ -389,7 +347,7 @@ export function offersReportValues(
       .filter(isWorkflowAction)
       .some(
         (action) =>
-          catalog.packages.get(action.workflow)?.role === role &&
+          catalog.agents.get(action.agent)?.role.name === role &&
           modelWrites(catalog.values, action.builder.writes).length > 0,
       )
   );
@@ -429,80 +387,6 @@ const actionFiles = (action: string) => ({
 
 // An agent's prompt is a markdown file's text, or a module's default export.
 const isText = (prompt: string) => prompt.endsWith(".md");
-
-/**
- * The files a manifest leads to: the modules the catalog imports, the texts it reads, the folders
- * it lays out, and which of its actions' files, package entries, agents' inputs and tools modules
- * and settings module are there.
- */
-export async function manifestFiles(found: Found) {
-  if (RunsSkills.allows(found.manifest))
-    return {
-      modules: [],
-      texts: [],
-      folders: [packOf(found).builder.skills],
-      present: [],
-    };
-  const { builder } = manifestOf(found);
-  if (builder.runs !== "specialist")
-    return {
-      modules: [builder.steps].filter((steps) => typeof steps === "string"),
-      texts: [builder.guidance],
-      folders: [],
-      present: [],
-    };
-  const files = Object.keys(builder.actions).flatMap((action) => {
-    const { definition, view, data } = actionFiles(action);
-    return [definition, view, data];
-  });
-  const agents = Object.values(builder.agents);
-  const inputs = agents
-    .map(({ inputs }) => inputs)
-    .filter((inputs) => inputs !== undefined);
-  const tools = agents
-    .map(({ tools }) => tools)
-    .filter((tools) => tools !== undefined);
-  const entries = [
-    ...Object.values(builder.packages).map(({ entry }) => entry),
-    ...inputs,
-    ...tools,
-    ...settingsModule(builder),
-  ];
-  const prompts = agents.map(({ prompt }) => prompt);
-  const paths = [...files, ...entries];
-  const held = await Promise.all(paths.map((path) => found.has(path)));
-  const present = paths.filter((_, index) => held[index]);
-  return {
-    // A view is the interface's to bundle, never the hub's; a package entry is built on its own.
-    modules: [
-      ...present.filter(
-        (path) => files.includes(path) && !path.endsWith(".tsx"),
-      ),
-      ...Object.values(builder.starters ?? {}),
-      ...prompts.filter((prompt) => !isText(prompt)),
-      ...agents
-        .map(({ workspace }) => workspace)
-        .filter((workspace) => workspace !== undefined),
-      // An inputs module the plugin's folder does not hold is never imported, as the catalog
-      // refuses it before it loads it.
-      ...inputs.filter((path) => present.includes(path)),
-      ...tools,
-      // Like an inputs module, a settings module outside the folder is refused before import.
-      ...settingsModule(builder).filter((path) => present.includes(path)),
-    ],
-    texts: prompts.filter(isText),
-    folders: [
-      ...agents
-        .map(({ skills }) => skills)
-        .filter((skills) => skills !== undefined),
-      ...Object.values(builder.appStarters ?? {}).map(({ folder }) => folder),
-      ...[builder.design?.starter, builder.design?.themes].filter(
-        (folder) => folder !== undefined,
-      ),
-    ],
-    present,
-  };
-}
 
 // An action with a view is shown to the person; one with check proofs, or whose definition is a
 // check's, is a check; any other starts work.
@@ -653,11 +537,6 @@ function checkHeldBackScreen(plugins: readonly Plugin[]) {
     );
 }
 
-function settingsModule(builder: SpecialistBuilder) {
-  if (builder.pluginSettings === undefined) return [];
-  return [builder.pluginSettings];
-}
-
 // Only a run of its plugin makes a provisioned credential. So an action may provision only its
 // plugin's provisioned credentials, and each of those needs an action that provisions it. Otherwise
 // nothing could make it, and every action that needs it would be refused for good.
@@ -771,16 +650,6 @@ function factWords(
       if (pattern.state === "filed")
         return `the ${pattern.kind} document is filed`;
       return `the person approved a version of the ${pattern.kind} document, or leaves approvals to you`;
-    }
-    // Legacy stored plan steps can carry non-slug approval kinds such as "product-requirements".
-    const parsed = parseFact(fact);
-    if (
-      parsed.not === undefined &&
-      parsed.prefix === "approved" &&
-      parsed.value !== undefined &&
-      parsed.value.length > 0
-    ) {
-      return `the person approved a version of the ${parsed.value} document, or leaves approvals to you`;
     }
     throw new Error(`No plugin describes ${fact}`);
   };
@@ -1261,24 +1130,24 @@ function presentsOf(
   );
 }
 
-/**
- * The handles of the plugin's credentials that an agent's tools resolve, as their factories declare
- * them. It leaves out the run's hub credential, which every run has.
- */
-// A tools module exports a defineTools factory; only calling it shows the tools it makes.
+// A tools module's default export lists the tools, each named.
 function isAgentTools(value: unknown): value is AgentTools {
-  return typeof value === "function";
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (tool: unknown) =>
+        typeof tool === "object" &&
+        tool !== null &&
+        "name" in tool &&
+        typeof tool.name === "string",
+    )
+  );
 }
 
-function toolCredentials(tools: AgentTools, role: string): string[] {
-  const handles = new Set<string>();
-  for (const { credentials } of tools({ role })) {
-    if (credentials === undefined) continue;
-    for (const { handle } of credentials)
-      if (handle !== HUB_CREDENTIAL_HANDLE) handles.add(handle);
-  }
-  return [...handles];
-}
+/** The handles of the plugin's credentials that an agent's tools resolve, as the tools declare them. */
+const toolCredentials = (tools: AgentTools) => [
+  ...new Set(tools.flatMap(({ credentials = [] }) => credentials)),
+];
 
 // The default starter's first message: the instruction, each other input field on a line of its own,
 // the documents filed, the kind to file the result under, and the skill packs.
@@ -1315,8 +1184,9 @@ function agentAssignment(
 function agentStarter(agent: string, returns: readonly Fact[]): Starter {
   return {
     check: (start) => {
-      if (startsAgent(start) && start.agent === agent) return undefined;
-      return `starts the agent ${agent}`;
+      const extra = Object.keys(start).find((key) => key !== "agent");
+      if (extra === undefined) return undefined;
+      return `${agent} has no starter of its own, so its start takes no ${extra}`;
     },
     reads: ["instruction"],
     run: async (_start, input, project, skills) => {
@@ -1331,9 +1201,8 @@ function agentStarter(agent: string, returns: readonly Fact[]): Starter {
         });
       return {
         runs: [
-          await project.deploy({
-            workflow: agent,
-            correlation: agent,
+          await project.startConcurrent({
+            agent,
             assignment: ({ versions }) =>
               agentAssignment(checked, filing, versions, skills),
           }),
@@ -1366,25 +1235,18 @@ function installAction(
     `Requires: ${requiresText(builder.requires ?? [], factText)}.`;
   const { summary, when, unless, fields } = workflow.describe;
   checkFacts(name, facts, known, (field) => Object.hasOwn(fields, field));
-  const { start } = builder;
-  if (startsAgent(start) && !Object.hasOwn(specialist.agents, start.agent))
+  const { agent } = builder.start;
+  if (!Object.hasOwn(specialist.agents, agent))
     throw new Error(
-      `${name} starts the agent ${start.agent}, which ${handle} does not declare`,
+      `${name} starts the agent ${agent}, which ${handle} does not declare`,
     );
-  const started = startedBy(start);
-  let starter: Starter | undefined;
-  if (startsAgent(start)) starter = agentStarter(start.agent, builder.returns);
-  else starter = starters.get(start.workflow);
-  if (!starter)
-    throw new Error(
-      `${name} starts ${started}, which is not an installed workflow`,
-    );
-  const problem = starter.check(start);
+  const starter = starters.get(agent) ?? agentStarter(agent, builder.returns);
+  const problem = starter.check(builder.start);
   if (problem !== undefined) throw new Error(`${name} start: ${problem}`);
   const unread = starter.reads.find((field) => !Object.hasOwn(fields, field));
   if (unread !== undefined)
     throw new Error(
-      `${name} starts ${started}, which reads ${unread}, but its input has no ${unread}`,
+      `${name} starts ${agent}, which reads ${unread}, but its input has no ${unread}`,
     );
   const notCheck = builder.done?.find(
     (check) => actions.get(check)?.kind !== "check",
@@ -1412,7 +1274,7 @@ function installAction(
     presents: presentsOf(name, handle, actions, builder.presents),
     removes: workflow.describe.says?.removes,
     packs: packs.filter(({ serves }) => serves.includes(name)),
-    workflow: started,
+    agent,
     starter,
     keep: (kept) => keptFor(name, workflow.record, builder.writes ?? [], kept),
   };
@@ -1722,29 +1584,33 @@ async function loadPacks(
   return [...new Set(loaded.map((pack) => pack.specialist))].flatMap(narrowing);
 }
 
-// Each workflow a plugin starts itself, by the name its actions' start blocks give it.
+// The starter each agent that has one of its own starts with, by the agent's name.
 async function pluginStarters(manifests: readonly Manifested[]) {
   const starters = new Map<string, Starter>();
   for (const { found, builder } of manifests) {
     if (builder.runs !== "specialist") continue;
-    for (const [workflow, path] of Object.entries(builder.starters ?? {})) {
-      if (starters.has(workflow))
+    for (const [agent, path] of Object.entries(builder.starters ?? {})) {
+      if (!Object.hasOwn(builder.agents, agent))
         throw new Error(
-          `${builder.handle} starts ${workflow}, which another starter starts too`,
+          `${builder.handle} has a starter for ${agent}, which it does not declare as an agent`,
+        );
+      if (starters.has(agent))
+        throw new Error(
+          `${builder.handle} starts ${agent}, which another starter starts too`,
         );
       const starter = await found.module(path);
       if (!isStarter(starter))
         throw new Error(
           `${builder.handle}'s starter ${path} has no starter as its default export`,
         );
-      starters.set(workflow, starter);
+      starters.set(agent, starter);
     }
   }
   return starters;
 }
 
-// Each declared agent's package: its declaration read, with what the actions that start it name.
-async function agentPackages(
+// Each declared agent: its declaration read, with what the actions that start it name.
+async function declaredAgents(
   found: Found,
   builder: SpecialistBuilder,
   actions: Manifested["actions"],
@@ -1753,16 +1619,13 @@ async function agentPackages(
     Object.entries(builder.agents).map(async ([name, declared]) => {
       const starting = [];
       for (const [action, entry] of actions)
-        if (
-          entry.kind === "workflow" &&
-          startedBy(entry.builder.start) === name
-        )
+        if (entry.kind === "workflow" && entry.builder.start.agent === name)
           starting.push({ action, builder: entry.builder });
       const role = declaredRole(builder, declared.role);
       let workspace: Workspace | null = null;
       if (declared.workspace !== undefined)
         workspace = Workspace.assert(await found.module(declared.workspace));
-      let inputs: string | null = null;
+      let inputs: WorkspaceInputs | null = null;
       if (declared.inputs !== undefined) {
         if (workspace === null)
           throw new Error(
@@ -1772,27 +1635,30 @@ async function agentPackages(
           throw new Error(
             `${builder.handle}'s agent ${name} has no inputs module inside plugins/${found.folder} at ${declared.inputs}`,
           );
-        if (typeof (await found.module(declared.inputs)) !== "function")
+        const loaded = await found.module(declared.inputs);
+        if (typeof loaded !== "function")
           throw new Error(
             `${builder.handle}'s agent ${name} inputs module ${declared.inputs} has no defineWorkspaceInputs function as its default export`,
           );
-        inputs = join(found.folder, declared.inputs);
+        inputs = loaded as WorkspaceInputs;
       }
-      // The agent's runs bind the credentials its tools resolve, so only those hold back the
-      // actions that start it. Each must be one the plugin declares, since only those are pushed to
-      // a run.
+      // The agent's runs use the credentials its tools resolve, so only those hold back the
+      // actions that start it. Each must be one the plugin declares, since the hub resolves no
+      // other for a run of its role.
       let credentials: string[] = [];
+      let tools: AgentTools | null = null;
       if (declared.tools !== undefined) {
         if (!(await found.has(declared.tools)))
           throw new Error(
             `${builder.handle}'s agent ${name} has no tools module inside plugins/${found.folder} at ${declared.tools}`,
           );
-        const tools = await found.module(declared.tools);
-        if (!isAgentTools(tools))
+        const loaded = await found.module(declared.tools);
+        if (!isAgentTools(loaded))
           throw new Error(
-            `${builder.handle}'s agent ${name} tools module ${declared.tools} has no defineTools factory as its default export`,
+            `${builder.handle}'s agent ${name} tools module ${declared.tools} has no list of tools as its default export`,
           );
-        credentials = toolCredentials(tools, role.name);
+        tools = loaded;
+        credentials = toolCredentials(loaded);
         const undeclared = credentials.find(
           (handle) => !Object.hasOwn(builder.credentials, handle),
         );
@@ -1810,18 +1676,16 @@ async function agentPackages(
       let skills = {};
       if (declared.skills !== undefined)
         skills = bySkill(await found.files(declared.skills));
-      let toolsPath: string | null = null;
-      if (declared.tools !== undefined)
-        toolsPath = join(found.folder, declared.tools);
-      const agent: AgentPackage = {
+      const agent: Agent = {
         name,
         prompt,
+        ...(promptVariants === undefined ? {} : { promptVariants }),
         role,
         skills,
         files: declared.files ?? null,
         workspace,
         inputs,
-        tools: toolsPath,
+        tools,
         fileBeforeDone:
           starting.length > 0 &&
           starting.every(({ builder }) =>
@@ -1845,16 +1709,9 @@ async function agentPackages(
           );
         }),
       };
-      if (promptVariants !== undefined) agent.promptVariants = promptVariants;
-      return [name, { role: role.name, agent }] as const;
+      return [name, agent] as const;
     }),
   );
-}
-
-// The package a start block starts: the agent it names, or the workflow its starter deploys.
-function startedBy(start: Start) {
-  if (startsAgent(start)) return start.agent;
-  return start.workflow;
 }
 
 async function agentPrompt(
@@ -2000,46 +1857,28 @@ function declaredRoles(
   return roles;
 }
 
-// Each workflow package a plugin brings, by name: at its entry's path in the plugins folder, or the
-// agent it declares.
-async function pluginPackages(manifests: readonly Manifested[]) {
-  const packages = new Map<string, PluginPackage>();
-  // Two plugins with one handle may well bring a package of the same name, which only one can be.
+// Each agent a plugin declares, by name.
+async function pluginAgents(manifests: readonly Manifested[]) {
+  const agents = new Map<string, Agent>();
+  // Two plugins with one handle may well declare an agent of the same name, which only one can be.
   const owners = new Map<string, string>();
   for (const { found, builder, about, actions } of manifests) {
     if (builder.runs !== "specialist") continue;
-    for (const [name, { entry }] of Object.entries(builder.packages))
-      if (!(await found.has(entry)))
-        throw new Error(
-          `${about.package}'s workflow package ${name} has no entry inside plugins/${found.folder} at ${entry}`,
-        );
-    for (const [name, brought] of [
-      ...Object.entries(builder.packages).map(
-        ([name, { entry, role }]) =>
-          [
-            name,
-            {
-              entry: join(found.folder, entry),
-              role: declaredRole(builder, role).name,
-            },
-          ] as const,
-      ),
-      ...(await agentPackages(found, builder, actions)),
-    ]) {
+    for (const [name, agent] of await declaredAgents(found, builder, actions)) {
       const other = owners.get(name);
       if (other !== undefined)
         throw new Error(
-          `${about.package} installs the workflow package ${name}, which ${other} installs too`,
+          `${about.package} declares the agent ${name}, which ${other} declares too`,
         );
-      packages.set(name, brought);
+      agents.set(name, agent);
       owners.set(name, about.package);
     }
   }
-  return packages;
+  return agents;
 }
 
 // Every starter the specialists declare, by name, with its folder's files; no two plugins declare
-// one name, and at most one starter is the legacy default.
+// one name.
 async function appStarters(manifests: readonly Manifested[]) {
   const starters = new Map<string, StarterFiles>();
   for (const { found, builder, about } of manifests) {
@@ -2055,12 +1894,7 @@ async function appStarters(manifests: readonly Manifested[]) {
       });
     }
   }
-  const legacy = [...starters].filter(([, { legacyDefault }]) => legacyDefault);
-  if (legacy.length > 1)
-    throw new Error(
-      `${legacy.map(([name]) => name).join(" and ")} are each the legacy default starter; at most one may be`,
-    );
-  return { starters, legacy: legacy[0] };
+  return starters;
 }
 
 // A folder's files as each of its own folders' files, by that folder's name.
@@ -2199,7 +2033,7 @@ export async function loadCatalog(
   checkHeldBackScreen(plugins);
   const models = declaredModels(manifests, host);
   const roles = declaredRoles(manifests, host, models);
-  const packages = await pluginPackages(manifests);
+  const agents = await pluginAgents(manifests);
   const code = await appStarters(manifests);
   const design = await declaredDesign(manifests);
   const shared = sharedHandles(plugins, (plugin) => plugin.package);
@@ -2232,16 +2066,12 @@ export async function loadCatalog(
       factText,
       values,
       credentials,
-      packages,
+      agents,
       roles: [...roles.values()],
       role: (name) => roles.get(name),
       settings: models.settings,
       budgets: models.budgets,
-      appStarters: code.starters,
-      legacyStarter: code.legacy && {
-        name: code.legacy[0],
-        starter: code.legacy[1],
-      },
+      appStarters: code,
       design,
       choices,
       pluginSettings,

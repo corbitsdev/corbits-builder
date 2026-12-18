@@ -1,104 +1,122 @@
 import { expect, test } from "bun:test";
-import fs from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import git from "isomorphic-git";
-import type {
-  ListAssetBlobsParams,
-  PopulateAssetParams,
-} from "@intx/hub-sessions";
+import { join } from "node:path";
 import { type } from "arktype";
 import {
   declaredProduction,
   declaredRun,
   starterValues,
 } from "@corbits-builder/plugin";
-import { CATALOG, WORKFLOW_PACKAGES } from "../plugins/catalog.ts";
+import { CATALOG } from "../plugins/catalog.ts";
 import {
-  appRepositoryMain,
-  coderToolEffects,
+  projectAppRepository,
+  readAppRepository,
+  saveAppFolder,
   seedStarter,
 } from "./app-repository.ts";
 
 const author = { name: "Builder", email: "builder@example.com" };
+const encoder = new TextEncoder();
+const tree = (files: Record<string, string | Uint8Array>) =>
+  new Map(
+    Object.entries(files).map(([path, content]) => [
+      path,
+      typeof content === "string" ? encoder.encode(content) : content,
+    ]),
+  );
 
-test("an app repository's main reads as the app a snapshot would file, once it holds one", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "sb-app-repository-"));
+async function withDataDir(run: (dataDir: string) => Promise<void>) {
+  const dataDir = await mkdtemp(join(tmpdir(), "sb-app-repository-"));
   try {
-    await git.init({ fs, dir, defaultBranch: "main" });
-    const commit = async (files: Record<string, string | Uint8Array>) => {
-      for (const [path, content] of Object.entries(files)) {
-        await mkdir(dirname(join(dir, path)), { recursive: true });
-        await writeFile(join(dir, path), content);
-        await git.add({ fs, dir, filepath: path });
-      }
-      return git.commit({ fs, dir, message: "Edit", author });
-    };
-    const genesis = await commit({ ".gitignore": "node_modules/\n" });
-    const atGenesis = await appRepositoryMain(dir);
-    expect(atGenesis.commit).toBe(genesis);
-    expect(await atGenesis.read()).toBeUndefined();
+    await run(dataDir);
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+}
 
-    const head = await commit({
-      "package.json": "{}",
-      "src/main.tsx": "export {};\n",
-      "public/logo.png": new Uint8Array([0x89, 0x50, 0xff, 0xfe]),
-      "node_modules/react/index.js": "module.exports = {};\n",
-      ".builder/DESIGN.md": "# Design\n",
-      "server/.env.local": "SECRET=1\n",
-    });
-    const main = await appRepositoryMain(dir);
-    expect(main.commit).toBe(head);
-    const app = await main.read();
-    expect(Object.keys(app!.bundle.files).sort()).toEqual([
+test("a project's saved app reads as the app a snapshot would file, once it holds one", () =>
+  withDataDir(async (dataDir) => {
+    expect(await readAppRepository(dataDir, "p1")).toBeUndefined();
+    const repository = await projectAppRepository(dataDir, "p1");
+    const genesis = await repository.commit(
+      tree({ ".gitignore": "node_modules/\n" }),
+      "Start",
+      author,
+    );
+    const atGenesis = await readAppRepository(dataDir, "p1");
+    expect(atGenesis?.commit).toBe(genesis.version);
+    expect(atGenesis?.app).toBeUndefined();
+
+    const head = await repository.commit(
+      tree({
+        ".gitignore": "node_modules/\n",
+        "package.json": "{}",
+        "src/main.tsx": "export {};\n",
+        "public/logo.png": new Uint8Array([0x89, 0x50, 0xff, 0xfe]),
+        "node_modules/react/index.js": "module.exports = {};\n",
+        "server/.env.local": "SECRET=1\n",
+      }),
+      "Edit",
+      author,
+    );
+    const saved = await readAppRepository(dataDir, "p1");
+    expect(saved?.commit).toBe(head.version);
+    expect(Object.keys(saved!.app!.bundle.files).sort()).toEqual([
       ".gitignore",
       "package.json",
       "src/main.tsx",
     ]);
-    expect(app!.bundle.binary).toEqual({ "public/logo.png": "iVD//g==" });
-    expect(JSON.parse(app!.content)).toEqual(app!.bundle);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
+    expect(saved!.app!.bundle.binary).toEqual({
+      "public/logo.png": "iVD//g==",
+    });
+    expect(JSON.parse(saved!.app!.content)).toEqual(saved!.app!.bundle);
+  }));
 
-// An app repository's main as Interchange's asset service reads and writes it, from its genesis.
-function appAsset() {
-  const main = new Map<string, string | Uint8Array>([[".gitignore", ""]]);
-  return {
-    main,
-    listAssetBlobs: async ({ dir }: ListAssetBlobsParams) =>
-      [...main.keys()].filter((path) => dir === "" && !path.includes("/")),
-    populateAsset: async ({ tree }: PopulateAssetParams) => {
-      for (const [path, content] of Object.entries(tree.files))
-        main.set(path, content);
-      return { commitSha: "seeded" };
-    },
-  };
-}
+test("saving a folder adds a version only when its files change, and only once the project holds an app", () =>
+  withDataDir(async (dataDir) => {
+    const save = () =>
+      saveAppFolder(dataDir, {
+        projectId: "p1",
+        folder: "docs",
+        files: { "README.md": "# App\n" },
+      });
+    expect(await save()).toBeUndefined();
+    const repository = await projectAppRepository(dataDir, "p1");
+    await repository.commit(
+      tree({ "package.json": "{}", "src/main.ts": "export {};\n" }),
+      "Start",
+      author,
+    );
+    const first = await save();
+    expect(first).toBeDefined();
+    expect(await save()).toBe(first);
+    const main = await repository.read();
+    expect(new TextDecoder().decode(main!.files.get("docs/README.md"))).toBe(
+      "# App\n",
+    );
+  }));
 
-test("the coder is one package that knows no starter, and the hub writes a first build's starter onto main", async () => {
-  expect(
-    [...WORKFLOW_PACKAGES]
-      .filter(([, role]) => role === "coder")
-      .map(([name]) => name),
-  ).toEqual(["coder"]);
+test("a first build's starter is committed onto main, and code already there is left alone", () =>
+  withDataDir(async (dataDir) => {
+    const starter = CATALOG.appStarters.get("web-app")!;
+    const fresh = await projectAppRepository(dataDir, "fresh");
+    await seedStarter(fresh, { name: "web-app", files: starter.files });
+    const seeded = [...(await fresh.read())!.files.keys()];
+    expect(seeded).toEqual(expect.arrayContaining(Object.keys(starter.files)));
 
-  const fresh = appAsset();
-  await seedStarter(fresh, "asset", "web-app");
-  expect([...fresh.main.keys()]).toEqual(
-    expect.arrayContaining(["AGENTS.md", "CHECKS.txt", "package.json"]),
-  );
-  expect(
-    [...fresh.main.keys()].some((path) => path.startsWith("client/")),
-  ).toBe(true);
-
-  const built = appAsset();
-  built.main.set("main.ts", "export {};\n");
-  await seedStarter(built, "asset", "bare");
-  expect([...built.main.keys()]).toEqual([".gitignore", "main.ts"]);
-});
+    const built = await projectAppRepository(dataDir, "built");
+    await built.commit(
+      tree({ "package.json": "{}", "main.ts": "export {};\n" }),
+      "Start",
+      author,
+    );
+    await seedStarter(built, { name: "web-app", files: starter.files });
+    expect([...(await built.read())!.files.keys()].sort()).toEqual([
+      "main.ts",
+      "package.json",
+    ]);
+  }));
 
 const started = (name: string) => ({
   name,
@@ -155,11 +173,4 @@ test("how a project runs in production names no path outside the app and no seco
     expect(declaredProduction({ "stack.production": wrong })).toBeInstanceOf(
       type.errors,
     );
-});
-
-test("a coder run installs any package without asking unless its person turned that off", () => {
-  expect(coderToolEffects(null)).toEqual([
-    { tool: "install_packages", effect: "allow" },
-  ]);
-  expect(coderToolEffects({ install_any_package: "no" })).toEqual([]);
 });

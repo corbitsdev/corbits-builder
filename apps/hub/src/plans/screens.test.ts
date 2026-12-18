@@ -1,8 +1,6 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { Hono, type MiddlewareHandler } from "hono";
-import type { DB } from "@intx/db";
-import type { TenantEnv } from "@intx/hub-api";
 import { defineScreen, defineTask } from "@corbits-builder/plugin";
 import { loadCatalog } from "@corbits-builder/plugin-host/catalog";
 import {
@@ -19,14 +17,19 @@ import {
   type StoredPlan,
   type StoredPlanStep,
 } from "@corbits-builder/schemas/plan";
+import type { ScreenQuestion } from "@corbits-builder/schemas/conversation";
 import { type } from "arktype";
 import { HOST, PLUGINS_FOLDER } from "../plugins/catalog.ts";
 import type { Checks } from "../plugins/checks.ts";
 import { projectFacts } from "../plugins/facts.ts";
 import { projectRead, runTask, shownScreens } from "../plugins/screens.ts";
-import { ProjectError } from "../projects/errors.ts";
+import { RequestError } from "../http/errors.ts";
+import type { AccessEnv } from "../access/index.ts";
+import type { ProjectAccess } from "../projects/project-access.ts";
+import type { Database } from "../db/index.ts";
 import { mountPlanRoutes } from "./routes.ts";
-import { createPlanService } from "./service.ts";
+import { createRunPlan } from "./run-plan.ts";
+import { createPlanService, type PlanRuns } from "./service.ts";
 
 const installed = await readPluginFolder(PLUGINS_FOLDER);
 const fixtures = await readPluginFolder(
@@ -51,29 +54,43 @@ function tester(path: string, definition: unknown): Found {
   };
 }
 
-const signedIn: MiddlewareHandler<TenantEnv> = async (c, next) => {
-  const at = new Date();
-  c.set("tenant", {
-    id: "tenant-1",
-    name: "Tenant",
-    slug: "tenant",
-    domain: "tenant.test",
-    parentId: null,
-    config: {},
-    createdAt: at,
-    updatedAt: at,
-  });
-  c.set("principal", {
-    id: "principal-1",
-    tenantId: "tenant-1",
-    kind: "user",
-    refId: "user-1",
-    status: "active",
-    createdAt: at,
-    updatedAt: at,
-  });
+const person = { kind: "person", id: "user-1", tenantId: "tenant-1" } as const;
+const coordinatorRun = {
+  kind: "run",
+  id: "run-1",
+  tenantId: "tenant-1",
+} as const;
+
+const signedIn: MiddlewareHandler<AccessEnv> = async (c, next) => {
+  c.set("tenant", { id: "tenant-1" } as AccessEnv["Variables"]["tenant"]);
+  c.set("user", { id: "user-1" } as AccessEnv["Variables"]["user"]);
   await next();
 };
+
+// Every caller may do everything: these tests are about the plan, not who may change it.
+const grants: ProjectAccess = async (caller, projectId) => ({
+  projectId,
+  tenantId: "tenant-1",
+  status: "active",
+  caller,
+  runActor: async () => ({ principal: "host", scope: { project: projectId } }),
+  may: async () => true,
+  mayWrite: async () => true,
+});
+
+// The plan service over a database that holds only the project's plan.
+const planService = (
+  db: Database["db"],
+  runs: PlanRuns,
+  checks: Parameters<typeof createPlanService>[0]["checks"],
+) =>
+  createPlanService({
+    db: { db } as Database,
+    grants,
+    runs,
+    checks,
+    tell: async () => false,
+  });
 
 const read = (stored: Record<string, unknown> = {}) => ({
   state: { styles: undefined, stored, materials: [] },
@@ -92,19 +109,21 @@ function hub({
   steps = [],
   runs = [],
   following = [],
+  asked = [],
 }: {
   artifacts: { kind: string; version: number }[];
   steps?: StoredPlanStep[];
   runs?: ProjectRun[];
   following?: string[];
+  asked?: ScreenQuestion[];
 }) {
   const added: {
     step: PlanChildWrite;
     goAhead: readonly string[] | undefined;
   }[] = [];
-  const app = new Hono<TenantEnv>();
+  const app = new Hono<AccessEnv>();
   app.onError((error, c) => {
-    if (error instanceof ProjectError)
+    if (error instanceof RequestError)
       return c.json({ code: error.code }, error.status);
     throw error;
   });
@@ -126,12 +145,15 @@ function hub({
     },
     coordinatorTurn: async () => ({ working: false, since: undefined }),
     managesProject: async () => true,
-    projectFollowing: async () => following,
     saveStyleTokens: async () => {
       throw new Error("these tests save no design token");
     },
-  } satisfies Parameters<typeof createPlanService>[1] &
-    Parameters<typeof mountPlanRoutes>[2];
+    askedScreens: async () => asked,
+    coordinator: async () => undefined,
+    tell: async () => false,
+  } satisfies PlanRuns &
+    Parameters<typeof mountPlanRoutes>[2] &
+    Parameters<typeof mountPlanRoutes>[3];
   const checks = {
     latest: async () => ({
       records: [],
@@ -152,7 +174,8 @@ function hub({
     workStanding: async () => ({ admitted: true }),
     pluginSettings: async () => ({}),
     projectPlan: async () => ({ steps, updatedAt: null }),
-    readPlan: createPlanService({} as DB["db"], artifacts, checks).readPlan,
+    readPlan: planService({} as Database["db"], artifacts, checks).readPlan,
+    following: async () => following,
     addPlanStep: async (_actor, _project, step, told) => {
       added.push({ step, goAhead: told.goAhead });
       return {
@@ -160,7 +183,6 @@ function hub({
         updatedAt: new Date().toISOString(),
       };
     },
-    coordinatorTeller: async () => undefined,
     savePlan: async () => {
       throw new Error("these tests save no plan");
     },
@@ -171,35 +193,54 @@ function hub({
       throw new Error("these tests change no ask-first step");
     },
   } satisfies Parameters<typeof mountPlanRoutes>[1] &
-    Pick<ReturnType<typeof createPlanService>, "projectPlan">;
-  const conversation = async () =>
-    Response.json({ runId: null, events: [], questions: [] });
-  mountPlanRoutes(
-    app,
-    plans,
-    artifacts,
-    { saveStoredValues: async () => {} },
-    conversation,
-    checks,
-  );
+    Pick<
+      ReturnType<typeof createPlanService>,
+      "projectPlan" | "savePlan" | "following"
+    >;
+  mountPlanRoutes(app, plans, artifacts, artifacts, async () => {}, checks);
+  const runPlan = createRunPlan({ service: plans, artifacts, runs: artifacts });
   const act = (plugin: string, action: string, input: unknown) =>
     app.request(`/project-1/plugins/${plugin}/actions/${action}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ input }),
     });
-  return { app, added, act };
+  return { app, added, act, runPlan };
 }
 
 test("the coordinator's discover read passes its check and leaves out the ready-made plans that ended", async () => {
-  const { app } = hub({
+  const { runPlan } = hub({
     artifacts: [{ kind: "user_manual", version: 1 }],
     following: ["build-web-app", "cloudflare-publish"],
   });
-  const response = await app.request("/project-1/discover-context");
-  const read = DiscoverContext.assert(await response.json());
+  const read = DiscoverContext.assert(
+    await runPlan.discoverContext(coordinatorRun, "project-1"),
+  );
   expect(read.facts).toContain("filed:user_manual");
   expect(read.following).toEqual(["cloudflare-publish"]);
+});
+
+test("the plan read prepares a question's screen after the person answered it, as while it was open", async () => {
+  const signOff = {
+    gateRef: "run-1~answer-1",
+    asked: { plugin: "stakeholder-approvals", action: "sign-off", input: {} },
+  } as const;
+  const prepared = async (question: ScreenQuestion) => {
+    const { app } = hub({ artifacts: [], asked: [question] });
+    const response = await app.request("/project-1/plan");
+    expect(response.status).toBe(200);
+    return PlanView.assert(await response.json()).asked;
+  };
+  const open = await prepared({ ...signOff, at: 1, status: "open" });
+  expect(open).toEqual([{ gateRef: signOff.gateRef, data: expect.anything() }]);
+  expect(
+    await prepared({
+      ...signOff,
+      at: 1,
+      status: "answered",
+      answer: { output: { chose: "skip" } },
+    }),
+  ).toEqual(open);
 });
 
 test("a screen is listed, with its state, only while its state returns one, and one that throws is left out", async () => {
@@ -282,30 +323,6 @@ test("a screen's entries each say where it stands at their own place", async () 
   ]);
 });
 
-test("the hub refuses a screen written to the contract before places", async () => {
-  const old = loadCatalog(
-    [
-      ...installed,
-      tester("./src/notes/definition.ts", {
-        render: "plugin-bar",
-        state: () => ({ notes: "Hi" }),
-        input: type({ "+": "reject" }),
-        output: type({ "+": "reject" }),
-        describe: {
-          summary: "Shows the note.",
-          when: "There is one.",
-          unless: "There is none.",
-          fields: {},
-        },
-      }),
-    ],
-    HOST,
-  );
-  await expect(old).rejects.toThrow(
-    "tester notes's definition render now goes under places",
-  );
-});
-
 test("the hub refuses a screen placed where the room cannot draw it", async () => {
   const status = () => ({ label: "Noted" });
   const state = () => ({ notes: "Hi" });
@@ -329,7 +346,6 @@ test("the hub refuses a screen placed where the room cannot draw it", async () =
       state,
       message: "so it needs a state and a main-pane",
     },
-    { says: { reply: "Say it." }, message: "says.reply is now" },
     {
       places: {
         "prompt-box": { size: "md", decision: { accept: "Yes", offer: "yes" } },
@@ -342,7 +358,7 @@ test("the hub refuses a screen placed where the room cannot draw it", async () =
       message: "prompt-box size sm draws a question's decision",
     },
   ];
-  for (const { places, state, says, message } of refused)
+  for (const { places, state, message } of refused)
     await expect(
       loadCatalog(
         [
@@ -357,7 +373,6 @@ test("the hub refuses a screen placed where the room cannot draw it", async () =
               when: "There is one.",
               unless: "There is none.",
               fields: {},
-              says,
             },
           }),
         ],
@@ -441,38 +456,18 @@ async function runNote(on: typeof catalog) {
   if (!task) throw new Error("the tester note task is not installed");
   const saved: Record<string, unknown>[] = [];
   const told: string[] = [];
-  const app = new Hono<TenantEnv>();
-  app.use("*", signedIn);
-  app.post("/", async (c) => {
-    await runTask(
-      c,
-      "project-1",
-      on,
-      {
-        task,
-        read: projectRead(on, read()),
-        input: { text: "the contact form" },
-        teller: async () => async (note) => {
-          told.push(note);
-        },
-      },
-      {
-        artifacts: {
-          projectState: async () => empty,
-          saveStyleTokens: async () => {
-            throw new Error("a task saved a design token");
-          },
-        },
-        values: {
-          saveStoredValues: async (_actor, _project, values) => {
-            saved.push(values);
-          },
-        },
-      },
-    );
-    return c.body(null, 204);
+  await runTask({
+    task,
+    read: projectRead(on, read()),
+    input: { text: "the contact form" },
+    coordinatorRunning: async () => true,
+    tell: async (note) => {
+      told.push(note);
+    },
+    save: async (values) => {
+      saved.push(values);
+    },
   });
-  expect((await app.request("/", { method: "POST" })).status).toBe(204);
   return { saved, told };
 }
 
@@ -529,21 +524,10 @@ test("a task that returns a note tells it once", async () => {
   ]);
 });
 
-function createFakePlanDb(
-  initialPlan: StoredPlan,
-  principalId: string,
-  principalKind: "user" | "agent",
-) {
+function createFakePlanDb(initialPlan: StoredPlan) {
   let storedPlan = initialPlan;
   const whereResult = () => {
-    const rows = [
-      {
-        status: "active",
-        id: principalId,
-        kind: principalKind,
-        plan: storedPlan,
-      },
-    ];
+    const rows = [{ plan: storedPlan }];
     return Object.assign(Promise.resolve(rows), {
       for: async () => rows,
     });
@@ -557,34 +541,16 @@ function createFakePlanDb(
         },
       }),
     }),
-    query: {
-      principalRole: { findMany: async () => [] },
-      grant: {
-        findMany: async () => [
-          {
-            id: "grant-1",
-            resource: "*",
-            action: "*",
-            effect: "allow",
-            origin: "system",
-            conditions: null,
-            expiresAt: null,
-            roleId: null,
-            principalId,
-          },
-        ],
-      },
-    },
     transaction: async <T>(fn: (tx: unknown) => Promise<T>) => fn(fakeDb),
-  } as unknown as DB["db"];
+  } as unknown as Database["db"];
   return { db: fakeDb, plan: () => storedPlan };
 }
 
 function createUserPlanApp(initialPlan: StoredPlan) {
-  const fake = createFakePlanDb(initialPlan, "principal-1", "user");
-  const app = new Hono<TenantEnv>();
+  const fake = createFakePlanDb(initialPlan);
+  const app = new Hono<AccessEnv>();
   app.onError((error, c) => {
-    if (error instanceof ProjectError)
+    if (error instanceof RequestError)
       return c.json({ code: error.code }, error.status);
     throw error;
   });
@@ -593,15 +559,18 @@ function createUserPlanApp(initialPlan: StoredPlan) {
     projectState: async () => empty,
     stepRuns: async () => [],
     runs: async () => [],
-    stopRun: async () => {},
+    stopRun: async (_caller, _projectId, runId) => ({ runId }),
     coordinatorTurn: async () => ({ working: false, since: undefined }),
     managesProject: async () => true,
-    projectFollowing: async () => [],
     saveStyleTokens: async () => {
       throw new Error("this test saves no design token");
     },
-  } satisfies Parameters<typeof createPlanService>[1] &
-    Parameters<typeof mountPlanRoutes>[2];
+    askedScreens: async () => [],
+    coordinator: async () => undefined,
+    tell: async () => false,
+  } satisfies PlanRuns &
+    Parameters<typeof mountPlanRoutes>[2] &
+    Parameters<typeof mountPlanRoutes>[3];
   const checks = {
     latest: async () => ({
       records: [],
@@ -613,87 +582,49 @@ function createUserPlanApp(initialPlan: StoredPlan) {
       throw new Error("this test runs no check");
     },
   } satisfies Pick<Checks, "latest" | "run">;
-  const service = createPlanService(fake.db, artifacts, checks);
-  mountPlanRoutes(
-    app,
-    { ...service, pluginSettings: async () => ({}) },
-    artifacts,
-    { saveStoredValues: async () => {} },
-    async () => Response.json({ runId: null, events: [], questions: [] }),
-    checks,
-  );
-  const put = (steps: unknown[]) =>
-    app.request("/project-1/plan", {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ steps }),
-    });
+  const service = planService(fake.db, artifacts, checks);
+  const plans = {
+    ...service,
+    pluginSettings: async () => ({}),
+    following: async () => [],
+  };
+  mountPlanRoutes(app, plans, artifacts, artifacts, async () => {}, checks);
+  const runPlan = createRunPlan({ service: plans, artifacts, runs: artifacts });
+  // The person's save of the whole plan, answered as a route answers it.
+  const put = async (steps: unknown[]) => {
+    try {
+      await runPlan.save(person, "project-1", { steps });
+      return { status: 200, json: async () => ({}) };
+    } catch (error) {
+      if (!(error instanceof RequestError)) throw error;
+      return { status: error.status, json: async () => ({ code: error.code }) };
+    }
+  };
   return { app, plan: fake.plan, put };
 }
 
-test("legacy stored approval.of values read without 500 and survive unchanged on PUT /plan while new invalid kinds are rejected", async () => {
-  const legacy: StoredPlanStep = {
-    id: "legacy",
+test("a person's plan save takes approvals of document kinds and refuses any other", async () => {
+  const { plan, put } = createUserPlanApp({
+    steps: [],
+    updatedAt: "2026-11-20T10:00:00.000Z",
+  });
+  const build = (of: string) => ({
     title: "Build the app",
     plugin: "coder",
     action: "build",
     input: {},
     askFirst: false,
-    approval: { of: ["app", "product-requirements"], when: "required" },
-  };
-  const { app, plan, put } = createUserPlanApp({
-    steps: [legacy],
-    updatedAt: "2026-11-20T10:00:00.000Z",
+    approval: { of: [of], when: "required" },
   });
 
-  // GET /plan must not throw 500 on hyphenated legacy approval.of ("product-requirements").
-  const getResponse = await app.request("/project-1/plan");
-  expect(getResponse.status).toBe(200);
-  const view = PlanView.assert(await getResponse.json());
-  expect(view.steps).toHaveLength(1);
-  const first = view.steps[0];
-  if (!first || "steps" in first) throw new Error("expected a plan child step");
-  expect(first.state).toBe("waiting");
-  expect(first.needs?.join(" ")).toContain("product-requirements");
+  expect((await put([build("product_requirements")])).status).toBe(200);
+  expect(plan().steps).toHaveLength(1);
 
-  // PUT /plan carrying over the unchanged legacy step while adding a valid step must succeed.
-  const added = await put([
-    legacy,
-    {
-      title: "Build again",
-      plugin: "coder",
-      action: "build",
-      input: {},
-      askFirst: false,
-      approval: { of: ["product_requirements"], when: "required" },
-    },
-  ]);
-  expect(added.status).toBe(200);
-  expect(plan().steps).toHaveLength(2);
-
-  // New steps with invalid approval.of must still be rejected with 400 invalid_plan.
   for (const invalid of ["app", "product-requirements"]) {
-    const response = await put([
-      legacy,
-      {
-        title: "Bad approval",
-        plugin: "coder",
-        action: "build",
-        input: {},
-        askFirst: false,
-        approval: { of: [invalid], when: "required" },
-      },
-    ]);
+    const response = await put([build(invalid)]);
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ code: "invalid_plan" });
   }
-
-  // Modifying an existing step's legacy approval to another invalid kind must also be rejected.
-  const modified = await put([
-    { ...legacy, approval: { of: ["product-requirements"], when: "required" } },
-  ]);
-  expect(modified.status).toBe(400);
-  expect(await modified.json()).toEqual({ code: "invalid_plan" });
 });
 
 test("savePlan bridges inherited after references across removed steps, clears them when no ancestor survives, and still rejects invalid after writes", async () => {
@@ -709,29 +640,25 @@ test("savePlan bridges inherited after references across removed steps, clears t
     if (after !== undefined) step.after = after;
     return step;
   };
-  const fakeDb = createFakePlanDb(
-    {
-      steps: [
-        planStep("req"),
-        planStep("look"),
-        planStep("layout", "look"),
-        planStep("mockup", "layout"),
-        planStep("sign"),
-        planStep("build", "sign"),
-        planStep("verify", "sign"),
-        planStep("manual", "req"),
-      ],
-      updatedAt: "2026-11-20T10:00:00.000Z",
-    },
-    "agent-1",
-    "agent",
-  ).db;
-  const service = createPlanService(
+  const fakeDb = createFakePlanDb({
+    steps: [
+      planStep("req"),
+      planStep("look"),
+      planStep("layout", "look"),
+      planStep("mockup", "layout"),
+      planStep("sign"),
+      planStep("build", "sign"),
+      planStep("verify", "sign"),
+      planStep("manual", "req"),
+    ],
+    updatedAt: "2026-11-20T10:00:00.000Z",
+  }).db;
+  const service = planService(
     fakeDb,
     {
       stepRuns: async () => [],
       runs: async () => [],
-      stopRun: async () => {},
+      stopRun: async (_caller, _projectId, runId) => ({ runId }),
     },
     {
       latest: async () => ({
@@ -742,7 +669,7 @@ test("savePlan bridges inherited after references across removed steps, clears t
       }),
     },
   );
-  const actor = { tenantId: "tenant-1", principalId: "agent-1" };
+  const actor = coordinatorRun;
 
   // Removing "layout" bridges mockup.after to "look"; removing "sign" clears inherited after: "sign".
   const saved = await service.savePlan(
@@ -805,7 +732,7 @@ test("savePlan bridges inherited after references across removed steps, clears t
     ),
   ).rejects.toMatchObject({ status: 400, code: "plan_step_after_not_earlier" });
 
-  // A user PUT /plan removing A while still passing B(after: A) must fail with 400.
+  // A user a person's plan save removing A while still passing B(after: A) must fail with 400.
   const userPlan = createUserPlanApp({
     steps: [planStep("a"), planStep("b", "a")],
     updatedAt: "2026-11-20T10:00:00.000Z",
@@ -926,7 +853,7 @@ test("saved missing optional steps are hidden on read, survive coordinator saveP
     ),
   ).toThrow("The plan names removed legacy, which is not installed");
 
-  // New PUT /plan submissions must still refuse unknown optional steps.
+  // New a person's plan save submissions must still refuse unknown optional steps.
   const refused = await put([
     {
       title: "Unknown optional step",
@@ -941,20 +868,16 @@ test("saved missing optional steps are hidden on read, survive coordinator saveP
   expect(await refused.json()).toEqual({ code: "plan_step_refused" });
 
   // Coordinator savePlan drops the hidden missing optional step without triggering kept_plan_step_removed.
-  const fakeDb = createFakePlanDb(
-    {
-      steps: [missingOptional, buildStep],
-      updatedAt: "2026-11-20T10:00:00.000Z",
-    },
-    "agent-1",
-    "agent",
-  ).db;
-  const service = createPlanService(
+  const fakeDb = createFakePlanDb({
+    steps: [missingOptional, buildStep],
+    updatedAt: "2026-11-20T10:00:00.000Z",
+  }).db;
+  const service = planService(
     fakeDb,
     {
       stepRuns: async () => [],
       runs: async () => [],
-      stopRun: async () => {},
+      stopRun: async (_caller, _projectId, runId) => ({ runId }),
     },
     {
       latest: async () => ({
@@ -966,7 +889,7 @@ test("saved missing optional steps are hidden on read, survive coordinator saveP
     },
   );
   const saved = await service.savePlan(
-    { tenantId: "tenant-1", principalId: "agent-1" },
+    coordinatorRun,
     "project-1",
     [
       {

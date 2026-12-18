@@ -2,22 +2,22 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { type } from "arktype";
-import { defineTool } from "@intx/agent/authoring";
-import { hasCode } from "@intx/types";
-import { HUB_CREDENTIAL_HANDLE } from "@intx/types/credential-delivery";
 import { Deck, DeckError, validateDeck } from "@corbits/slidedeck";
-import { resolveWorkflowProjectScope } from "@corbits-builder/plugin/project-scope";
-import { workflowHttpJson } from "@corbits-builder/plugin/http-json";
-import { defineTools, type ToolEnv } from "@corbits-builder/plugin/tools";
+import {
+  defineTool,
+  type AgentTools,
+  type ToolContext,
+  type ToolResult,
+} from "@corbits-builder/plugin/tools";
 import {
   DECK_CHECK,
   DECK_JSON,
   DECK_PDF,
   DECK_PPTX,
   checkDeckInWorkspace,
+  errnoCode,
   writeDeckToWorkspace,
 } from "./deck-tools.ts";
-import { HubArtifactReceipt } from "@corbits-builder/schemas/artifact";
 
 export { DECK_CHECK, DECK_JSON, DECK_PDF, DECK_PPTX };
 
@@ -180,7 +180,7 @@ async function readBytesIfPresent(path: string): Promise<Buffer | undefined> {
   try {
     return await readFile(path);
   } catch (error) {
-    if (hasCode(error) && error.code === "ENOENT") return undefined;
+    if (errnoCode(error) === "ENOENT") return undefined;
     throw error;
   }
 }
@@ -279,22 +279,14 @@ async function resolveAssignment(
   return { ok: true, assignment: checked };
 }
 
+// The deck is validated again when it is written, so its parsed shape does not matter here.
 async function runWriteDeck(
   workspace: string,
-  callId: string,
-  rawArgs: unknown,
-) {
-  const input = WriteDeckArgs(rawArgs);
-  if (input instanceof type.errors) {
-    return {
-      callId,
-      content: `invalid_deck: ${input.summary}`,
-      isError: true,
-    };
-  }
+  input: { deck: unknown; assignment?: PackageAssignmentFile | undefined },
+): Promise<ToolResult> {
   if (input.assignment) {
     const refusal = await writePackageAssignment(workspace, input.assignment);
-    if (refusal) return { callId, content: refusal, isError: true };
+    if (refusal) return { content: refusal, isError: true };
   }
   try {
     const written = await writeDeckToWorkspace(workspace, input.deck);
@@ -306,23 +298,20 @@ async function runWriteDeck(
       passed: written.passed,
       issues: written.issues,
     });
-    if (!written.passed) return { callId, content, isError: true };
-    return { callId, content };
+    return written.passed ? content : { content, isError: true };
   } catch (error) {
     if (!(error instanceof DeckError)) throw error;
     return {
-      callId,
       content: `invalid_deck: ${error.issues.map((issue) => `${issue.path}: ${issue.message}`).join("; ")}`,
       isError: true,
     };
   }
 }
 
-async function runCheckDeck(workspace: string, callId: string) {
+async function runCheckDeck(workspace: string): Promise<ToolResult> {
   const deck = await readDeckFiles(workspace);
   if (!deck) {
     return {
-      callId,
       content:
         "deck_check_failed: .builder/deck.json, .builder/deck.pptx and .builder/deck.pdf must be written first",
       isError: true,
@@ -331,7 +320,6 @@ async function runCheckDeck(workspace: string, callId: string) {
   const deckInput = JsonText(deck.text);
   if (deckInput instanceof type.errors) {
     return {
-      callId,
       content: `deck_check_failed: invalid JSON in ${DECK_JSON} (${deckInput.summary})`,
       isError: true,
     };
@@ -356,13 +344,54 @@ async function runCheckDeck(workspace: string, callId: string) {
     "utf8",
   );
   if (!checked.passed) {
+    return { content: `deck_check_failed:\n${checklist}`, isError: true };
+  }
+  return checklist;
+}
+
+async function runFilePackage(
+  workspace: string,
+  args: typeof FilePackageArgs.infer,
+  context: ToolContext,
+): Promise<ToolResult> {
+  const deck = await readDeckFiles(workspace);
+  if (!deck) {
     return {
-      callId,
-      content: `deck_check_failed:\n${checklist}`,
+      content:
+        "deck_check_failed: .builder/deck.json, .builder/deck.pptx and .builder/deck.pdf must exist before filing",
       isError: true,
     };
   }
-  return { callId, content: checklist };
+  const refusal = await deckCheckRefusal(workspace, deck);
+  if (refusal) return { content: refusal, isError: true };
+  const deckInput = JsonText(deck.text);
+  if (deckInput instanceof type.errors) {
+    return {
+      content: `deck_check_failed: invalid JSON in ${DECK_JSON} (${deckInput.summary})`,
+      isError: true,
+    };
+  }
+  const validated = validateDeck(deckInput);
+  if (!validated.ok) {
+    return {
+      content: `deck_check_failed: ${validated.issues.map((issue) => `${issue.path}: ${issue.message}`).join("; ")}`,
+      isError: true,
+    };
+  }
+  const resolved = await resolveAssignment(workspace, args);
+  if (!resolved.ok) return { content: resolved.message, isError: true };
+  const { assignment } = resolved;
+  const artifact = await context.hub.fileArtifact({
+    kind: "approval_package",
+    title: deriveDeckTitle(validated.deck, assignment).slice(0, 512),
+    content: JSON.stringify({
+      manifest: PackageManifest.assert(assignment),
+      deck: validated.deck,
+      pptxBase64: deck.pptx.toString("base64"),
+      pdfBase64: deck.pdf.toString("base64"),
+    }),
+  });
+  return JSON.stringify(artifact);
 }
 
 function deriveDeckTitle(
@@ -377,146 +406,39 @@ function deriveDeckTitle(
   return `Approval package for ${assignment.personaLabel ?? assignment.audience}`;
 }
 
-function createPackageTools(role: string) {
-  const definitions = [
-    {
-      name: "write_deck",
-      description:
-        "Write the slide deck to .builder/deck.json, render .builder/deck.pptx and .builder/deck.pdf, and optionally record .builder/package-assignment.json.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          deck: Deck.toJsonSchema({ fallback: { default: (ctx) => ctx.base } }),
-          assignment: PackageAssignmentFile.toJsonSchema(),
-        },
-        required: ["deck"],
-        additionalProperties: false,
-      },
-    },
-    {
-      name: "check_deck",
-      description:
-        "Check .builder/deck.json, .builder/deck.pptx and .builder/deck.pdf for structural and visual validity before filing the approval package.",
-      inputSchema: {
-        type: "object",
-        properties: {},
-        additionalProperties: false,
-      },
-    },
-    {
-      name: "file_package",
-      description:
-        "File the checked deck (.builder/deck.json, .builder/deck.pptx, .builder/deck.pdf) and .builder/package-assignment.json as the next version of the project's approval_package artifact. Refuses with deck_check_failed unless check_deck passed on the current deck.",
-      inputSchema: { ...FilePackageArgs.toJsonSchema() },
-    },
-  ];
-  return defineTool<ToolEnv>({
-    id: "@corbits-builder/artifacts/package-tools",
-    credentials: [{ handle: HUB_CREDENTIAL_HANDLE }],
-    requires: ["toolCwd", "capabilities"],
-    definitions: [
-      { name: "write_deck" },
-      { name: "check_deck" },
-      { name: "file_package" },
-    ],
-    factory: (env) => ({
-      definitions,
-      run: async (call, signal) => {
-        const workspace = await realpath(env.toolCwd);
-        if (call.name === "write_deck") {
-          return await runWriteDeck(workspace, call.id, call.arguments);
-        }
-        if (call.name === "check_deck") {
-          return await runCheckDeck(workspace, call.id);
-        }
-        if (call.name !== "file_package") {
-          return {
-            callId: call.id,
-            content: "unknown_package_tool",
-            isError: true,
-          };
-        }
-        const args = FilePackageArgs(call.arguments);
-        if (args instanceof type.errors) {
-          return {
-            callId: call.id,
-            content: `invalid_arguments: ${args.summary}`,
-            isError: true,
-          };
-        }
-        const scope = await resolveWorkflowProjectScope(
-          env.capabilities,
-          role,
-          signal,
-        );
-        const deck = await readDeckFiles(workspace);
-        if (!deck) {
-          return {
-            callId: call.id,
-            content:
-              "deck_check_failed: .builder/deck.json, .builder/deck.pptx and .builder/deck.pdf must exist before filing",
-            isError: true,
-          };
-        }
-        const refusal = await deckCheckRefusal(workspace, deck);
-        if (refusal) {
-          return { callId: call.id, content: refusal, isError: true };
-        }
-        const deckInput = JsonText(deck.text);
-        if (deckInput instanceof type.errors) {
-          return {
-            callId: call.id,
-            content: `deck_check_failed: invalid JSON in ${DECK_JSON} (${deckInput.summary})`,
-            isError: true,
-          };
-        }
-        const validated = validateDeck(deckInput);
-        if (!validated.ok) {
-          return {
-            callId: call.id,
-            content: `deck_check_failed: ${validated.issues.map((issue) => `${issue.path}: ${issue.message}`).join("; ")}`,
-            isError: true,
-          };
-        }
-        const resolved = await resolveAssignment(workspace, args);
-        if (!resolved.ok) {
-          return {
-            callId: call.id,
-            content: resolved.message,
-            isError: true,
-          };
-        }
-        const { assignment } = resolved;
-        const payloadContent = JSON.stringify({
-          manifest: PackageManifest.assert(assignment),
-          deck: validated.deck,
-          pptxBase64: deck.pptx.toString("base64"),
-          pdfBase64: deck.pdf.toString("base64"),
-        });
-        const title = deriveDeckTitle(validated.deck, assignment).slice(0, 512);
-        const projectPath =
-          "/api/tenants/" +
-          encodeURIComponent(scope.tenantId) +
-          "/projects/" +
-          encodeURIComponent(scope.projectId);
-        const { artifact } = HubArtifactReceipt.assert(
-          await workflowHttpJson({
-            capabilities: env.capabilities,
-            handle: HUB_CREDENTIAL_HANDLE,
-            path: projectPath + "/artifacts",
-            body: {
-              kind: "approval_package",
-              title,
-              content: payloadContent,
-            },
-            maxResponseBytes: 16384,
-            signal,
-          }),
-        );
-        return { callId: call.id, content: JSON.stringify(artifact) };
-      },
-    }),
-  });
+// The deck tools work on files in the run's workspace; the host gives every call one.
+async function workspaceOf(context: ToolContext): Promise<string> {
+  if (context.workspace === undefined) throw new Error("workspace_missing");
+  return realpath(context.workspace);
 }
 
-export default defineTools(({ role }) => [createPackageTools(role)]);
+const tools: AgentTools = [
+  defineTool({
+    name: "write_deck",
+    description:
+      "Write the slide deck to .builder/deck.json, render .builder/deck.pptx and .builder/deck.pdf, and optionally record .builder/package-assignment.json.",
+    input: WriteDeckArgs,
+    workspace: true,
+    run: async (input, context) =>
+      runWriteDeck(await workspaceOf(context), input),
+  }),
+  defineTool({
+    name: "check_deck",
+    description:
+      "Check .builder/deck.json, .builder/deck.pptx and .builder/deck.pdf for structural and visual validity before filing the approval package.",
+    input: type({ "+": "reject" }),
+    workspace: true,
+    run: async (_input, context) => runCheckDeck(await workspaceOf(context)),
+  }),
+  defineTool({
+    name: "file_package",
+    description:
+      "File the checked deck (.builder/deck.json, .builder/deck.pptx, .builder/deck.pdf) and .builder/package-assignment.json as the next version of the project's approval_package artifact. Refuses with deck_check_failed unless check_deck passed on the current deck.",
+    input: FilePackageArgs,
+    workspace: true,
+    run: async (input, context) =>
+      runFilePackage(await workspaceOf(context), input, context),
+  }),
+];
+
+export default tools;

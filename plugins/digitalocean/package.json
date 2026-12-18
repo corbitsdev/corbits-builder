@@ -12,7 +12,6 @@
     "@corbits-builder/schemas": "workspace:*",
     "@corbits-builder/ssh-publish": "workspace:*",
     "@corbits/react-ui": "0.5.1",
-    "@intx/agent": "workspace:*",
     "arktype": "catalog:",
     "react": "19.3.0"
   },
@@ -168,7 +167,7 @@
         ],
         "returns": [],
         "start": {
-          "workflow": "digitalocean-create"
+          "agent": "digitalocean-create"
         }
       },
       "publish": {
@@ -188,7 +187,7 @@
         "writesToFolder": "publish/digitalocean",
         "returns": [],
         "start": {
-          "workflow": "digitalocean"
+          "agent": "digitalocean"
         }
       },
       "live": {
@@ -233,7 +232,7 @@
         ],
         "returns": [],
         "start": {
-          "workflow": "digitalocean-remove"
+          "agent": "digitalocean-remove"
         }
       }
     },

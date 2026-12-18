@@ -15,6 +15,31 @@ const WORKSPACE_AREAS = {
   prompt: ["approvals", "chat", "design", "documents", "pane", "screens"],
 };
 
+// The seam: the only packages that import Corbits Core. Core resolves to
+// node_modules/@corbits-experimental/, and stays a bare name when the importer
+// does not declare it.
+const SEAM = [
+  "run-control",
+  "agent-runtime",
+  "worker-host",
+  "inference-providers",
+  "workspace-tools",
+];
+const WORKER_SIDE = SEAM.filter((name) => name !== "run-control");
+const seam = (names) => `^packages/(${names.join("|")})/`;
+// As an import target a seam package may also stay a bare name: an importer that does not declare
+// it leaves it unresolved, and a rule matching only the path would let that through.
+const seamTarget = (names) => [
+  seam(names),
+  `(^|/)node_modules/@corbits-builder/(${names.join("|")})/`,
+  `^@corbits-builder/(${names.join("|")})(/|$)`,
+];
+// Core's packages by package name; with none, all of Core.
+const core = (names = "core[^/]*") => [
+  `(^|/)node_modules/@corbits-experimental/(${names})/`,
+  `^@corbits-experimental/(${names})(/|$)`,
+];
+
 const WORKSPACE = "^apps/web/src/pages/workspace/";
 const TESTS_AND_STORIES = "\\.(test|stories|testing)\\.tsx?$";
 
@@ -68,7 +93,7 @@ module.exports = {
       severity: "error",
       from: {
         path: "^(apps|workflows)/",
-        pathNot: "\\.(test|stories|testing)\\.tsx?$",
+        pathNot: TESTS_AND_STORIES,
       },
       to: { path: "^@plugins/" },
     },
@@ -81,7 +106,7 @@ module.exports = {
         path: "^apps/web/src/[^/]+$",
         pathNot: [
           "^apps/web/src/(App\\.tsx|App\\.model\\.ts|main\\.tsx)$",
-          "\\.(test|stories|testing)\\.tsx?$",
+          TESTS_AND_STORIES,
         ],
       },
       to: { path: "^apps/web/src/pages/" },
@@ -93,7 +118,7 @@ module.exports = {
       severity: "error",
       from: {
         path: "^apps/web/src/pages/([^/]+)/",
-        pathNot: "\\.(test|stories|testing)\\.tsx?$",
+        pathNot: TESTS_AND_STORIES,
       },
       to: {
         path: "^apps/web/src/pages/[^/]+/",
@@ -137,23 +162,107 @@ module.exports = {
         "The plugin host is the hub's loader; anything else importing it would couple itself to how plugins load.",
       severity: "error",
       from: { pathNot: "^(apps/hub/|packages/plugin-host/)" },
-      to: { path: "^packages/plugin-host/" },
+      // The bare name is what an importer that does not declare the plugin host leaves.
+      to: {
+        path: ["^packages/plugin-host/", "^@corbits-builder/plugin-host(/|$)"],
+      },
     },
     {
-      name: "agent-director-no-compaction",
+      name: "core-only-through-seam",
       comment:
-        "The agent director accepts compaction as a pluggable policy and must not import agent-compaction directly.",
+        "Only the seam packages import Corbits Core, so everything above them speaks Builder's types and Core can change behind five packages.",
       severity: "error",
-      from: { path: "^packages/agent-director/", pathNot: "\\.test\\.tsx?$" },
-      to: { path: "^packages/agent-compaction/" },
+      from: { pathNot: seam(SEAM) },
+      // The bare name is what an undeclared, so unresolved, import leaves.
+      to: { path: core() },
     },
     {
-      name: "agent-compaction-no-director",
+      name: "hub-features-name-run-control-only",
       comment:
-        "Agent compaction strategies are standalone and must not depend on the agent director.",
+        "Hub feature code knows runs only through run-control; the worker side is composed by the entry points and apps/hub/src/worker/, and the sandbox child's entry alone runs the workspace tools.",
       severity: "error",
-      from: { path: "^packages/agent-compaction/" },
-      to: { path: "^packages/agent-director/" },
+      from: {
+        path: "^apps/hub/src/",
+        pathNot: [
+          "^apps/hub/src/worker/",
+          "^apps/hub/src/(server|worker)\\.ts$",
+          "^apps/hub/src/builds/posix-child\\.ts$",
+        ],
+      },
+      // A type import runs nothing, and the hub implements contracts whose shapes the worker
+      // side owns (SpawnRequest, RunRef, ProviderBinding, InferenceDeltaSink).
+      to: { path: seamTarget(WORKER_SIDE), dependencyTypesNot: ["type-only"] },
+    },
+    {
+      name: "sandbox-child-runs-workspace-tools-only",
+      comment:
+        "The sandbox child's entry runs the workspace tools and nothing else of the worker side.",
+      severity: "error",
+      from: { path: "^apps/hub/src/builds/posix-child\\.ts$" },
+      to: {
+        path: seamTarget([
+          "agent-runtime",
+          "worker-host",
+          "inference-providers",
+        ]),
+        dependencyTypesNot: ["type-only"],
+      },
+    },
+    {
+      name: "plugin-api-is-framework-free",
+      comment:
+        "The plugin API, plugins and the coordinator stay free of the agent framework; the seam packages are the hub's and the worker's.",
+      severity: "error",
+      from: {
+        path: "^(packages/(plugin|plugin-ui|plugin-host|schemas|client)|plugins|workflows/coordinator)/",
+      },
+      to: { path: seamTarget(SEAM) },
+    },
+    {
+      name: "seam-does-not-know-the-host",
+      comment:
+        "A seam package does not know the host: no app, plugin, plugin host, database or HTTP framework.",
+      severity: "error",
+      from: { path: seam(SEAM) },
+      to: {
+        path: [
+          "^apps/",
+          "^plugins/",
+          "^packages/plugin-host/",
+          "(^|/)node_modules/(drizzle-orm|hono)/",
+          "(^|/)node_modules/@corbits-builder/(hub|web|plugin-host)/",
+          "^(drizzle-orm|hono)(/|$)",
+          "^@corbits-builder/(hub|web|plugin-host)(/|$)",
+        ],
+      },
+    },
+    {
+      name: "hub-side-and-worker-side-are-disjoint",
+      comment:
+        "run-control is the hub side: it imports neither the worker-side seam packages nor Core's agent SDK or worker.",
+      severity: "error",
+      // A test may compose both sides to drive a run end to end.
+      from: { path: seam(["run-control"]), pathNot: "\\.test\\.tsx?$" },
+      to: {
+        path: [
+          ...seamTarget([
+            "agent-runtime",
+            "worker-host",
+            "inference-providers",
+          ]),
+          ...core("core|core-worker"),
+        ],
+      },
+    },
+    {
+      name: "worker-side-and-hub-side-are-disjoint",
+      comment:
+        "The worker-side seam packages import neither run-control nor Core's hub or client.",
+      severity: "error",
+      from: { path: seam(WORKER_SIDE), pathNot: "\\.test\\.tsx?$" },
+      to: {
+        path: [...seamTarget(["run-control"]), ...core("core-hub|core-client")],
+      },
     },
     {
       name: "approval-package-assembly-stands-alone",
@@ -164,11 +273,11 @@ module.exports = {
       to: {
         path: [
           "^apps/hub/src/",
-          "(^|/)node_modules/(hono|hono-openapi|drizzle-orm|@corbits/artifacts)/",
-          "^vendor/interchange/packages/(db|hub-api)/",
+          "(^|/)node_modules/(hono|hono-openapi|drizzle-orm)/",
+          "^packages/artifact-store/",
         ],
         pathNot:
-          "^apps/hub/src/(config/approval-rounds|lib/json|projects/errors)\\.ts$",
+          "^apps/hub/src/(config/approval-rounds|lib/json|http/errors)\\.ts$",
       },
     },
     {
@@ -206,7 +315,7 @@ module.exports = {
       from: {
         path: "^apps/hub/src/",
         pathNot: [
-          "^apps/hub/src/(server|migrate|setup)\\.ts$",
+          "^apps/hub/src/(server|worker|migrate|setup)\\.ts$",
           "\\.test\\.ts$",
         ],
       },
@@ -300,7 +409,7 @@ module.exports = {
       to: {
         path: [
           "^(apps|plugins|workflows)/",
-          "^packages/(plugin-host|plugin-ui|environment|agent-director|agent-compaction)/",
+          "^packages/(plugin-host|plugin-ui|environment)/",
         ],
       },
     },
@@ -327,7 +436,7 @@ module.exports = {
       from: {
         path: "^apps/hub/src/[^/]+/",
         pathNot:
-          "^apps/hub/src/(answers|artifacts|audit|auth|builds|config|credentials|db|http|inference|invitations|lib|live-app|mail|middleware|plans|plugins|projects|provisioning|settings|sidecar|skills|telemetry|values|workflows)/",
+          "^apps/hub/src/(access|answers|artifacts|audit|builds|config|credentials|db|http|inference|invitations|lib|live-app|middleware|plans|plugins|projects|runs|settings|telemetry|values|worker)/",
       },
       to: {},
     },
@@ -337,7 +446,7 @@ module.exports = {
         "The hub's plugin loader stays free of domain-specific backend modules.",
       severity: "error",
       from: { path: "^apps/hub/src/plugins/", pathNot: "\\.test\\.ts$" },
-      to: { path: "^apps/hub/src/(live-app|invitations|provisioning)/" },
+      to: { path: "^apps/hub/src/(live-app|invitations)/" },
     },
     {
       name: "no-orphan-schemas",
@@ -361,7 +470,7 @@ module.exports = {
           "^plugins/[^/]+/src/[^/]+/(definition\\.ts|view\\.tsx)$",
           "^apps/web/src/",
         ],
-        pathNot: "\\.(test|stories|testing)\\.tsx?$",
+        pathNot: TESTS_AND_STORIES,
       },
       to: {
         // Core modules resolve by bare name, without the node: prefix. Each module has its own
@@ -372,7 +481,7 @@ module.exports = {
     },
   ],
   options: {
-    doNotFollow: { path: "(^|/)(node_modules|vendor)/" },
+    doNotFollow: { path: "(^|/)node_modules/" },
     exclude: {
       path: [
         "^(apps|packages|plugins|workflows)/(dist|storybook-static)/",
@@ -383,7 +492,7 @@ module.exports = {
     tsPreCompilationDeps: true,
     enhancedResolveOptions: {
       exportsFields: ["exports"],
-      conditionNames: ["intx-src", "import", "default", "types"],
+      conditionNames: ["import", "default", "types"],
       extensions: [".ts", ".tsx", ".js", ".mjs", ".json"],
     },
   },

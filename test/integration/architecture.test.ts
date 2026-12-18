@@ -3,14 +3,13 @@ import { existsSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import { dirname, relative, resolve } from "node:path";
 import { type } from "arktype";
-import manifest from "../../vendor/interchange.manifest.json";
 import packageJson from "../../package.json";
 
 // All Builder packages are workspaces, so each import of one must resolve to its workspace.
 const BUILDER_SCOPE = "@corbits-builder/";
 // This repository holds or pins the packages of these scopes, so each import of one must be a
 // declared dependency of the importing package.
-const CHECKED_SCOPES = /^@(corbits-builder|corbits|intx)\//;
+const CHECKED_SCOPES = /^@(corbits-builder|corbits|corbits-experimental)\//;
 const DEPENDENCIES = type("Record<string, string>");
 const PackageManifest = type({
   name: "string",
@@ -97,25 +96,13 @@ function problemOf(path: string, specifier: string): string | undefined {
   return undefined;
 }
 
-test("code imports Interchange by package name, and the interface never imports the server", async () => {
-  for (const directory of ["apps", "packages", "workflows"]) {
-    for (const path of await sources(resolve(root, directory))) {
-      const content = await readFile(path, "utf8");
-      expect(content).not.toMatch(
-        /(?:from\s*|import\s*\(|require\s*\()\s*["'][^"']*vendor\/interchange/,
-      );
-      if (path.includes("/apps/web/"))
-        expect(content).not.toMatch(
-          /(?:from\s*|import\s*\()\s*["'](?:postgres|drizzle-orm|@corbits-builder\/hub(?:\/|["'])|[^"']*apps\/hub)/,
-        );
-    }
+test("the interface never imports the server", async () => {
+  for (const path of await sources(resolve(root, "apps/web"))) {
+    const content = await readFile(path, "utf8");
+    expect(content).not.toMatch(
+      /(?:from\s*|import\s*\()\s*["'](?:postgres|drizzle-orm|@corbits-builder\/hub(?:\/|["'])|[^"']*apps\/hub)/,
+    );
   }
-});
-
-test("the vendored revision matches its manifest", async () => {
-  expect(
-    (await readFile(resolve(root, "vendor/VENDORED_REVISION"), "utf8")).trim(),
-  ).toBe(manifest.revision);
 });
 
 test("workspace imports use declared package exports and local dependencies", async () => {

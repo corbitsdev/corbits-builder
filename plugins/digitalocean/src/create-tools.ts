@@ -14,7 +14,6 @@ const TOOLS: Record<string, FixedTool<Deps>> = {
 // The create action's agent gets only this tool, so it can make the server but not publish or
 // remove. The host private key it makes exists only inside one call.
 export default fixedTools<Deps>({
-  id: "@corbits-builder/digitalocean/create-tools",
   credentials: [CREDENTIAL],
   tools: TOOLS,
   deps: provisionDeps,

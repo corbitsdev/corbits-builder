@@ -1,12 +1,11 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { cp, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { and, eq, sql } from "drizzle-orm";
-import { createEnvKeyCredentialCipher } from "@intx/crypto";
-import { credential, provider } from "@intx/db/schema";
-import { hexDecode } from "@intx/types";
+import { type } from "arktype";
+import { sql } from "drizzle-orm";
 import type {
+  CredentialResponse,
   PluginSignInStarted,
   PluginSignInState,
 } from "@corbits-builder/schemas/settings";
@@ -111,18 +110,16 @@ const { createPluginSignIns, signInCredentials } =
 const { startTokenRefresher } =
   await import("@corbits-builder/hub/credentials/refresher");
 
-const CREDENTIAL_KEY = randomBytes(32).toString("hex");
 let hub: Awaited<ReturnType<typeof startInProcessHub>>;
 let workspace: string;
 // Every body the hub answered the person with.
 const answered: string[] = [];
 
 beforeAll(async () => {
-  hub = await startInProcessHub({ CREDENTIAL_ENCRYPTION_KEY: CREDENTIAL_KEY });
+  hub = await startInProcessHub();
   workspace = (
-    await json<{ id: string }>("POST", "/api/tenants", {
+    await json<{ id: string }>("POST", "/api/workspaces", {
       name: "Workspace",
-      slug: `ws-${randomBytes(6).toString("hex")}`,
     })
   ).id;
 }, 120_000);
@@ -163,18 +160,8 @@ const refusal = (call: Promise<unknown>) =>
   );
 
 // A project of the workspace, in a tenant of its own, as the hub makes one.
-async function project() {
-  const slug = `p-${randomBytes(6).toString("hex")}`;
-  const { id: tenantId } = await json<{ id: string }>("POST", "/api/tenants", {
-    name: slug,
-    slug,
-    parentId: workspace,
-  });
-  await hub.db.execute(
-    sql`insert into project (id, tenant_id, title) values (${slug}, ${tenantId}, 'Hosted')`,
-  );
-  return tenantId;
-}
+const project = async () =>
+  (await hub.seedProject("Hosted", workspace)).person.tenantId;
 
 const signIns = (tenant: string) => `/api/tenants/${tenant}/plugin-sign-ins`;
 
@@ -201,13 +188,16 @@ const callback = (
     credentials,
   );
 
+type Page<T> = { data: T[] };
+
+// The tenant's own credential under the sign-in's name, as the person's credentials list shows it.
 const held = async (tenant: string) =>
   (
-    await hub.db
-      .select()
-      .from(credential)
-      .where(and(eq(credential.tenantId, tenant), eq(credential.name, NAME)))
-  )[0];
+    await json<Page<CredentialResponse>>(
+      "GET",
+      `/api/tenants/${tenant}/credentials`,
+    )
+  ).data.find(({ name }) => name === NAME);
 
 const tokenCalls = () => got.filter(({ path }) => path === "/oauth/token");
 
@@ -258,7 +248,7 @@ test("a callback that comes back without the session of the person who started t
   expect(await held(tenant)).toBeUndefined();
 });
 
-test("a callback with the starter's session saves an active project-owned oauth_token under an http provider at the declared origin, keeping only strings and no email or token address", async () => {
+test("a callback with the starter's session saves an active project-owned sign-in pinned to the declared origin, keeping no email or token address", async () => {
   const tenant = await project();
   const started = await start(tenant);
   expect(await callback(started)).toContain("signed in. Close this tab");
@@ -268,25 +258,16 @@ test("a callback with the starter's session saves an active project-owned oauth_
   const saved = await held(tenant);
   expect(saved).toMatchObject({
     tenantId: tenant,
-    principalId: null,
-    type: "oauth_token",
+    ownerUserId: null,
+    kind: "oauth",
+    origin: ORIGIN,
     status: "active",
-    scopes: ["machine:create", "machine:delete"],
   });
   expect(saved?.metadata).toEqual({
     oauthProvider: NAME,
+    origin: ORIGIN,
     account: "Acme team",
     accountId: "team-1",
-  });
-  const [through] = await hub.db
-    .select()
-    .from(provider)
-    .where(eq(provider.id, saved!.providerId));
-  expect(through).toMatchObject({
-    tenantId: workspace,
-    name: NAME,
-    plugin: "http",
-    apiBaseUrl: ORIGIN,
   });
 
   // Signing in again renews the same credential.
@@ -295,72 +276,68 @@ test("a callback with the starter's session saves an active project-owned oauth_
 });
 
 test("signing in where a key was pasted replaces the key", async () => {
-  // A sign-in in another project of the workspace makes the provider a key is pasted under.
-  await callback(await start(await project()));
   const tenant = await project();
-  const [workspaceProvider] = await hub.db
-    .select()
-    .from(provider)
-    .where(and(eq(provider.tenantId, workspace), eq(provider.name, NAME)));
-  const pasted = await json<{ id: string }>(
-    "POST",
-    `/api/tenants/${tenant}/credentials`,
-    {
-      providerId: workspaceProvider!.id,
-      name: NAME,
-      type: "api_key",
-      secret: "a-pasted-key",
-    },
-  );
+  // The key the person's Settings form pastes.
+  await json("POST", `/api/tenants/${tenant}/credentials`, {
+    name: NAME,
+    origin: ORIGIN,
+    sends: "bearer",
+    secret: "a-pasted-key",
+  });
+  expect((await held(tenant))?.kind).not.toBe("oauth");
   await callback(await start(tenant));
-  const saved = await held(tenant);
-  expect(saved?.id).not.toBe(pasted.id);
-  expect(saved?.type).toBe("oauth_token");
+  const named = (
+    await json<Page<CredentialResponse>>(
+      "GET",
+      `/api/tenants/${tenant}/credentials`,
+    )
+  ).data.filter(({ name }) => name === NAME);
+  expect(named.map(({ kind }) => kind)).toEqual(["oauth"]);
 });
 
-test("a renewal uses the manifest's token address and the hub's client even when the credential names another, and pushes the renewed credential", async () => {
+test("a renewal uses the manifest's token address and the hub's client even when the credential names another", async () => {
   const tenant = await project();
   const started = await start(tenant);
   await callback(started);
   const saved = (await held(tenant))!;
   // Anyone who may manage the credential may write its metadata.
-  await hub.db
-    .update(credential)
-    .set({
-      expiresAt: new Date(),
-      metadata: {
-        ...(saved.metadata as Record<string, string>),
-        oauthClientId: "someone-elses-client",
-        oauthTokenUrl: `${ORIGIN}/elsewhere/token`,
-      },
-    })
-    .where(eq(credential.id, saved.id));
-  const renewed: string[] = [];
+  const elsewhere = {
+    oauthClientId: "someone-elses-client",
+    oauthTokenUrl: `${ORIGIN}/elsewhere/token`,
+  };
+  await hub.db.execute(
+    sql`update credential set expires_at = now(), metadata = metadata || ${JSON.stringify(elsewhere)}::jsonb where id = ${saved.id}`,
+  );
+  const { cipher } = hub.features();
+  const db = hub.services.db.db;
   const signIns = createPluginSignIns({
-    db: hub.db,
-    cipher: createEnvKeyCredentialCipher(hexDecode(CREDENTIAL_KEY)),
+    db,
+    cipher,
     credentials: signInCredentials(CATALOG.credentials),
     publicURL: new URL("http://127.0.0.1:1"),
     clientName: "Builder",
-    pushRevoke: () => undefined,
-    pushRenewed: () => undefined,
+    allowed: async () => true,
   });
+  const Fresh = type({ fresh: "boolean" }).array();
+  const fresh = async () =>
+    Fresh.assert(
+      await hub.db.execute(
+        sql`select expires_at > now() + interval '30 minutes' as fresh from credential where id = ${saved.id}`,
+      ),
+    )[0]?.fresh === true;
   const refresher = startTokenRefresher({
-    db: hub.db,
-    cipher: createEnvKeyCredentialCipher(hexDecode(CREDENTIAL_KEY)),
+    db,
+    cipher,
     models: {},
     signIns: signIns.refreshers,
-    pushRenewed: async (_tenant, id) => {
-      renewed.push(id);
-    },
   });
   try {
-    for (let tries = 0; renewed.length === 0 && tries < 100; tries++)
+    for (let tries = 0; !(await fresh()) && tries < 100; tries++)
       await Bun.sleep(50);
   } finally {
     refresher.stop();
   }
-  expect(renewed).toEqual([saved.id]);
+  expect(await fresh()).toBe(true);
   const refreshed = tokenCalls().filter(
     ({ form }) => form.get("grant_type") === "refresh_token",
   );
@@ -368,9 +345,6 @@ test("a renewal uses the manifest's token address and the hub's client even when
     started.address.searchParams.get("client_id"),
   );
   expect(got.some(({ path }) => path === "/elsewhere/token")).toBe(false);
-  expect((await held(tenant))?.expiresAt?.getTime()).toBeGreaterThan(
-    Date.now() + 30 * 60 * 1000,
-  );
 });
 
 test("disconnecting revokes the refresh and the access token at the provider, each in the form with the access token as bearer, and revokes the credential here, even when the provider fails", async () => {

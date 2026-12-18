@@ -19,7 +19,6 @@ const REMOVE_TOOLS: Record<string, FixedTool<Deps>> = {
 // The remove action's agent gets only these tools, so it can delete the server and check on it but
 // cannot make a server or publish. A removal the person agreed to never turns into either.
 export default fixedTools<Deps>({
-  id: "@corbits-builder/digitalocean/remove-tools",
   credentials: [CREDENTIAL],
   tools: REMOVE_TOOLS,
   deps: provisionDeps,

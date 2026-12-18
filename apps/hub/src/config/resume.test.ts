@@ -1,87 +1,25 @@
 import { expect, test } from "bun:test";
+import { pluginHint } from "@corbits-builder/plugin-host/text";
 import {
-  HANDOFF_OPENING,
-  resumeContext,
+  preferenceContext,
   resumeMessage,
   withoutResumeContext,
 } from "./resume.ts";
+import { COORDINATOR } from "../plugins/catalog.ts";
 import { preferenceGuidance, resolvePreferences } from "./preferences.ts";
-import { withPluginHint } from "../plugins/tools.ts";
-import { COORDINATOR } from "../workflows/coordinator-role.ts";
 
-// The hub mails the handoff note as the person so the replacement coordinator acts on it; shown in
-// the conversation, it would read as something the person said.
-test("the hub's handoff note never shows as the person's message", () => {
-  const context = resumeContext({
-    turns: [{ role: "person", text: "Build a weather app", at: 1 }],
-    questions: [],
-    awaiting: [],
-    withApp: false,
-  });
-  expect(withoutResumeContext(HANDOFF_OPENING)).toBeUndefined();
-  expect(
-    withoutResumeContext(resumeMessage(context, HANDOFF_OPENING)),
-  ).toBeUndefined();
-  expect(withoutResumeContext(resumeMessage(context, "Go ahead"))).toBe(
-    "Go ahead",
-  );
-});
+const hinted = (message: string) =>
+  message +
+  pluginHint([
+    {
+      name: "Fonts",
+      plugin: "fonts",
+      action: "pick",
+      description: "Pick the fonts.",
+    } as Parameters<typeof pluginHint>[0][number],
+  ]);
 
-test("a resumed message with a plugin hint shows only the person's words", () => {
-  const context = resumeContext({
-    turns: [{ role: "person", text: "Build a weather app", at: 1 }],
-    questions: [],
-    awaiting: [],
-    withApp: false,
-  });
-  const delivered = resumeMessage(
-    context,
-    withPluginHint("fields", "the font is ugly", {}),
-  );
-  expect(delivered).toContain("Builder's note");
-  expect(withoutResumeContext(delivered)).toBe("the font is ugly");
-});
-
-test("a long answer to one earlier question does not cut off the next", () => {
-  const context = resumeContext({
-    turns: [],
-    questions: [
-      {
-        signalName: "asked",
-        at: 1,
-        asked: {
-          questions: [
-            {
-              id: "who",
-              header: "Audience",
-              question: "Who signs up on it?",
-              options: [],
-              multiple: false,
-              custom: true,
-            },
-            {
-              id: "when",
-              header: "Shifts",
-              question: "When are the shifts?",
-              options: [],
-              multiple: false,
-              custom: true,
-            },
-          ],
-        },
-        status: "answered",
-        answer: { answers: { who: ["x".repeat(3_000)], when: ["Mornings"] } },
-      },
-    ],
-    awaiting: [],
-    withApp: false,
-  });
-  expect(context).toContain(
-    "You asked: When are the shifts? / Person answered: Mornings",
-  );
-});
-
-test("turn-1 preference context covers every questions mode and strips back to the person's message", () => {
+test("a first message's preference context covers every questions mode and strips back to the person's words", () => {
   const cases = [
     {
       questions: "every_decision",
@@ -101,58 +39,22 @@ test("turn-1 preference context covers every questions mode and strips back to t
   ] as const;
 
   for (const { questions, expected } of cases) {
-    const guidance = preferenceGuidance(
-      resolvePreferences({ questions }),
-      COORDINATOR,
+    const context = preferenceContext(
+      preferenceGuidance(resolvePreferences({ questions }), {
+        preferences: COORDINATOR.preferences ?? [],
+      }),
     );
-    const context = resumeContext({
-      turns: [],
-      questions: [],
-      awaiting: [],
-      withApp: false,
-      preferenceGuidance: guidance,
-    });
-    expect(context).toBeDefined();
-    expect(context).not.toContain("continues from an earlier session");
     expect(context).toContain(expected);
     const delivered = resumeMessage(context, "Build a weather app");
     expect(withoutResumeContext(delivered)).toBe("Build a weather app");
-    const withHint = resumeMessage(
-      context,
-      withPluginHint("fields", "the font is ugly", {}),
-    );
-    expect(withoutResumeContext(withHint)).toBe("the font is ugly");
+    expect(
+      withoutResumeContext(resumeMessage(context, hinted("the font is ugly"))),
+    ).toBe("the font is ugly");
   }
 });
 
-test("resumed context includes standing preference guidance alongside earlier turns", () => {
-  const guidance = preferenceGuidance(
-    resolvePreferences({ questions: "every_decision" }),
-    COORDINATOR,
-  );
-  const context = resumeContext({
-    turns: [{ role: "person", text: "Build a weather app", at: 1 }],
-    questions: [],
-    awaiting: [],
-    withApp: false,
-    preferenceGuidance: guidance,
-  });
-  expect(context).toContain("continues from an earlier session");
-  expect(context).toContain("Questions: Every decision.");
-  expect(context).toContain("Person: Build a weather app");
-  expect(withoutResumeContext(resumeMessage(context, "Add radar"))).toBe(
-    "Add radar",
-  );
-});
-
-test("empty state with no preference guidance produces no held context", () => {
-  expect(
-    resumeContext({
-      turns: [],
-      questions: [],
-      awaiting: [],
-      withApp: false,
-      preferenceGuidance: [],
-    }),
-  ).toBeUndefined();
+test("no guidance holds no context, and the message goes as written", () => {
+  expect(preferenceContext([])).toBeUndefined();
+  expect(resumeMessage(undefined, "Hello")).toBe("Hello");
+  expect(withoutResumeContext("Hello")).toBe("Hello");
 });

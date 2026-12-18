@@ -2,14 +2,6 @@ import { type } from "arktype";
 import { Hono } from "hono";
 import { html } from "hono/html";
 import { describeRoute, resolver } from "hono-openapi";
-import type { DB } from "@intx/db";
-import {
-  createResolveTenant,
-  requireAuth,
-  type AppEnv,
-  type RequireGrant,
-  type TenantEnv,
-} from "@intx/hub-api";
 import {
   PluginSignInDisconnected,
   PluginSignInRefusal,
@@ -19,8 +11,14 @@ import {
 } from "@corbits-builder/schemas/settings";
 import { signInWording } from "../config/sign-in.ts";
 import { body, security } from "../http/route-parts.ts";
-import { actorOf } from "../projects/authorization.ts";
-import { ProjectError } from "../projects/errors.ts";
+import { RequestError } from "../http/errors.ts";
+import {
+  actorOf,
+  requireGrant,
+  sessionUserOf,
+  type AccessEnv,
+  type SessionEnv,
+} from "../access/index.ts";
 import { SIGN_IN_CALLBACK_PATH, type PluginSignIns } from "./sign-ins.ts";
 
 const refusal = (description: string) => ({
@@ -41,23 +39,11 @@ const single = (values: string[] | undefined) =>
   values?.length === 1 ? values[0] : undefined;
 
 /**
- * The plugin sign-in routes: start, follow, cancel and disconnect under the tenant, and the
- * callback at the hub's root that every provider sends the person back to.
+ * The plugin sign-in routes under the tenant: start, follow, cancel and disconnect. Mounted at
+ * `/api/tenants/:tenantId`.
  */
-export function mountPluginSignIns(
-  app: Hono<AppEnv>,
-  signIns: PluginSignIns,
-  options: { db: DB["db"]; requireGrant: RequireGrant; productName: string },
-) {
-  const words = signInWording(options.productName);
-  const tenantRoutes = new Hono<TenantEnv>();
-  // Scoped to these paths: this router is mounted at the tenant root beside other routers.
-  for (const path of ["/plugin-sign-ins", "/plugin-sign-ins/*"])
-    tenantRoutes.use(
-      path,
-      requireAuth,
-      createResolveTenant({ db: options.db }),
-    );
+export function createPluginSignInRoutes(signIns: PluginSignIns) {
+  const tenantRoutes = new Hono<AccessEnv>();
   tenantRoutes.post(
     "/plugin-sign-ins",
     describeRoute({
@@ -87,17 +73,13 @@ export function mountPluginSignIns(
         502: refusal("The provider would not register the hub as a client"),
       },
     }),
-    // The sign-in creates or updates the plugin's provider row in the workspace as well as the
-    // credential.
-    options.requireGrant("provider:*", "create"),
-    options.requireGrant("credential:*", "create"),
+    requireGrant("provider:*", "create"),
+    requireGrant("credential:*", "create"),
     async (c) => {
       const input = PluginSignInStart(await body(c));
       if (input instanceof type.errors)
-        throw new ProjectError(400, "invalid_sign_in");
-      return c.json(
-        await signIns.start(actorOf(c), c.get("user")!.id, input.credential),
-      );
+        throw new RequestError(400, "invalid_sign_in");
+      return c.json(await signIns.start(actorOf(c), input.credential));
     },
   );
   tenantRoutes.post(
@@ -106,7 +88,7 @@ export function mountPluginSignIns(
       tags: ["Credentials"],
       operationId: "disconnectPluginSignIn",
       description:
-        "Signs out of a plugin's provider: revokes the signed-in credential of that name at the provider, when the plugin names where, then revokes it here and takes it out of every running run that holds it. Revoked here even when the provider did not confirm, which the answer says.",
+        "Signs out of a plugin's provider: revokes the signed-in credential of that name at the provider, when the plugin names where, then deletes it here, so no run can use it again. Revoked here even when the provider did not confirm, which the answer says.",
       security,
       requestBody: {
         required: true,
@@ -132,7 +114,7 @@ export function mountPluginSignIns(
     async (c) => {
       const input = PluginSignInStart(await body(c));
       if (input instanceof type.errors)
-        throw new ProjectError(400, "invalid_sign_in");
+        throw new RequestError(400, "invalid_sign_in");
       return c.json(await signIns.disconnect(actorOf(c), input.credential));
     },
   );
@@ -146,7 +128,7 @@ export function mountPluginSignIns(
       security,
       responses: { 200: state, 404: notFound },
     }),
-    (c) => c.json(signIns.state(actorOf(c), c.req.param("signInId"))),
+    (c) => c.json(signIns.state(actorOf(c), c.req.param("signInId") ?? "")),
   );
   tenantRoutes.post(
     "/plugin-sign-ins/:signInId/cancel",
@@ -158,10 +140,21 @@ export function mountPluginSignIns(
       security,
       responses: { 200: state, 404: notFound },
     }),
-    (c) => c.json(signIns.cancel(actorOf(c), c.req.param("signInId"))),
+    (c) => c.json(signIns.cancel(actorOf(c), c.req.param("signInId") ?? "")),
   );
-  app.route("/api/tenants/:tenantId", tenantRoutes);
+  return tenantRoutes;
+}
 
+/**
+ * The callback at the hub's root that every provider sends the person back to. It reads the
+ * browser's session, if any, so only the person who started a sign-in finishes it.
+ */
+export function createPluginSignInCallback(
+  signIns: PluginSignIns,
+  options: { productName: string },
+) {
+  const words = signInWording(options.productName);
+  const app = new Hono<SessionEnv>();
   app.get(
     SIGN_IN_CALLBACK_PATH,
     describeRoute({
@@ -181,7 +174,7 @@ export function mountPluginSignIns(
           code: single(c.req.queries("code")),
           error: single(c.req.queries("error")),
         },
-        c.get("user")?.id,
+        sessionUserOf(c),
       );
       // This address contains the code, so keep it out of caches and the next page's referrer.
       c.header("cache-control", "no-store");
@@ -196,4 +189,5 @@ export function mountPluginSignIns(
       );
     },
   );
+  return app;
 }

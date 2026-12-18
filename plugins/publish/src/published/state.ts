@@ -97,7 +97,7 @@ const OFFERS_TAKE_DOWN = new Set<PublishState["state"]>([
 
 /** A run is at work: started and not yet ended. */
 const atWork = (run: Pick<RunRead, "status">) =>
-  run.status === "deployed" || run.status === "running";
+  run.status === "pending" || run.status === "running";
 
 // What the hub read that publishing turns on, from the project as a screen reads it.
 type Records = {

@@ -1,8 +1,6 @@
 import { Hono } from "hono";
 import { describeRoute, resolver } from "hono-openapi";
 import { type } from "arktype";
-import type { AuthMethods } from "./auth.ts";
-
 const AuthMethodsResponse = type({
   google: "boolean",
   emailPassword: "boolean",
@@ -10,6 +8,9 @@ const AuthMethodsResponse = type({
   passwordReset: "boolean",
   verificationEmail: "boolean",
 });
+
+/** The sign-in methods this hub can complete, as the sign-in surface reads them. */
+export type AuthMethods = typeof AuthMethodsResponse.infer;
 
 // The sign-in surface asks this once, so it never offers a method the hub
 // cannot actually complete (no SMTP, no Google credentials).

@@ -177,38 +177,6 @@ export const ModelChoice = type({
 });
 export type ModelChoice = typeof ModelChoice.infer;
 
-// The model settings a choice stored before profiles had tiers bound, by the names it stored.
-const LEGACY_SETTINGS = [
-  "coordinator",
-  "writer",
-  "designer",
-  "builder",
-  "reviewer",
-] as const;
-const legacyTiers = (roles: Record<string, unknown>) => ({
-  low: roles["reviewer"],
-  medium: roles["coordinator"],
-  high: roles["builder"],
-  max: roles["builder"],
-});
-
-const LegacyRoleRecord = type("Record<string, unknown>");
-const LegacyChoice = type({
-  profile: "string",
-  overrides: LegacyRoleRecord,
-  "custom?": type({
-    id: "string",
-    label: "string",
-    roles: LegacyRoleRecord,
-  }).array(),
-});
-const SHIPPED_LEGACY_ID = /^(?:([a-z][a-z0-9]*)_)?(?:low|medium|high|max)$/;
-
-export const StoredModelChoice = type("Record<string, unknown>").pipe(
-  migrated,
-  ModelChoice,
-);
-
 export const ModelCatalog = type({
   "+": "reject",
   providers: ModelProvider.array(),
@@ -246,40 +214,3 @@ export type Timeouts = {
   totalTimeoutMs?: number;
   inactivityTimeoutMs?: number;
 };
-
-/** Prefix of the protocol_mismatch message raised when a runaway repetition stream is cut. */
-export const REPETITION_ABORT = "repetition_abort";
-
-// A choice stored before profiles had tiers carries per-role `overrides`. A shipped id with a
-// provider (`anthropic_high`) names that provider's default profile now, and a project's frozen overrides,
-// which bound every role, become its profile's tiers by the tier each role is pinned to.
-function migrated(raw: Record<string, unknown>): unknown {
-  if (!("overrides" in raw)) return raw;
-  const legacy = LegacyChoice(raw);
-  if (legacy instanceof type.errors) return raw;
-  const { profile, overrides, custom } = legacy;
-  const made: {
-    id: string;
-    label: string;
-    tiers: ReturnType<typeof legacyTiers>;
-  }[] = [];
-  if (custom !== undefined) {
-    for (const { id, label, roles } of custom) {
-      made.push({ id, label, tiers: legacyTiers(roles) });
-    }
-  }
-  const shipped = SHIPPED_LEGACY_ID.exec(profile);
-  let id = profile;
-  if (shipped?.[1] && !made.some((entry) => entry.id === profile)) {
-    id = `${shipped[1]}_default`;
-  }
-  if (LEGACY_SETTINGS.every((setting) => overrides[setting])) {
-    const label = made.find((entry) => entry.id === id)?.label ?? id;
-    return {
-      profile: id,
-      custom: [{ id, label, tiers: legacyTiers(overrides) }],
-    };
-  }
-  if (made.length > 0) return { profile: id, custom: made };
-  return { profile: id };
-}

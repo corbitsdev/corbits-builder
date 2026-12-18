@@ -1,6 +1,6 @@
 /**
  * Who is at work right now, as the hub reads it from native state: the runs
- * Interchange reports mid-turn and the tool calls their own inference events
+ * the hub reports mid-turn and the tool calls their own inference events
  * carried.
  */
 import { queryOptions, useQuery } from "@tanstack/react-query";

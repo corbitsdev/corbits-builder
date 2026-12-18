@@ -1,23 +1,25 @@
 import { type } from "arktype";
-import type { DB } from "@intx/db";
-import { getLogger } from "@intx/log";
+import { unzip } from "@corbits/zip";
+import { getLogger } from "@corbits-builder/log";
 import { declaredProduction } from "@corbits-builder/plugin";
 import {
   AppBuildPaths,
   type AppBuildRefusal,
 } from "@corbits-builder/schemas/app-files";
-import type { SandboxToolchains } from "@corbits-builder/schemas/installed-workflows";
+import type { SandboxToolchains } from "@corbits-builder/schemas/sandbox";
+import type { Database } from "../db/index.ts";
 import { opensNetwork } from "../config/preferences.ts";
-import type { Actor } from "../lib/actor.ts";
 import {
   COMMAND_BUSY,
   COMMAND_CANCELLED,
   type createCommandRunner,
-} from "../plugins/command-runner.ts";
-import { ProjectError } from "../projects/errors.ts";
+} from "../builds/command-runner.ts";
+import { RequestError } from "../http/errors.ts";
 import { loadSettings } from "../settings/policy.ts";
-import { projectValueStore, readStoredValues } from "../values/store.ts";
-import { savedAppVersion, type createArtifactService } from "./service.ts";
+import { readStoredValues } from "../values/store.ts";
+import type { Actor } from "../lib/actor.ts";
+import { authorized, type ProjectAccess } from "../projects/project-access.ts";
+import { savedAppVersion, type ArtifactService } from "./service.ts";
 
 const log = getLogger(["corbits-builder", "hub", "app-build"]);
 
@@ -37,8 +39,8 @@ export const APP_BUILD_MAX_BYTES = 100 * 1024 * 1024;
 const refused = (
   status: 404 | 409 | 422,
   code: AppBuildRefusal,
-  details?: ConstructorParameters<typeof ProjectError>[2],
-) => new ProjectError(status, code, details);
+  details?: ConstructorParameters<typeof RequestError>[2],
+) => new RequestError(status, code, details);
 
 /**
  * Builds a project's saved app as it is built for production, in the sandbox the checks use, and
@@ -48,28 +50,33 @@ const refused = (
  * that output, and the caller is a tool whose results reach a model.
  */
 export function createAppBuilds(deps: {
-  db: DB["db"];
-  artifacts: ReturnType<typeof createArtifactService>;
+  db: Database;
+  grants: ProjectAccess;
+  artifacts: Pick<ArtifactService, "appToBuild">;
   commands: ReturnType<typeof createCommandRunner>;
   // The toolchain folders every build sandbox reads, from the hub's environment.
   toolchains: SandboxToolchains;
 }) {
   return {
     async build(
-      actor: Actor,
+      caller: Actor,
       projectId: string,
       requested: unknown,
       signal: AbortSignal,
     ) {
       const paths = AppBuildPaths(requested);
       if (paths instanceof type.errors)
-        throw new ProjectError(400, "invalid_build_paths", { issues: paths });
-      const app = await deps.artifacts.appToBuild(actor, projectId);
+        throw new RequestError(400, "invalid_build_paths", { issues: paths });
+      const app = await deps.artifacts.appToBuild(caller, projectId);
       if (!app) throw refused(404, "app_not_filed");
+      const { tenantId } = await authorized(
+        deps.grants,
+        caller,
+        projectId,
+        "read",
+      );
       const production = declaredProduction(
-        await readStoredValues(
-          projectValueStore(deps.db, actor.tenantId, projectId),
-        ),
+        await readStoredValues(deps.db.db, projectId),
       );
       if (!production) throw refused(409, "stack_production_missing");
       if (production instanceof type.errors)
@@ -77,8 +84,8 @@ export function createAppBuilds(deps: {
           issues: production,
         });
       const { preferences } = await loadSettings(
-        deps.db,
-        actor.tenantId,
+        deps.db.db,
+        tenantId,
         projectId,
       );
       const ran = await deps.commands.run(
@@ -102,12 +109,12 @@ export function createAppBuilds(deps: {
           throw refused(409, "app_command_running");
         // The caller went away, so no one reads the answer.
         if (ran.error === COMMAND_CANCELLED)
-          throw new ProjectError(503, "app_build_unavailable");
+          throw new RequestError(503, "app_build_unavailable");
         log.error("An app build could not run: {error}", {
           projectId,
           error: ran.error,
         });
-        throw new ProjectError(503, "app_build_unavailable");
+        throw new RequestError(503, "app_build_unavailable");
       }
       if (ran.timedOut || ran.exitCode !== 0) {
         log.warn("An app build failed", {
@@ -135,7 +142,13 @@ export function createAppBuilds(deps: {
           maxBytes: APP_BUILD_MAX_BYTES,
         });
       if (!archive) throw new Error("an app build exported no archive");
-      return { version: savedAppVersion(app), archive };
+      const files = new Map<string, Uint8Array>();
+      for (const { path, data } of await unzip(new Uint8Array(archive), {
+        maxTotalBytes: APP_BUILD_MAX_BYTES,
+        plainOnly: true,
+      }))
+        if (!path.endsWith("/")) files.set(path, data);
+      return { version: String(savedAppVersion(app)), files };
     },
   };
 }

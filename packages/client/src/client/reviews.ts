@@ -2,13 +2,13 @@ import { tenantPath, type ClientDeps, type ProductApiClient } from "./shared";
 
 export function buildReviewsMethods(
   deps: ClientDeps,
-): Pick<ProductApiClient, "nativeApprovals" | "decideNativeApproval"> {
+): Pick<ProductApiClient, "toolApprovals" | "decideToolApproval"> {
   const { request } = deps;
   return {
-    nativeApprovals(tenantId, signal) {
+    toolApprovals(tenantId, signal) {
       return request(`${tenantPath(tenantId)}/approvals`, signal);
     },
-    decideNativeApproval(
+    decideToolApproval(
       tenantId,
       approvalId,
       decision,

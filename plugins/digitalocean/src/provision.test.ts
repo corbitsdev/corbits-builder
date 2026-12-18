@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { WorkflowHttpError } from "@corbits-builder/plugin/http-json";
 import {
   BuilderUnavailable,
+  HubRefused,
   type RunHub,
 } from "@corbits-builder/plugin/run-hub";
 import type {
@@ -10,7 +10,7 @@ import type {
   ServerKeyRefusalCode,
   ServerKeyState,
 } from "@corbits-builder/schemas/settings";
-import { digitalOcean, type Client } from "./api.ts";
+import { digitalOcean } from "./api.ts";
 import { makeHostKey } from "./host-key.ts";
 import { IMAGE } from "./target.ts";
 import { createServer, removeServer, type Deps } from "./provision.ts";
@@ -344,9 +344,9 @@ function fakeHub(
       events.push({ at: clock.now(), what: "bind", detail: server });
       if (unanswered-- > 0) throw new BuilderUnavailable();
       if (bind.accessLost)
-        throw new BuilderUnavailable({
-          cause: new WorkflowHttpError(403, "unspecified", "forbidden"),
-        });
+        throw new HubRefused(
+          JSON.stringify({ code: "forbidden", status: 403 }),
+        );
       if (bind.refused !== undefined) {
         // A key taken or bound elsewhere is never handed to this plugin again.
         if (
@@ -366,6 +366,10 @@ function fakeHub(
       events.push({ at: clock.now(), what: "revoke" });
       key = undefined;
       return { revoked: true };
+    },
+    savedResult: async () => undefined,
+    fileArtifact: async () => {
+      throw new Error("provisioning never files an artifact");
     },
   };
   return { hub, binds };
@@ -404,16 +408,10 @@ function setup(
     (host) => api.takesKey(host),
     options.bind,
   );
-  const capabilities = {
-    resolve: () => ({
-      resolve: async () => ({ kind: "http", fetch: api.fetch, dispose() {} }),
-    }),
-  } as unknown as Client["capabilities"];
   const userData: string[] = [];
   const deps: Deps = {
     vendor: digitalOcean({
-      capabilities,
-      handle: "digitalocean",
+      credential: async () => ({ kind: "http", fetch: api.fetch }),
       signal: new AbortController().signal,
       sleep: clock.sleep,
     }),
@@ -714,6 +712,16 @@ test("a server that does not come up in time is destroyed, and holding cleared o
     code: "too_many_tries",
   });
   expect(calls(events, "POST /v2/droplets")).toHaveLength(3);
+});
+
+test("a create the hub refuses the run's access to stops at the first bind, leaving the server for the next call", async () => {
+  const { deps, api, binds } = setup(
+    { "digitalocean.choice": CHOICE },
+    { bind: { accessLost: true } },
+  );
+  await expect(createServer(deps)).rejects.toBeInstanceOf(HubRefused);
+  expect(binds).toHaveLength(1);
+  expect(api.droplets.map((droplet) => droplet.deleted)).toEqual([undefined]);
 });
 
 test("a server the hub will not bind, its key taken since, is destroyed at once", async () => {

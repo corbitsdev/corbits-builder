@@ -9,8 +9,6 @@
     "@corbits-builder/plugin": "workspace:*",
     "@corbits-builder/schemas": "workspace:*",
     "@corbits/slidedeck": "workspace:*",
-    "@intx/agent": "workspace:*",
-    "@intx/types": "workspace:*",
     "arktype": "catalog:"
   },
   "devDependencies": {
@@ -86,7 +84,7 @@
           "filed:approval_package"
         ],
         "start": {
-          "workflow": "presenter"
+          "agent": "presenter"
         }
       }
     },

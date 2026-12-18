@@ -3,6 +3,7 @@ import {
   readHubEnvironment,
   readMigrationEnvironment,
   readSetupEnvironment,
+  readWorkerEnvironment,
 } from "./environment.ts";
 
 const environment = {
@@ -10,11 +11,10 @@ const environment = {
   BETTER_AUTH_BASE_URL: "http://localhost:3000",
   BETTER_AUTH_SECRET: "test-only-secret-not-a-real-credential",
   CREDENTIAL_ENCRYPTION_KEY: "01".repeat(32),
-  PRINCIPAL_KEY_ENCRYPTION_KEY: "02".repeat(32),
 };
 
 describe("hub environment security boundary", () => {
-  test("validates independent encryption keys without a noop fallback", () => {
+  test("requires the credential encryption key as 64 hexadecimal characters", () => {
     const config = readHubEnvironment(environment);
     expect(config.PORT).toBe(8000);
     expect(config.database.database).toBe("example");
@@ -27,15 +27,9 @@ describe("hub environment security boundary", () => {
     expect(() =>
       readHubEnvironment({
         ...environment,
-        PRINCIPAL_KEY_ENCRYPTION_KEY: "not hex",
+        CREDENTIAL_ENCRYPTION_KEY: "not hex",
       }),
     ).toThrow("64 hexadecimal");
-    expect(() =>
-      readHubEnvironment({
-        ...environment,
-        PRINCIPAL_KEY_ENCRYPTION_KEY: environment.CREDENTIAL_ENCRYPTION_KEY,
-      }),
-    ).toThrow("different from CREDENTIAL_ENCRYPTION_KEY");
   });
 
   test("rejects weak authentication secrets and invalid serve settings", () => {
@@ -114,29 +108,20 @@ describe("hub environment security boundary", () => {
       ).toThrow(unset);
   });
 
-  test("pins native Hub credentials to an explicit HTTP origin and rejects URL components that would be dropped", () => {
-    expect(
+  test("gives Core's stores the same connection as a URL", () => {
+    const url = new URL(
       readHubEnvironment({
         ...environment,
-        BETTER_AUTH_BASE_URL: "https://login.example/auth",
-      }).hubApiOrigin,
-    ).toBe("https://login.example");
-    expect(
-      readHubEnvironment({
-        ...environment,
-        HUB_API_ORIGIN: "https://sidecar-hub.example:8443",
-      }).hubApiOrigin,
-    ).toBe("https://sidecar-hub.example:8443");
-    for (const value of [
-      "ftp://hub.example",
-      "https://user:private@hub.example",
-      "https://hub.example/path",
-      "https://hub.example/?q=private",
-      "https://hub.example/#fragment",
-    ])
-      expect(() =>
-        readHubEnvironment({ ...environment, HUB_API_ORIGIN: value }),
-      ).toThrow("HUB_API_ORIGIN");
+        DATABASE_URL:
+          "postgresql://worker:p%40ss@db:5433/control%2Dplane?sslmode=require",
+      }).databaseUrl,
+    );
+    expect(url.hostname).toBe("db");
+    expect(url.port).toBe("5433");
+    expect(decodeURIComponent(url.username)).toBe("worker");
+    expect(decodeURIComponent(url.password)).toBe("p@ss");
+    expect(decodeURIComponent(url.pathname.slice(1))).toBe("control-plane");
+    expect(url.searchParams.get("sslmode")).toBe("require");
   });
 
   test("uses a separate migration owner without changing the app connection", () => {
@@ -229,16 +214,63 @@ describe("sandbox toolchain folders", () => {
 
 describe("ssh to private addresses", () => {
   test("is off unless set to true, blank as unset, and anything else stops startup", () => {
-    const allowed = (SIDECAR_SSH_ALLOW_PRIVATE_ADDRESSES?: string) =>
+    const allowed = (SSH_ALLOW_PRIVATE_ADDRESSES?: string) =>
       readHubEnvironment({
         ...environment,
-        SIDECAR_SSH_ALLOW_PRIVATE_ADDRESSES,
-      }).SIDECAR_SSH_ALLOW_PRIVATE_ADDRESSES;
+        SSH_ALLOW_PRIVATE_ADDRESSES,
+      }).SSH_ALLOW_PRIVATE_ADDRESSES;
     expect(allowed()).toBe(false);
     expect(allowed("")).toBe(false);
     expect(allowed("false")).toBe(false);
     expect(allowed("true")).toBe(true);
-    expect(() => allowed("yes")).toThrow("SIDECAR_SSH_ALLOW_PRIVATE_ADDRESSES");
+    expect(() => allowed("yes")).toThrow("SSH_ALLOW_PRIVATE_ADDRESSES");
+  });
+});
+
+describe("workers", () => {
+  const token = "worker-token-for-tests-only-0123456789";
+
+  test("embeds one worker of eight runs and accepts no other unless a token is set", () => {
+    const config = readHubEnvironment(environment);
+    expect(config.WORKER_MODE).toBe("embedded");
+    expect(config.WORKER_CONCURRENCY).toBe(8);
+    expect(config.workerTokens).toEqual([]);
+  });
+
+  test("accepts an external worker by the digest of its token, never the token", () => {
+    const config = readHubEnvironment({
+      ...environment,
+      WORKER_MODE: "external",
+      WORKER_TOKEN: token,
+    });
+    expect(config.workerTokens).toHaveLength(1);
+    expect(config.workerTokens[0]?.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(config.workerTokens)).not.toContain(token);
+    expect(() =>
+      readHubEnvironment({ ...environment, WORKER_MODE: "external" }),
+    ).toThrow("WORKER_TOKEN must be set when WORKER_MODE is external");
+    expect(() =>
+      readHubEnvironment({ ...environment, WORKER_TOKEN: "short" }),
+    ).toThrow("WORKER_TOKEN must be at least 32 characters");
+  });
+
+  test("a worker process needs the hub's internal address and the token", () => {
+    const worker = readWorkerEnvironment({
+      ...environment,
+      WORKER_TOKEN: token,
+      HUB_INTERNAL_URL: "http://hub:8000/",
+    });
+    expect(worker.hubInternalURL).toBe("http://hub:8000");
+    expect(worker.workerToken).toBe(token);
+    expect(() =>
+      readWorkerEnvironment({
+        ...environment,
+        HUB_INTERNAL_URL: "http://hub:8000",
+      }),
+    ).toThrow("WORKER_TOKEN must be set for a worker process");
+    expect(() =>
+      readWorkerEnvironment({ ...environment, WORKER_TOKEN: token }),
+    ).toThrow("HUB_INTERNAL_URL");
   });
 });
 

@@ -1,11 +1,11 @@
 import { fileURLToPath } from "node:url";
-import { hasCode } from "@intx/types";
+import { hasCode } from "@corbits-builder/plugin";
 
 const sourceFiles = [
   "apps/hub/src/app.ts",
+  "apps/hub/src/hub-services.ts",
   "apps/hub/src/middleware/correlation.ts",
-  "apps/hub/src/auth/agent-token-bridge.ts",
-  "apps/hub/src/projects/authorization.ts",
+  "apps/hub/src/access/index.ts",
 ] as const;
 const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url));
 
@@ -17,6 +17,12 @@ export const errorCode = (error: unknown) => {
     ? { errorCode: code }
     : {};
 };
+
+/** What a log line may carry of a thrown error: its code, its type and where in the hub it was thrown. */
+export const errorMetadata = (error: unknown) => ({
+  ...errorCode(error),
+  ...requestErrorMetadata(error),
+});
 
 // A wrapper such as Drizzle's query error carries no code of its own, only the driver's as its cause.
 function codeOf(error: unknown) {
@@ -49,7 +55,7 @@ export function requestErrorMetadata(error: unknown) {
       );
       if (source === undefined) continue;
       errorLocations.push(`${source}:${frame[2]}:${frame[3]}`);
-      // Eight fixed filenames with bounded decimal coordinates stay below 1 KiB.
+      // Eight frames of three fixed filenames with bounded decimal coordinates stay below 1 KiB.
       if (errorLocations.length === 8) break;
     }
   }

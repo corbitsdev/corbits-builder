@@ -1,25 +1,18 @@
 import { expect, test } from "bun:test";
-import { digitalOcean, type Client } from "./api.ts";
+import { digitalOcean } from "./api.ts";
 
 // DigitalOcean's API answering each call from answer, as the run's sign-in reaches it, and the
 // paths asked; a refused sign-in's waits never really sleep.
 function api(answer: (path: string) => Response) {
   const asked: string[] = [];
-  const capabilities = {
-    resolve: () => ({
-      resolve: async () => ({
-        kind: "http",
-        fetch: async (path: string) => {
-          asked.push(path);
-          return answer(path);
-        },
-        dispose() {},
-      }),
-    }),
-  } as unknown as Client["capabilities"];
   const vendor = digitalOcean({
-    capabilities,
-    handle: "digitalocean",
+    credential: async () => ({
+      kind: "http",
+      fetch: async (path) => {
+        asked.push(String(path));
+        return answer(String(path));
+      },
+    }),
     signal: new AbortController().signal,
     sleep: async () => undefined,
   });

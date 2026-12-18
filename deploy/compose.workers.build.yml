@@ -1,0 +1,10 @@
+# Builds the workers' image from this checkout, as compose.build.yml builds the hub's, so the
+# workers run the same agent code as the hub (bun run docker:up:workers):
+#   docker compose --env-file .env.hub --project-directory . -f deploy/compose.yml -f deploy/compose.build.yml -f deploy/compose.workers.yml -f deploy/compose.workers.build.yml up -d --build
+services:
+  worker:
+    image: corbits-builder-hub:local
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: hub

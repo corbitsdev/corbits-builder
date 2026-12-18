@@ -1,37 +1,34 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type } from "arktype";
-import { and, eq, sql } from "drizzle-orm";
-import { createArtifact } from "@corbits/artifacts";
-import { principal } from "@intx/db/schema";
+import { sql } from "drizzle-orm";
 import type { ProjectArtifact } from "@corbits-builder/client";
 import type { GivenQuestionAnswer } from "@corbits-builder/schemas/conversation";
 import type { ProjectExport } from "@corbits-builder/schemas/project";
-import { runDevelopmentSeed } from "../../../scripts/seed-projects.ts";
 import type { SeedFixtureId } from "../../seed/index.ts";
-import { startTestHub, type TestHubHandle } from "./hub.ts";
+import { startTestHub, type HubFeatures, type TestHubHandle } from "./hub.ts";
 import {
   formatOpenAISseResponse,
   loadScenarioBundle,
   OpenAISseChunk,
   startRecordedModelServer,
-  writeScenarioFixture,
   type AgentRole,
+  type BeforeReply,
   type ExchangeExpectation,
   type RecordedModelServer,
+  type RecordedRunBundle,
+  type SsePieces,
   type ToolResultExpectation,
 } from "./recorded-model.ts";
 
 /**
- * One project driven through the real hub, its sidecars and Postgres, with every model turn
+ * One project driven through the real hub, its embedded worker and Postgres, with every model turn
  * scripted: the coordinator's and each specialist run's, by a key of its own. A test says what the
  * person does through the hub's routes and what must hold.
  */
 
 const FIXTURE_DIR = join(import.meta.dir, "..", "..", "fixtures", "pipeline");
-const DEADLINE_MS = 180_000;
-const POLL_MS = 500;
+const DEADLINE_MS = 240_000;
+const POLL_MS = 100;
 const NonEmptyString = type("string > 0");
 
 // ---- Scripted model turns ----
@@ -144,7 +141,7 @@ function decodeReply(sse: string): Reply {
 
 /** The turns of one recorded run of the weather project in test/fixtures/pipeline. */
 export async function recorded(runKey: string): Promise<Turn[]> {
-  const { runs } = await loadScenarioBundle(FIXTURE_DIR);
+  const runs = await loadScenarioBundle(FIXTURE_DIR);
   const run = runs.find((named) => named.runKey === runKey);
   if (!run) throw new Error(`No recorded run ${runKey}`);
   return run.exchanges.map(({ expect, responseSse }) => {
@@ -224,18 +221,20 @@ const RunActions = type({ plugin: "string", action: "string" }).array();
 /**
  * Starts the scripted model and a hub, then the project. runs holds the coordinator's turns under
  * "coordinator", and each other run's, a replacing coordinator's among them, under a key of its own.
+ * streaming says how many pieces each reply streams in, and beforeReply may hold or answer a
+ * request before its turn is served.
  */
 export async function openProject(options: {
   start: Start;
   runs: Readonly<Record<string, Run>>;
   toolReplay?: string | undefined;
+  streaming?: SsePieces;
+  beforeReply?: BeforeReply;
 }) {
-  const fixtures = Object.entries(options.runs).map(
+  const scripted: RecordedRunBundle[] = Object.entries(options.runs).map(
     ([runKey, { role, turns }]) => ({
       runKey,
       role,
-      stage: runKey,
-      sourceRunId: `scripted-${runKey}`,
       exchanges: turns.map(({ when, reply, requiredTools }) => {
         const expect: ExchangeExpectation = {
           lastMessageRole: when.lastMessageRole,
@@ -244,30 +243,24 @@ export async function openProject(options: {
         };
         if (when.userTextContains !== undefined)
           expect.userTextContains = when.userTextContains;
-        return { sse: formatOpenAISseResponse(reply), expect };
+        return {
+          responseSse: formatOpenAISseResponse(reply, options.streaming),
+          expect,
+        };
       }),
     }),
   );
-  const fixtureDir = await mkdtemp(join(tmpdir(), "builder-e2e-script-"));
-  let model: RecordedModelServer | undefined;
+  const model = startRecordedModelServer(scripted, options.beforeReply);
   let hub: TestHubHandle | undefined;
   try {
-    await writeScenarioFixture(
-      fixtureDir,
-      { scenario: "scripted", recordedFromCommit: "scripted" },
-      fixtures,
-    );
-    model = await startRecordedModelServer(fixtureDir);
-    hub = await startTestHub(model, options);
-    return await driven(hub, model, options.start, fixtures, async () => {
+    hub = await startTestHub(model, { toolReplay: options.toolReplay });
+    return await driven(hub, model, options.start, scripted, async () => {
       await hub?.close();
-      await model?.stop();
-      await rm(fixtureDir, { recursive: true, force: true });
+      await model.stop();
     });
   } catch (error) {
     await hub?.close();
-    await model?.stop();
-    await rm(fixtureDir, { recursive: true, force: true });
+    await model.stop();
     throw error;
   }
 }
@@ -291,6 +284,9 @@ async function started(hub: TestHubHandle, start: Start) {
   if ("file" in start)
     return (await client.importProject(workspaceTenantId, { file: start.file }))
       .projectId;
+  // Loaded only for a seeded start, so a test that never seeds does not load the seed script.
+  const { runDevelopmentSeed } =
+    await import("../../../scripts/seed-projects.ts");
   const { projects } = await runDevelopmentSeed(hub.env, {
     fixture: start.seed,
     stage: "shipped",
@@ -306,7 +302,7 @@ async function driven(
   hub: TestHubHandle,
   model: RecordedModelServer,
   start: Start,
-  fixtures: readonly { runKey: string; exchanges: readonly unknown[] }[],
+  scripted: readonly RecordedRunBundle[],
   close: () => Promise<void>,
 ) {
   const { client, workspaceTenantId } = hub;
@@ -349,7 +345,8 @@ async function driven(
     const json = type("string.json.parse")(text);
     return {
       status: response.status,
-      body: json instanceof type.errors ? text : json,
+      // An empty body reads as null, and one that is not JSON as the text the hub sent.
+      body: text === "" ? null : json instanceof type.errors ? text : json,
     };
   };
 
@@ -365,6 +362,8 @@ async function driven(
     path,
     until,
     call: callHub,
+    /** The project's coordinator run now: a replaced coordinator's successor after replaceCoordinator. */
+    coordinatorRunId: () => coordinatorRunId,
     /** Sends the coordinator a message as the person. */
     say: async (text: string) => {
       await client.sendMessage(tenantId, coordinatorRunId, { content: text });
@@ -377,10 +376,10 @@ async function driven(
       ),
     /** Answers a question through the hub's answers route, as the person unless headers say otherwise. */
     answer: (
-      signalName: string,
+      gateRef: string,
       answer: GivenQuestionAnswer,
       headers?: Record<string, string>,
-    ) => callHub("POST", `${path}/answers`, { signalName, answer }, headers),
+    ) => callHub("POST", `${path}/answers`, { gateRef, answer }, headers),
     /** The project values by name, as the hub reads them. */
     values: async (names: readonly string[]) =>
       type({ values: "Record<string, unknown>" }).assert(
@@ -404,6 +403,10 @@ async function driven(
           (said) => said.role === "assistant" && said.text.includes(text),
         ),
       ),
+    /** Every request the model answered or refused so far, in arrival order. */
+    exchanges: sent,
+    /** The first request the model could not answer as scripted. */
+    modelFailure: () => model.firstFailure(),
     /** How many turns of a scripted run have been asked for so far. */
     asked: (runKey: string) =>
       sent().filter((exchange) => exchange.runKey === runKey).length,
@@ -425,11 +428,16 @@ async function driven(
           const message = Message(exchange.received);
           return message instanceof type.errors ? [] : [message.user];
         }),
+    /** Everything a scripted run's latest request told the model, a carried conversation included. */
+    told: (runKey: string) =>
+      sent()
+        .filter((exchange) => exchange.runKey === runKey)
+        .at(-1)?.told ?? [],
     /** The plugin action each specialist run in the project was started for, in start order. */
     actionsRun: async () =>
       RunActions.assert(
         await hub.db.execute(
-          sql`select plugin, action from sb_run_action where project_id = ${projectId} order by created_at`,
+          sql`select plugin, action from run_action where project_id = ${projectId} order by created_at`,
         ),
       ).map(({ plugin, action }) => `${plugin} ${action}`),
     /** Stops and starts the hub on the same database and data. */
@@ -451,7 +459,7 @@ async function driven(
       await until(
         "every scripted turn to be asked for",
         async () =>
-          fixtures.every(
+          scripted.every(
             ({ runKey, exchanges }) =>
               sent().filter((exchange) => exchange.runKey === runKey).length >=
               exchanges.length,
@@ -485,35 +493,33 @@ export async function stepTitled(project: ScriptedProject, title: string) {
   return found;
 }
 
-export async function projectPerson(project: ScriptedProject) {
-  const [first] = await project.hub.db
-    .select({ id: principal.id })
-    .from(principal)
-    .where(
-      and(eq(principal.tenantId, project.tenantId), eq(principal.kind, "user")),
-    );
-  if (first === undefined) throw new Error("The project has no person");
-  return first.id;
-}
+/** The person who created the project: its signed-up user. */
+export const projectPerson = (project: ScriptedProject) => project.hub.userId;
 
+/**
+ * Files a document in the project through the hub's documents feature: as the person with
+ * "manual", or as the project's coordinator run, as its write_artifact files one.
+ */
 export async function fileAs(
   project: ScriptedProject,
   kind: string,
   content: string,
   origin: "manual" | "workflow" = "workflow",
 ) {
-  const person = {
-    tenantId: project.tenantId,
-    principalId: await projectPerson(project),
-  };
-  return project.hub.db.transaction((tx) =>
-    createArtifact(tx, {
-      scope: person,
-      ownerPrincipalId: person.principalId,
+  const { artifacts }: HubFeatures = project.hub.features();
+  const caller: Parameters<typeof artifacts.write>[0] =
+    origin === "manual"
+      ? { kind: "person", id: project.hub.userId, tenantId: project.tenantId }
+      : {
+          kind: "run",
+          id: project.coordinatorRunId(),
+          tenantId: project.tenantId,
+        };
+  return (
+    await artifacts.write(caller, project.projectId, {
       kind,
       title: kind,
       content,
-      source: { origin },
-    }),
-  );
+    })
+  ).artifact;
 }

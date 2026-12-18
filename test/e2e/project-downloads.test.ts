@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import JSZip from "jszip";
 import { type } from "arktype";
-import { createArtifact } from "@corbits/artifacts";
+import { createArtifact } from "@corbits-builder/artifact-store";
 import { DOWNLOAD_NAME_BYTES } from "@corbits-builder/schemas/download-name";
 import { readProjectImport } from "@corbits-builder/schemas/project-import";
 import { startInProcessHub } from "./support/in-process-hub.ts";
@@ -23,6 +23,35 @@ const MULTI_BYTE_TITLE =
   "🚀 リリーストラッカー: チーム全員のための新機能のベントー、Café crème edition " +
   "✨".repeat(30) +
   ".";
+
+type Seeded = Awaited<ReturnType<typeof hub.seedProject>>;
+
+// A document filed in the project by the person: a material as the person uploads one, any other
+// kind written into the store as a manual document.
+async function filer({ projectId, person }: Seeded) {
+  const { artifacts } = hub.features();
+  const caller = {
+    kind: "person" as const,
+    id: person.userId,
+    tenantId: person.tenantId,
+  };
+  return (kind: string, title: string, content: string) =>
+    kind === "material"
+      ? artifacts.fileMaterial(caller, projectId, { title, content })
+      : hub.db.transaction((tx) =>
+          createArtifact(tx, {
+            scope: {
+              tenantId: person.tenantId,
+              principalId: `person:${person.userId}`,
+            },
+            ownerPrincipalId: `person:${person.userId}`,
+            kind,
+            title,
+            content,
+            source: { origin: "manual" },
+          }),
+        );
+}
 
 // The name a download is saved under, as a browser reads it from the response.
 function savedAs(response: Response) {
@@ -76,19 +105,10 @@ for (const title of [PROMPT_TITLE, MULTI_BYTE_TITLE])
   });
 
 test("a project's export with a whole prompt for a title unpacks, and its project.json still imports with the full title", async () => {
-  const { path, person } = await hub.seedProject(MULTI_BYTE_TITLE);
+  const seeded = await hub.seedProject(MULTI_BYTE_TITLE);
+  const { path } = seeded;
   await hub.seedApp(path, { "package.json": "{}" });
-  const seed = (kind: string, title: string, content: string) =>
-    hub.db.transaction((tx) =>
-      createArtifact(tx, {
-        scope: person,
-        ownerPrincipalId: person.principalId,
-        kind,
-        title,
-        content,
-        source: { origin: "manual" },
-      }),
-    );
+  const seed = await filer(seeded);
   // Material titles are a file's name or, from an imported project, a document's whole title.
   const longMaterial = `${PROMPT_TITLE} Notes.md`;
   await seed("material", longMaterial, "first");
@@ -142,18 +162,11 @@ test("a project's export with a whole prompt for a title unpacks, and its projec
 });
 
 test("material titles with trailing whitespace keep their file extension in the exported archive", async () => {
-  const { path, person } = await hub.seedProject("Trailing space export");
+  const seeded = await hub.seedProject("Trailing space export");
+  const { path } = seeded;
+  const file = await filer(seeded);
   const seed = (title: string, content: string) =>
-    hub.db.transaction((tx) =>
-      createArtifact(tx, {
-        scope: person,
-        ownerPrincipalId: person.principalId,
-        kind: "material",
-        title,
-        content,
-        source: { origin: "manual" },
-      }),
-    );
+    file("material", title, content);
   await seed("Shot.png", "first");
   await seed("Shot.png ", "second");
   await seed(`${"a".repeat(70)}.pdf `, "third");

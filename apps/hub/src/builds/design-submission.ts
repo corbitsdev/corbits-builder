@@ -2,10 +2,10 @@ import type { ArtifactRef } from "@corbits-builder/schemas/artifact";
 import {
   prepareDesignSubmission,
   readDesignFiles,
+  type PreparedDesignSubmission,
 } from "../artifacts/design-draft.ts";
-import type { PreparedDesignSubmission } from "../artifacts/design-tools.ts";
 import { relative, resolve, sep } from "node:path";
-import type { ToolCall, ToolResult } from "@intx/types/runtime";
+import type { ToolCall, ToolCallResult as ToolResult } from "./tool-call.ts";
 import type { CheckDetail } from "@corbits-builder/schemas/check-detail";
 import {
   checkDesignDefinition,
@@ -20,10 +20,7 @@ type Run = (
 ) => Promise<{ exitCode: number | null; output: string }>;
 // designChosen: the hub chose the filed option as the design itself, approvals being left to Builder.
 type Filed = { artifact: ArtifactRef; designChosen?: true };
-type FileDesign = (
-  submission: PreparedDesignSubmission,
-  signal: AbortSignal,
-) => Promise<Filed>;
+type FileDesign = (submission: PreparedDesignSubmission) => Promise<Filed>;
 type Submitted = { passed: true; checklist: string; filed: Filed };
 type Result =
   | Submitted
@@ -116,7 +113,7 @@ export function createDesignSubmission(
           checklist: designChangedDuringCheck,
         };
       signal.throwIfAborted();
-      const filed = await file(submission, signal);
+      const filed = await file(submission);
       const result: Submitted = {
         passed: true,
         filed,
@@ -146,8 +143,8 @@ export function createDesignSubmission(
 
   return {
     async run(call: ToolCall, signal: AbortSignal): Promise<ToolResult> {
-      // Interchange runs one reply's tool calls in parallel. The refusal carries no check detail, so
-      // the director keeps judging the reply by the check that ran.
+      // One reply's tool calls run in parallel. The refusal carries no check detail, so the reply
+      // is still judged by the check that ran.
       if (active) return { callId: call.id, content: designCheckRunning };
       const result = await submit(signal);
       const detail: CheckDetail = {

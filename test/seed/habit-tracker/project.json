@@ -94,6 +94,7 @@
     }
   ],
   "app": {
-    "path": "app"
+    "path": "app",
+    "starter": "web-app"
   }
 }

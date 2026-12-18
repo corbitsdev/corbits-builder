@@ -1,0 +1,12 @@
+[
+  {
+    "moment": "mail 1",
+    "content": "I am ready.",
+    "status": 202,
+    "body": {
+      "runId": "run_39ace1d0a3f1d0b2e5f20ba715b51038",
+      "address": "run_39ace1d0a3f1d0b2e5f20ba715b51038@witty-ridge-gecko.localhost",
+      "messageId": "<sml_d057a54acdcc6986b83740bc30d7edea@witty-ridge-gecko.localhost>"
+    }
+  }
+]

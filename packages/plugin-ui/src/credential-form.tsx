@@ -1,5 +1,5 @@
 /**
- * A form that saves an API key a plugin declares to Interchange, through the person's own session:
+ * A form that saves an API key a plugin declares to the hub's vault, through the person's own session:
  * the provider once in the workspace, and the key in the project or the workspace. What is typed
  * stays in this form's state; it is never put in an error, the address, browser storage or a log.
  */

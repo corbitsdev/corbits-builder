@@ -56,10 +56,9 @@ export type WorkflowAction = ActionBase & {
   removes: Removes | undefined;
   // The skill packs its specialist's agent is given when this action starts it.
   packs: readonly SkillPack[];
-  // The installed workflow it starts: the one its start block names, or its declared agent's.
-  workflow: string;
-  // The starter a plugin brings for the workflow its start block names, or the default one for an
-  // agent it declares.
+  // The agent of its plugin it starts, as its start block names it.
+  agent: string;
+  // The starter its plugin brings for that agent, or the default one when it brings none.
   starter: Starter;
   // What its start keeps for a run, checked: the record as its definition's record schema takes
   // it, with every value one the action writes; or what is wrong, in a line.

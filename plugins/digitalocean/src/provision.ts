@@ -9,6 +9,7 @@ import {
 } from "@corbits-builder/publish-contract";
 import {
   BuilderUnavailable,
+  HubRefused,
   waitingWithin,
   type Clock,
   type RunHub,
@@ -17,10 +18,7 @@ import type {
   ServerKeyRefusalCode,
   ServerKeyState,
 } from "@corbits-builder/schemas/settings";
-import {
-  providerLine,
-  WorkflowHttpError,
-} from "@corbits-builder/plugin/http-json";
+import { providerLine } from "@corbits-builder/plugin/http-json";
 import { failed } from "@corbits-builder/plugin/tools";
 import type { Outcome } from "./codes.ts";
 import type { HostKey } from "./host-key.ts";
@@ -385,10 +383,8 @@ async function bindBy(
 
 // One bind attempt, or undefined when the hub did not answer in time. The hub's sign-in to a server
 // that is still starting can outlast the call, so a timeout means "not yet", like the server_
-// refusals. A hub that answered with a refusal, as when the run lost its access, refuses every
-// later request. The call then stops at once instead of waiting out the deadline and destroying a
-// server that may be healthy. The creating note already names the server, so the next create or a
-// take-down deals with it.
+// refusals. A hub that refused the run itself, as after the plugin lost its access, will refuse
+// every attempt, so the create stops at once and leaves the server for the next call to find.
 async function bindOnce(deps: Deps, host: string, fingerprint: string) {
   try {
     return await deps.hub.bindServerKey(SERVER_CREDENTIAL, {
@@ -399,7 +395,7 @@ async function bindOnce(deps: Deps, host: string, fingerprint: string) {
     if (
       deps.signal.aborted ||
       !(error instanceof BuilderUnavailable) ||
-      (error.cause instanceof WorkflowHttpError && error.cause.refused)
+      error instanceof HubRefused
     )
       throw error;
     return undefined;

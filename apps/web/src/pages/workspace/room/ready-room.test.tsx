@@ -134,7 +134,7 @@ describe("project room", () => {
         ],
         asked: [
           {
-            signalName: "signal-1",
+            gateRef: "signal-1",
             data: { link: "https://keep.example/secret-link" },
           },
         ],

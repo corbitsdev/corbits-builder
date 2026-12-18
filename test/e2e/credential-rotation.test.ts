@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { type } from "arktype";
-import { and, eq, like } from "drizzle-orm";
-import { credential as credentialTable } from "@intx/db/schema";
+import { sql } from "drizzle-orm";
 import { startTestHub } from "./support/hub.ts";
 import { formatOpenAISseResponse } from "./support/recorded-model.ts";
 
+const CredentialRow = type({ id: "string" });
 const completionRequest = type({
   messages: type({ role: "string", content: "unknown" }).array(),
 });
@@ -72,15 +72,11 @@ test("a running coordinator uses a rotated provider key on its next model call",
       "Bearer sk-fake-e2e-secret-",
     );
 
-    const [credential] = await hub.db
-      .select({ id: credentialTable.id })
-      .from(credentialTable)
-      .where(
-        and(
-          eq(credentialTable.tenantId, workspaceTenantId),
-          like(credentialTable.name, "custom-provider %"),
-        ),
-      );
+    const [credential] = CredentialRow.array().assert(
+      await hub.db.execute(
+        sql`select id from credential where tenant_id = ${workspaceTenantId} and name like 'custom-provider %'`,
+      ),
+    );
     if (!credential)
       throw new Error("the workspace has no provider credential");
     const rotated = `sk-fake-rotated-${crypto.randomUUID()}`;
@@ -93,13 +89,12 @@ test("a running coordinator uses a rotated provider key on its next model call",
           origin: hub.baseUrl,
           "content-type": "application/json",
         },
-        body: JSON.stringify({ secret: rotated }),
+        body: JSON.stringify({ key: { origin: model.url, secret: rotated } }),
       },
     );
     expect(response.status).toBe(200);
 
-    // The hub pushes the rotation without awaiting it, so keep messaging the coordinator until a
-    // model call carries the new key.
+    // Keep messaging the coordinator until a model call carries the new key.
     const deadline = performance.now() + 60_000;
     let rotatedKeyUsed = false;
     for (

@@ -10,22 +10,17 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createDefaultDirectorRegistry } from "@intx/agent";
-import { noopAuditStore, permissiveAuthorize } from "@intx/agent/testing";
-import { createIsogitStore } from "@intx/storage-isogit/node";
-import { createBlobReader, type ToolCall } from "@intx/types/runtime";
-import {
-  createRuntimeCapabilities,
-  type RuntimeCapabilities,
-} from "@intx/types/runtime-capabilities";
+import type { PluginTool, ToolContext } from "@corbits-builder/plugin/tools";
 import { PACKAGE_INSTALL_TOOL } from "@corbits-builder/schemas/package-install";
 import { SANDBOX_SHELL } from "./posix-sandbox.ts";
-import {
-  createSidecarCodingTools,
-  trimShellResult,
-} from "./coding-tool-dispatch.ts";
+import { codingTools } from "./coding-tool-dispatch.ts";
+import type { Sandbox } from "./sandbox-client.ts";
 import { spliceDesignScreens, STARTER_HOME_SCREEN } from "./starter.ts";
-import * as lifecycle from "./workspace-lifecycle.ts";
+import type { ToolCall } from "./tool-call.ts";
+import type {
+  WorkspacePolicy,
+  WorkspaceSession,
+} from "./workspace-lifecycle.ts";
 import {
   appCheckDetail,
   appReadOnly,
@@ -44,18 +39,79 @@ const shell = (command: string) => ({
 });
 const output = (content: string) => ({ callId: "call", content });
 
-async function toolEnv(workspace: string, capabilities: RuntimeCapabilities) {
+const CODER: WorkspacePolicy = {
+  role: "coder",
+  workspace: {
+    kind: "app",
+    commands: { "check-stack": "", "check-app": "" },
+    commandModules: {},
+    pageWatcher: "",
+    browser: false,
+    packageInstall: "ask",
+  },
+};
+const DESIGNER: WorkspacePolicy = {
+  role: "designer",
+  workspace: { kind: "design", commands: {}, commandModules: {} },
+};
+
+function fakeSandbox(run: Sandbox["run"]): Sandbox {
   return {
-    sources: [],
-    defaultSource: "test",
-    storage: await createIsogitStore(workspace),
-    workdir: workspace,
-    toolCwd: workspace,
-    audit: noopAuditStore(),
-    authorize: permissiveAuthorize(),
-    directors: createDefaultDirectorRegistry(),
-    capabilities,
+    run,
+    command: async () => ({ exitCode: 0, output: "" }),
+    reports: async () => [],
+    app: async () => {
+      throw new Error("no app");
+    },
+    browser: async () => {
+      throw new Error("no browser");
+    },
+    appState: async () => undefined,
+    restartApp: async () => undefined,
+    alive: () => true,
+    dispose: async () => undefined,
   };
+}
+
+// A slot's session as the coding tools use it, over a sandbox the test supplies.
+function fakeSession(directory: string, sandbox: Sandbox): WorkspaceSession {
+  return {
+    directory,
+    open: async () => sandbox,
+    current: () => Promise.resolve(sandbox),
+    versions: () => undefined,
+    declaredRun: () => undefined,
+    readOnlyPaths: () => [],
+    designSubmission: () => undefined,
+    consumeSetupFailure: () => undefined,
+    markSetupReady: async () => undefined,
+    noteCheck: () => undefined,
+    noteChange: () => undefined,
+    fileWorkspace: async () => 0,
+    approvedPackages: async () => ({ installsFreely: false, documents: [] }),
+  } as unknown as WorkspaceSession;
+}
+
+function context(workspace: string | undefined, id: string): ToolContext {
+  return {
+    role: "coder",
+    call: { id, name: "" },
+    signal: new AbortController().signal,
+    hub: {} as ToolContext["hub"],
+    workspace,
+    credentials: {} as ToolContext["credentials"],
+  };
+}
+
+async function call(
+  tools: PluginTool[],
+  workspace: string | undefined,
+  name: string,
+  args: Record<string, unknown>,
+) {
+  const tool = tools.find((candidate) => candidate.name === name);
+  if (!tool) throw new Error(`no tool ${name}`);
+  return tool.run(args as never, context(workspace, `${name}-call`));
 }
 
 test("a check-stack run records its verdict however the command runs it", () => {
@@ -122,7 +178,7 @@ test("a command that only names check-stack, or runs check-app on its own, recor
   ).toBeUndefined();
 });
 
-test("a passing check whose push did not reach the app repository is not filed, and the coder is told so", async () => {
+test("a passing check whose version did not reach the app repository is not filed, and the coder is told so", async () => {
   let filed = false;
   const told = await fileCheckedApp(
     { versionChecked: async () => ({ failure: "refused", stopped: false }) },
@@ -154,32 +210,6 @@ test("a package installed for a scratch file or a test leaves the running app al
     "packages/shared/src/testing.ts",
   ])
     expect([path, loadedByApp(workspace, path)]).toEqual([path, true]);
-});
-
-test("the coder's shell names the commands Builder puts on its PATH and what the sandbox has", async () => {
-  const workspace = await mkdtemp(join(tmpdir(), "builder-shell-"));
-  try {
-    const tools = createSidecarCodingTools({
-      role: "coder",
-      approval: "allow",
-      workspace: {
-        kind: "app",
-        commands: { "check-stack": "", "check-app": "" },
-        commandModules: {},
-        pageWatcher: "",
-      },
-      packageInstall: "ask",
-    })(await toolEnv(workspace, createRuntimeCapabilities({})));
-    const described = (name: string) =>
-      tools.definitions.find((tool) => tool.name === name)?.description;
-    expect(described("run_shell")).toContain(
-      "Builder adds check-stack and check-app to PATH: each is a shell command",
-    );
-    expect(described("run_shell")).toContain(SANDBOX_SHELL);
-    expect(described(PACKAGE_INSTALL_TOOL)).toContain("refuses bunx, npx");
-  } finally {
-    await rm(workspace, { recursive: true, force: true });
-  }
 });
 
 test("a /workspace path names the workspace's own file, and every path that leaves it is refused", async () => {
@@ -214,95 +244,97 @@ test("a change cannot rewrite the check commands the project has, and a first bu
   }
 });
 
-test("a long shell result names a saved copy of its whole output, and the same output always reads the same", async () => {
-  const saved = new Map<string, Uint8Array>();
-  const storage = {
-    writeBlob: async (key: string, bytes: Uint8Array) => {
-      saved.set(key, bytes);
-    },
-  };
-  const reader = createBlobReader({
-    readBlob: async (key) => {
-      const bytes = saved.get(key);
-      if (!bytes) throw new Error(`no blob ${key}`);
-      return bytes;
-    },
-  });
-  const whole = `exit code 1${"\nerror: the build failed".repeat(500)}`;
-  const failed = { callId: "0", content: whole, isError: true };
-
-  const first = await trimShellResult(storage, failed);
-  const again = await trimShellResult(storage, { ...failed, callId: "1" });
-
-  const uri = String(first.content).match(/tool-output:\/\/\/\S+/)?.[0];
-  if (!uri) throw new Error("result_without_uri");
-  expect(new TextDecoder().decode(await reader.read(uri))).toBe(whole);
-  expect(String(first.content).length).toBeLessThan(whole.length);
-  expect(first.isError).toBe(true);
-  expect(again.content).toBe(first.content);
-
-  const short = { callId: "2", content: "ok" };
-  expect(await trimShellResult(storage, short)).toEqual(short);
-  expect(saved.size).toBe(1);
+test("the coder's shell names the commands Builder puts on its PATH and what the sandbox has", () => {
+  const tools = codingTools({ session: () => undefined }, CODER);
+  const described = (name: string) =>
+    tools.find((tool) => tool.name === name)?.description;
+  expect(described("run_shell")).toContain(
+    "Builder adds check-stack and check-app to PATH: each is a shell command",
+  );
+  expect(described("run_shell")).toContain(SANDBOX_SHELL);
+  expect(described(PACKAGE_INSTALL_TOOL)).toContain("refuses bunx, npx");
+  expect(
+    tools.find((tool) => tool.name === PACKAGE_INSTALL_TOOL)?.approval,
+  ).toBe("ask");
+  expect(tools.every((tool) => tool.workspace === true)).toBe(true);
 });
 
-test("a workspace the hub refuses to prepare for access tags the call's result as access refused", async () => {
-  const workspace = await mkdtemp(join(tmpdir(), "builder-refused-"));
+test("a designer is given only the file tools and check_design", () => {
+  expect(
+    codingTools({ session: () => undefined }, DESIGNER)
+      .map((tool) => tool.name)
+      .sort(),
+  ).toEqual(["check_design", "edit_file", "grep", "read_file", "write_file"]);
+});
+
+test("a call in a run whose workspace is not open is told so and changes nothing", async () => {
+  const tools = codingTools({ session: () => undefined }, CODER);
+  const result = await call(tools, "/nowhere", "read_file", { path: "a.txt" });
+  expect(result).toMatchObject({ isError: true });
+  expect(
+    typeof result === "object" && "content" in result && result.content,
+  ).toStartWith("workspace_unprepared:");
+});
+
+test("a write of what the file already holds is not run again", async () => {
+  const workspace = await realpath(
+    await mkdtemp(join(tmpdir(), "builder-unchanged-")),
+  );
+  const ran: string[] = [];
+  const sandbox = fakeSandbox(async (call: ToolCall) => {
+    ran.push(call.name);
+    return { callId: call.id, content: "ok" };
+  });
   try {
-    const tools = createSidecarCodingTools({
-      role: "coder",
-      approval: "allow",
-      workspace: {
-        kind: "app",
-        commands: {},
-        commandModules: {},
-        pageWatcher: "",
-      },
-    })(
-      await toolEnv(
-        workspace,
-        createRuntimeCapabilities({
-          credentials: {
-            resolve: async () => ({
-              kind: "http",
-              dispose: async () => undefined,
-              fetch: async () =>
-                Response.json({ code: "forbidden" }, { status: 403 }),
-            }),
-          },
-        }),
-      ),
+    await writeFile(join(workspace, "a.txt"), "same");
+    const tools = codingTools(
+      { session: () => fakeSession(workspace, sandbox) },
+      CODER,
     );
-
-    const result = await tools.run(
-      { id: "read", name: "read_file", arguments: { path: "a.txt" } },
-      new AbortController().signal,
-    );
-
-    expect(result).toMatchObject({
-      callId: "read",
-      isError: true,
-      detail: { accessRefused: true },
+    const result = await call(tools, workspace, "write_file", {
+      path: "a.txt",
+      content: "same",
     });
-    expect(String(result.content)).toStartWith("workspace_unprepared:");
+    expect(result).toMatchObject({
+      content: expect.stringContaining("unchanged:"),
+    });
+    expect(ran).toEqual([]);
   } finally {
     await rm(workspace, { recursive: true, force: true });
   }
 });
 
-test("a long shell result is returned whole when its saved copy cannot be written", async () => {
-  const storage = {
-    writeBlob: async () => {
-      throw new Error("blob_store_down");
-    },
-  };
-  const failed = {
-    callId: "0",
-    content: `exit code 1${"\nerror: the build failed".repeat(500)}`,
-    isError: true,
-  };
-
-  expect(await trimShellResult(storage, failed)).toEqual(failed);
+test("a shell result's saved copy reads back through read_file", async () => {
+  const workspace = await realpath(
+    await mkdtemp(join(tmpdir(), "builder-saved-")),
+  );
+  const slot = join(workspace, "slot");
+  const directory = join(slot, "workspace");
+  const sandbox = fakeSandbox(async (call: ToolCall) => ({
+    callId: call.id,
+    content: "ran",
+  }));
+  try {
+    await mkdir(join(slot, "home", "tool-output"), { recursive: true });
+    await mkdir(directory);
+    await writeFile(join(slot, "home", "tool-output", "shell-abc"), "whole");
+    const tools = codingTools(
+      { session: () => fakeSession(directory, sandbox) },
+      CODER,
+    );
+    expect(
+      await call(tools, directory, "read_file", {
+        path: "tool-output:///shell-abc",
+      }),
+    ).toEqual({ content: "whole" });
+    expect(
+      await call(tools, directory, "read_file", {
+        path: "tool-output:///shell-missing",
+      }),
+    ).toMatchObject({ isError: true });
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
 });
 
 test("a screen sync that overlaps the designer's write of the mockup leaves the designer's mockup in place", async () => {
@@ -320,41 +352,12 @@ test("a screen sync that overlaps the designer's write of the mockup leaves the 
   await writeFile(join(screens, "home.html"), STARTER_HOME_SCREEN);
   await writeFile(join(screens, "search.html"), search);
 
-  const executor: lifecycle.BuildExecutor = {
-    version: "test",
-    run: async (call: ToolCall) => {
-      const path = String(call.arguments["path"]);
-      await writeFile(join(workspace, path), String(call.arguments["content"]));
-      return { callId: call.id, content: `wrote ${path}` };
-    },
-    command: async () => ({ exitCode: 0, output: "" }),
-    reports: () => [],
-    app: async () => {
-      throw new Error("no app");
-    },
-    browser: async () => {
-      throw new Error("no browser");
-    },
-    appState: () => undefined,
-    restartApp: () => undefined,
-    dispose: async () => undefined,
-  };
-  const session = spyOn(lifecycle, "createWorkspaceSession").mockReturnValue({
-    open: async () => executor,
-    currentExecutor: () => Promise.resolve(executor),
-    repository: () => undefined,
-    declaredRun: () => undefined,
-    readOnlyPaths: () => [],
-    designSubmission: () => undefined,
-    consumeSetupFailure: () => undefined,
-    markSetupReady: async () => undefined,
-    fileWorkspace: async () => 0,
-    runDoneChecks: async () => {
-      throw new Error("no done checks");
-    },
-    closeResources: async () => undefined,
-    disposeSandbox: async () => undefined,
+  const sandbox = fakeSandbox(async (call: ToolCall) => {
+    const path = String(call.arguments["path"]);
+    await writeFile(join(workspace, path), String(call.arguments["content"]));
+    return { callId: call.id, content: `wrote ${path}` };
   });
+  const session = fakeSession(workspace, sandbox);
   // After it reads the mockup, the first sync removes the starter's home screen, and waits there.
   const held = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
@@ -368,16 +371,9 @@ test("a screen sync that overlaps the designer's write of the mockup leaves the 
   );
 
   try {
-    const tools = createSidecarCodingTools({
-      role: "designer",
-      approval: "allow",
-      workspace: { kind: "design", commands: {}, commandModules: {} },
-    })(await toolEnv(workspace, createRuntimeCapabilities({})));
+    const tools = codingTools({ session: () => session }, DESIGNER);
     const write = (path: string, content: string) =>
-      tools.run(
-        { id: path, name: "write_file", arguments: { path, content } },
-        new AbortController().signal,
-      );
+      call(tools, workspace, "write_file", { path, content });
 
     const styles = write("designs/styles.css", "main { color: navy; }");
     await held.promise;
@@ -391,69 +387,43 @@ test("a screen sync that overlaps the designer's write of the mockup leaves the 
       spliceDesignScreens(mockup, { "search.html": search }),
     );
   } finally {
-    session.mockRestore();
     removal.mockRestore();
     await rm(workspace, { recursive: true, force: true });
   }
 });
 
 async function runShellWithMock(commands: readonly string[]) {
-  const workspace = await mkdtemp(join(tmpdir(), "builder-bg-"));
+  const workspace = await realpath(
+    await mkdtemp(join(tmpdir(), "builder-bg-")),
+  );
   const ran: string[] = [];
-  const executor: lifecycle.BuildExecutor = {
-    version: "test",
-    run: async (call: ToolCall) => {
-      ran.push(String(call.arguments["command"]));
-      return { callId: call.id, content: "ok" };
-    },
-    command: async () => ({ exitCode: 0, output: "" }),
-    reports: () => [],
-    app: async () => {
-      throw new Error("no app");
-    },
-    browser: async () => {
-      throw new Error("no browser");
-    },
-    appState: () => undefined,
-    restartApp: () => undefined,
-    dispose: async () => undefined,
-  };
-  const session = spyOn(lifecycle, "createWorkspaceSession").mockReturnValue({
-    open: async () => executor,
-    currentExecutor: () => Promise.resolve(executor),
-    repository: () => undefined,
-    declaredRun: () => undefined,
-    readOnlyPaths: () => [],
-    designSubmission: () => undefined,
-    consumeSetupFailure: () => undefined,
-    markSetupReady: async () => undefined,
-    fileWorkspace: async () => 0,
-    runDoneChecks: async () => {
-      throw new Error("no done checks");
-    },
-    closeResources: async () => undefined,
-    disposeSandbox: async () => undefined,
+  const sandbox = fakeSandbox(async (call: ToolCall) => {
+    ran.push(String(call.arguments["command"]));
+    return { callId: call.id, content: "ok" };
   });
   try {
-    const tools = createSidecarCodingTools({
-      role: "coder",
-      approval: "allow",
-      workspace: {
-        kind: "app",
-        commands: {},
-        commandModules: {},
-        pageWatcher: "",
-      },
-    })(await toolEnv(workspace, createRuntimeCapabilities({})));
+    const tools = codingTools(
+      { session: () => fakeSession(workspace, sandbox) },
+      {
+        ...CODER,
+        workspace: { ...CODER.workspace, commands: {} },
+      } as WorkspacePolicy,
+    );
     const results = [];
-    for (const command of commands) {
+    for (const command of commands)
       results.push(
-        await tools.run(shell(command), new AbortController().signal),
+        (await call(
+          tools,
+          workspace,
+          "run_shell",
+          shell(command).arguments,
+        )) as {
+          content: string;
+          isError?: true;
+        },
       );
-    }
     return { ran, results };
   } finally {
-    session.mockRestore();
     await rm(workspace, { recursive: true, force: true });
   }
 }

@@ -1,0 +1,381 @@
+{
+  "readings": [
+    {
+      "moment": "coordinator started",
+      "pending": {
+        "status": 200,
+        "body": {
+          "data": [],
+          "nextCursor": null
+        }
+      },
+      "decided": {
+        "status": 200,
+        "body": {
+          "approvals": []
+        }
+      }
+    },
+    {
+      "moment": "first approval pending",
+      "pending": {
+        "status": 200,
+        "body": {
+          "data": [
+            {
+              "id": "apr_dc383c69ed33988747dee3007accc1f3",
+              "tenantId": "tnt_9ed6fdb6574cec61d0f69a31114cee1e",
+              "anchorRunId": "run_07ec97624a938b08a047043532b17005",
+              "runId": "run_07ec97624a938b08a047043532b17005",
+              "agentAddress": "run_07ec97624a938b08a047043532b17005@seed-habit-tracker-0ab1665a.localhost",
+              "correlationId": "eb48e056-a7cd-4349-8d58-94f90551f7ac",
+              "toolDefinition": {
+                "name": "install_packages",
+                "description": "Install npm packages with bun add into the one package of the project that imports them: . for the project itself, or in a web app's workspace client, server or packages/<name>. Depending on the person's settings, an install may wait for their approval; a package the approved build plan names installs without waiting through install_planned_packages. When an install is declined, build without those packages. The shell refuses bunx, npx and every package install other than a bare bun install, so packages come only through these tools; run an installed package's command with bun run.",
+                "inputSchema": {
+                  "type": "object",
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "required": [
+                    "packages",
+                    "workspace"
+                  ],
+                  "properties": {
+                    "packages": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^(@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*(@[A-Za-z0-9.^~<>=*+-]+)?$",
+                        "maxLength": 214
+                      },
+                      "maxItems": 20,
+                      "minItems": 1
+                    },
+                    "workspace": {
+                      "type": "string",
+                      "pattern": "^(\\.|client|server|packages\\/[a-z0-9][a-z0-9-]*)$"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "toolArguments": {
+                "packages": [
+                  "left-pad"
+                ],
+                "workspace": "."
+              },
+              "scope": null,
+              "status": "pending",
+              "timeoutAt": null,
+              "resolvedAt": null,
+              "createdAt": "2026-12-13T22:57:38.997Z",
+              "updatedAt": "2026-12-13T22:57:38.997Z"
+            }
+          ],
+          "nextCursor": null
+        }
+      },
+      "decided": {
+        "status": 200,
+        "body": {
+          "approvals": []
+        }
+      }
+    },
+    {
+      "moment": "second approval pending",
+      "pending": {
+        "status": 200,
+        "body": {
+          "data": [
+            {
+              "id": "apr_f032935687d24b329b489b35e96e5213",
+              "tenantId": "tnt_9ed6fdb6574cec61d0f69a31114cee1e",
+              "anchorRunId": "run_07ec97624a938b08a047043532b17005",
+              "runId": "run_07ec97624a938b08a047043532b17005",
+              "agentAddress": "run_07ec97624a938b08a047043532b17005@seed-habit-tracker-0ab1665a.localhost",
+              "correlationId": "d9dbe29e-255e-4afd-84be-b1766701ebe1",
+              "toolDefinition": {
+                "name": "install_packages",
+                "description": "Install npm packages with bun add into the one package of the project that imports them: . for the project itself, or in a web app's workspace client, server or packages/<name>. Depending on the person's settings, an install may wait for their approval; a package the approved build plan names installs without waiting through install_planned_packages. When an install is declined, build without those packages. The shell refuses bunx, npx and every package install other than a bare bun install, so packages come only through these tools; run an installed package's command with bun run.",
+                "inputSchema": {
+                  "type": "object",
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "required": [
+                    "packages",
+                    "workspace"
+                  ],
+                  "properties": {
+                    "packages": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^(@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*(@[A-Za-z0-9.^~<>=*+-]+)?$",
+                        "maxLength": 214
+                      },
+                      "maxItems": 20,
+                      "minItems": 1
+                    },
+                    "workspace": {
+                      "type": "string",
+                      "pattern": "^(\\.|client|server|packages\\/[a-z0-9][a-z0-9-]*)$"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "toolArguments": {
+                "packages": [
+                  "is-odd"
+                ],
+                "workspace": "."
+              },
+              "scope": null,
+              "status": "pending",
+              "timeoutAt": null,
+              "resolvedAt": null,
+              "createdAt": "2026-12-13T22:57:40.243Z",
+              "updatedAt": "2026-12-13T22:57:40.243Z"
+            }
+          ],
+          "nextCursor": null
+        }
+      },
+      "decided": {
+        "status": 200,
+        "body": {
+          "approvals": [
+            {
+              "approvalId": "apr_dc383c69ed33988747dee3007accc1f3",
+              "toolName": "install_packages",
+              "toolArguments": {
+                "packages": [
+                  "left-pad"
+                ],
+                "workspace": "."
+              },
+              "status": "approved",
+              "scope": "once",
+              "createdAt": "2026-12-13T22:57:38.997Z",
+              "resolvedAt": "2026-12-13T22:57:39.154Z",
+              "documents": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "moment": "coder ended",
+      "pending": {
+        "status": 200,
+        "body": {
+          "data": [],
+          "nextCursor": null
+        }
+      },
+      "decided": {
+        "status": 200,
+        "body": {
+          "approvals": [
+            {
+              "approvalId": "apr_dc383c69ed33988747dee3007accc1f3",
+              "toolName": "install_packages",
+              "toolArguments": {
+                "packages": [
+                  "left-pad"
+                ],
+                "workspace": "."
+              },
+              "status": "approved",
+              "scope": "once",
+              "createdAt": "2026-12-13T22:57:38.997Z",
+              "resolvedAt": "2026-12-13T22:57:39.154Z",
+              "documents": []
+            },
+            {
+              "approvalId": "apr_f032935687d24b329b489b35e96e5213",
+              "toolName": "install_packages",
+              "toolArguments": {
+                "packages": [
+                  "is-odd"
+                ],
+                "workspace": "."
+              },
+              "status": "rejected",
+              "scope": "once",
+              "createdAt": "2026-12-13T22:57:40.243Z",
+              "resolvedAt": "2026-12-13T22:57:40.448Z",
+              "documents": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "moment": "end",
+      "pending": {
+        "status": 200,
+        "body": {
+          "data": [],
+          "nextCursor": null
+        }
+      },
+      "decided": {
+        "status": 200,
+        "body": {
+          "approvals": [
+            {
+              "approvalId": "apr_dc383c69ed33988747dee3007accc1f3",
+              "toolName": "install_packages",
+              "toolArguments": {
+                "packages": [
+                  "left-pad"
+                ],
+                "workspace": "."
+              },
+              "status": "approved",
+              "scope": "once",
+              "createdAt": "2026-12-13T22:57:38.997Z",
+              "resolvedAt": "2026-12-13T22:57:39.154Z",
+              "documents": []
+            },
+            {
+              "approvalId": "apr_f032935687d24b329b489b35e96e5213",
+              "toolName": "install_packages",
+              "toolArguments": {
+                "packages": [
+                  "is-odd"
+                ],
+                "workspace": "."
+              },
+              "status": "rejected",
+              "scope": "once",
+              "createdAt": "2026-12-13T22:57:40.243Z",
+              "resolvedAt": "2026-12-13T22:57:40.448Z",
+              "documents": []
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "decisions": [
+    {
+      "moment": "approve 1",
+      "request": {
+        "approvalId": "apr_dc383c69ed33988747dee3007accc1f3",
+        "decision": "approve",
+        "scope": "once"
+      },
+      "status": 200,
+      "body": {
+        "id": "apr_dc383c69ed33988747dee3007accc1f3",
+        "tenantId": "tnt_9ed6fdb6574cec61d0f69a31114cee1e",
+        "anchorRunId": "run_07ec97624a938b08a047043532b17005",
+        "runId": "run_07ec97624a938b08a047043532b17005",
+        "agentAddress": "run_07ec97624a938b08a047043532b17005@seed-habit-tracker-0ab1665a.localhost",
+        "correlationId": "eb48e056-a7cd-4349-8d58-94f90551f7ac",
+        "toolDefinition": {
+          "name": "install_packages",
+          "description": "Install npm packages with bun add into the one package of the project that imports them: . for the project itself, or in a web app's workspace client, server or packages/<name>. Depending on the person's settings, an install may wait for their approval; a package the approved build plan names installs without waiting through install_planned_packages. When an install is declined, build without those packages. The shell refuses bunx, npx and every package install other than a bare bun install, so packages come only through these tools; run an installed package's command with bun run.",
+          "inputSchema": {
+            "type": "object",
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "required": [
+              "packages",
+              "workspace"
+            ],
+            "properties": {
+              "packages": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*(@[A-Za-z0-9.^~<>=*+-]+)?$",
+                  "maxLength": 214
+                },
+                "maxItems": 20,
+                "minItems": 1
+              },
+              "workspace": {
+                "type": "string",
+                "pattern": "^(\\.|client|server|packages\\/[a-z0-9][a-z0-9-]*)$"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "toolArguments": {
+          "packages": [
+            "left-pad"
+          ],
+          "workspace": "."
+        },
+        "scope": "once",
+        "status": "approved",
+        "timeoutAt": null,
+        "resolvedAt": "2026-12-13T22:57:39.154Z",
+        "createdAt": "2026-12-13T22:57:38.997Z",
+        "updatedAt": "2026-12-13T22:57:39.157Z"
+      }
+    },
+    {
+      "moment": "reject 2",
+      "request": {
+        "approvalId": "apr_f032935687d24b329b489b35e96e5213",
+        "decision": "reject",
+        "scope": "once",
+        "message": "Not is-odd, please; write that check by hand."
+      },
+      "status": 200,
+      "body": {
+        "id": "apr_f032935687d24b329b489b35e96e5213",
+        "tenantId": "tnt_9ed6fdb6574cec61d0f69a31114cee1e",
+        "anchorRunId": "run_07ec97624a938b08a047043532b17005",
+        "runId": "run_07ec97624a938b08a047043532b17005",
+        "agentAddress": "run_07ec97624a938b08a047043532b17005@seed-habit-tracker-0ab1665a.localhost",
+        "correlationId": "d9dbe29e-255e-4afd-84be-b1766701ebe1",
+        "toolDefinition": {
+          "name": "install_packages",
+          "description": "Install npm packages with bun add into the one package of the project that imports them: . for the project itself, or in a web app's workspace client, server or packages/<name>. Depending on the person's settings, an install may wait for their approval; a package the approved build plan names installs without waiting through install_planned_packages. When an install is declined, build without those packages. The shell refuses bunx, npx and every package install other than a bare bun install, so packages come only through these tools; run an installed package's command with bun run.",
+          "inputSchema": {
+            "type": "object",
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "required": [
+              "packages",
+              "workspace"
+            ],
+            "properties": {
+              "packages": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*(@[A-Za-z0-9.^~<>=*+-]+)?$",
+                  "maxLength": 214
+                },
+                "maxItems": 20,
+                "minItems": 1
+              },
+              "workspace": {
+                "type": "string",
+                "pattern": "^(\\.|client|server|packages\\/[a-z0-9][a-z0-9-]*)$"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "toolArguments": {
+          "packages": [
+            "is-odd"
+          ],
+          "workspace": "."
+        },
+        "scope": "once",
+        "status": "rejected",
+        "timeoutAt": null,
+        "resolvedAt": "2026-12-13T22:57:40.448Z",
+        "createdAt": "2026-12-13T22:57:40.243Z",
+        "updatedAt": "2026-12-13T22:57:40.450Z"
+      }
+    }
+  ]
+}

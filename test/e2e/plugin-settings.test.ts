@@ -3,16 +3,18 @@ import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { type } from "arktype";
 import { sql } from "drizzle-orm";
-import { grant } from "@intx/db/schema";
 import {
   PluginSettingsList,
   PluginSettingsValue,
   WorkStanding,
 } from "@corbits-builder/schemas/plugin-settings";
-import { PlanView } from "@corbits-builder/schemas/plan";
+import { PlanView, PlanWrite } from "@corbits-builder/schemas/plan";
 import { SettingsReceipt } from "@corbits-builder/schemas/settings";
 import { PANEL_FOLDER } from "./support/panel-plugin.ts";
+import { runEnded } from "@corbits-builder/run-control";
+import { COORDINATOR_REF, runRecord } from "./support/runs.ts";
 
+const { catalogFor } = await import("@corbits-builder/hub/plugins/catalog");
 const { startInProcessHub, TenantId } =
   await import("./support/in-process-hub.ts");
 const { execute, ok, openProject, refused, results, say, turn, user } =
@@ -60,6 +62,30 @@ afterAll(async () => {
   await rm(PANEL_FOLDER, { recursive: true, force: true });
 });
 
+// The person's plan, saved through the hub's plans feature.
+async function savePlan(
+  features: Pick<
+    Awaited<ReturnType<typeof hub.features>>,
+    "plans" | "artifacts"
+  >,
+  person: { tenantId: string; userId: string },
+  projectId: string,
+  steps: readonly unknown[],
+) {
+  const { plans, artifacts } = features;
+  const caller = {
+    kind: "person" as const,
+    id: person.userId,
+    tenantId: person.tenantId,
+  };
+  await plans.savePlan(
+    caller,
+    projectId,
+    PlanWrite.assert({ steps }).steps,
+    catalogFor(await artifacts.projectState(caller, projectId)),
+  );
+}
+
 // Saves the panel's settings in the tenant's Settings, as the Settings page does.
 const save = (
   tenant: string,
@@ -81,37 +107,55 @@ const listed = async (tenant: string) =>
   PluginSettingsList.assert(
     await hub.json(hub.call("GET", `/api/tenants/${tenant}/settings/plugins`)),
   ).plugins.find(({ plugin }) => plugin === "panel");
-const resolved = async (path: string, credentials?: Record<string, string>) =>
-  Context.assert(
-    await hub.json(
-      hub.call("GET", `${path}/discover-context`, undefined, credentials),
+type Seeded = Awaited<ReturnType<typeof hub.seedProject>>;
+// The project's coordinator run as the worker scopes its tool calls: the run its project holds open,
+// labelled with the project and its workspace.
+async function coordinatorScope(seeded: Seeded) {
+  const open = await hub.services.coordinators.active(seeded.projectId);
+  if (!open) throw new Error(`${seeded.projectId} holds no coordinator`);
+  const run = {
+    runId: open.runId,
+    directorRef: COORDINATOR_REF,
+    labels: { workspace: seeded.workspace, project: seeded.projectId },
+  };
+  return {
+    run,
+    actor: hub.services.access.actorForRun(run),
+    projectId: seeded.projectId,
+    tenantId: seeded.workspace,
+  };
+}
+// The project's plugin settings as the coordinator's discover reads them.
+const resolved = async (seeded: Seeded) => {
+  const { worker } = hub.features();
+  const context = await worker.host.projects.discoverContext(
+    await coordinatorScope(seeded),
+  );
+  return Context.assert(context).plugins.panel;
+};
+// Whether the work may start, as the coordinator's execute asks before it starts it.
+async function standing(seeded: Seeded, action: string) {
+  const { plans, artifacts } = hub.features();
+  const { run, tenantId } = await coordinatorScope(seeded);
+  const caller = { kind: "run" as const, id: run.runId, tenantId };
+  return WorkStanding.assert(
+    await plans.workStanding(
+      caller,
+      seeded.projectId,
+      { plugin: "panel", action },
+      catalogFor(await artifacts.projectState(caller, seeded.projectId)),
     ),
-  ).plugins.panel;
+  );
+}
 const workspace = async (name: string) =>
   TenantId.assert(await hub.json(hub.call("POST", "/api/workspaces", { name })))
     .id;
-const standing = async (
-  path: string,
-  action: string,
-  credentials: Record<string, string>,
-) =>
-  WorkStanding.assert(
-    await hub.json(
-      hub.call(
-        "POST",
-        `${path}/work-admission`,
-        { plugin: "panel", action },
-        credentials,
-      ),
-    ),
-  );
-
-test("each workspace keeps its own plugin settings: sibling workspaces and a legacy root workspace save apart, and a project reads only its own workspace's", async () => {
+test("each workspace keeps its own plugin settings: three workspaces save apart, and a project reads only its own workspace's", async () => {
   const first = await workspace("First");
   const second = await workspace("Second");
   const a = await hub.seedProject("A", first);
   const b = await hub.seedProject("B", second);
-  const legacy = await hub.seedProject("Legacy");
+  const third = await hub.seedProject("Third");
 
   const shown = await listed(first);
   expect(shown).toMatchObject({
@@ -124,16 +168,16 @@ test("each workspace keeps its own plugin settings: sibling workspaces and a leg
   expect(shown?.fields.map(({ key }) => key)).toEqual(["strict", "reviewers"]);
 
   await save(first, { enabled: false, reviewers: [ADA] }, 0);
-  await save(legacy.workspace, { strict: true }, 0);
-  expect(await resolved(a.path)).toEqual({
+  await save(third.workspace, { strict: true }, 0);
+  expect(await resolved(a)).toEqual({
     enabled: false,
     values: { strict: false, reviewers: [ADA] },
   });
-  expect(await resolved(b.path)).toEqual({
+  expect(await resolved(b)).toEqual({
     enabled: true,
     values: { strict: false, reviewers: [] },
   });
-  expect(await resolved(legacy.path)).toEqual({
+  expect(await resolved(third)).toEqual({
     enabled: true,
     values: { strict: true, reviewers: [] },
   });
@@ -147,7 +191,8 @@ test("each workspace keeps its own plugin settings: sibling workspaces and a leg
 });
 
 test("a save refuses what the plugin does not declare or accept, conflicts on a stale version, and keeps a value the plugin no longer accepts until the person replaces it", async () => {
-  const { workspace: tenant, path } = await hub.seedProject("Saves");
+  const seeded = await hub.seedProject("Saves");
+  const tenant = seeded.workspace;
   const prototypeKeyed = JSON.parse('{"__proto__": {"enabled": false}}');
   for (const refused of [
     () => save(tenant, { constructor: true }, 0),
@@ -199,13 +244,13 @@ test("a save refuses what the plugin does not declare or accept, conflicts on a 
   // default until the person replaces it.
   const nameless = [{ id: "r2", name: "", persona: "Critic" }];
   await hub.db.execute(
-    sql`update sb_settings set fields = jsonb_set(fields, '{plugins,panel,value,reviewers}', ${JSON.stringify(nameless)}::jsonb) where tenant_id = ${tenant} and scope_key = 'tenant'`,
+    sql`update settings set fields = jsonb_set(fields, '{plugins,panel,value,reviewers}', ${JSON.stringify(nameless)}::jsonb) where tenant_id = ${tenant} and scope_key = 'tenant'`,
   );
   expect(await listed(tenant)).toMatchObject({
     saved: { value: { strict: true, reviewers: nameless }, version: 1 },
     invalid: ["reviewers"],
   });
-  expect((await resolved(path)).values.reviewers).toEqual([]);
+  expect((await resolved(seeded)).values.reviewers).toEqual([]);
   await save(tenant, { strict: false, reviewers: nameless }, 1);
   expect((await listed(tenant))?.saved.value).toEqual({
     strict: false,
@@ -215,45 +260,28 @@ test("a save refuses what the plugin does not declare or accept, conflicts on a 
 
 test("a project's coordinator reads plugin settings but never saves them, at its workspace or in its own tenant", async () => {
   const seeded = await hub.seedProject("Agent");
-  const { headers: coordinator } = await hub.seedCoordinator(seeded);
-  expect((await resolved(seeded.path, coordinator)).enabled).toBe(true);
-  const saving = (tenant: string) =>
-    save(tenant, { enabled: false }, 0, coordinator);
-  // Its run token holds only for its own tenant, and Settings takes only a signed-in person.
-  await expect(saving(seeded.workspace)).rejects.toThrow(
-    "Token is not valid for this tenant",
-  );
+  expect((await resolved(seeded)).enabled).toBe(true);
+  // A run holds no session, and Settings takes only a signed-in person.
+  const saving = (tenant: string) => save(tenant, { enabled: false }, 0, {});
+  await expect(saving(seeded.workspace)).rejects.toThrow("HTTP 401");
   await expect(saving(seeded.person.tenantId)).rejects.toThrow("HTTP 401");
   expect((await listed(seeded.workspace))?.saved.version).toBe(0);
 });
 
 test("while its plugin is off, execute is told to ask about an open plan step and refused other work, a person's own run and check are refused, and a running specialist's own check still runs", async () => {
   const seeded = await hub.seedProject("Admission");
-  const { path, workspace: tenant } = seeded;
-  const { headers: coordinator } = await hub.seedCoordinator(seeded);
+  const { path, workspace: tenant, projectId } = seeded;
   const specialist = await hub.seedRun(seeded.person, "panel", true);
-  await hub.db.execute(
-    sql`insert into sb_run_action (run_id, tenant_id, project_id, plugin, action) values (${specialist.id}, ${seeded.person.tenantId}, ${seeded.projectId}, 'panel', 'review')`,
-  );
-  await hub.db.insert(grant).values({
-    id: randomUUID(),
-    tenantId: seeded.person.tenantId,
-    principalId: specialist.principalId,
-    resource: `sb-project:${seeded.projectId}`,
-    action: "read",
-    effect: "allow",
-    origin: "system",
-  });
-  await hub.call("PUT", `${path}/plan`, { steps: [REVIEW] });
+  await savePlan(hub.features(), seeded.person, projectId, [REVIEW]);
   await save(tenant, { enabled: false }, 0);
 
   const hint = expect.stringContaining("turned Review panel off in Settings");
-  expect(await standing(path, "review", coordinator)).toEqual({
+  expect(await standing(seeded, "review")).toEqual({
     admitted: false,
     hint,
     ask: "review",
   });
-  expect(await standing(path, "ready", coordinator)).toEqual({
+  expect(await standing(seeded, "ready")).toEqual({
     admitted: false,
     hint,
   });
@@ -265,36 +293,36 @@ test("while its plugin is off, execute is told to ask about an open plan step an
   await expect(
     hub.call("POST", `${path}/checks`, { plugin: "panel", action: "ready" }),
   ).rejects.toThrow("plugin_turned_off");
-  const own = await hub.call(
-    "POST",
-    `${path}/check-runs`,
+  // The specialist's own check, as its done check runs it.
+  const { checks } = hub.features();
+  await checks.run(
+    { kind: "run", id: specialist.id, tenantId: seeded.person.tenantId },
+    projectId,
     { plugin: "panel", action: "ready" },
-    await hub.runHeaders(specialist.principalId),
+    { triggeredBy: `run:${specialist.id}`, waited: true },
   );
-  expect(own.status).toBe(200);
 });
 
 test("while its plugin is off, a plan step whose run is live is not offered for skip and its run keeps running", async () => {
   const seeded = await hub.seedProject("Live step");
   const { path, workspace: tenant, person, projectId } = seeded;
-  const { headers: coordinator } = await hub.seedCoordinator(seeded);
-  await hub.call("PUT", `${path}/plan`, { steps: [REVIEW] });
+  await savePlan(hub.features(), seeded.person, projectId, [REVIEW]);
   const run = await hub.seedRun(person, "panel", true);
   await hub.db.execute(
-    sql`insert into sb_run_action (run_id, tenant_id, project_id, plugin, action, plan_step) values (${run.id}, ${person.tenantId}, ${projectId}, 'panel', 'review', 'review')`,
+    sql`update run_action set plan_step = 'review' where run_id = ${run.id}`,
   );
+  const live = (await runRecord(hub.services.runs, projectId, run.id)).status;
   await save(tenant, { enabled: false }, 0);
   const plan = PlanView.assert(await hub.json(hub.call("GET", `${path}/plan`)));
   expect(plan.steps[0]?.state).toBe("running");
 
-  expect(await standing(path, "review", coordinator)).toEqual({
+  expect(await standing(seeded, "review")).toEqual({
     admitted: false,
     hint: expect.stringContaining("turned Review panel off in Settings"),
   });
-  const status = await hub.db.execute(
-    sql`select status from workflow_run where id = ${run.id}`,
-  );
-  expect([...status]).toEqual([{ status: "running" }]);
+  const after = await runRecord(hub.services.runs, projectId, run.id);
+  expect(runEnded(after.status)).toBe(false);
+  expect(after.status).toBe(live);
 });
 
 test("at a plan step whose plugin is off, execute asks the person, never the coordinator; a typed reply reaches the coordinator and leaves the plugin off and the step open, and skip cancels the step and does nothing else", async () => {
@@ -334,7 +362,12 @@ test("at a plan step whose plugin is off, execute asks the person, never the coo
   try {
     const { hub: served, path } = project;
     await project.heard("Tell me when to start.");
-    await project.call("PUT", `${path}/plan`, { steps: [READY] });
+    await savePlan(
+      served.features(),
+      { tenantId: project.tenantId, userId: served.userId },
+      project.projectId,
+      [READY],
+    );
     const saved = await project.call(
       "POST",
       `/api/tenants/${served.workspaceTenantId}/settings/tenant/save`,
@@ -347,7 +380,24 @@ test("at a plan step whose plugin is off, execute asks the person, never the coo
       },
     );
     expect(saved.status).toBe(200);
-    const before = await project.call("GET", `${path}/discover-context`);
+    // What the coordinator's discover reads, scoped as the worker scopes its tool calls.
+    const discovered = async () => {
+      const run = {
+        runId: project.coordinatorRunId(),
+        directorRef: COORDINATOR_REF,
+        labels: {
+          workspace: served.workspaceTenantId,
+          project: project.projectId,
+        },
+      };
+      const { worker } = served.features();
+      return worker.host.projects.discoverContext({
+        run,
+        actor: served.services().access.actorForRun(run),
+        projectId: project.projectId,
+      });
+    };
+    const before = await discovered();
     const ready = async () =>
       PlanView.assert((await project.call("GET", `${path}/plan`)).body)
         .steps[0];
@@ -363,11 +413,12 @@ test("at a plan step whose plugin is off, execute asks the person, never the coo
     await project.say("check it");
     const reply = await project.question();
     expect(reply.asked).toEqual(asked);
-    const replied = await project.answer(reply.signalName, { reply: INSTEAD });
+    const replied = await project.answer(reply.gateRef, { reply: INSTEAD });
     expect(replied.status).toBe(200);
     await project.heard("I will check it myself.");
-    const context = await project.call("GET", `${path}/discover-context`);
-    expect(Context.assert(context.body).plugins.panel.enabled).toBe(false);
+    expect(Context.assert(await discovered()).plugins.panel.enabled).toBe(
+      false,
+    );
     expect(await ready()).not.toHaveProperty("cancelled");
     expect((await ready())?.state).not.toBe("done");
     expect(await project.actionsRun()).toEqual([]);
@@ -375,7 +426,7 @@ test("at a plan step whose plugin is off, execute asks the person, never the coo
     await project.say("check it again");
     const skip = await project.question();
     expect(skip.asked).toEqual(asked);
-    const skipped = await project.answer(skip.signalName, {
+    const skipped = await project.answer(skip.gateRef, {
       output: { chose: "skip" },
     });
     expect(skipped.status).toBe(200);
@@ -383,10 +434,8 @@ test("at a plan step whose plugin is off, execute asks the person, never the coo
     expect(await ready()).toHaveProperty("cancelled");
     expect((await ready())?.state).not.toBe("done");
     expect(await project.actionsRun()).toEqual([]);
-    const after = await project.call("GET", `${path}/discover-context`);
-    expect(Facts.assert(after.body).facts).toEqual(
-      Facts.assert(before.body).facts,
-    );
+    const after = await discovered();
+    expect(Facts.assert(after).facts).toEqual(Facts.assert(before).facts);
     await project.finish();
   } finally {
     await project.close();

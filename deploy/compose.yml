@@ -1,9 +1,10 @@
-# Runs the published images. Pass `--env-file .env.hub` so the values below,
+# Runs the published image. Pass `--env-file .env.hub` so the values below,
 # BUILDER_VERSION among them, interpolate from it. From a checkout, run from the
 # repo root with `--project-directory .`; anywhere else, keep .env.hub beside
 # this file:
 #   docker compose --env-file .env.hub --project-directory . -f deploy/compose.yml up -d
-# deploy/compose.build.yml builds the images from source instead.
+# deploy/compose.build.yml builds the image from source instead, and
+# deploy/compose.workers.yml moves the agents into worker containers.
 x-hub: &hub
   image: ghcr.io/corbitsdev/corbits-builder-hub:${BUILDER_VERSION:-rc}
   env_file: .env.hub
@@ -66,8 +67,7 @@ services:
   setup:
     <<: *hub
     profiles: ["setup"]
-    command:
-      ["bun", "--no-env-file", "--conditions=intx-src", "apps/hub/src/setup.ts"]
+    command: ["bun", "--no-env-file", "apps/hub/src/setup.ts"]
 volumes:
   postgres-data:
   hub-data:

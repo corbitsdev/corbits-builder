@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { QueryClient } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { RunStep } from "@corbits-builder/schemas/activity";
-import { COORDINATOR_NOTE_LEAD } from "@corbits-builder/schemas/native-specialist";
+import { COORDINATOR_NOTE_LEAD } from "@corbits-builder/schemas/assignment";
 import { documentBlockText } from "@corbits-builder/plugin-ui/document-block";
 import { wording } from "../../../config.ts";
 import {
@@ -335,7 +335,7 @@ test("a run is streamed as soon as its record says it has not ended, before the 
   expect(
     streamedRuns(
       [
-        { runId: "run-new", status: "deployed" },
+        { runId: "run-new", status: "pending" },
         { runId: "run-parked", status: "running" },
         { runId: "run-done", status: "completed" },
         { runId: "run-unread", status: undefined },
@@ -511,7 +511,7 @@ test("a coder whose call returned is starting until its own run says otherwise, 
         runId: "run-change",
         role: "coder",
         startedAt: new Date(10).toISOString(),
-        status: "deployed",
+        status: "pending",
         state: "waiting",
       },
     ],

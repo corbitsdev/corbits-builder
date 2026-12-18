@@ -5,13 +5,6 @@
   "license": "SEE LICENSE IN ../../LICENSE.md",
   "type": "module",
   "exports": {
-    ".": "./src/workflow.ts",
-    "./agent": "./src/agent.ts",
-    "./prompt": "./src/prompt.ts",
-    "./package.json": "./package.json"
-  },
-  "dependencies": {
-    "@intx/agent": "workspace:*",
-    "@intx/workflow": "workspace:*"
+    ".": "./src/agent.ts"
   }
 }

@@ -19,7 +19,6 @@ const REMOVE_TOOLS: Record<string, FixedTool<Deps>> = {
 // The remove action's agent gets only these tools, so it can take the app down and check on it but
 // cannot publish. A removal the person agreed to never turns into a release.
 export default fixedTools<Deps>({
-  id: "@corbits-builder/server/remove-tools",
   credentials: [SERVER_CREDENTIAL],
   tools: REMOVE_TOOLS,
   deps: sshReleaseDeps(SERVER_CREDENTIAL),

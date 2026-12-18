@@ -7,18 +7,24 @@
  */
 import { isIP } from "node:net";
 import { and, eq } from "drizzle-orm";
-import type { DB } from "@intx/db";
-import { provider } from "@intx/db/schema";
-import { getLogger } from "@intx/log";
 import {
-  createSshCredentialProvider,
+  createVault,
+  type CredentialCipher,
+  type CredentialMaterial,
+  type StoredCredential,
+} from "@corbits-builder/credential-vault";
+import {
   isDeniedSshAddress,
+  mediateSsh,
   readSshHostKey,
-  SshCredentialError,
   sshAddressOf,
   sshOrigin,
-} from "@intx/harness";
-import { sshCredentialFailure, type CredentialCipher } from "@intx/types";
+} from "@corbits-builder/credential-vault/mediation";
+import {
+  SshCredentialError,
+  sshCredentialFailure,
+} from "@corbits-builder/plugin/tools";
+import { getLogger } from "@corbits-builder/log";
 import { generateServerKey } from "@corbits-builder/plugin/server-key";
 import {
   serverLabel,
@@ -30,15 +36,16 @@ import {
   type ServerKeyIssue,
   type ServerKeyState,
 } from "@corbits-builder/schemas/settings";
+import type { Database, DatabaseExecutor } from "../db/index.ts";
 import { project, serverKey } from "../db/schema.ts";
-import { logRefusals, ProjectError } from "../projects/errors.ts";
+import { RequestError } from "../http/errors.ts";
+import { logRefusals } from "../projects/errors.ts";
 import {
   credentialMetadata,
-  dropPluginCredential,
   heldPluginCredential,
   holdPluginCredential,
-  SSH_PLUGIN,
 } from "./plugin-credentials.ts";
+import { ORIGIN_KEY } from "./providers.ts";
 
 const log = getLogger(["corbits-builder", "server-keys"]);
 
@@ -68,9 +75,9 @@ function mintLabel() {
   return label;
 }
 
-/** Domain-separated from `credentialAad`, so a sealed issued key never opens as a credential's secret. */
+/** Domain-separated from the vault's own, so a sealed issued key never opens as a credential's material. */
 const sealedKeyAad = (id: string) =>
-  JSON.stringify(["sb-server-key-private", id]);
+  JSON.stringify(["server_key", id, "sealed_private_key"]);
 
 // The issuer of a key a person asked for. A plugin's issuer is its handle with a prefix, so no
 // plugin handle can pass as the person and read their key.
@@ -94,7 +101,7 @@ export const runOwner = (
 const refused = (
   status: 400 | 404 | 409 | 422 | 502,
   code: PersonServerKeyRefusalCode,
-) => new ProjectError(status, code);
+) => new RequestError(status, code);
 
 // The refusal a failure of the ssh provider reads as to the asker; undefined for one no refusal
 // names. A host name a person typed may resolve elsewhere by the time the hub signs in, so its
@@ -130,12 +137,14 @@ type Row = typeof serverKey.$inferSelect;
 type Target = { origin: string; host: string; port: number };
 
 export function createServerKeys(
-  db: DB["db"],
+  db: Database["db"],
   cipher: CredentialCipher,
   ssh: { allowPrivateAddresses: boolean },
-  // Removes a revoked credential from the running runs that have it, as Interchange's revoke does.
-  pushRevoke: (tenantId: string, credentialId: string) => void,
 ) {
+  const vault = createVault({ db, cipher });
+  // The vault on a transaction, so a credential is saved or dropped with the key row that names it.
+  const vaultIn = (tx: DatabaseExecutor) => createVault({ db: tx, cipher });
+
   const rowOf = async (owner: ServerKeyOwner, name: string) => {
     const [row] = await db
       .select()
@@ -148,19 +157,19 @@ export function createServerKeys(
 
   // A credential with the key's name belongs to this key when its metadata has the public half.
   const isThisKey = (
-    held: { metadata: unknown } | undefined,
+    stored: StoredCredential | undefined,
     row: { publicKey: string },
   ) =>
-    held !== undefined &&
-    credentialMetadata(held, "publicKey") === row.publicKey;
+    stored !== undefined &&
+    credentialMetadata(stored, "publicKey") === row.publicKey;
 
   // Where the key stands. An active credential with this name that is not this key was saved by
   // someone else: the key is taken. Otherwise a bound key is lost once its credential is revoked or
   // replaced.
   async function standing(row: Row) {
-    const held = await heldPluginCredential(db, row.tenantId, row.name);
-    const active = held?.status === "active";
-    if (active && !isThisKey(held, row)) return "taken";
+    const stored = await heldPluginCredential(vault, row.tenantId, row.name);
+    const active = stored?.status === "active";
+    if (active && !isThisKey(stored, row)) return "taken";
     if (row.stage === "issued") return "issued";
     return active ? "bound" : "lost";
   }
@@ -190,18 +199,15 @@ export function createServerKeys(
   // Signs in to the server with the key, pinned to its address and host key, and runs a command
   // that changes nothing. While the server is not ready it throws a refusal, and the caller may try
   // again later.
-  async function prove(origin: string, secret: string) {
-    const handle = createSshCredentialProvider({
+  async function prove(material: Extract<CredentialMaterial, { kind: "ssh" }>) {
+    const handle = mediateSsh(material, {
       allowPrivateAddresses: ssh.allowPrivateAddresses,
-    }).shape({ origin, readCurrentMaterial: () => ({ secret }) });
-    if (handle.kind !== "ssh") throw new Error("ssh_provider_not_ssh");
-    let code: number | null;
+    });
+    let code: number;
     try {
       ({ code } = await handle.exec(PROOF, { timeoutMs: PROOF_TIMEOUT_MS }));
     } catch (error) {
       throw sshRefusal(sshCredentialFailure(error)) ?? error;
-    } finally {
-      await handle.dispose();
     }
     // Signed in, but the account the key opens cannot run a command.
     if (code !== 0) throw refused(502, "server_refused_key");
@@ -251,22 +257,19 @@ export function createServerKeys(
     row: Row,
     target: Target,
     hostKey: string,
-    mayReplace: (
-      held: Awaited<ReturnType<typeof heldPluginCredential>>,
-      current: Row,
-    ) => boolean,
+    mayReplace: (stored: StoredCredential | undefined, current: Row) => boolean,
   ): Promise<Row> {
-    const secret = JSON.stringify({
-      host: target.host,
-      port: target.port,
+    const material = {
+      kind: "ssh" as const,
+      address: target.origin,
       user: SERVER_USER,
       privateKey: await cipher.decrypt(
         row.sealedPrivateKey!,
         sealedKeyAad(row.id),
       ),
       hostKey,
-    });
-    await prove(target.origin, secret);
+    };
+    await prove(material);
     const bound = await db.transaction(async (tx) => {
       const [current] = await tx
         .select()
@@ -280,15 +283,22 @@ export function createServerKeys(
           throw refused(409, "server_key_bound_elsewhere");
         return current;
       }
-      const held = await heldPluginCredential(tx, owner.tenantId, name);
-      if (!mayReplace(held, current)) throw refused(409, "server_key_taken");
-      await holdPluginCredential(tx, cipher, {
-        tenantId: owner.tenantId,
-        name,
-        shape: { plugin: SSH_PLUGIN, apiBaseUrl: target.origin },
-        secret,
-        metadata: { publicKey: current.publicKey },
-      });
+      const inTx = vaultIn(tx);
+      const stored = await heldPluginCredential(inTx, owner.tenantId, name);
+      if (!mayReplace(stored, current)) throw refused(409, "server_key_taken");
+      await holdPluginCredential(
+        inTx,
+        {
+          tenantId: owner.tenantId,
+          name,
+          material,
+          metadata: {
+            publicKey: current.publicKey,
+            [ORIGIN_KEY]: target.origin,
+          },
+        },
+        stored,
+      );
       const [saved] = await tx
         .update(serverKey)
         .set({
@@ -326,8 +336,8 @@ export function createServerKeys(
     async key(owner: ServerKeyOwner, name: string): Promise<ServerKeyState> {
       let row = await rowOf(owner, name);
       if (!row) {
-        const held = await heldPluginCredential(db, owner.tenantId, name);
-        if (held?.status === "active") throw refused(409, "server_key_taken");
+        const stored = await heldPluginCredential(vault, owner.tenantId, name);
+        if (stored?.status === "active") throw refused(409, "server_key_taken");
         // A racing second ask finds the row the first one made and keeps that key.
         const [made] = await db
           .insert(serverKey)
@@ -362,25 +372,15 @@ export function createServerKeys(
       const row = await rowOf(owner, name);
       if (row?.stage === "bound") return personState(row);
       // Until a key for a different server is connected, the connected server stays.
-      const held = await heldPluginCredential(db, owner.tenantId, name);
-      const publicKey = held && credentialMetadata(held, "publicKey");
-      if (held?.status === "active" && publicKey !== undefined) {
-        const [server] = await db
-          .select({ origin: provider.apiBaseUrl })
-          .from(provider)
-          .where(
-            and(
-              eq(provider.id, held.providerId),
-              eq(provider.plugin, SSH_PLUGIN),
-            ),
-          );
-        if (server?.origin)
-          return {
-            publicKey,
-            state: "bound",
-            address: serverLabel(server.origin),
-          };
-      }
+      const stored = await heldPluginCredential(vault, owner.tenantId, name);
+      const publicKey = stored && credentialMetadata(stored, "publicKey");
+      const origin = stored && credentialMetadata(stored, ORIGIN_KEY);
+      if (
+        stored?.status === "active" &&
+        publicKey !== undefined &&
+        origin !== undefined
+      )
+        return { publicKey, state: "bound", address: serverLabel(origin) };
       if (!row) throw refused(404, "server_key_not_issued");
       return personState(row);
     },
@@ -411,8 +411,8 @@ export function createServerKeys(
           target,
           server.hostKey,
           // A run never replaces a credential it did not make.
-          (held, current) =>
-            !(held?.status === "active") || isThisKey(held, current),
+          (stored, current) =>
+            !(stored?.status === "active") || isThisKey(stored, current),
         );
         return stateOf(bound);
       });
@@ -491,13 +491,12 @@ export function createServerKeys(
           .returning();
         // Revoked by a call that raced this one.
         if (!current) return { revoked: false };
-        const held = await heldPluginCredential(tx, owner.tenantId, name);
-        if (!held || !isThisKey(held, current)) return { revoked: true };
-        await dropPluginCredential(tx, owner.tenantId, held.id);
-        return { revoked: true, credentialId: held.id };
+        const inTx = vaultIn(tx);
+        const stored = await heldPluginCredential(inTx, owner.tenantId, name);
+        if (!stored || !isThisKey(stored, current)) return { revoked: true };
+        await inTx.remove(stored.id);
+        return { revoked: true, credentialId: stored.id };
       });
-      if (outcome.credentialId !== undefined)
-        pushRevoke(owner.tenantId, outcome.credentialId);
       if (outcome.revoked)
         log.info("A server key was revoked", {
           ...about(owner, name),

@@ -3,7 +3,7 @@
  *
  * The committed event stream (`GET .../conversation/events`) is the
  * coordinator run's own projection, not a rendered transcript, and a send is
- * native run mail that returns Interchange's 202 acceptance receipt. The
+ * native run mail that returns the hub's 202 acceptance receipt. The
  * thread renders `ChatMessage`, so `send` composes its receipt into that
  * shape.
  */
@@ -46,7 +46,7 @@ export async function readConversationEvents(
   );
 }
 
-export type SendReceipt = { runId: string; address: string; messageId: string };
+export type SendReceipt = { runId: string; messageId: string };
 
 async function coordinatorRun(projectId: string) {
   const project = await productClient().project(
@@ -69,7 +69,7 @@ async function coordinatorRun(projectId: string) {
 /**
  * Sends one person message as native mail to the project's coordinator run
  * and composes the 202 receipt into the `ChatMessage` the thread renders:
- * Interchange minted the message id (the correlation id a later agent reply
+ * the hub minted the message id (the correlation id a later agent reply
  * names), the body is the person's own words, and `at` is this client's send
  * time — the receipt carries no per-message timestamp.
  */
@@ -108,13 +108,13 @@ export function isInputPark(event: ConversationEvent): boolean {
  */
 export async function answerQuestion(
   projectId: string,
-  signalName: string,
+  gateRef: string,
   answer: GivenQuestionAnswer,
 ): Promise<void> {
   await productClient().answerQuestion(
     await workspaceTenantId(),
     projectId,
-    signalName,
+    gateRef,
     answer,
   );
 }

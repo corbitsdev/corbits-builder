@@ -7,7 +7,6 @@
   "exports": {
     ".": "./src/index.ts",
     "./http-json": "./src/http-json.ts",
-    "./project-scope": "./src/project-scope.ts",
     "./run-hub": "./src/run-hub.ts",
     "./server-key": "./src/server-key.ts",
     "./settings": "./src/settings.ts",
@@ -16,9 +15,6 @@
   "dependencies": {
     "@corbits-builder/plan": "workspace:*",
     "@corbits-builder/schemas": "workspace:*",
-    "@corbits/zip": "workspace:*",
-    "@intx/agent": "workspace:*",
-    "@intx/types": "workspace:*",
     "arktype": "catalog:"
   }
 }

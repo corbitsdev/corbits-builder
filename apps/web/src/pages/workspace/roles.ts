@@ -139,17 +139,12 @@ export function installRoles({
   );
 }
 
-// The role an action's start block starts: its plugin's agent's or package's, each its plugin's own
-// unless it names another; a starter of neither starts the plugin's own role.
+// The role an action's start block starts: its agent's, the plugin's own unless it names another.
 function startedRole(
   builder: SpecialistBuilder,
   start: WorkflowActionBuilder["start"],
 ) {
-  const named =
-    "workflow" in start
-      ? builder.packages?.[start.workflow]?.role
-      : builder.agents?.[start.agent]?.role;
-  return named ?? builder.handle;
+  return builder.agents?.[start.agent]?.role ?? builder.handle;
 }
 
 /** The role an installed plugin declares by this name. */

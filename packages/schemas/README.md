@@ -8,7 +8,7 @@ and model profiles.
 ## Where it fits
 
 A plain shared library with no runtime of its own. It depends only on
-arktype and imports nothing from Builder or Interchange. The [hub][hub]
+arktype and imports nothing from Builder or Corbits Core. The [hub][hub]
 validates requests and stored content with it, and the [client][client] and
 [interface][web] use the same types for the responses they read.
 

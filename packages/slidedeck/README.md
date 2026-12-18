@@ -32,7 +32,7 @@ const bytes = await writePptx(
 ## Where it fits
 
 A pure library: it imports arktype and [`packages/zip`][zip], and nothing
-from Builder or Interchange. Images arrive as bytes in `assets`, keyed by
+from Builder or Corbits Core. Images arrive as bytes in `assets`, keyed by
 `assetKey(ref)`; the writer never fetches them.
 
 ## API

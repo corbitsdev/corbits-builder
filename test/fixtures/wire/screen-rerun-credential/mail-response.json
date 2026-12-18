@@ -1,0 +1,12 @@
+[
+  {
+    "moment": "mail 1",
+    "content": "Check it now.",
+    "status": 202,
+    "body": {
+      "runId": "run_671682779c10cd85d6d57dad06458b47",
+      "address": "run_671682779c10cd85d6d57dad06458b47@quiet-fern-heron.localhost",
+      "messageId": "<sml_c519e48310dbc976442a4582033a9ec5@quiet-fern-heron.localhost>"
+    }
+  }
+]

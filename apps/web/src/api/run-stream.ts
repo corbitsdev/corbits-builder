@@ -6,14 +6,14 @@
  * the model output so far for that call. `inference.done` means that call
  * finished; the durable conversation mirror is a separate read. `mail` and
  * `status` frames say the room's durable state moved (mail delivered for the
- * run, or its sidecar route lost) without carrying that state.
+ * run, or whether a worker can take the run) without carrying that state.
  */
 import { type } from "arktype";
 import { hubEventSourceCredentials, hubOrigin } from "./origin.ts";
 import { openSharedEventSource } from "../shared-event-source.ts";
 import { readJson } from "../json.ts";
 
-// The fields this interface reads from Interchange's `InferenceEvent` variants; a frame carries
+// The fields this interface reads from the hub's run stream frames; a frame carries
 // more. A tool frame's `partial` is its output text, so it may be a string.
 const RunStreamEvent = type({
   type: "string",

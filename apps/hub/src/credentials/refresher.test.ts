@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { OAuthRefreshStore } from "@corbits/oauth-core/hub";
+import type { OAuthRefreshStore } from "@corbits-builder/credential-vault/oauth";
 import { registeredOnly } from "./refresher.ts";
 
 const refresh = async () => ({ access: "renewed" });

@@ -309,8 +309,8 @@ test("skipping an intermediate step keeps waiting on its earlier prerequisite", 
     plugin: "designer",
     action: "craft",
     name: "designer craft",
-    workflow: "designer/craft",
-    builder: { start: { workflow: "craft" } },
+    agent: "craft",
+    builder: { start: { agent: "craft" } },
     validate: (input: unknown) => ({ ok: true, input }),
   };
   const actions = [chooseLook, decideLayout, craft];
@@ -322,7 +322,7 @@ test("skipping an intermediate step keeps waiting on its earlier prerequisite", 
     plugins: [plugin],
     actions,
     screens: [chooseLook, decideLayout],
-    packages: new Map(),
+    agents: new Map(),
     installed: (handle: string) => {
       if (handle === "designer") return plugin;
       return undefined;
@@ -416,4 +416,68 @@ test("skipping an intermediate step keeps waiting on its earlier prerequisite", 
       resume: "result",
     });
   }
+});
+
+test("execute answers the runs it started to the model and hands the spawns of the start back to the host", async () => {
+  const craft = {
+    kind: "workflow",
+    plugin: "designer",
+    action: "craft",
+    name: "designer craft",
+    agent: "craft",
+    builder: { start: { agent: "craft" }, returns: [], writes: [] },
+    validate: (input: unknown) => ({ ok: true, input }),
+  };
+  const plugin = {
+    builder: { handle: "designer", runs: "specialist", credentials: {} },
+    actions: [craft],
+  } as unknown as SpecialistPlugin;
+  const catalog = {
+    plugins: [plugin],
+    actions: [craft],
+    screens: [],
+    agents: new Map(),
+    installed: (handle: string) => (handle === "designer" ? plugin : undefined),
+    action: (handle: string, name?: string) =>
+      handle === "designer" && name === "craft" ? craft : undefined,
+    makers: () => [],
+    factText: (fact: string) => fact,
+  } as unknown as Catalog;
+  const started: unknown[] = [];
+  const project = {
+    state: async () => ({
+      facts: new Set<string>(),
+      personFacts: new Set<string>(),
+      asksApprovals: false,
+      checks: [],
+    }),
+    following: async () => [],
+    plan: async () => ({ steps: [] }),
+    workStanding: async () => ({ admitted: true }),
+    start: async (_action: unknown, input: unknown) => {
+      started.push(input);
+      return {
+        runs: [{ runId: "r-child" }],
+        notStarted: [],
+        spawns: [{ childRunId: "r-child", content: "Craft it." }],
+      };
+    },
+  } as unknown as Project<{ childRunId: string; content: string }>;
+
+  const outcome = await execute(catalog, project, {
+    plugin: "designer",
+    action: "craft",
+    input: { instruction: "a calm look" },
+  });
+  expect(started).toEqual([{ instruction: "a calm look" }]);
+  expect(outcome.isError).toBeUndefined();
+  expect(JSON.parse(outcome.content)).toEqual({
+    started: true,
+    plugin: "designer",
+    action: "craft",
+    runs: [{ runId: "r-child" }],
+  });
+  expect(outcome.spawns).toEqual([
+    { childRunId: "r-child", content: "Craft it." },
+  ]);
 });

@@ -9,30 +9,31 @@ explains how a request becomes work.
 
 ## Architecture in brief
 
-| Path                        | What it is                                                                                                                                                                                                                                                                                     |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `vendor/interchange`        | The parts of [Interchange](https://github.com/faremeter/interchange) Builder runs, at the commit in `vendor/VENDORED_REVISION`, plus local patches recorded in `vendor/interchange.manifest.json`. It owns the agent loop, mail, spawning, approvals, credentials, sidecars and run lifecycle. |
-| `apps/hub`                  | The server: a Postgres control plane, tenancy and sign-in, documents, the coordinator's tools, the plan, project values, checks and the glue that starts each run. It runs Interchange in-process.                                                                                             |
-| `packages/client`           | A typed client for the hub's API (`@corbits-builder/client`). It never touches the database or Interchange internals.                                                                                                                                                                          |
-| `apps/web`                  | The UI: Vite and React over that client, with its own small router in `src/routes.ts`. It compiles every plugin's screen views in when it is built.                                                                                                                                            |
-| `workflows/coordinator`     | The coordinator's agent, prompt and workflow; the hub supplies its tools.                                                                                                                                                                                                                      |
-| `plugins/*`                 | One folder per plugin: a specialist with its actions, agents, skills and screens, a ready-made plan, or a skill pack.                                                                                                                                                                          |
-| `packages/plugin`           | The plugin contract (`@corbits-builder/plugin`): the `builder` block's types, `defineWorkflow`, `defineScreen`, `defineCheck`, `defineStarter` and the ready-made checks.                                                                                                                      |
-| `packages/plugin-host`      | Loads, searches, checks and starts plugins for the hub; the coordinator's tools' logic and how a plan step's state is worked out.                                                                                                                                                              |
-| `packages/plugin-ui`        | What a screen's view draws with: the view's props, the card, the actions row, the document block, the comparison and markdown.                                                                                                                                                                 |
-| `packages/app-checks`       | The check scripts a coding or design workspace runs, which the coder and the designer ship.                                                                                                                                                                                                    |
-| `packages/publish-contract` | The publish contract every target keeps: the values a release, a holding and a take-down are recorded under, and the checks and plan steps every target shares.                                                                                                                                |
-| `packages/ssh-publish`      | The SSH release a place that publishes to a Debian or Ubuntu machine shares: its scripts and failure codes.                                                                                                                                                                                    |
-| `packages/schemas`          | Types and schemas shared by the hub, the client and the plugins.                                                                                                                                                                                                                               |
-| `scripts/`                  | Dev and verification scripts: pin and vendor checks, the commit check, the Google sign-in emulator, React UI API generation and the repository import (`bun run import:repo`, which writes a directory as a project file the import reads).                                                    |
-| `deploy/`                   | The Dockerfile and Compose files ([SELF_HOST.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/SELF_HOST.md)).                                                                                                                                                                  |
+| Path                                               | What it is                                                                                                                                                                                                                                                                                                       |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@corbits-experimental/core*`                      | Corbits Core, the npm packages Builder runs, pinned to one version in the root catalog. It owns runs and their logs, directors, gates, child runs, compaction, leases and the worker that decides runs.                                                                                                          |
+| `packages/run-control` and the other seam packages | The only code that imports Core: `run-control` (the Core node and `RunControl`), `agent-runtime` (agent descriptions to Core directors), `worker-host` (the worker and its ports), `inference-providers` (one inference port per provider kind) and `workspace-tools` (the file and shell tools in the sandbox). |
+| `apps/hub`                                         | The server: tenancy and sign-in, projects, documents, the plan, project values, checks, credentials, the app repository and live preview, and the routes. It holds the Core node and, unless `WORKER_MODE=external`, the worker that runs every agent.                                                           |
+| `packages/client`                                  | A typed client for the hub's API (`@corbits-builder/client`). It never touches the database or Core.                                                                                                                                                                                                             |
+| `apps/web`                                         | The UI: Vite and React over that client, with its own small router in `src/routes.ts`. It compiles every plugin's screen views in when it is built.                                                                                                                                                              |
+| `workflows/coordinator`                            | The coordinator as data: its prompt, inference source and fixed tool list; the hub's worker builds its director and supplies its tools.                                                                                                                                                                          |
+| `plugins/*`                                        | One folder per plugin: a specialist with its actions, agents, skills and screens, a ready-made plan, or a skill pack.                                                                                                                                                                                            |
+| `packages/plugin`                                  | The plugin contract (`@corbits-builder/plugin`): the `builder` block's types, `defineWorkflow`, `defineScreen`, `defineCheck`, `defineStarter` and the ready-made checks.                                                                                                                                        |
+| `packages/plugin-host`                             | Loads, searches, checks and starts plugins for the hub; the coordinator's tools' logic and how a plan step's state is worked out.                                                                                                                                                                                |
+| `packages/plugin-ui`                               | What a screen's view draws with: the view's props, the card, the actions row, the document block, the comparison and markdown.                                                                                                                                                                                   |
+| `packages/app-checks`                              | The check scripts a coding or design workspace runs, which the coder and the designer ship.                                                                                                                                                                                                                      |
+| `packages/publish-contract`                        | The publish contract every target keeps: the values a release, a holding and a take-down are recorded under, and the checks and plan steps every target shares.                                                                                                                                                  |
+| `packages/ssh-publish`                             | The SSH release a place that publishes to a Debian or Ubuntu machine shares: its scripts and failure codes.                                                                                                                                                                                                      |
+| `packages/schemas`                                 | Types and schemas shared by the hub, the client and the plugins.                                                                                                                                                                                                                                                 |
+| `scripts/`                                         | Dev and verification scripts: pin checks, the commit check, the Google sign-in emulator, seeding and the repository import (`bun run import:repo`, which writes a directory as a project file the import reads).                                                                                                 |
+| `deploy/`                                          | The Dockerfile and Compose files ([SELF_HOST.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/SELF_HOST.md)).                                                                                                                                                                                    |
 
 Each role runs on the model setting its plugin declares. The person's profile
 maps that setting's tier to a model, so any connected provider can run any role.
 The project's conventions are in
 [AGENTS.md](https://github.com/corbitsdev/corbits-builder/blob/main/AGENTS.md).
 [IMPLEMENTATION.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/IMPLEMENTATION.md#who-owns-what)
-says what Interchange, Corbits packages and Builder each own.
+says what Corbits Core, Corbits packages and Builder each own.
 
 ## Model profile choice
 
@@ -47,9 +48,11 @@ There is no default profile. When a project's coordinator starts, it runs on:
 
 The resolved profile is fixed for the life of the project.
 
-Agents run in sidecar processes that the hub starts on this machine. Their state
-lives under `HUB_DATA_DIR` (`data/hub`). Docker sidecars are optional
-([SELF_HOST.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/SELF_HOST.md#sidecars-in-docker)).
+`bun run dev` starts one hub process, which runs every agent in its embedded
+worker. Workspaces, saved apps and tool output live under `HUB_DATA_DIR`
+(`data/hub`); runs live in the database's `core` schema. Separate worker
+processes are optional
+([SELF_HOST.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/SELF_HOST.md#workers)).
 
 ## Adding a plugin
 
@@ -184,7 +187,7 @@ types the server's address, through
 `/api/tenants/:tenantId/server-keys/:name/{key,bind}` ([how the hub makes and
 saves
 it](https://github.com/corbitsdev/corbits-builder/blob/main/docs/ARCHITECTURE.md#hub-made-server-keys)).
-Interchange's ssh provider then runs commands on that server only. While the key
+The tool's `ssh` credential then runs commands on that server only, pinned to its host key. While the key
 is missing, starting an action whose agent's tools use it opens that screen
 first. The exception is when the value that `notNeededWhile` names is set, for a
 plugin that can also work without a key: its tools find the key unbound and work
@@ -224,13 +227,16 @@ for example, what still costs money there. A sign-in is saved in the project
 only. The hub's `HUB_PUBLIC_URL` must be where the person's browser reaches the
 hub, because the provider sends them back there.
 
-A tool that calls with a signed-in credential passes `signedIn: {}` to
-`workflowHttpJson`. A 401 is then retried after about 2, 5 and 10 seconds, in
+A tool that calls with a credential the person may have signed in for uses
+`signedInHttpJson` from `@corbits-builder/plugin/http-json`, passing
+`credential: () => context.credentials.http(handle)`. A 401 is then retried
+after about 2, 5 and 10 seconds, resolving the credential again each time, in
 case the token was renewed just as the tool called. After that it is thrown as
 `CredentialRefused` (its `refusalCode` is `try_again`), and the tool answers it
-with one of its own fixed codes. Without `signedIn`, a 401 is thrown at once, as
-for a refused pasted key. `workflowHttpJson` also takes `method` (GET, POST, PUT
-or DELETE) and never follows a redirect. It answers `undefined` for a 2xx with
+with one of its own fixed codes. An unbound credential fails as
+`credential_unbound`. `mediatedHttpJson` makes one call with a pasted key, whose
+401 is thrown at once. Both take `method` (GET, POST, PUT or DELETE) and never
+follow a redirect. It answers `undefined` for a 2xx with
 no body. For a refusal, it puts the provider's own `message` on the error's
 `words` as one short printable line, kept out of its `message`. A provider
 client therefore needs no fetch of its own.
@@ -262,11 +268,10 @@ action that starts it with `start: { agent: "worker" }` gets the host's default
 starter. That starter's assignment holds the instruction, each other input field
 on its own line, what is filed in the project, the kind to file under for each
 `filed:` fact the action returns, and the skill packs that apply. A specialist
-that needs its own agent code declares `packages` and `starters`. Each package
-is a module whose default export is the workflow and whose named exports are its
-directors. Each starter is a module whose default export is a `defineStarter`.
-The specialist's actions start them with `start: { workflow }`. The writer is
-the example to copy.
+that needs its own assignment declares `starters`: under an agent's name, a
+module whose default export is a `defineStarter`. Its actions still start the
+agent with `start: { agent: "<agent>" }`, adding any options that starter takes.
+The writer is the example to copy.
 
 The manifest also needs the usual package fields and a dependency on the
 contract, as the worker's has: `"@corbits-builder/plugin": "workspace:*"`,
@@ -342,6 +347,9 @@ The manifest entry says what the folder cannot:
   starts without and may have the hub make, prove or revoke (above).
 - `writesToFolder` names one folder of the app's code that its run may save
   files into with `saveFolder` (below).
+- `seedsStarter` marks a first build of the project's code: the hub commits
+  the app starter its run saved as `stack.starter` as the project's first code
+  before the run's workspace opens, and the run writes the project's checks.
 - `presents` names the screens of the same plugin that show what it made.
 - `done` names the checks of the same plugin that must pass before its reply
   goes out.
@@ -597,7 +605,7 @@ one under `plugins/`. The hub's catalog tests load the real plugins folder, so
 a wrong manifest also fails `bun run test`. Run one file with:
 
 ```sh
-bun --conditions=intx-src test plugins/project/src/setup/definition.test.ts
+bun test plugins/project/src/setup/definition.test.ts
 ```
 
 To try a plugin in a real project, run `bun run dev`. Restart it after adding
@@ -709,23 +717,22 @@ module, writes the folder's `settings`. The SSH release and `plugins/cloudflare`
 both use them.
 
 When an action lists a credential in `provisions`, its run has the hub make that
-server key, through these `runHub` calls to
-`/api/tenants/:tenantId/projects/:projectId/run-credentials/:name/{key,bind,revoke}`.
-Only a live run of such an action may make these calls.
+server key, through these calls on the tool's `context.hub`. Only a live run of
+such an action may make them.
 
 - `serverKey(name)` answers `{ publicKey, label, state, address? }`. The first
   call makes the pair and a label (`builder-` and 12 random letters and digits)
   to name the server by where it is rented; later calls answer the same. `state`
   is `issued`, `bound` once the key signed in, or `lost` when the credential was
   revoked since.
-- `heldServerKey(name)`, a GET of `key`, answers the same without making one, or
+- `heldServerKey(name)` answers the same without making one, or
   `undefined` while none was asked for (`server_key_not_issued`).
 - `bindServerKey(name, { host, hostKey })` takes the server's public IP address
   and the SHA256 fingerprint of the host key it must present. A refusal of
   `server_unreachable`, `server_refused_key` or `server_host_key_mismatch` may
   clear once the server is up, so the tool tries again within its own window
   (`waitingWithin`). The call itself waits up to 45 s, longer than the hub's 20
-  s sign-in. With `SIDECAR_SSH_ALLOW_PRIVATE_ADDRESSES` on, it also takes a
+  s sign-in. With `SSH_ALLOW_PRIVATE_ADDRESSES` on, it also takes a
   private address and a `port`, for a server on this machine.
 - `revokeServerKey(name)` forgets the key the plugin made and revokes the
   credential it became.
@@ -919,23 +926,36 @@ bun run format:check
 bun run typecheck
 bun run test          # unit and integration tests, plugins included
 bun run pins:verify   # pinned dependency versions
-bun run vendor:verify # vendored Interchange matches its manifest
+bun run boundaries    # import rules between layers
 bun run environment:verify # example env files match the schemas
 bun run test:e2e      # end-to-end tests against an isolated Postgres
 ```
 
-`bun run test:e2e` reads the `E2E_DB_*` values from `.env.hub`. Start its
-throwaway database under its own project name, so it never replaces the
-development database:
+Every test that needs Postgres creates a database of its own, named
+`builder_core_test_*`, on the server `PG_TEST_URL` names, and drops it
+afterwards. The URL's own database is only connected to while creating and
+dropping them. Start the tests' throwaway server under its own project name,
+so it never replaces the development database (it reads `TEST_DB_PASSWORD`
+from `.env.hub`):
 
 ```sh
 docker compose -p builder-e2e --env-file .env.hub --project-directory . -f deploy/compose.test.yml up -d --wait
 ```
 
+`bun run test:e2e` reads `PG_TEST_URL` from `.env.hub` and needs it.
+`bun run test` reads no env file, and without `PG_TEST_URL` it skips every
+suite on Postgres (run-control, access, credentials, the project sessions and
+delegation, the vault, the artifact store), so run the full
+gate with it set:
+
+```sh
+bun --env-file=.env.hub run test
+```
+
 Run one end-to-end file the same way `test:e2e` runs the folder:
 
 ```sh
-bun --env-file=.env.hub --conditions=intx-src test test/e2e/project-values.test.ts
+bun --env-file=.env.hub test test/e2e/project-values.test.ts
 ```
 
 Tests are load-bearing only: invariants and end-to-end behavior through the
@@ -946,11 +966,11 @@ says how the end-to-end tests are built and how to add one.
 
 The Settings browser tests build the web app and use the real hub with an
 isolated test database. Install Chromium once, then run them with the same
-`E2E_DB_*` settings as the other end-to-end tests:
+`PG_TEST_URL` as the other end-to-end tests:
 
 ```sh
 bunx playwright install chromium
-bun --env-file=.env.hub --conditions=intx-src test test/e2e/settings.test.ts
+bun --env-file=.env.hub test test/e2e/settings.test.ts
 ```
 
 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` can point to an existing Chromium
@@ -958,30 +978,35 @@ installation instead.
 
 ## Other scripts
 
-| Script                   | What it does                                                                                                                                                                             |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bun run start`          | Starts the hub alone, without the migrations or the UI dev server.                                                                                                                       |
-| `bun run dev:hub`        | Starts the hub alone for the UI dev server on `UI_PORT` (from the shell; `bun run dev` also reads it from `.env.web`).                                                                   |
-| `bun run dev:web`        | Starts the UI dev server alone.                                                                                                                                                          |
-| `bun run dev:stop`       | Stops every Builder process on this machine (hubs, migrations, UI dev servers, what they spawned) and names whatever else holds a port `bun run dev` needs; `--dry-run` only lists them. |
-| `bun run format`         | Formats the tree with bun fmt.                                                                                                                                                           |
-| `bun run lint`           | oxlint, warnings are errors.                                                                                                                                                             |
-| `bun run typecheck`      | Typechecks the hub, the client API and the UI.                                                                                                                                           |
-| `bun run db:migrate`     | Applies the migrations.                                                                                                                                                                  |
-| `bun run db:generate`    | Generates a migration from `apps/hub/src/db/schema.ts`.                                                                                                                                  |
-| `bun run docker:up`      | Builds and starts Builder in Docker ([SELF_HOST.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/SELF_HOST.md)).                                                         |
-| `bun run docker:sidecar` | Builds the sidecar Docker image.                                                                                                                                                         |
-| `bun run auth:bootstrap` | Migrates and creates the `BOOTSTRAP_*` machine account and workspace.                                                                                                                    |
-| `bun run auth:emulate`   | Starts a loopback Google sign-in emulator (`GOOGLE_EMULATE_URL` in `.env.hub.example`).                                                                                                  |
-| `bun run dev:seed`       | Seeds dummy projects (`habit-tracker`, `field-service-dispatch`, `clinical-trial-intake`) at a chosen point in their work.                                                               |
-| `bun run import:repo`    | Writes a directory, usually a git repository, as the project file **Import project** reads and names the Builder documents it lacks (`--help` lists the options).                        |
-| `bun run vendor:verify`  | Checks `vendor/interchange` matches its pinned upstream commit.                                                                                                                          |
+| Script                       | What it does                                                                                                                                                                             |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bun run start`              | Starts the hub alone, without the migrations or the UI dev server.                                                                                                                       |
+| `bun run worker`             | Starts an external worker on `.env.hub`, for a hub run with `WORKER_MODE=external`.                                                                                                      |
+| `bun run dev:hub`            | Starts the hub alone for the UI dev server on `UI_PORT` (from the shell; `bun run dev` also reads it from `.env.web`).                                                                   |
+| `bun run dev:web`            | Starts the UI dev server alone.                                                                                                                                                          |
+| `bun run dev:stop`           | Stops every Builder process on this machine (hubs, migrations, UI dev servers, what they spawned) and names whatever else holds a port `bun run dev` needs; `--dry-run` only lists them. |
+| `bun run format`             | Formats the tree with bun fmt.                                                                                                                                                           |
+| `bun run lint`               | oxlint, warnings are errors.                                                                                                                                                             |
+| `bun run typecheck`          | Typechecks the hub, the client API and the UI.                                                                                                                                           |
+| `bun run db:migrate`         | Applies the migrations.                                                                                                                                                                  |
+| `bun run db:generate`        | Generates a migration from `apps/hub/src/db/schema.ts`.                                                                                                                                  |
+| `bun run docker:up`          | Builds and starts Builder in Docker ([SELF_HOST.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/SELF_HOST.md)).                                                         |
+| `bun run docker:up:workers`  | The same with the agents in worker containers built from the same image ([SELF_HOST.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/SELF_HOST.md#workers)).             |
+| `bun run auth:bootstrap`     | Migrates and creates the `BOOTSTRAP_*` machine account and workspace.                                                                                                                    |
+| `bun run auth:emulate`       | Starts a loopback Google sign-in emulator (`GOOGLE_EMULATE_URL` in `.env.hub.example`).                                                                                                  |
+| `bun run dev:seed`           | Seeds dummy projects (`habit-tracker`, `field-service-dispatch`, `clinical-trial-intake`) at a chosen point in their work.                                                               |
+| `bun run import:repo`        | Writes a directory, usually a git repository, as the project file **Import project** reads and names the Builder documents it lacks (`--help` lists the options).                        |
+| `bun run pins:verify`        | Checks every dependency in Builder's manifests is pinned to an exact version.                                                                                                            |
+| `bun run environment:verify` | Checks `.env.hub.example` and `.env.web.example` document every variable the environment schemas read.                                                                                   |
+| `bun run boundaries`         | Checks the import rules between layers (`.dependency-cruiser.cjs`).                                                                                                                      |
+| `bun run test`               | Unit and integration tests, plugins and lint rules included; the suites on Postgres run only with `PG_TEST_URL` set.                                                                     |
+| `bun run test:e2e`           | End-to-end tests against the real hub on `PG_TEST_URL`'s server, reading `.env.hub`.                                                                                                     |
 
 ## Environment variables
 
 Each process reads its environment once, at its entry point, through one ArkType
 schema in its `environment.ts`. The hub's is `apps/hub/src/environment.ts` (the
-server, `db:migrate` and `auth:bootstrap`), the UI dev server's is
+server, the worker, `db:migrate` and `auth:bootstrap`), the UI dev server's is
 `apps/web/environment.ts`, and the Google emulator's is
 `scripts/environment.ts`. A process that finds anything wrong stops and lists
 every variable to fix, never their values. A new variable goes in its schema and
@@ -992,7 +1017,9 @@ environment:verify` fails until they agree. `bun run lint` refuses any other
 
 ## Migrations
 
-A change to the hub's schema ships as one migration. Edit
+A change to the hub's schema ships as one migration. Builder's tables are in
+the `public` schema; Core creates and migrates its own in the `core` schema
+when the hub opens its node, and Builder never reads them with SQL. Edit
 `apps/hub/src/db/schema.ts`, then run `bun run db:generate`. The migrator skips
 any migration whose journal `when` is not later than the newest one a database
 has applied, and `apps/hub/src/db/migrate.test.ts` fails when the journal is out
@@ -1025,20 +1052,27 @@ bun run dev:seed -- --stage=ready_to_build --tenant=<workspaceTenantId>
 - Providers, models and profiles: `apps/hub/src/config/models.ts`; each model's
   limits: `apps/hub/src/inference/model-limits.ts`. Each role and the model
   setting it runs on: its plugin's `package.json`, and the coordinator's in
-  `apps/hub/src/workflows/coordinator-role.ts`.
-- The plugin contract: `packages/plugin/src/index.ts`. The coordinator's tools:
-  `apps/hub/src/plugins/tools.ts` over
+  `apps/hub/src/projects/coordinator-role.ts`.
+- The plugin contract: `packages/plugin/src/index.ts`, and the tool contract
+  in `packages/plugin/src/tools.ts`. The coordinator's tools:
+  `apps/hub/src/worker/tools/coordinator.ts` over
   `packages/plugin-host/src/coordinator.ts`, with their wording in
   `packages/plugin-host/src/text.ts`.
 - Database schema and migrations: `apps/hub/src/db/`.
-- Hub routes: mounted in `apps/hub/src/app.ts`; each project's routes in
+- Composition: `apps/hub/src/hub-services.ts` (`createHubServices`) and
+  `apps/hub/src/app.ts` (`createHubRuntime`); the hub's entry
+  `apps/hub/src/server.ts`, the external worker's `apps/hub/src/worker.ts`,
+  both on `apps/hub/src/lib/process.ts`.
+- Hub routes: mounted in `apps/hub/src/http/routes.ts`; each project's routes in
   `apps/hub/src/projects/routes.ts` and `apps/hub/src/artifacts/routes.ts`, its
   checks' in `apps/hub/src/plugins/checks.ts`.
-- Starting and placing sidecars: `apps/hub/src/provisioning/`,
-  `apps/hub/src/sidecar/`.
+- The worker: `apps/hub/src/worker/` (directors, ports, host tools); runs as
+  the hub reads and starts them: `apps/hub/src/runs/` and
+  `packages/run-control`.
 - The coordinator's prompt: `workflows/coordinator/src/prompt.ts`. A
   specialist's prompt and agent: its plugin folder.
 - How the interface draws a plugin's screen:
   `apps/web/src/pages/workspace/screens/screens.ts` and `screen-question.tsx`.
-- Interchange docs: [Interchange's](https://github.com/faremeter/interchange)
-  `docs/` folder at the commit in `vendor/VENDORED_REVISION`.
+- Core's own documentation: each package's `README.md` under
+  `node_modules/@corbits-experimental/`, and the spec and guides in the Core
+  repository.

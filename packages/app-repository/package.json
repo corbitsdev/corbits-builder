@@ -1,0 +1,15 @@
+{
+  "name": "@corbits-builder/app-repository",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A project's saved app as a bare git repository on the data volume.",
+  "license": "SEE LICENSE IN ../../LICENSE.md",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@corbits/zip": "workspace:*",
+    "isomorphic-git": "catalog:"
+  }
+}

@@ -1,14 +1,13 @@
 import { isAbsolute } from "node:path";
-import type { DBConfig } from "@intx/db";
-import { LifecycleDuration, lifecycleDurationMs } from "@intx/types";
+import { createHash } from "node:crypto";
 import { getLogLevels } from "@logtape/logtape";
 import { list, origin, port, reader } from "@corbits-builder/environment";
 import { type, type Traversal } from "arktype";
 import type { BootstrapOptions } from "./bootstrap.ts";
-import { defaultDockerLimits } from "./provisioning/docker.ts";
+import type { DatabaseConfig } from "./db/index.ts";
 
-// Every variable the hub's own code reads, in the hub server, `bun run db:migrate` and
-// `bun run auth:bootstrap`. Each of those entry points reads its environment once and passes what
+// Every variable the hub's own code reads, in the hub server, an external worker,
+// `bun run db:migrate` and `bun run auth:bootstrap`. Each of those entry points reads its environment once and passes what
 // it gets down. Each rule describes what it expects in words and never puts the refused value in
 // its error, because the value can be a secret.
 
@@ -135,10 +134,6 @@ const oneLine = trimmed.pipe((value, ctx) =>
     : value,
 );
 
-const positiveDuration = LifecycleDuration.narrow(
-  (value, ctx) => lifecycleDurationMs(value) > 0 || ctx.mustBe("positive"),
-);
-
 const databaseVariables = {
   // DATABASE_URL replaces the DB_* variables when set.
   "DATABASE_URL?": postgresURL,
@@ -172,7 +167,7 @@ const databaseRules = (
 const databaseConfig = (
   env: DatabaseVariables,
   connectionURL: DatabaseURL | undefined,
-): DBConfig =>
+): DatabaseConfig =>
   connectionURL
     ? {
         host: connectionURL.host,
@@ -196,17 +191,25 @@ const databaseConfig = (
         schema: "public",
       };
 
-const agentStateVariables = {
+// The same connection as a URL, for Core's stores, which open a client of their own.
+const databaseUrl = (config: DatabaseConfig) => {
+  const url = new URL("postgres://localhost");
+  url.hostname = config.host;
+  url.port = String(config.port);
+  url.username = encodeURIComponent(config.user);
+  url.password = encodeURIComponent(config.password);
+  url.pathname = `/${encodeURIComponent(config.database)}`;
+  if (config.ssl) url.searchParams.set("sslmode", "require");
+  return url.href;
+};
+
+const dataVariables = {
   HUB_DATA_DIR: "string = 'data/hub'",
-  "SIDECAR_IMAGE?": "string",
-  SIDECAR_DOCKER_HOST: "string = 'unix:///var/run/docker.sock'",
-  "SIDECAR_DOCKER_HUB_ID?": "string",
 } as const;
 
 const migrationVariables = {
   // Separate credentials for migrations, such as the schema owner's.
   "MIGRATION_DATABASE_URL?": postgresURL,
-  ...agentStateVariables,
 } as const;
 
 const MigrationVariables = type({
@@ -220,7 +223,7 @@ const migrationURL = (env: MigrationVariables) =>
 
 const hubVariables = {
   ...databaseVariables,
-  ...agentStateVariables,
+  ...dataVariables,
   // Surrounding whitespace adds nothing to a secret, so it does not count toward its length.
   BETTER_AUTH_SECRET: type("string").narrow(
     (value, ctx) =>
@@ -228,14 +231,12 @@ const hubVariables = {
       ctx.mustBe("at least 32 characters, not counting surrounding whitespace"),
   ),
   CREDENTIAL_ENCRYPTION_KEY: hexKey,
-  PRINCIPAL_KEY_ENCRYPTION_KEY: hexKey,
   HOST: "string = '127.0.0.1'",
   PORT: port.default("8000"),
   "HUB_WEB_DIR?": "string",
   // The address people sign in at; http://localhost:$PORT unless set.
   "BETTER_AUTH_BASE_URL?": httpURL,
   "HUB_PUBLIC_URL?": httpURL,
-  "HUB_API_ORIGIN?": origin,
   // The origin that serves the human UI, same as the hub's unless set. A deployment hosting the UI
   // elsewhere declares it so auth callback URLs are trusted deliberately, never by pattern.
   "UI_PUBLIC_URL?": origin,
@@ -253,12 +254,6 @@ const hubVariables = {
   ),
   "SMTP_URL?": smtpURL,
   "EMAIL_FROM?": oneLine,
-  // Measured starts take seconds (3.6 s cold on a fresh install, 15 s worst over 115 dev starts),
-  // so a minute leaves margin and a failed start reaches the person soon. Slow machines raise it,
-  // but a failed start must still arrive before the web's 5-minute request ceiling.
-  COORDINATOR_START_TIMEOUT_MS: positiveInteger
-    .narrow((value, ctx) => value < 300_000 || ctx.mustBe("under 300000"))
-    .default("60000"),
   // Whether, and by which search, the hub notes likely plugins under the person's message to the
   // coordinator.
   PLUGIN_HINT: "'off' | 'triggers' | 'fields' = 'off'",
@@ -282,29 +277,21 @@ const hubVariables = {
   "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT?": "string",
   "OTEL_SERVICE_NAME?": "string",
   OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: flag(false),
-  // Interchange parses the manifest; the hub only passes it through.
-  "SIDECAR_ADAPTER_MANIFEST?": "string",
-  SIDECAR_LOCAL_MAX_ACTIVE: positiveInteger.default("32"),
-  // Whether the hub may reach a person's server over SSH at a loopback or private address. The one
-  // setting covers both reading its host key and a sidecar running commands on it. Off unless set,
-  // because a rented server is never at such an address and Builder's own network is.
-  SIDECAR_SSH_ALLOW_PRIVATE_ADDRESSES: flag(false),
-  "SIDECAR_HUB_WS_URL?": "string",
-  SIDECAR_MEMORY_BYTES: positiveInteger.default(
-    String(defaultDockerLimits.memoryBytes),
+  // Whether the hub may reach a person's server over SSH at a loopback or private address, to read
+  // its host key or to run a tool's commands on it. Off unless set, because a rented server is never
+  // at such an address and Builder's own network is.
+  SSH_ALLOW_PRIVATE_ADDRESSES: flag(false),
+  // "embedded" runs the agents' worker in the hub process; "external" leaves them to worker
+  // processes (`bun run worker`) that present WORKER_TOKEN.
+  WORKER_MODE: "'embedded' | 'external' = 'embedded'",
+  // How many runs one worker decides at once.
+  WORKER_CONCURRENCY: positiveInteger.default("8"),
+  // The secret an external worker presents to the hub's executor binding and delta relay.
+  "WORKER_TOKEN?": type("string").narrow(
+    (value, ctx) =>
+      value.trim().length >= 32 ||
+      ctx.mustBe("at least 32 characters, not counting surrounding whitespace"),
   ),
-  SIDECAR_PIDS: positiveInteger.default(String(defaultDockerLimits.pids)),
-  SIDECAR_NANO_CPUS: positiveInteger.default(
-    String(defaultDockerLimits.nanoCpus),
-  ),
-  WORKFLOW_DEFAULT_MAX_LIFETIME: positiveDuration.default("7d"),
-  WORKFLOW_DEFAULT_MAX_DISCONNECTED: positiveDuration.default("15m"),
-  // When a designer's design check does not pass, its drawing exists only in its run's folder,
-  // which is deleted when the slot is freed. Keeping a completed run this long leaves the drawing
-  // there for the next pass.
-  WORKFLOW_DEFAULT_RETENTION_COMPLETED: LifecycleDuration.default("15m"),
-  WORKFLOW_DEFAULT_RETENTION_FAILED: LifecycleDuration.default("24h"),
-  WORKFLOW_DEFAULT_RETENTION_CANCELLED: LifecycleDuration.default("1h"),
 } as const;
 
 const HubVariables = type(hubVariables);
@@ -324,15 +311,8 @@ const together = <env>(
 
 const hubRules = (env: HubVariables, ctx: Traversal) => {
   databaseRules(env, env.DATABASE_URL, ctx);
-  if (
-    env.CREDENTIAL_ENCRYPTION_KEY.toLowerCase() ===
-    env.PRINCIPAL_KEY_ENCRYPTION_KEY.toLowerCase()
-  )
-    reject(
-      ctx,
-      "PRINCIPAL_KEY_ENCRYPTION_KEY",
-      "different from CREDENTIAL_ENCRYPTION_KEY",
-    );
+  if (env.WORKER_MODE === "external" && env.WORKER_TOKEN === undefined)
+    reject(ctx, "WORKER_TOKEN", "set when WORKER_MODE is external");
   together(env, "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", ctx);
   // An allowlist needs a way to prove an address: Google (real or locally emulated) or email.
   if (
@@ -353,14 +333,27 @@ const hubRules = (env: HubVariables, ctx: Traversal) => {
 const hubSettings = (env: HubVariables) => {
   const baseURL = env.BETTER_AUTH_BASE_URL ?? `http://localhost:${env.PORT}`;
   const baseOrigin = new URL(baseURL).origin;
+  const database = databaseConfig(env, env.DATABASE_URL);
   return {
-    database: databaseConfig(env, env.DATABASE_URL),
+    database,
+    databaseUrl: databaseUrl(database),
     baseURL,
     // The hub address people reach: the base URL, unless HUB_PUBLIC_URL is set for a proxy.
     publicURL: new URL(env.HUB_PUBLIC_URL ?? baseURL),
-    // Where sidecars call the hub's API.
-    hubApiOrigin: env.HUB_API_ORIGIN ?? baseOrigin,
     uiOrigin: env.UI_PUBLIC_URL ?? baseOrigin,
+    // The executor credentials the node accepts besides its embedded worker's: only the digest is
+    // kept, so the token itself never leaves the environment.
+    workerTokens:
+      env.WORKER_TOKEN === undefined
+        ? []
+        : [
+            {
+              id: "external",
+              sha256: createHash("sha256")
+                .update(env.WORKER_TOKEN.trim())
+                .digest("hex"),
+            },
+          ],
   };
 };
 
@@ -372,10 +365,11 @@ export const readHubEnvironment = reader(hubSchema);
 export type HubEnvironment = ReturnType<typeof readHubEnvironment>;
 export type PluginHint = HubEnvironment["PLUGIN_HINT"];
 
-/** `bun run db:migrate`'s environment: the database and the agent state it moves, never the hub's secrets. */
+/** `bun run db:migrate`'s environment: the database, never the hub's secrets. */
 const migrationSchema = type({
   "+": "delete",
   ...databaseVariables,
+  ...dataVariables,
   ...migrationVariables,
 })
   .narrow((env, ctx) => {
@@ -388,6 +382,37 @@ const migrationSchema = type({
   }));
 export const readMigrationEnvironment = reader(migrationSchema);
 export type MigrationEnvironment = ReturnType<typeof readMigrationEnvironment>;
+
+const workerVariables = {
+  // Where an external worker reaches the hub's executor binding and delta relay.
+  HUB_INTERNAL_URL: httpURL,
+  // Whether the worker may reach a non-loopback HUB_INTERNAL_URL over plain http. Core refuses that
+  // unless asked, so it is for a private network the two share, such as one compose project.
+  HUB_INTERNAL_INSECURE: flag(false),
+} as const;
+
+/**
+ * An external worker's environment: it opens the hub's database and data volume and builds the same
+ * services, so it reads the hub's variables, and it needs the hub's address and its token.
+ */
+const workerSchema = type({
+  "+": "delete",
+  ...hubVariables,
+  ...workerVariables,
+})
+  .narrow((env, ctx) => {
+    if (env.WORKER_TOKEN === undefined)
+      reject(ctx, "WORKER_TOKEN", "set for a worker process");
+    return hubRules(env, ctx);
+  })
+  .pipe((env) => ({
+    ...env,
+    ...hubSettings(env),
+    workerToken: env.WORKER_TOKEN!.trim(),
+    hubInternalURL: env.HUB_INTERNAL_URL.replace(/\/+$/, ""),
+  }));
+export const readWorkerEnvironment = reader(workerSchema);
+export type WorkerEnvironment = ReturnType<typeof readWorkerEnvironment>;
 
 const bootstrapVariables = {
   // A dedicated machine account, never a person's browser session.

@@ -10,7 +10,6 @@ import {
 } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import type { RuntimeCapabilities } from "@intx/types/runtime-capabilities";
 import { DesignBundle } from "@corbits-builder/schemas/artifact";
 import { createDesignSubmission } from "../builds/design-submission.ts";
 import {
@@ -26,7 +25,6 @@ import {
   manualPictures,
 } from "./design-draft.ts";
 import { MAX_DESIGN_BYTES } from "../config/design.ts";
-import { fileDesignOption } from "./design-tools.ts";
 
 const DESIGN = CATALOG.design!;
 const STARTER = DESIGN.starter;
@@ -92,76 +90,35 @@ test("the draft serves only regular files inside .builder/designs", async () => 
   }
 });
 
-// check_design against a hub that files whatever it is sent.
+// check_design against a documents service that files whatever it is sent, as the designer run.
 function designTools(
   workspace: string,
   onFile: (body: { kind: string; title: string; content: string }) => void,
 ) {
-  const deployment = {
-    source: {
-      kind: "asset" as const,
-      assetId: "asset",
-      package: { format: "tarball" as const },
-    },
-    entry: "entry",
-    pin: "@corbits-builder/designer@1.0.0",
-    sourceOfferingIds: ["offering"],
-    defaultSourceOfferingId: "offering",
-  };
-  const fetch = async (path: string, init: RequestInit) => {
-    if (path === "/api/workflow-project-scope")
-      return Response.json({
-        tenantId: "tenant",
-        projectId: "project",
-        domain: "example.invalid",
-        role: "designer",
-        workflows: {
-          "writer-product-requirements": deployment,
-          "writer-build-plan": deployment,
-          "writer-document": deployment,
-          reviewer: deployment,
-          coder: deployment,
-          designer: deployment,
-        },
-        openNetwork: false,
-        firstBuild: false,
-        toolchains: { paths: [], dataDir: "/unused" },
-        build: {
-          assetDirectory: "/assets",
-          browserCli: "/browser",
-          childPath: "/child",
-          dependencyRoots: ["/deps"],
-          ripgrepPath: "/rg",
-          runtimeVersion: "1.0.0",
-        },
-      });
-    if (path === "/api/tenants/tenant/projects/project/artifacts") {
-      const filedBody = JSON.parse(String(init.body)) as {
-        kind: string;
-        title: string;
-        content: string;
-      };
-      onFile(filedBody);
-      return Response.json({
+  const artifacts = {
+    write: async (_caller: unknown, _projectId: string, raw: unknown) => {
+      const filed = raw as { kind: string; title: string; content: string };
+      onFile(filed);
+      return {
         artifact: {
           artifactId: "design-1",
           kind: "design_option",
-          title: filedBody.title,
           version: 1,
           sha256: "a".repeat(64),
         },
-      });
-    }
-    return Response.json({ code: "unexpected_route" }, { status: 404 });
+      };
+    },
   };
-  const capabilities = {
-    resolve: () => ({ resolve: async () => ({ kind: "http", fetch }) }),
-  } as unknown as RuntimeCapabilities;
+  const designer = { kind: "run", id: "run-1", tenantId: "tenant" } as const;
   return createDesignSubmission(
     workspace,
     async () => ({ exitCode: 0, output: "check passed: opened all screens" }),
-    (submission, signal) =>
-      fileDesignOption(capabilities, "designer", submission, signal),
+    ({ title, content }) =>
+      artifacts.write(designer, "project", {
+        kind: "design_option",
+        title,
+        content,
+      }),
   );
 }
 

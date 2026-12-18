@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createMiddleware } from "hono/factory";
 import { configureSync, getConfig, withContext } from "@logtape/logtape";
-import { getLogger } from "@intx/log";
+import { getLogger } from "@corbits-builder/log";
 
 export const requestContext = new AsyncLocalStorage<Record<string, unknown>>();
 const log = getLogger(["corbits-builder", "hub"]);

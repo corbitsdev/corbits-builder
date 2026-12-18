@@ -1,21 +1,23 @@
 /**
- * Renews the hub's oauth_token credentials, model logins and plugin sign-ins alike, before they
- * expire. One timer renews them all, each through the provider entry its credential's
- * `oauthProvider` names, and the new token is pushed to every run that has the old one.
+ * Renews the hub's OAuth credentials, model logins and plugin sign-ins alike, before they expire.
+ * One timer renews them all, each through the provider entry its credential's `oauthProvider`
+ * names. A run reads a credential's material when its tool uses it, so a renewed token reaches the
+ * next use without being handed to anyone.
  */
+import { inArray } from "drizzle-orm";
+import type { CredentialCipher } from "@corbits-builder/credential-vault";
 import {
   createOAuthRefreshStore,
   createRefreshTicker,
+  type OAuthLoginProvider,
   type OAuthLoginProviders,
   type OAuthRefreshStore,
-} from "@corbits/oauth-core/hub";
-import type { OAuthLoginProvider } from "@corbits/oauth-core";
-import type { DB } from "@intx/db";
-import { credential } from "@intx/db/schema";
-import { getLogger } from "@intx/log";
-import type { CredentialCipher } from "@intx/types";
+  type OAuthTokenRefresher,
+} from "@corbits-builder/credential-vault/oauth";
+import { getLogger } from "@corbits-builder/log";
 import { credentialProvider } from "@corbits-builder/plugin";
-import { inArray } from "drizzle-orm";
+import type { Database } from "../db/index.ts";
+import { credential } from "../db/schema.ts";
 
 const log = getLogger(["corbits-builder", "token-refresh"]);
 
@@ -28,13 +30,10 @@ export type CredentialNames = (
 ) => Promise<ReadonlyMap<string, string>>;
 
 /**
- * The rows due for renewal that name a provider the hub registered. For a row that names none, the
- * library would renew with the client and token address in the row's metadata. Anyone who may
- * manage the credential can write that metadata, and so send its refresh token anywhere. The hub
- * registers every provider it signs in with, so it renews only those. A plugin's sign-in is also
- * renewed only under its own name, because the provider a row names is in the same editable
- * metadata. Pointed at another plugin's entry, it would send this token to that plugin's token
- * address.
+ * The rows due for renewal that name a provider the hub registered. A plugin's sign-in is renewed
+ * only under its own name, because the provider a row names is in its metadata, which anyone who
+ * may manage the credential can edit. Pointed at another plugin's entry, it would send this token
+ * to that plugin's token address.
  */
 export const registeredOnly = (
   store: OAuthRefreshStore,
@@ -62,7 +61,7 @@ export const registeredOnly = (
 
 /** The names the database has for the credentials with those ids. */
 export const credentialNames =
-  (db: DB["db"]): CredentialNames =>
+  (db: Database["db"]): CredentialNames =>
   async (ids) =>
     new Map(
       (
@@ -75,41 +74,33 @@ export const credentialNames =
 
 /**
  * Starts the refresher. The hub's own routes start and finish a plugin sign-in, so its provider
- * entry has only the refresh call. The library's login config and exchange are left out, because
- * the refresher never reads them.
+ * entry has only the refresh call; the refresher never reads a login config or exchange.
  */
 export function startTokenRefresher(options: {
-  db: DB["db"];
+  db: Database["db"];
   cipher: CredentialCipher;
   models: OAuthLoginProviders;
   signIns: Readonly<Record<string, Pick<OAuthLoginProvider, "refresh">>>;
-  pushRenewed: (tenantId: string, credentialId: string) => Promise<void>;
-}) {
+}): OAuthTokenRefresher {
   const providers: OAuthLoginProviders = {
     ...options.models,
     ...(options.signIns as OAuthLoginProviders),
   };
-  const store = createOAuthRefreshStore({
-    db: options.db,
-    cipher: options.cipher,
-  });
   const refresher = createRefreshTicker(
-    registeredOnly(store, providers, credentialNames(options.db)),
+    registeredOnly(
+      createOAuthRefreshStore({ db: options.db, cipher: options.cipher }),
+      providers,
+      credentialNames(options.db),
+    ),
     {
       providers,
-      onRefreshed: ({ tenantId, credentialId }) =>
-        options.pushRenewed(tenantId, credentialId),
+      // A token endpoint may answer more than a code; only the kind of failure is kept.
       onError: (error, context) =>
-        // A plugin's token endpoint may return more than a code; only the kind of failure is kept.
-        context.provider?.startsWith(PLUGIN)
-          ? log.warn("Sign-in refresh failed for {credentialId}: {failure}", {
-              credentialId: context.credentialId ?? "unknown",
-              failure: error instanceof Error ? error.name : "unknown",
-            })
-          : log.warn("Model token refresh failed for {credentialId}: {error}", {
-              credentialId: context.credentialId ?? "unknown",
-              error: error instanceof Error ? error.message : String(error),
-            }),
+        log.warn("Token refresh failed for {credentialId}: {failure}", {
+          credentialId: context.credentialId ?? "unknown",
+          provider: context.provider ?? "unknown",
+          failure: error instanceof Error ? error.name : "unknown",
+        }),
     },
   );
   refresher.start();

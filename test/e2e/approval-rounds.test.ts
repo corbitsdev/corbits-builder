@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { type } from "arktype";
 import { sql } from "drizzle-orm";
-import { createArtifact } from "@corbits/artifacts";
-import { CATALOG } from "@corbits-builder/hub/plugins/catalog";
+import { CATALOG, catalogFor } from "@corbits-builder/hub/plugins/catalog";
+import { PlanWrite } from "@corbits-builder/schemas/plan";
 import { SettingsRecord } from "@corbits-builder/schemas/settings";
-import { startInProcessHub } from "./support/in-process-hub.ts";
+import type { HubFeatures } from "./support/hub.ts";
+import { startInProcessHub, type Person } from "./support/in-process-hub.ts";
 import {
   call,
   execute,
@@ -28,15 +29,6 @@ const PACKAGE = {
     decisionNeeded: "Approve the first release",
     tone: "Plain",
     length: "1 slide",
-    sources: [
-      {
-        artifactId: "11111111-1111-4111-8111-111111111111",
-        kind: "build_plan",
-        title: "Build plan",
-        version: 1,
-        sha256: "a".repeat(64),
-      },
-    ],
   },
   deck: { slides: [{ layout: "title", title: "Bakery orders" }] },
   pptxBase64: Buffer.from("pptx").toString("base64"),
@@ -87,7 +79,6 @@ beforeAll(async () => {
 
 afterAll(() => hub?.close());
 
-type Person = { tenantId: string; principalId: string };
 type CallJson = (
   method: "GET" | "POST",
   path: string,
@@ -101,24 +92,98 @@ const projectJson =
   async (method, path, body) =>
     (await project.call(method, path, body)).body;
 
-// Files the package version 1 a round shares, as the presenter would.
+// Files the package version 1 a round shares, as the presenter would: made from release notes
+// the person filed and approved earlier.
 async function filePackage(
-  target: ScriptedProject | { db: typeof hub.db; person: Person },
+  target:
+    | ScriptedProject
+    | {
+        features: () => HubFeatures;
+        projectId: string;
+        person: Person;
+      },
 ) {
-  const db = "hub" in target ? target.hub.db : target.db;
-  const person =
+  const { features, projectId, person } =
     "hub" in target
-      ? { tenantId: target.tenantId, principalId: await projectPerson(target) }
-      : target.person;
-  return db.transaction((tx) =>
-    createArtifact(tx, {
-      scope: person,
-      ownerPrincipalId: person.principalId,
-      kind: "approval_package",
-      title: "Approval package",
-      content: JSON.stringify(PACKAGE),
-      source: { origin: "manual" },
+      ? {
+          features: target.hub.features,
+          projectId: target.projectId,
+          person: { tenantId: target.tenantId, userId: projectPerson(target) },
+        }
+      : target;
+  const { artifacts } = features();
+  const caller = {
+    kind: "person",
+    id: person.userId,
+    tenantId: person.tenantId,
+  } as const;
+  const { artifact: notes } = await artifacts.write(caller, projectId, {
+    kind: "release_notes",
+    title: "Release notes",
+    content: "# Bakery orders",
+  });
+  await artifacts.approveShown(
+    caller,
+    projectId,
+    [{ artifactId: notes.artifactId, version: notes.version }],
+    [`approved:${notes.kind}`],
+  );
+  const source = {
+    artifactId: notes.artifactId,
+    kind: notes.kind,
+    title: "Release notes",
+    version: notes.version,
+    sha256: notes.sha256,
+  };
+  return artifacts.write(caller, projectId, {
+    kind: "approval_package",
+    title: "Approval package",
+    content: JSON.stringify({
+      ...PACKAGE,
+      manifest: { ...PACKAGE.manifest, sources: [source] },
     }),
+  });
+}
+
+// Files a design option as a designer run started for the concept files its submission.
+// The design option's run, which fileOption records; the coordinator started nothing more.
+const OPTION_FILED = ["designer mockup"];
+
+async function fileOption(
+  project: ScriptedProject,
+  concept: string,
+  files: Record<string, string>,
+) {
+  const runId = `r-${crypto.randomUUID().replaceAll("-", "")}`;
+  await project.hub.db.execute(
+    sql`insert into run_action (run_id, project_id, parent_run_id, plugin, action, agent, role, slot, concept) values (${runId}, ${project.projectId}, ${project.coordinatorRunId()}, 'designer', 'mockup', 'designer', 'designer', ${`designer-${concept}`}, ${concept})`,
+  );
+  const { artifacts } = project.hub.features();
+  const { artifact } = await artifacts.write(
+    { kind: "run", id: runId, tenantId: project.tenantId },
+    project.projectId,
+    {
+      kind: "design_option",
+      title: concept,
+      content: JSON.stringify({ files }),
+    },
+  );
+  return artifact;
+}
+
+// Saves the project's plan as the coordinator's plan tool saves it.
+async function savePlan(project: ScriptedProject, plan: unknown) {
+  const { artifacts, plans } = project.hub.features();
+  const caller = {
+    kind: "run",
+    id: project.coordinatorRunId(),
+    tenantId: project.tenantId,
+  } as const;
+  return plans.savePlan(
+    caller,
+    project.projectId,
+    PlanWrite.assert(plan).steps,
+    catalogFor(await artifacts.projectState(caller, project.projectId)),
   );
 }
 
@@ -176,7 +241,7 @@ const turnOff = async (callJson: CallJson, workspace: string) => {
 
 test("package zip download requires a session and serves personalized archives", async () => {
   const seeded = await hub.seedProject("Approval package zip");
-  await filePackage({ db: hub.db, person: seeded.person });
+  await filePackage({ features: hub.features, ...seeded });
   const url = `${seeded.path}/packages/1/zip?reviewerName=${encodeURIComponent(PRIYA.name)}&persona=${encodeURIComponent(PRIYA.persona)}`;
   await expect(hub.call("GET", url, undefined, {})).rejects.toThrow("HTTP 401");
 
@@ -189,7 +254,9 @@ test("package zip download requires a session and serves personalized archives",
 
 test("with the plugin off, start-round is refused while existing rounds and package zips stay readable", async () => {
   const seeded = await hub.seedProject("Turned off");
-  await filePackage({ db: hub.db, person: seeded.person });
+  // The coordinator the round's start is reported to.
+  await hub.seedCoordinator(seeded);
+  await filePackage({ features: hub.features, ...seeded });
   await hub.call(
     "POST",
     `${seeded.path}/plugins/${owner}/actions/start-round`,
@@ -317,7 +384,7 @@ test("with the plugin off, its sign-off step shows the Skip screen instead of th
   try {
     await project.heard("Ready.");
     await filePackage(project);
-    await project.call("PUT", `${project.path}/plan`, {
+    await savePlan(project, {
       steps: [step("sign-off", "sign-off", {})],
     });
     await turnOff(projectJson(project), project.hub.workspaceTenantId);
@@ -355,7 +422,7 @@ test("a sign-off answer retried after a failure past its claim keeps the one rou
   try {
     await project.heard("Ready.");
     await filePackage(project);
-    await project.call("PUT", `${project.path}/plan`, {
+    await savePlan(project, {
       steps: [step("sign-off", "sign-off", {})],
     });
     await project.say("get sign-off");
@@ -365,10 +432,10 @@ test("a sign-off answer retried after a failure past its claim keeps the one rou
     const rounds = await roundsIn(projectJson(project), project.path);
     const output = decidedBy(rounds, round, "skip");
     await failNextMark(project);
-    expect((await project.answer(signOff.signalName, { output })).status).toBe(
+    expect((await project.answer(signOff.gateRef, { output })).status).toBe(
       500,
     );
-    expect((await project.answer(signOff.signalName, { output })).status).toBe(
+    expect((await project.answer(signOff.gateRef, { output })).status).toBe(
       200,
     );
     expect(
@@ -409,7 +476,7 @@ test("answering sign-off after its screen starts a round records each reviewer's
     const priya = round.reviewers[0];
     if (priya === undefined) throw new Error("No reviewer in the round");
     const notes = "Say where the Saturday staffing numbers come from.";
-    const answered = await project.answer(signOff.signalName, {
+    const answered = await project.answer(signOff.gateRef, {
       output: decidedBy(rounds, round, "feedback", notes),
     });
     expect(answered.status).toBe(200);
@@ -437,26 +504,19 @@ async function fileBuildPlan(project: ScriptedProject) {
 // wait on sign-off is left. A design option is filed as a designer run files one.
 async function approveBuild(project: ScriptedProject) {
   const plan = await fileBuildPlan(project);
-  const option = await fileAs(
-    project,
-    "design_option",
-    JSON.stringify({
-      files: {
-        "DESIGN.md": "# Warm counter",
-        "designs/index.html": "<h1>Bakery orders</h1>",
-      },
-    }),
-    "workflow",
-  );
+  const option = await fileOption(project, "Warm counter", {
+    "DESIGN.md": "# Warm counter",
+    "designs/index.html": "<h1>Bakery orders</h1>",
+  });
   const chosen = await project.call("POST", `${project.path}/design-choice`, {
-    artifactId: option.id,
+    artifactId: option.artifactId,
     version: option.version,
   });
   expect(chosen.status).toBe(200);
   await project.heard("Design noted.");
   const approved = await project.call(
     "POST",
-    `${project.path}/artifacts/${plan.id}/approval`,
+    `${project.path}/artifacts/${plan.artifactId}/approval`,
     { version: plan.version },
   );
   expect(approved).toMatchObject({ status: 200 });
@@ -594,10 +654,10 @@ const BUILD_AND_STOP_TURNS = [
 ];
 
 async function startAndStopBuild(project: ScriptedProject) {
-  expect(await project.actionsRun()).toEqual([]);
+  expect(await project.actionsRun()).toEqual(OPTION_FILED);
   await project.say("build now");
   await project.heard("Building.");
-  expect(await project.actionsRun()).toEqual(["coder build"]);
+  expect(await project.actionsRun()).toEqual([...OPTION_FILED, "coder build"]);
   await project.until("the coder at work", async () =>
     project.asked("coder") === 1 ? true : undefined,
   );
@@ -631,7 +691,8 @@ test("on the web app starter, starting the build opens sign-off before any packa
             user("build again"),
             execute("c_build_again", "coder", "build", BUILD),
           ),
-          turn(results(ok("c_build_again", "execute")), say("Skipped.")),
+          // Skip's answer and the hub's note that it declined the step reach the coordinator in
+          // one request: the answer's effects are applied before the run takes the answer.
           turn(user("declined the plan step"), say("Noted.")),
           ...BUILD_AND_STOP_TURNS,
         ],
@@ -652,10 +713,10 @@ test("on the web app starter, starting the build opens sign-off before any packa
       action: "sign-off",
       input: {},
     });
-    expect(await project.actionsRun()).toEqual([]);
+    expect(await project.actionsRun()).toEqual(OPTION_FILED);
     const signOff = await stepTitled(project, "Get stakeholder approval");
 
-    const picked = await project.answer(first.signalName, {
+    const picked = await project.answer(first.gateRef, {
       output: { chose: "reviewers", reviewers: SHARED.reviewers },
     });
     expect(picked.status).toBe(200);
@@ -670,7 +731,7 @@ test("on the web app starter, starting the build opens sign-off before any packa
     await project.say("build again");
     const again = await project.question();
     expect(again.asked).toMatchObject({ plugin: owner, action: "sign-off" });
-    const skipped = await project.answer(again.signalName, {
+    const skipped = await project.answer(again.gateRef, {
       output: { chose: "skip", step: signOff.id },
     });
     expect(skipped.status).toBe(200);
@@ -720,7 +781,7 @@ test("on the web app starter with the plugin off, starting the build opens the S
       action: "plugin-off",
       input: { step: signOff.id, plugin: owner },
     });
-    const skipped = await project.answer(held.signalName, {
+    const skipped = await project.answer(held.gateRef, {
       output: { chose: "skip" },
     });
     expect(skipped.status).toBe(200);
@@ -771,7 +832,7 @@ test("on the web app starter, Feedback keeps stakeholder approval open and Appro
       needs: expect.arrayContaining([WAITS]),
     });
 
-    const feedback = await project.answer(signOff.signalName, {
+    const feedback = await project.answer(signOff.gateRef, {
       output: decidedBy(rounds, round, "feedback"),
     });
     expect(feedback.status).toBe(200);
@@ -786,9 +847,9 @@ test("on the web app starter, Feedback keeps stakeholder approval open and Appro
     await project.say("build it");
     const again = await project.question();
     expect(again.asked).toMatchObject({ plugin: owner, action: "sign-off" });
-    expect(await project.actionsRun()).toEqual([]);
+    expect(await project.actionsRun()).toEqual(OPTION_FILED);
     const afterFeedback = await roundsIn(projectJson(project), project.path);
-    const approved = await project.answer(again.signalName, {
+    const approved = await project.answer(again.gateRef, {
       output: decidedBy(afterFeedback, round, "approve"),
     });
     expect(approved.status).toBe(200);

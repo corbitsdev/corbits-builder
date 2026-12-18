@@ -1,11 +1,15 @@
 import { expect, test } from "bun:test";
-import { HUB_CREDENTIAL_HANDLE } from "@intx/types/credential-delivery";
 import { BuilderUnavailable } from "./run-hub.ts";
-import { fixedTools, type Outcome } from "./tools.ts";
+import {
+  fixedTools,
+  SshCredentialError,
+  sshCredentialFailure,
+  type Outcome,
+  type ToolContext,
+} from "./tools.ts";
 
 // A plugin's fixed tools, each answering with what its deps make of the call.
 const tools = fixedTools<{ answer: () => Promise<Outcome> }>({
-  id: "@corbits-builder/example/tools",
   credentials: ["example"],
   tools: {
     example_run: {
@@ -17,22 +21,31 @@ const tools = fixedTools<{ answer: () => Promise<Outcome> }>({
 });
 let current: () => Promise<Outcome>;
 
+const context = {
+  role: "example",
+  call: { id: "call", name: "example_run" },
+  signal: new AbortController().signal,
+} as ToolContext;
+
 async function call(answer: () => Promise<Outcome>) {
   current = answer;
-  const [factory] = tools({ role: "example" });
-  if (factory === undefined) throw new Error("no tools");
-  return factory({ toolCwd: "/unused" } as never).run(
-    { id: "call", name: "example_run", arguments: {} },
-    new AbortController().signal,
-  );
+  const [tool] = tools;
+  if (tool === undefined) throw new Error("no tools");
+  return tool.run({}, context);
 }
 
-test("the tools declare the plugin's keys and the run's hub credential", () => {
-  const [factory] = tools({ role: "example" });
-  expect(factory?.credentials?.map(({ handle }) => handle)).toEqual([
-    "example",
-    HUB_CREDENTIAL_HANDLE,
-  ]);
+test("the tools declare the plugin's keys and nothing else", () => {
+  const [tool] = tools;
+  expect(tool?.credentials).toEqual(["example"]);
+});
+
+test("an outcome is answered as JSON, marked as an error when it is not ok", async () => {
+  expect(await call(async () => ({ ok: true, url: "http://x/" }))).toBe(
+    '{"ok":true,"url":"http://x/"}',
+  );
+  expect(
+    await call(async () => ({ ok: false, code: "busy", tries: 2 })),
+  ).toEqual({ content: '{"ok":false,"code":"busy","tries":2}', isError: true });
 });
 
 test("whatever a tool throws is builder_unavailable and nothing else, never a status, message or path", async () => {
@@ -48,8 +61,22 @@ test("whatever a tool throws is builder_unavailable and nothing else, never a st
         throw thrown;
       }),
     ).toEqual({
-      callId: "call",
       content: '{"ok":false,"code":"builder_unavailable"}',
       isError: true,
     });
+});
+
+test("an ssh credential failure is read off the credential's own error and no other", () => {
+  expect(sshCredentialFailure(new SshCredentialError("unreachable"))).toBe(
+    "unreachable",
+  );
+  expect(sshCredentialFailure(new Error("unreachable"))).toBe(undefined);
+  expect(
+    sshCredentialFailure(
+      Object.assign(new Error("x"), {
+        name: "SshCredentialError",
+        failure: "unreachable",
+      }),
+    ),
+  ).toBe(undefined);
 });

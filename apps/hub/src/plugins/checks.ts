@@ -1,12 +1,9 @@
-import type { SandboxToolchains } from "@corbits-builder/schemas/installed-workflows";
+import type { SandboxToolchains } from "@corbits-builder/schemas/sandbox";
 import { type } from "arktype";
 import { and, desc, eq, inArray } from "drizzle-orm";
-import type { Context, Hono } from "hono";
+import type { Hono } from "hono";
 import { describeRoute, resolver } from "hono-openapi";
-import type { DB } from "@intx/db";
-import { workflowRun, workflowRunLaunchSpec } from "@intx/db/schema";
-import type { TenantEnv } from "@intx/hub-api";
-import { getLogger } from "@intx/log";
+import { getLogger } from "@corbits-builder/log";
 import type {
   CheckOutcome,
   CommandRun,
@@ -52,16 +49,16 @@ import {
   checkSkippedNote,
 } from "../config/checks.ts";
 import { opensNetwork } from "../config/preferences.ts";
-import { checkRun, projectCoordinator } from "../db/schema.ts";
-import type { Actor } from "../lib/actor.ts";
+import type { Database } from "../db/index.ts";
+import { checkRun, project } from "../db/schema.ts";
+import { actorKey, HOST_PRINCIPAL, type Actor } from "../lib/actor.ts";
 import { body } from "../http/route-parts.ts";
-import { createHubMail } from "../mail/hub-mail.ts";
-import { actorOf } from "../projects/authorization.ts";
-import { ProjectError } from "../projects/errors.ts";
+import { RequestError } from "../http/errors.ts";
+import { actorOf, type AccessEnv } from "../access/index.ts";
 import { requestErrorMetadata } from "../request-error.ts";
 import { admitWork } from "./availability.ts";
-import { CATALOG, catalogOf, projectCatalog } from "./catalog.ts";
-import type { createCommandRunner } from "./command-runner.ts";
+import { CATALOG, catalogFor } from "./catalog.ts";
+import type { createCommandRunner } from "../builds/command-runner.ts";
 import { projectFacts } from "./facts.ts";
 
 const log = getLogger(["corbits-builder", "hub", "checks"]);
@@ -294,7 +291,7 @@ export function runLeaves(
       summary: outcome.summary,
       evidence: [...outcome.evidence],
       triggeredBy: row.triggeredBy,
-    } satisfies Omit<Row, "skippedBy" | "createdAt">,
+    } satisfies Omit<Row, "skippedByUserId" | "createdAt">,
     note: checkNote({
       name: action.name,
       checkId: row.id,
@@ -321,32 +318,9 @@ const recordOf = (row: Row, now: Now): CheckRecord => {
     triggeredBy: row.triggeredBy,
     createdAt: row.createdAt.toISOString(),
   };
-  if (row.skippedBy !== null) record.skippedBy = row.skippedBy;
+  if (row.skippedByUserId !== null) record.skippedBy = row.skippedByUserId;
   return record;
 };
-
-// The project's active coordinator and the person it runs for, whom a hub note is sent as.
-async function coordinatorOf(db: DB["db"], projectId: string) {
-  const [coordinator] = await db
-    .select({
-      runId: projectCoordinator.runId,
-      tenantId: workflowRun.tenantId,
-      principalId: workflowRunLaunchSpec.sourceAuthorityPrincipalId,
-    })
-    .from(projectCoordinator)
-    .innerJoin(workflowRun, eq(workflowRun.id, projectCoordinator.runId))
-    .innerJoin(
-      workflowRunLaunchSpec,
-      eq(workflowRunLaunchSpec.anchorRunId, workflowRun.id),
-    )
-    .where(
-      and(
-        eq(projectCoordinator.projectId, projectId),
-        eq(projectCoordinator.active, true),
-      ),
-    );
-  return coordinator;
-}
 
 /**
  * The hub's checks: the one place a check runs, always against the project as saved, each run
@@ -354,14 +328,16 @@ async function coordinatorOf(db: DB["db"], projectId: string) {
  * wait on itself. A failed hub re-run of a check on a value is the exception: it leaves nothing.
  */
 export function createChecks(deps: {
-  db: DB["db"];
+  db: Database["db"];
   // The toolchain folders every build sandbox reads, from the hub's environment.
   toolchains: SandboxToolchains;
   artifacts: Artifacts;
   // The runner of commands against saved apps, shared with app builds, so a project runs one
   // command at a time whether a check or a build asked.
   commands: ReturnType<typeof createCommandRunner>;
-  fetch: (request: Request) => Promise<Response>;
+  // Tells the project's coordinator a hub note about what `by` did; a person's starts the coordinator
+  // when it has not yet taken a turn, and anyone else's is dropped then.
+  tell: (by: Actor, projectId: string, content: string) => Promise<void>;
 }) {
   const { db, artifacts, commands } = deps;
 
@@ -378,24 +354,12 @@ export function createChecks(deps: {
         desc(checkRun.createdAt),
       );
 
-  const note = async (projectId: string, origin: string, content: string) => {
-    const coordinator = await coordinatorOf(db, projectId);
-    if (!coordinator) return;
+  const note = async (by: Actor, projectId: string, content: string) => {
     try {
-      await createHubMail(
-        db,
-        deps.fetch,
-        origin,
-      )({
-        tenantId: coordinator.tenantId,
-        runId: coordinator.runId,
-        principalId: coordinator.principalId,
-        content,
-      });
+      await deps.tell(by, projectId, content);
     } catch (error) {
       log.error("Check note not delivered", {
         projectId,
-        coordinatorRunId: coordinator.runId,
         ...requestErrorMetadata(error),
       });
     }
@@ -404,7 +368,7 @@ export function createChecks(deps: {
   // The project as saved now, with the latest record of each of its checks.
   const standing = async (actor: Actor, projectId: string) =>
     savedProject({
-      listed: await artifacts.list(actor, projectId),
+      listed: await artifacts.documents(actor, projectId),
       app: await artifacts.savedApp(actor, projectId),
       state: await artifacts.projectState(actor, projectId),
       rows: await latestRows(projectId),
@@ -435,7 +399,7 @@ export function createChecks(deps: {
   // start answered, so what goes wrong is logged here, and it settles as Settled says.
   const retrying = async (
     action: CheckAction,
-    run: { actor: Actor; projectId: string; input: unknown; origin: string },
+    run: { actor: Actor; projectId: string; input: unknown },
     retry: { everySeconds: number; forSeconds: number },
     row: Pick<Row, "id" | "tenantId" | "triggeredBy">,
   ): Promise<Settled> => {
@@ -453,7 +417,7 @@ export function createChecks(deps: {
       const left = runLeaves(action, run, row, { outcome, versions });
       if (!left) return { unrecorded: versions };
       await db.insert(checkRun).values(left.record);
-      await note(run.projectId, run.origin, left.note);
+      await note(run.actor, run.projectId, left.note);
     } catch (error) {
       log.error("A retrying check stopped", {
         projectId: run.projectId,
@@ -473,11 +437,11 @@ export function createChecks(deps: {
     projectId: string,
     action: CheckAction,
     input: unknown,
-    caller: { triggeredBy: string; waited: boolean; origin: string },
+    caller: { triggeredBy: string; waited: boolean },
   ) => {
     const checked = action.validate(input);
     if (!checked.ok)
-      throw new ProjectError(400, "invalid_check_input", {
+      throw new RequestError(400, "invalid_check_input", {
         hint: checked.text,
       });
     const project = await standing(actor, projectId);
@@ -488,7 +452,7 @@ export function createChecks(deps: {
       project.facts,
     );
     if (own.length > 0)
-      throw new ProjectError(409, "check_requires_unmet", {
+      throw new RequestError(409, "check_requires_unmet", {
         hint: unmetRequirement(
           action.name,
           { own, steps: [] },
@@ -506,7 +470,6 @@ export function createChecks(deps: {
       actor,
       projectId,
       input: checked.input,
-      origin: caller.origin,
     };
     const { speed } = action.builder;
     if (typeof speed === "object")
@@ -523,7 +486,7 @@ export function createChecks(deps: {
     const left = runLeaves(action, run, row, ran);
     if (left) {
       await db.insert(checkRun).values(left.record);
-      if (!caller.waited) await note(projectId, caller.origin, left.note);
+      if (!caller.waited) await note(actor, projectId, left.note);
     }
     const answer = CheckRan.assert({
       ran: true,
@@ -567,7 +530,7 @@ export function createChecks(deps: {
   // on. A re-run writes its record straight to the table, never through a saving route, so the
   // record does not count as a change itself. A re-run reads the project as the person who saved
   // the change.
-  const rerun = async (actor: Actor, projectId: string, origin: string) => {
+  const rerun = async (actor: Actor, projectId: string) => {
     const { due, now } = await standing(actor, projectId);
     for (const { record, action } of due) {
       const id = record.checkId;
@@ -580,7 +543,7 @@ export function createChecks(deps: {
           projectId,
           action,
           record.input,
-          { triggeredBy: BY_HUB, waited: false, origin },
+          { triggeredBy: BY_HUB, waited: false },
         );
         const settling = settle(id, settled);
         if ("ran" in answer) await settling;
@@ -599,9 +562,9 @@ export function createChecks(deps: {
   // After a change is saved, re-runs the checks that ask for it whose latest record the change made
   // stale. It answers once those have run; what goes wrong is logged here, since the change that set
   // it off is already saved.
-  const changed = async (actor: Actor, projectId: string, origin: string) => {
+  const changed = async (actor: Actor, projectId: string) => {
     try {
-      await rerun(actor, projectId, origin);
+      await rerun(actor, projectId);
     } catch (error) {
       log.error("Checks were not re-run after a change", {
         projectId,
@@ -616,27 +579,26 @@ export function createChecks(deps: {
       actor: Actor,
       projectId: string,
       raw: unknown,
-      caller: { triggeredBy: string; waited: boolean; origin: string },
+      caller: { triggeredBy: string; waited: boolean },
     ) {
       const asked = CheckRun(raw);
       if (asked instanceof type.errors)
-        throw new ProjectError(400, "invalid_check_run", { issues: asked });
-      const state = await artifacts.projectState(actor, projectId);
-      const catalog = await projectCatalog(async (names) =>
-        readProjectValues(names, state, CATALOG.values),
+        throw new RequestError(400, "invalid_check_run", { issues: asked });
+      const catalog = catalogFor(
+        await artifacts.projectState(actor, projectId),
       );
       const action = installedCheck(catalog, asked.plugin, asked.action);
       if (!action)
-        throw new ProjectError(404, "check_not_found", {
+        throw new RequestError(404, "check_not_found", {
           plugin: asked.plugin,
           action: asked.action,
         });
       // A person's check is new work. The coordinator's execute asked already, and a specialist's
       // own check is part of work that is running.
-      if (!caller.triggeredBy.startsWith("run:")) {
+      if (actor.kind !== "run") {
         const standing = await admitWork(db, projectId, asked, catalog);
         if (!standing.admitted)
-          throw new ProjectError(409, "plugin_turned_off", {
+          throw new RequestError(409, "plugin_turned_off", {
             plugin: asked.plugin,
             hint: standing.hint,
           });
@@ -647,19 +609,18 @@ export function createChecks(deps: {
     changed,
 
     /**
-     * After a push moved the app repository's main, re-runs as changed does, reading the project as
-     * the person its coordinator runs for; with no coordinator running, nothing is re-run.
+     * After the app repository's main moved without a person's save, as a run's save does,
+     * re-runs as changed does, reading the project as the hub.
      */
-    async pushed(projectId: string, origin: string) {
-      const coordinator = await coordinatorOf(db, projectId);
-      if (!coordinator) return;
+    async pushed(projectId: string) {
+      const [row] = await db
+        .select({ tenantId: project.tenantId })
+        .from(project)
+        .where(eq(project.id, projectId));
+      if (!row) return;
       await changed(
-        {
-          tenantId: coordinator.tenantId,
-          principalId: coordinator.principalId,
-        },
+        { kind: "host", id: HOST_PRINCIPAL, tenantId: row.tenantId },
         projectId,
-        origin,
       );
     },
 
@@ -678,12 +639,7 @@ export function createChecks(deps: {
      * Records the person's skip of a check record: what it proves counts as true until the project
      * changes what that record read.
      */
-    async skip(
-      actor: Actor,
-      projectId: string,
-      checkId: string,
-      origin: string,
-    ) {
+    async skip(actor: Actor, projectId: string, checkId: string) {
       const [skipped] = await db
         .select()
         .from(checkRun)
@@ -695,13 +651,15 @@ export function createChecks(deps: {
           ),
         );
       if (!skipped)
-        throw new ProjectError(404, "check_run_not_found", { checkId });
-      const catalog = await catalogOf(artifacts.projectState, actor, projectId);
+        throw new RequestError(404, "check_run_not_found", { checkId });
+      const catalog = catalogFor(
+        await artifacts.projectState(actor, projectId),
+      );
       if (
         installedCheck(catalog, skipped.plugin, skipped.action)?.builder
           .skip === "never"
       )
-        throw new ProjectError(409, "check_not_skippable", {
+        throw new RequestError(409, "check_not_skippable", {
           hint: `${skipped.plugin} ${skipped.action} cannot be skipped: what it proves counts only once it passes.`,
         });
       const { now } = await standing(actor, projectId);
@@ -718,14 +676,14 @@ export function createChecks(deps: {
         result: "skipped",
         summary: CHECK_SKIPPED,
         evidence: [`Its last result: ${skipped.summary}`],
-        triggeredBy: `person:${actor.principalId}`,
-        skippedBy: actor.principalId,
+        triggeredBy: actorKey(actor),
+        skippedByUserId: actor.kind === "person" ? actor.id : null,
         createdAt: new Date(),
       };
       await db.insert(checkRun).values(row);
       await note(
+        actor,
         projectId,
-        origin,
         checkSkippedNote({
           name: `${skipped.plugin} ${skipped.action}`,
           checkId: row.id,
@@ -743,28 +701,9 @@ function inputRecord(input: unknown): Record<string, unknown> {
   return Object.fromEntries(Object.entries(input));
 }
 
-// Who asked: a person, or the coordinator's run by its run token.
-function triggeredBy(c: Context<TenantEnv>) {
-  const caller = c.get("principal");
-  if (caller?.kind === "workflow" && caller.refId) return `run:${caller.refId}`;
-  return `person:${actorOf(c).principalId}`;
-}
-
 /** The routes that run, list and skip a project's checks. */
-export function mountCheckRoutes(app: Hono<TenantEnv>, checks: Checks) {
+export function mountCheckRoutes(app: Hono<AccessEnv>, checks: Checks) {
   const security = [{ sessionCookie: [] }, { deviceBearer: [] }];
-  const run = async (
-    c: Context<TenantEnv>,
-    projectId: string,
-    waited: boolean,
-  ) =>
-    c.json(
-      await checks.run(actorOf(c), projectId, await body(c), {
-        triggeredBy: triggeredBy(c),
-        waited,
-        origin: new URL(c.req.url).origin,
-      }),
-    );
   const ran = {
     200: {
       description:
@@ -782,7 +721,7 @@ export function mountCheckRoutes(app: Hono<TenantEnv>, checks: Checks) {
       operationId: "listProjectChecks",
       description:
         "The latest record of each check of the project, one for each input it ran on: its result, evidence, what it read at which version, and whether all of that is still what the project has saved.",
-      security: [...security, { coordinatorBearer: [] }],
+      security,
       responses: {
         200: {
           description: "The latest record of each check",
@@ -792,8 +731,9 @@ export function mountCheckRoutes(app: Hono<TenantEnv>, checks: Checks) {
     }),
     async (c) =>
       c.json({
-        checks: (await checks.latest(actorOf(c), c.req.param("projectId")))
-          .records,
+        checks: (
+          await checks.latest(actorOf(c), c.req.param("projectId") ?? "")
+        ).records,
       }),
   );
   app.post(
@@ -810,23 +750,15 @@ export function mountCheckRoutes(app: Hono<TenantEnv>, checks: Checks) {
       },
       responses: ran,
     }),
-    async (c) => run(c, c.req.param("projectId"), false),
-  );
-  app.post(
-    "/:projectId/check-runs",
-    describeRoute({
-      tags: ["Artifacts"],
-      operationId: "runCoordinatorCheck",
-      description:
-        "The coordinator's execute runs a plugin's check against the project as saved and reads its result from the answer.",
-      security: [{ coordinatorBearer: [] }],
-      requestBody: {
-        required: true,
-        content: { "application/json": { schema: resolver(CheckRun) } },
-      },
-      responses: ran,
-    }),
-    async (c) => run(c, c.req.param("projectId"), true),
+    async (c) => {
+      const actor = actorOf(c);
+      return c.json(
+        await checks.run(actor, c.req.param("projectId") ?? "", await body(c), {
+          triggeredBy: actorKey(actor),
+          waited: false,
+        }),
+      );
+    },
   );
   app.post(
     "/:projectId/checks/:checkId/skip",
@@ -852,9 +784,8 @@ export function mountCheckRoutes(app: Hono<TenantEnv>, checks: Checks) {
       c.json(
         await checks.skip(
           actorOf(c),
-          c.req.param("projectId"),
-          c.req.param("checkId"),
-          new URL(c.req.url).origin,
+          c.req.param("projectId") ?? "",
+          c.req.param("checkId") ?? "",
         ),
       ),
   );

@@ -24,9 +24,9 @@ export function buildConversationMethods(
       );
     },
     // The hub checks and records what a screen's answer does, then delivers it to the run.
-    async answerQuestion(tenantId, projectId, signalName, answer, signal) {
+    async answerQuestion(tenantId, projectId, gateRef, answer, signal) {
       await request(`${projectPath(tenantId, projectId)}/answers`, signal, {
-        signalName,
+        gateRef,
         answer,
       });
     },

@@ -52,7 +52,7 @@ shell. The hub reads this plugin's starter and themes through its manifest.
   set of tokens gives the look.
 - `src/prompt.ts`: the system prompt, as its default export, which the manifest
   names as the agent's prompt. The hub builds the agent from it and the role:
-  a designer works in a design workspace on a posix sidecar, and its reply
+  a designer works in a design workspace in its own sandbox, and its reply
   waits until the design is checked and filed. A later pass on the concept is
   a new run that starts from the draft this one left.
 - `src/design-application/`, `src/decide-layout/`, `src/review/`,

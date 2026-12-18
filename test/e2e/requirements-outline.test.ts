@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { catalogFor } from "@corbits-builder/hub/plugins/catalog";
+import { PlanWrite } from "@corbits-builder/schemas/plan";
 import {
   call,
   calls,
@@ -73,8 +75,18 @@ const coordinatorTurns = (...after: Turn[]) => [
 
 async function startRequirements(project: ScriptedProject) {
   await project.heard("Tell me when the plan is set.");
-  expect((await project.call("PUT", `${project.path}/plan`, PLAN)).status).toBe(
-    200,
+  // The person's plan, saved through the hub's plans feature.
+  const { plans, artifacts } = project.hub.features();
+  const caller = {
+    kind: "person" as const,
+    id: project.hub.userId,
+    tenantId: project.tenantId,
+  };
+  await plans.savePlan(
+    caller,
+    project.projectId,
+    PlanWrite.assert(PLAN).steps,
+    catalogFor(await artifacts.projectState(caller, project.projectId)),
   );
   await project.say("Write the requirements.");
 }

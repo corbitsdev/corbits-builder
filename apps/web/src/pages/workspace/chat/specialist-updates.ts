@@ -8,7 +8,7 @@
  * shows live, in the activity strip. The task a specialist was handed is the coordinator's hand-off
  * call, so it never becomes an update.
  */
-import { COORDINATOR_NOTE_LEAD } from "@corbits-builder/schemas/native-specialist";
+import { COORDINATOR_NOTE_LEAD } from "@corbits-builder/schemas/assignment";
 import { wording } from "../../../config.ts";
 import type { ConversationThread } from "../../../api/conversation.ts";
 import { roleOf } from "../roles.ts";

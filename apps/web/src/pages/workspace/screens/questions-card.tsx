@@ -926,14 +926,14 @@ export function QuestionsCard({
   /** Sends each question's answer under its id; whether the hub took it. */
   onAnswer: (answer: GivenQuestionAnswer) => Promise<boolean>;
 }) {
-  const { signalName, asked } = question;
-  const outcome = useQuestionOutcome(signalName);
+  const { gateRef, asked } = question;
+  const outcome = useQuestionOutcome(gateRef);
   const readProgress = useMemo(
     () => progressFor(asked.questions),
     [asked.questions],
   );
   const { draft, change, sending, send } = useAnswer(
-    `unsent:questions:${signalName}`,
+    `unsent:questions:${gateRef}`,
     readProgress,
     onAnswer,
   );
@@ -946,7 +946,7 @@ export function QuestionsCard({
     case "open":
       return (
         <OpenCard
-          id={signalName}
+          id={gateRef}
           ask={asked}
           blocked={disabled}
           sending={sending || outcome?.kind === "sending"}

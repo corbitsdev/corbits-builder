@@ -5,7 +5,6 @@ import { SERVER_CREDENTIAL, TARGET } from "./target.ts";
 // fixed code and a few typed fields to the agent. The publish agent cannot make or remove the
 // server; the create and remove actions run separate agents for that.
 export default sshReleaseTools({
-  id: "@corbits-builder/digitalocean/tools",
   target: TARGET,
   credential: SERVER_CREDENTIAL,
   release: {

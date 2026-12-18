@@ -2,15 +2,15 @@ import type { ClientDeps, ProductApiClient } from "./shared";
 
 export function buildAuthMethods(
   deps: ClientDeps,
-): Pick<ProductApiClient, "mePrincipals" | "workspaces" | "createWorkspace"> {
+): Pick<ProductApiClient, "memberships" | "workspaces" | "createWorkspace"> {
   const { request } = deps;
   return {
-    mePrincipals(query, signal) {
+    memberships(query, signal) {
       const search = new URLSearchParams();
       if (query?.cursor) search.set("cursor", query.cursor);
       if (query?.limit !== undefined) search.set("limit", String(query.limit));
       const qs = search.toString();
-      return request(`/api/me/principals${qs ? `?${qs}` : ""}`, signal);
+      return request(`/api/me/memberships${qs ? `?${qs}` : ""}`, signal);
     },
     workspaces(signal) {
       return request("/api/workspaces", signal);

@@ -1,5 +1,5 @@
-import { getLogger } from "@intx/log";
-import { hasCode } from "@intx/types/has-code";
+import { getLogger } from "@corbits-builder/log";
+import { hasCode } from "@corbits-builder/plugin";
 import type { MiddlewareHandler } from "hono";
 import { liveAppWording } from "../config/live-app.ts";
 import { errorCode, requestErrorMetadata } from "../request-error.ts";
@@ -32,7 +32,7 @@ const HOP_BY_HOP = [
 ];
 
 // Each project's app gets its own origin: a port on this host that forwards every path, method and
-// WebSocket to the app in its sidecar. The app keeps its absolute paths and its
+// WebSocket to the app in its host process. The app keeps its absolute paths and its
 // own /api calls, and a frame of it can be same-origin with itself without reaching the hub's
 // pages. Cookies ignore ports, so the browser sends the hub session along; each request is let
 // through only when the hub would show that person the project, and the hub's cookies never

@@ -10,13 +10,13 @@ import { existsSync, watch, type FSWatcher } from "node:fs";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, sep } from "node:path";
 import { type } from "arktype";
-import { hasCode } from "@intx/types";
-import { AppRun } from "@corbits-builder/schemas/installed-workflows";
+import { hasCode } from "@corbits-builder/plugin";
+import { AppRun } from "@corbits-builder/schemas/sandbox";
 import { liveAppWording } from "../config/live-app.ts";
 import { errorCode } from "../request-error.ts";
 import { reportState, type HostReport } from "./host-report.ts";
 import { parseJson } from "../lib/json.ts";
-import { writeBundle } from "../artifacts/design-tools.ts";
+import { writeBundle } from "../builds/app-workspace.ts";
 import { bundleFiles, collectApp } from "../builds/app-snapshot.ts";
 import { buildPackageLayout } from "../builds/package-layout.ts";
 import {

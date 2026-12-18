@@ -324,7 +324,7 @@ export const QuestionAnswered: Story = {
     questions: [
       {
         at: 4,
-        signalName: "signal:question-1",
+        gateRef: "signal:question-1",
         asked,
         status: "answered",
         answer: {

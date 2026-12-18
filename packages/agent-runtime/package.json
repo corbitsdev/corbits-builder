@@ -1,0 +1,22 @@
+{
+  "name": "@corbits-builder/agent-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Turns a Builder agent description into a Corbits Core director: seams, layers, modules and compaction.",
+  "license": "SEE LICENSE IN ../../LICENSE.md",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@corbits-builder/plugin": "workspace:*",
+    "@corbits-builder/schemas": "workspace:*",
+    "@corbits-builder/workspace-tools": "workspace:*",
+    "@corbits-experimental/core": "catalog:",
+    "@corbits-experimental/core-adapter-inference-scripted": "catalog:",
+    "@corbits-experimental/core-adapter-kit": "catalog:",
+    "@corbits-experimental/core-local": "catalog:",
+    "@corbits-experimental/core-protocol": "catalog:",
+    "arktype": "catalog:"
+  }
+}

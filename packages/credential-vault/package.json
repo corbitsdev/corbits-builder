@@ -1,0 +1,24 @@
+{
+  "name": "@corbits-builder/credential-vault",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Sealed credentials on Builder's tables, mediated use that never hands a tool the secret, and OAuth sign-in and refresh.",
+  "license": "SEE LICENSE IN ../../LICENSE.md",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./mediation": "./src/mediation.ts",
+    "./oauth": "./src/oauth.ts",
+    "./schema": "./src/schema.ts"
+  },
+  "dependencies": {
+    "@corbits-builder/plugin": "workspace:*",
+    "drizzle-orm": "catalog:",
+    "hono": "catalog:",
+    "ssh2": "1.17.0"
+  },
+  "devDependencies": {
+    "drizzle-kit": "0.31.9",
+    "postgres": "catalog:"
+  }
+}

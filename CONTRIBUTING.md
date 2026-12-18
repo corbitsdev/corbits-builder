@@ -106,14 +106,17 @@ covers the architecture, tests and other scripts.
    bun run lint
    bun run format:check
    bun run typecheck
-   bun run test          # unit and integration tests
+   bun --env-file=.env.hub run test # unit and integration tests, Postgres included
    bun run pins:verify   # pinned dependency versions
-   bun run vendor:verify # vendored Interchange matches its manifest
+   bun run boundaries    # import rules between layers
    bun run environment:verify # example env files match the schemas
    ```
 
-   `bun run format` fixes formatting. A change to model logins, workflows, tools,
-   approvals or sidecars also needs `bun run test:e2e` against a real Postgres
+   `bun run test` skips the suites on Postgres unless `PG_TEST_URL` names a
+   server the tests may create databases on, as `.env.hub` does
+   ([docs/DEV.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/DEV.md#tests)).
+   `bun run format` fixes formatting. A change to model logins, runs, tools,
+   approvals or workers also needs `bun run test:e2e` against a real Postgres
    ([docs/DEV.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/DEV.md#tests)).
 
 4. Commit with a [Conventional Commit](https://www.conventionalcommits.org)
@@ -136,18 +139,14 @@ change follows, whether a person or a coding agent writes it.
   their code; cross-module checks go in `test/integration`, real service
   tests in `test/e2e`.
 - **Model-agnostic.** Every role runs on any supported provider and model.
-- **Hub routes stay compatible with the previous deploy.** A running agent
-  keeps the tools it started with until it is idle and replaced, so a route
-  those tools call must still accept their calls.
+- **A run outlives a deploy.** A changed agent definition takes over the runs
+  already in flight, which continue from their logs, so a tool, prompt or
+  supervision change must still read what an earlier version wrote there.
 - **No secrets.** The `.env.*.example` files are the only tracked env files.
-- **`vendor/interchange` is the upstream code Builder runs**, pinned at
-  [vendor/VENDORED_REVISION](https://github.com/corbitsdev/corbits-builder/blob/main/vendor/VENDORED_REVISION). Propose changes at
-  [faremeter/interchange](https://github.com/faremeter/interchange). A
-  deliberate local change is its own commit that also updates
-  `vendor/interchange.manifest.json`; `bun run vendor:verify` fails on
-  anything unrecorded. A bump vendors only what
-  [the vendor policy](https://github.com/corbitsdev/corbits-builder/blob/main/docs/IMPLEMENTATION.md#vendor-policy)
-  lists.
+- **Corbits Core is the npm dependency `@corbits-experimental/core*`.** Every
+  Core package Builder declares is pinned to one version in the root
+  `package.json` catalog. To take a Core change, publish it from Core, then
+  raise that version and run `bun install`; never patch Core here.
 
 ## Releasing
 
@@ -156,7 +155,7 @@ The `version` in the root, `apps/hub`, `apps/web`, `packages/client` and
 start a release, maintainers bump it in all five, run `bun install`, and merge.
 
 Release candidates and releases are tags on main. Once the publish workflow for
-a commit has finished, tagging it retags its hub and sidecar images and
+a commit has finished, tagging it retags its image and
 publishes the GitHub release:
 
 - `git tag -s vX.Y.Z-rc.N && git push origin vX.Y.Z-rc.N` cuts a release

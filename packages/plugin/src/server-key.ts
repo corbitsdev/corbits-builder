@@ -1,6 +1,6 @@
 /**
  * The key pair a server is reached with: the public half for the server's authorized keys, and the
- * private half that Interchange keeps as an ssh credential with the server's address and is never
+ * private half that the vault keeps as an ssh credential with the server's address and is never
  * shown. It uses only WebCrypto, so it runs wherever the hub or a plugin's tool does.
  */
 

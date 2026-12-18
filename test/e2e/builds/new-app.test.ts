@@ -17,6 +17,7 @@ import {
   type ScriptedProject,
   type Turn,
 } from "../support/scripted-project.ts";
+import { COORDINATOR_REF } from "../support/runs.ts";
 import { toolReplay } from "../support/tool-replay.ts";
 
 const TOOL_REPLAY = toolReplay(
@@ -113,8 +114,10 @@ const LONG_WAY: readonly Turn[] = [
       note: "The weather-driven design. Approve it to build from it.",
     }),
   ),
+  // The review's answer and the hub's note of the choice it recorded reach the coordinator in one
+  // request: the answer's effects are applied before the run takes the answer.
   turn(
-    results(ok("c_choose", "execute", '"approved"')),
+    user(`The person chose the ${CONCEPT.label}`),
     execute("c_plan", "writer", "write-build-plan", {
       instruction: "Plan the build of the approved requirements and design.",
     }),
@@ -123,7 +126,6 @@ const LONG_WAY: readonly Turn[] = [
     results(ok("c_plan", "execute")),
     say("A writer is planning the build."),
   ),
-  turn(user(`The person chose the ${CONCEPT.label}`), say("Noted.")),
   turn(
     user("written the build plan"),
     execute("c_approve_plan", "writer", "approve", { kinds: ["build_plan"] }),
@@ -135,15 +137,16 @@ const LONG_WAY: readonly Turn[] = [
       instruction: "Build the whole app from the plan and the chosen design.",
     }),
   ),
+  // Skip's answer and the hub's note that it declined the step reach the coordinator in one
+  // request.
   turn(
-    results(ok("c_build_try", "execute", "skip")),
+    user("declined the plan step"),
     execute("c_build", "coder", "build", {
       starter: "web-app",
       instruction: "Build the whole app from the plan and the chosen design.",
     }),
   ),
   turn(results(ok("c_build", "execute")), say("A coder is building it.")),
-  turn(user("declined the plan step"), say("Noted.")),
   turn(
     user("Animated Weather"),
     execute("c_manual", "writer", "write", {
@@ -176,7 +179,7 @@ const MANUAL_RUN: Run = {
 async function approveFirst(project: ScriptedProject, kind: string) {
   const filed = await project.filed(kind, 1);
   const open = await project.question();
-  const answered = await project.answer(open.signalName, {
+  const answered = await project.answer(open.gateRef, {
     output: { approved: [{ kind, artifactId: filed.artifactId, version: 1 }] },
   });
   expect(answered.status).toBe(200);
@@ -192,7 +195,7 @@ async function chooseLook(project: ScriptedProject) {
         asked.asked.action === "design-application",
     ),
   );
-  const answered = await project.answer(open.signalName, { output: LOOK });
+  const answered = await project.answer(open.gateRef, { output: LOOK });
   expect(answered.status).toBe(200);
 }
 
@@ -220,7 +223,7 @@ test("a new web app the long way: requirements approved, a design chosen, a buil
     await declineLayout(project);
     const option = await project.filed("design_option", 1);
     const review = await project.question();
-    const chosen = await project.answer(review.signalName, {
+    const chosen = await project.answer(review.gateRef, {
       output: {
         decision: "approved",
         option: option.artifactId,
@@ -241,7 +244,7 @@ test("a new web app the long way: requirements approved, a design chosen, a buil
             asked.asked.action === "sign-off",
         ),
     );
-    const skipped = await project.answer(signOff.signalName, {
+    const skipped = await project.answer(signOff.gateRef, {
       output: { chose: "skip" },
     });
     expect(skipped.status).toBe(200);
@@ -251,8 +254,22 @@ test("a new web app the long way: requirements approved, a design chosen, a buil
 
     const design = await project.filed("design");
     expect(design.approvedVersion).toBe(design.version);
-    const following = await project.call("GET", `${project.path}/following`);
-    expect(following.body).toEqual({ following: [] });
+    // The plan finished, so the coordinator's read of the project follows no plan any more.
+    const run = {
+      runId: project.coordinatorRunId(),
+      directorRef: COORDINATOR_REF,
+      labels: {
+        workspace: project.hub.workspaceTenantId,
+        project: project.projectId,
+      },
+    };
+    const { worker } = project.hub.features();
+    const read = await worker.host.projects.discoverContext({
+      run,
+      actor: project.hub.services().access.actorForRun(run),
+      projectId: project.projectId,
+    });
+    expect(read.following).toEqual([]);
     expect(await project.actionsRun()).toEqual([
       "writer write-requirements",
       "designer mockup",
@@ -320,7 +337,7 @@ test("just build it: a build before any document is refused, the person hands ap
       plugin: "project",
       action: "hand-over",
     });
-    const handed = await project.answer(handOver.signalName, {
+    const handed = await project.answer(handOver.gateRef, {
       output: { decides: "builder" },
     });
     expect(handed.status).toBe(200);
@@ -335,7 +352,7 @@ test("just build it: a build before any document is refused, the person hands ap
 
     // Only the hand-over and the look were ever put to the person.
     expect(await project.questions()).toMatchObject([
-      { signalName: handOver.signalName, status: "answered" },
+      { gateRef: handOver.gateRef, status: "answered" },
       { asked: { action: "design-application" }, status: "answered" },
     ]);
     expect((await project.filed("design", 1)).approvedVersion).toBe(1);

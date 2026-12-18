@@ -1,34 +1,8 @@
-import { rm } from "node:fs/promises";
 import { type } from "arktype";
-import { mountArtifactRoutes } from "../artifacts/routes.ts";
-import { keptWorkspacePath } from "../builds/project-workspace.ts";
-import { mountDesignThemeRoutes } from "../artifacts/design-themes.ts";
-import { createArtifactService } from "../artifacts/service.ts";
-import type { AgentActivityTracker } from "../artifacts/activity.ts";
-import { mountProjectAuditRoutes } from "../audit/routes.ts";
-import { mountAnswerRoutes } from "../answers/routes.ts";
-import { createAnswer } from "../answers/answer.ts";
-import { mountPlanRoutes } from "../plans/routes.ts";
-import { createPlanService } from "../plans/service.ts";
-import { mountValueRoutes } from "../values/routes.ts";
-import { createValueService } from "../values/service.ts";
-import { mountCheckRoutes, type Checks } from "../plugins/checks.ts";
-import type { AppBuilds } from "../artifacts/app-build.ts";
-import { mountRunCredentialRoutes } from "../credentials/routes.ts";
-import type { ServerKeys } from "../credentials/server-keys.ts";
-import { createSettingsService } from "../settings/service.ts";
-import { Hono, type Context, type MiddlewareHandler } from "hono";
+import { Hono } from "hono";
 import { describeRoute, resolver } from "hono-openapi";
-import {
-  createResolveTenant,
-  requireAuth,
-  type AppEnv,
-  type TenantEnv,
-} from "@intx/hub-api";
-import type { DB } from "@intx/db";
-import { getLogger } from "@intx/log";
-import type { RepoStore, WorkflowRunReader } from "@intx/hub-sessions";
-import { TenantResponse } from "@intx/types";
+import { getLogger } from "@corbits-builder/log";
+import type { Actor } from "@corbits-builder/run-control";
 import {
   ProjectExport,
   ProjectImportReceipt,
@@ -38,209 +12,164 @@ import {
   ProjectShipReceipt,
   ProjectView,
   ProjectSummaryList,
+  type ProjectExport as ProjectExportFile,
 } from "@corbits-builder/schemas/project";
 import { readProjectImport } from "@corbits-builder/schemas/project-import";
-import {
-  createProjectService,
-  ProjectError,
-  type CreateTenant,
-  type ProjectCaller,
-} from "./service.ts";
-import { actorOf, resolveProjectTenant } from "./authorization.ts";
-import {
-  createProjectNextStep,
-  mountProjectNextStepRoutes,
-} from "./next-step.ts";
-import { mountResumeStateRoutes } from "./resume-state.ts";
-import type { Actor } from "../lib/actor.ts";
-import type { LiveApps } from "../live-app/runner.ts";
 import {
   PLANNED_DOCUMENT_KINDS,
   importedProjectMessage,
 } from "../config/import.ts";
 import { MODEL_CHOICE_REFUSALS } from "../config/models.ts";
-import { mailRunAsCaller } from "../mail/caller-mail.ts";
-import { readJson, upstreamErrorCode } from "../lib/json.ts";
+import { readJson } from "../lib/json.ts";
+import { CATALOG } from "../plugins/catalog.ts";
 import { errorCode, requestErrorMetadata } from "../request-error.ts";
+import type { HubServices } from "../services.ts";
+import { RequestError } from "../http/errors.ts";
+import { requireJson } from "../http/route-parts.ts";
+import { actorOf } from "../access/index.ts";
+import { resolveProjectTenant } from "./access.ts";
+import { answer, type ProjectContext, type ProjectEnv } from "./http.ts";
+import { createProjectLifecycle } from "./lifecycle.ts";
+import {
+  createProjectNextStep,
+  mountProjectNextStepRoutes,
+  type LiveAppStates,
+} from "./next-step.ts";
+import { createProjectService, type ProjectCaller } from "./service.ts";
 
 const log = getLogger(["corbits-builder", "hub", "projects"]);
 
-type CoordinatorStart = {
-  ensure: (actor: Actor, projectId: string) => Promise<boolean>;
-  attached: (actor: Actor, projectId: string) => Promise<boolean>;
-  upgrade?: (actor: Actor, projectId: string) => Promise<void>;
+/** Files an imported project's documents and materials, marking those approved in the file as the person's. */
+export type ProjectImports = {
+  file(
+    caller: ProjectCaller,
+    projectId: string,
+    file: ProjectExportFile,
+  ): Promise<void>;
 };
 
-// The coordinator takes a turn only when mail arrives, so a new project's first mail is the
-// person's idea and an imported project's is its import. Sent through the native run mail route as
-// the person, exactly as the UI sends a message.
-async function mailOpening(
-  c: Context<TenantEnv>,
-  nativeFetch: ((request: Request) => Promise<Response>) | undefined,
-  view: { tenantId: string; coordinatorRunId: string | null },
-  message: string,
-): Promise<void> {
-  if (!nativeFetch || !view.coordinatorRunId)
-    throw new ProjectError(409, "coordinator_start_failed");
-  await mailRunAsCaller(
-    c,
-    nativeFetch,
-    view.tenantId,
-    view.coordinatorRunId,
-    message,
-  );
-}
+export type ProjectRoutesDeps = {
+  readonly services: HubServices;
+  readonly liveApps: LiveAppStates;
+  readonly imports: ProjectImports;
+  /** Runs after each project write that succeeded, such as re-running the checks it made stale. */
+  afterWrite?(c: ProjectContext, projectId: string): void;
+  /** Mounts the other features that live under a project's path on this router. */
+  features?(app: Hono<ProjectEnv>): void;
+};
 
-// Tenant creation is native: POST /api/tenants (hub-api routes/tenants.ts
-// createTenantRoutes) runs as the calling user, checks `create` on `tenant:*`
-// in the parent, and makes the caller the child's owner principal. hub-api does
-// not export that logic, so the request goes through the composed app in-process.
-export function nativeTenantCreation(
-  c: Context,
-  nativeFetch: ((request: Request) => Promise<Response>) | undefined,
-): CreateTenant {
-  return async (body) => {
-    if (!nativeFetch)
-      throw new ProjectError(503, "tenant_creation_unavailable");
-    const headers = new Headers({ "content-type": "application/json" });
-    for (const name of ["cookie", "authorization"]) {
-      const value = c.req.header(name);
-      if (value) headers.set(name, value);
-    }
-    const response = await nativeFetch(
-      new Request(new URL("/api/tenants", c.req.url).href, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(body),
-      }),
-    );
-    const payload: unknown = await readJson(response);
-    if (response.status === 201)
-      return { id: TenantResponse.assert(payload).id };
-    const code = upstreamErrorCode(payload) ?? "tenant_create_failed";
-    const status = response.status;
-    switch (status) {
-      case 400:
-      case 401:
-      case 403:
-      case 404:
-        throw new ProjectError(status, code);
-      case 409:
-        throw new ProjectError(status, "tenant_slug_taken");
-      default:
-        throw new ProjectError(503, code);
-    }
+const caller = (c: ProjectContext): ProjectCaller => actorOf(c);
+
+const security = [{ sessionCookie: [] }, { deviceBearer: [] }];
+const tenantParameter = {
+  name: "tenantId",
+  in: "path" as const,
+  required: true,
+  schema: { type: "string" as const },
+};
+const projectParameter = {
+  name: "projectId",
+  in: "path" as const,
+  required: true,
+  schema: { type: "string" as const },
+};
+
+export function createProjectRoutes(deps: ProjectRoutesDeps) {
+  const { services } = deps;
+  const { coordinators } = services;
+  const app = new Hono<ProjectEnv>();
+  const codeRoles = CATALOG.roles
+    .filter((role) => role.writesCode === true)
+    .map((role) => role.name);
+  const service = createProjectService({
+    db: services.db,
+    access: services.access,
+    coordinators,
+    codeRoles,
+  });
+  const lifecycle = createProjectLifecycle({
+    db: services.db,
+    runs: services.runs,
+    dataDir: services.dataDir,
+    access: services.access,
+    coordinators,
+    workspaces: services.workspaces,
+    service,
+  });
+  const nextStep = createProjectNextStep({
+    db: services.db,
+    runs: services.runs,
+    liveApps: deps.liveApps,
+    writesCode: (role) => CATALOG.role(role)?.writesCode === true,
+  });
+
+  // The person, acting in the project's own tenant, once they may read it.
+  const projectActor = async (c: ProjectContext, projectId: string) => {
+    const view = await service.read(caller(c), projectId);
+    return {
+      view,
+      actor: await services.access.actorFor(caller(c).id, view.tenantId),
+    };
   };
-}
 
-function caller(c: Context<TenantEnv>): ProjectCaller {
-  return {
-    ...actorOf(c),
-    userId: c.get("user")?.id,
-    parentTenantId: c.get("tenant").parentId,
-  };
-}
-
-// The create's own failure is what the caller sees; a project left unarchived only keeps its card.
-async function archiveFailedCreate(
-  archive: (actor: Actor, projectId: string) => Promise<unknown>,
-  actor: Actor,
-  projectId: string,
-) {
-  try {
-    await archive(actor, projectId);
-  } catch (error) {
-    log.warn("Archiving failed project create {projectId} failed", {
-      projectId,
-      ...errorCode(error),
-      ...requestErrorMetadata(error),
-    });
+  // The create's own failure is what the caller sees; a project left unarchived only keeps its card.
+  async function archiveFailedCreate(c: ProjectContext, projectId: string) {
+    try {
+      await lifecycle.archive(caller(c), projectId);
+    } catch (error) {
+      log.warn("Archiving failed project create {projectId} failed", {
+        projectId,
+        ...errorCode(error),
+        ...requestErrorMetadata(error),
+      });
+    }
   }
-}
 
-// A project whose coordinator never started is archived, so the failed create
-// leaves no card behind; a retry replays the receipt and starts it again. One
-// refused only for want of a model profile stays, and starts once one resolves.
-async function startNewProject(
-  start: CoordinatorStart | undefined,
-  archive: (actor: Actor, projectId: string) => Promise<unknown>,
-  actor: Actor,
-  projectId: string,
-) {
-  if (!start) return;
-  try {
-    await start.ensure(actor, projectId);
-  } catch (error) {
-    if (!(error instanceof ProjectError && error.code in MODEL_CHOICE_REFUSALS))
-      await archiveFailedCreate(archive, actor, projectId);
-    throw error;
+  // A new project gets its coordinator and, when the person typed one, its opening message. A
+  // project whose coordinator cannot start is archived, so the failed create leaves no card behind;
+  // a retry replays the receipt and starts it again. One refused only for want of a model profile
+  // stays, and starts once one resolves.
+  async function startNewProject(
+    c: ProjectContext,
+    projectId: string,
+    opening: string | undefined,
+  ) {
+    let actor: Actor;
+    try {
+      ({ actor } = await projectActor(c, projectId));
+      await coordinators.ensure(actor, projectId);
+    } catch (error) {
+      if (
+        !(error instanceof RequestError && error.code in MODEL_CHOICE_REFUSALS)
+      )
+        await archiveFailedCreate(c, projectId);
+      throw error;
+    }
+    if (opening === undefined) return;
+    try {
+      await coordinators.message(actor, projectId, opening);
+    } catch (error) {
+      await archiveFailedCreate(c, projectId);
+      throw error;
+    }
   }
-}
 
-export function createProjectRoutes(
-  db: DB["db"],
-  runs: WorkflowRunReader,
-  repoStore: RepoStore,
-  authenticate: MiddlewareHandler<AppEnv> = requireAuth,
-  startCoordinator?: CoordinatorStart,
-  stopCoordinator?: (actor: Actor, projectId: string) => Promise<void>,
-  nativeFetch?: (request: Request) => Promise<Response>,
-  activity?: AgentActivityTracker,
-  sidecarDataDir?: string,
-  liveApps?: LiveApps,
-  cancelRun?: (
-    tenantId: string,
-    runId: string,
-    reason: string,
-  ) => Promise<unknown>,
-  checks?: Checks,
-  appBuilds?: AppBuilds,
-  serverKeys?: ServerKeys,
-) {
-  const app = new Hono<TenantEnv>();
-  const service = createProjectService(db);
-  const artifacts = createArtifactService(
-    db,
-    runs,
-    repoStore,
-    activity,
-    sidecarDataDir,
-    liveApps,
-    cancelRun,
-  );
-  const plans = createPlanService(db, artifacts, checks);
-  const values = createValueService(db);
-  // A project's coordinator can end (lifetime expiry, failure, archive) while its documents stay.
-  // A fresh one takes no turn until mail arrives; the person's next message carries the held
-  // resume context (coordinator-resume.ts), so the resume itself mails nothing.
-  const archive = (actor: Actor, id: string) =>
-    service.lifecycle(actor, id, "archived");
-  const resumeCoordinator = async (actor: Actor, projectId: string) =>
-    (await startCoordinator?.ensure(actor, projectId)) ?? false;
-  app.use("*", authenticate, createResolveTenant({ db }));
-  app.use("/:projectId/*", resolveProjectTenant(db));
+  // Every route under a project acts in the project's own tenant.
+  app.use("/:projectId", resolveProjectTenant(services.db.db));
+  app.use("/:projectId/*", resolveProjectTenant(services.db.db));
   app.use("*", async (c, next) => {
     c.header("cache-control", "no-store");
     await next();
   });
-  // Every document version, app version, approval and value the project saves comes through one of
-  // these routes, so each write that succeeds re-runs the checks it made stale. The checks' own
-  // routes only record runs and skips, and a run's server key is a credential, which no check reads.
-  app.use("/:projectId/*", async (c, next) => {
-    await next();
-    if (
-      checks === undefined ||
-      c.req.method === "GET" ||
-      !c.res.ok ||
-      /\/(?:check(s|-runs)(\/|$)|run-credentials\/)/.test(c.req.path)
-    )
-      return;
-    void checks.changed(
-      actorOf(c),
-      c.req.param("projectId"),
-      new URL(c.req.url).origin,
-    );
-  });
+  if (deps.afterWrite) {
+    const afterWrite = deps.afterWrite;
+    app.use("/:projectId/*", async (c, next) => {
+      await next();
+      if (c.req.method === "GET" || !c.res.ok) return;
+      afterWrite(c, c.req.param("projectId"));
+    });
+  }
+
   app.post(
     "/import",
     describeRoute({
@@ -248,14 +177,9 @@ export function createProjectRoutes(
       operationId: "importProject",
       description:
         "Creates a new project from a project.json file exported from another project, and starts its coordinator. Each document in the file is saved as version 1, and documents that were approved in the original are marked as approved by you. Each entry in `materials` is saved as a material. A file in the older solutions-builder.project format is converted first, and any document type this app does not have is saved as a material instead.",
-      security: [{ sessionCookie: [] }, { deviceBearer: [] }],
+      security,
       parameters: [
-        {
-          name: "tenantId",
-          in: "path",
-          required: true,
-          schema: { type: "string" },
-        },
+        tenantParameter,
         {
           name: "profile",
           in: "query",
@@ -284,111 +208,64 @@ export function createProjectRoutes(
           description: "Tenant slug conflict or coordinator start failed",
         },
         415: { description: "JSON content type required" },
-        503: { description: "Native tenant creation unavailable" },
       },
     }),
-    async (c) => {
-      try {
-        if (
-          !/^application\/json(?:\s*;|$)/i.test(
-            c.req.header("content-type") ?? "",
-          )
-        )
-          return c.json({ code: "json_content_type_required" }, 415);
+    (c) =>
+      answer(c, async () => {
+        const refused = requireJson(c);
+        if (refused) return refused;
         const input = await readJson(c.req);
-        if (input === undefined) throw new ProjectError(400, "invalid_json");
+        if (input === undefined) throw new RequestError(400, "invalid_json");
         const read = readProjectImport(input);
         if (read instanceof type.errors)
-          throw new ProjectError(400, "invalid_project_import", {
+          throw new RequestError(400, "invalid_project_import", {
             issues: read,
           });
         const { file, omitted } = read;
         const materials = file.materials ?? [];
         const kinds = file.documents.map((document) => document.kind);
         if (new Set(kinds).size !== kinds.length)
-          throw new ProjectError(400, "duplicate_document_kind");
+          throw new RequestError(400, "duplicate_document_kind");
         const profile = c.req.query("profile");
         const projectId = `i-${crypto.randomUUID().replaceAll("-", "")}`;
-        const created = await service.mutate(
-          caller(c),
-          nativeTenantCreation(c, nativeFetch),
-          projectId,
-          {
-            mutationId: crypto.randomUUID(),
-            idempotencyKey: crypto.randomUUID(),
-            command: "create_project",
-            payload: {
-              title: file.title,
-              ...(profile === undefined ? {} : { profile }),
-            },
+        await service.mutate(caller(c), projectId, {
+          mutationId: crypto.randomUUID(),
+          idempotencyKey: crypto.randomUUID(),
+          command: "create_project",
+          payload: {
+            title: file.title,
+            ...(profile === undefined ? {} : { profile }),
           },
-        );
+        });
         try {
-          for (const { approved, ...document } of file.documents) {
-            const { artifact } = await artifacts.write(
-              created.actor,
-              projectId,
-              document,
-            );
-            if (approved)
-              await artifacts.recordImportApproval(
-                created.actor,
-                projectId,
-                artifact,
-              );
-          }
-          for (const material of materials)
-            await artifacts.fileMaterial(created.actor, projectId, material);
+          await deps.imports.file(caller(c), projectId, file);
         } catch (error) {
-          await archiveFailedCreate(archive, created.actor, projectId);
+          await archiveFailedCreate(c, projectId);
           throw error;
         }
-        // The coordinator starts after filing, so its first look at the
-        // document list already shows every imported document.
+        // The coordinator starts after filing, so its first look at the document list already
+        // shows every imported document. Without its opening message it never takes a turn.
         await startNewProject(
-          startCoordinator,
-          archive,
-          created.actor,
+          c,
           projectId,
+          importedProjectMessage(
+            materials.map(({ title }) => title),
+            kinds.includes("app"),
+            PLANNED_DOCUMENT_KINDS.filter((kind) => !kinds.includes(kind)),
+          ),
         );
-        // Without its opening mail the coordinator never takes a turn, so the project is archived
-        // as a failed create is.
-        try {
-          await mailOpening(
-            c,
-            nativeFetch,
-            await service.read(created.actor, projectId),
-            importedProjectMessage(
-              materials.map(({ title }) => title),
-              kinds.includes("app"),
-              PLANNED_DOCUMENT_KINDS.filter((kind) => !kinds.includes(kind)),
-            ),
-          );
-        } catch (error) {
-          await archiveFailedCreate(archive, created.actor, projectId);
-          throw error;
-        }
         return c.json(ProjectImportReceipt.assert({ projectId, omitted }));
-      } catch (error) {
-        if (error instanceof ProjectError)
-          return c.json({ code: error.code, ...error.details }, error.status);
-        throw error;
-      }
-    },
+      }),
   );
+
   app.get(
     "/",
     describeRoute({
       tags: ["Projects"],
       operationId: "listProjects",
-      security: [{ sessionCookie: [] }, { deviceBearer: [] }],
+      security,
       parameters: [
-        {
-          name: "tenantId",
-          in: "path",
-          required: true,
-          schema: { type: "string" },
-        },
+        tenantParameter,
         {
           name: "status",
           in: "query",
@@ -398,7 +275,7 @@ export function createProjectRoutes(
       responses: {
         200: {
           description:
-            "Workspace project tenants the caller is a member of with a read grant, oldest first; other projects are absent, never redacted. Each carries its stage from native state: shipped when the person marked it, building once any coder run exists, even one that failed or was refused, else idea; and its last activity, the latest of a project change, a run starting or ending, and a document filed",
+            "The workspace's projects the caller may read, oldest first; other projects are absent, never redacted. Each carries its stage: shipped when the person marked it, building once any coder run was started, even one that failed or was refused, else idea; and its last activity, the latest of a project change, a run starting or ending, and a document filed",
           content: {
             "application/json": { schema: resolver(ProjectSummaryList) },
           },
@@ -408,50 +285,23 @@ export function createProjectRoutes(
         403: { description: "Tenant membership required" },
       },
     }),
-    async (c) => {
-      try {
-        return c.json(
-          await service.list(
-            caller(c),
-            c.get("user")?.id,
-            c.req.query("status"),
-          ),
-        );
-      } catch (error) {
-        if (error instanceof ProjectError)
-          return c.json({ code: error.code }, error.status);
-        throw error;
-      }
-    },
+    (c) =>
+      answer(c, async () =>
+        c.json(await service.list(caller(c), c.req.query("status"))),
+      ),
   );
+
   app.get(
     "/:projectId",
     describeRoute({
       tags: ["Projects"],
       operationId: "readProjectStatus",
-      security: [
-        { sessionCookie: [] },
-        { deviceBearer: [] },
-        { coordinatorBearer: [] },
-      ],
-      parameters: [
-        {
-          name: "tenantId",
-          in: "path",
-          required: true,
-          schema: { type: "string" },
-        },
-        {
-          name: "projectId",
-          in: "path",
-          required: true,
-          schema: { type: "string" },
-        },
-      ],
+      security,
+      parameters: [tenantParameter, projectParameter],
       responses: {
         200: {
           description:
-            "Project identity, its tenant, lifecycle status and version lineage",
+            "Project identity, its tenant, lifecycle status, its active coordinator run and version lineage",
           content: { "application/json": { schema: resolver(ProjectView) } },
         },
         400: { description: "Invalid project ID" },
@@ -460,40 +310,43 @@ export function createProjectRoutes(
         404: { description: "Project not found in tenant" },
       },
     }),
-    async (c) => {
-      try {
-        return c.json(await service.read(actorOf(c), c.req.param("projectId")));
-      } catch (error) {
-        if (error instanceof ProjectError)
-          return c.json({ code: error.code, ...error.details }, error.status);
-        throw error;
-      }
-    },
+    (c) =>
+      answer(c, async () =>
+        c.json(await service.read(caller(c), c.req.param("projectId"))),
+      ),
   );
+
+  app.delete(
+    "/:projectId",
+    describeRoute({
+      tags: ["Projects"],
+      operationId: "deleteProject",
+      description:
+        "Deletes the project for good: its runs and their logs, its documents, settings, connections, workspaces and saved app.",
+      security,
+      parameters: [tenantParameter, projectParameter],
+      responses: {
+        200: { description: "The project was deleted" },
+        401: { description: "Authentication required" },
+        403: { description: "Project manage authority required" },
+        404: { description: "Project not found in tenant" },
+      },
+    }),
+    (c) =>
+      answer(c, async () => {
+        const projectId = c.req.param("projectId");
+        await service.read(caller(c), projectId);
+        return c.json(await lifecycle.remove(caller(c), projectId));
+      }),
+  );
+
   app.post(
     "/:projectId/mutations",
     describeRoute({
       tags: ["Projects"],
       operationId: "mutateProject",
-      security: [
-        { sessionCookie: [] },
-        { deviceBearer: [] },
-        { coordinatorBearer: [] },
-      ],
-      parameters: [
-        {
-          name: "tenantId",
-          in: "path",
-          required: true,
-          schema: { type: "string" },
-        },
-        {
-          name: "projectId",
-          in: "path",
-          required: true,
-          schema: { type: "string" },
-        },
-      ],
+      security,
+      parameters: [tenantParameter, projectParameter],
       requestBody: {
         required: true,
         content: { "application/json": { schema: resolver(ProjectMutation) } },
@@ -511,102 +364,49 @@ export function createProjectRoutes(
             "Invalid typed mutation; protected fields are not writable",
         },
         401: { description: "Authentication required" },
-        403: {
-          description: "Project, source or parent-tenant create grant refused",
-        },
+        403: { description: "Project or workspace create grant refused" },
         404: { description: "Project not found in tenant" },
         409: {
           description:
             "Project, tenant slug or idempotency conflict, or the new project's coordinator could not start; a project refused with model_provider_missing or model_profile_required is kept",
         },
-        503: { description: "Native tenant creation unavailable" },
         415: { description: "JSON content type required" },
       },
     }),
-    async (c) => {
-      try {
-        if (
-          !/^application\/json(?:\s*;|$)/i.test(
-            c.req.header("content-type") ?? "",
-          )
-        )
-          return c.json({ code: "json_content_type_required" }, 415);
+    (c) =>
+      answer(c, async () => {
+        const refused = requireJson(c);
+        if (refused) return refused;
         const input = await readJson(c.req);
-        if (input === undefined) throw new ProjectError(400, "invalid_json");
+        if (input === undefined) throw new RequestError(400, "invalid_json");
         const result = await service.mutate(
           caller(c),
-          nativeTenantCreation(c, nativeFetch),
           c.req.param("projectId"),
           input,
         );
-        const command =
-          input !== null && typeof input === "object" && "command" in input
-            ? input.command
-            : null;
-        if (command === "create_project" || command === "version_project") {
-          await startNewProject(
-            startCoordinator,
-            archive,
-            result.actor,
-            result.projectId,
-          );
-          // The idea typed to start the project is the coordinator's first mail. It is sent here,
-          // in the request that committed the project, into the run's durable native inbox, so a
-          // reload or a lost browser send cannot drop it.
-          if (result.opening !== undefined) {
-            try {
-              await mailOpening(
-                c,
-                nativeFetch,
-                await service.read(result.actor, result.projectId),
-                result.opening,
-              );
-            } catch (error) {
-              await archiveFailedCreate(
-                archive,
-                result.actor,
-                result.projectId,
-              );
-              throw error;
-            }
-          }
-        }
+        // The idea typed to start the project is the coordinator's first message, sent in the
+        // request that committed the project, so a reload or a lost browser send cannot drop it.
+        if (result.created)
+          await startNewProject(c, result.projectId, result.opening);
         return c.body(result.body, 200, { "content-type": "application/json" });
-      } catch (error) {
-        if (error instanceof ProjectError)
-          return c.json({ code: error.code, ...error.details }, error.status);
-        throw error;
-      }
-    },
+      }),
   );
+
   // A project's own transition, which needs manage authority on it and repeats idempotently.
   const projectAction = (
     path: `/:projectId/${string}`,
     operationId: string,
     outcome: { description: string; schema: Parameters<typeof resolver>[0] },
     archived: string | undefined,
-    act: (actor: Actor, projectId: string) => Promise<unknown>,
+    act: (c: ProjectContext, projectId: string) => Promise<unknown>,
   ) =>
     app.post(
       path,
       describeRoute({
         tags: ["Projects"],
         operationId,
-        security: [{ sessionCookie: [] }, { deviceBearer: [] }],
-        parameters: [
-          {
-            name: "tenantId",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          },
-          {
-            name: "projectId",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          },
-        ],
+        security,
+        parameters: [tenantParameter, projectParameter],
         responses: {
           200: {
             description: outcome.description,
@@ -621,17 +421,10 @@ export function createProjectRoutes(
           ...(archived ? { 409: { description: archived } } : {}),
         },
       }),
-      async (c) => {
-        try {
-          return c.json(await act(actorOf(c), c.req.param("projectId")));
-        } catch (error) {
-          if (error instanceof ProjectError)
-            return c.json({ code: error.code, ...error.details }, error.status);
-          throw error;
-        }
-      },
+      (c) =>
+        answer(c, async () => c.json(await act(c, c.req.param("projectId")))),
     );
-  const lifecycle = {
+  const lifecycleOutcome = {
     description:
       "Current lifecycle receipt; repeating the same transition is idempotent, and archived projects refuse mutations until restored",
     schema: ProjectLifecycleReceipt,
@@ -639,43 +432,16 @@ export function createProjectRoutes(
   projectAction(
     "/:projectId/archive",
     "archiveProject",
-    lifecycle,
+    lifecycleOutcome,
     undefined,
-    async (actor, id) => {
-      const receipt = await archive(actor, id);
-      // Archived projects must not hold a sidecar slot.
-      await stopCoordinator?.(actor, id);
-      // Free kept workspace disk space on archive; a restored project installs packages again.
-      if (sidecarDataDir !== undefined) {
-        try {
-          await rm(keptWorkspacePath(sidecarDataDir, id), {
-            recursive: true,
-            force: true,
-          });
-        } catch (error) {
-          log.warn(
-            "Removing kept workspace for archived project {projectId} failed",
-            {
-              projectId: id,
-              ...requestErrorMetadata(error),
-            },
-          );
-        }
-      }
-      return receipt;
-    },
+    (c, id) => lifecycle.archive(caller(c), id),
   );
   projectAction(
     "/:projectId/restore",
     "restoreProject",
-    lifecycle,
+    lifecycleOutcome,
     undefined,
-    async (actor, id) => {
-      const receipt = await service.lifecycle(actor, id, "active");
-      // Restore starts a fresh coordinator run.
-      await resumeCoordinator(actor, id);
-      return receipt;
-    },
+    (c, id) => lifecycle.restore(caller(c), id),
   );
   const ship = {
     description:
@@ -686,33 +452,21 @@ export function createProjectRoutes(
     ["/:projectId/ship", "shipProject", true],
     ["/:projectId/unship", "unshipProject", false],
   ] as const)
-    projectAction(path, operationId, ship, "Project archived", (actor, id) =>
-      service.ship(actor, id, shipped),
+    projectAction(path, operationId, ship, "Project archived", (c, id) =>
+      service.ship(caller(c), id, shipped),
     );
+
   app.post(
     "/:projectId/coordinator",
     describeRoute({
       tags: ["Projects"],
       operationId: "startProjectCoordinator",
-      security: [{ sessionCookie: [] }, { deviceBearer: [] }],
-      parameters: [
-        {
-          name: "tenantId",
-          in: "path",
-          required: true,
-          schema: { type: "string" },
-        },
-        {
-          name: "projectId",
-          in: "path",
-          required: true,
-          schema: { type: "string" },
-        },
-      ],
+      security,
+      parameters: [tenantParameter, projectParameter],
       responses: {
         200: {
           description:
-            "The project's coordinator is running, moved onto the current coordinator first when it is idle on an older one; started says whether this request started it",
+            "The project has a coordinator to write to, on a model profile it can run; started says whether this request started its run, which otherwise starts on the person's next message",
           content: {
             "application/json": {
               schema: {
@@ -728,48 +482,27 @@ export function createProjectRoutes(
         404: { description: "Project not found in tenant" },
         409: {
           description:
-            "Project archived, or the coordinator could not start or move onto the caller's model choice; model_provider_missing and model_profile_required carry a message saying what to set up",
+            "Project archived, or the project has no model profile it can run; model_provider_missing and model_profile_required carry a message saying what to set up",
         },
       },
     }),
-    async (c) => {
-      try {
-        const actor = actorOf(c);
+    (c) =>
+      answer(c, async () => {
         const projectId = c.req.param("projectId");
-        const view = await service.read(actor, projectId);
+        const { view, actor } = await projectActor(c, projectId);
         if (view.status !== "active")
-          throw new ProjectError(409, "project_archived");
-        await startCoordinator?.upgrade?.(actor, projectId);
-        return c.json({ started: await resumeCoordinator(actor, projectId) });
-      } catch (error) {
-        if (error instanceof ProjectError)
-          return c.json({ code: error.code, ...error.details }, error.status);
-        throw error;
-      }
-    },
+          throw new RequestError(409, "project_archived");
+        const { started } = await coordinators.ensure(actor, projectId);
+        return c.json({ started });
+      }),
   );
-  const settings = createSettingsService(db);
-  const answer = createAnswer({
-    service: artifacts,
-    plans,
-    values,
-    nativeFetch,
-    settings,
+
+  mountProjectNextStepRoutes(app, nextStep, async (c) => {
+    const projectId = c.req.param("projectId") ?? "";
+    const { actor } = await projectActor(c, projectId);
+    return { actor, projectId };
   });
-  mountArtifactRoutes(app, artifacts, {
-    answer,
-    nativeFetch,
-    checks,
-    appBuilds,
-  });
-  mountAnswerRoutes(app, answer);
-  mountPlanRoutes(app, plans, artifacts, values, nativeFetch, checks);
-  mountValueRoutes(app, values, artifacts, nativeFetch);
-  if (serverKeys) mountRunCredentialRoutes(app, serverKeys, artifacts);
-  if (checks) mountCheckRoutes(app, checks);
-  mountProjectNextStepRoutes(app, createProjectNextStep(db, runs, liveApps));
-  mountDesignThemeRoutes(app, db);
-  mountProjectAuditRoutes(app, db);
-  mountResumeStateRoutes(app, { db, repoStore });
+
+  deps.features?.(app);
   return app;
 }

@@ -1,173 +1,82 @@
-import { type } from "arktype";
-import type { RuntimeCapabilities } from "@intx/types/runtime-capabilities";
-import type { HttpMediatedCredential } from "@intx/types";
+import type { HttpCredential } from "./tools.ts";
+import { waitFor } from "./wait.ts";
 
-export class WorkflowHttpError extends Error {
+/**
+ * Why a JSON call through a credential failed: no credential was bound, the answer was too large,
+ * the origin could not be reached, or it answered with a status that is not a success.
+ */
+export class HttpJsonError extends Error {
   constructor(
-    readonly status?: number,
-    reason:
-      | "credential_kind"
+    readonly reason:
+      | "credential_unbound"
       | "response_too_large"
       | "unreachable"
-      | "unspecified" = "unspecified",
-    // Public API code only. Refusal bodies stay off the model audit.
-    readonly refusalCode?: string,
-    // Validation issues are field paths and rule text, never submitted values.
-    readonly issues: readonly { path: string; message: string }[] = [],
-    // A hub route's own curated hint for a request the caller was allowed to make.
-    readonly hint?: string,
+      | "status",
+    readonly status?: number,
     // words is the provider's message for its refusal, as one printable line. It stays out of the
-    // error's message, which a model reads, so a tool decides whether the person sees it.
+    // error's message, which a model may read, so a tool decides whether the person sees it.
     options?: ErrorOptions & { words?: string },
   ) {
     super(
-      workflowHttpMessage(status, reason, refusalCode, issues, hint),
+      status === undefined ? `http_json_${reason}` : `http_${status}`,
       options,
     );
     this.words = options?.words;
   }
 
   readonly words: string | undefined;
-
-  /** Whether the hub answered and refused the call, which asking again the same way will not change. */
-  get refused() {
-    return this.status !== undefined && this.status >= 400 && this.status < 500;
-  }
 }
 
-// A refusal reads as the hub's code and why, the way every tool refusal reads to a model; only a
-// hub that could not be reached, or failed, is unavailable.
-function workflowHttpMessage(
-  status: number | undefined,
-  reason: string,
-  refusalCode: string | undefined,
-  issues: readonly { path: string; message: string }[],
-  hint: string | undefined,
-) {
-  if (status === undefined) return "workflow_http_unavailable:" + reason;
-  if (status < 400 || status >= 500)
-    return "workflow_http_unavailable:http_" + status;
-  const code = refusalCode ?? "hub_refused";
-  const explanation = hint ?? `the hub refused the call (HTTP ${status})`;
-  const parts = [`${code}: ${explanation}`];
-  for (const issue of issues) parts.push(`${issue.path} ${issue.message}`);
-  return parts.join("; ");
+// Resolves the credential afresh for every ask, so a token renewed since the last one is used.
+async function resolved(credential: () => Promise<HttpCredential | undefined>) {
+  const current = await credential();
+  if (current === undefined) throw new HttpJsonError("credential_unbound");
+  return current;
 }
 
-// A Builder tool whose hub call was refused because the run's token or grants are gone tags its
-// result, so the director lets the agent's reply out rather than hold it: its job has ended, and
-// holding only repeats the refusal. Hub and Interchange both answer a missing grant as forbidden;
-// any other 403, such as artifact_write_refused, is a mistake the agent can correct.
-const AccessRefused = type({ accessRefused: "true" });
-
-// The hub refusal an error is or wraps as a cause. Causes are walked once each, as they can loop.
-function hubRefusal(error: unknown) {
-  const seen = new Set<Error>();
-  let current = error;
-  while (current instanceof Error && !seen.has(current)) {
-    if (current instanceof WorkflowHttpError) return current;
-    seen.add(current);
-    current = current.cause;
-  }
-  return undefined;
-}
-
-/** The detail an access-refused tool result carries, or nothing for any other failure. A refusal
- * another error wraps as its cause is still a refusal. */
-export function accessRefusal(error: unknown) {
-  const refusal = hubRefusal(error);
-  if (!refusal) return {};
-  if (
-    refusal.status === 401 ||
-    (refusal.status === 403 && refusal.refusalCode === "forbidden")
-  ) {
-    return { detail: { accessRefused: true } };
-  }
-  return {};
-}
-
-/** Whether a tool result's detail says the hub refused the call for access. */
-export const accessRefused = (detail: unknown) =>
-  !(AccessRefused(detail) instanceof type.errors);
-
-// Resolve the native mediated handle for every call so rotation remains live. Of a refusal's body
-// only its code, hint and field issues reach the model and its audit. With signedIn, a call refused
-// with a 401 is asked again while a signed-in token may be renewing, resolving the handle afresh
-// each time. Without it a 401 throws at once, as for a refused pasted key.
-export async function workflowHttpJson(options: {
-  capabilities: RuntimeCapabilities;
-  handle: string;
-  path: string;
-  body?: unknown;
-  // A call with a body is posted and one without is a GET, unless this says otherwise.
-  method?: HttpMethod;
-  maxResponseBytes: number;
-  signal: AbortSignal;
-  timeoutMs?: number;
-  signedIn?: SignedIn;
-}): Promise<unknown> {
-  const once = async () => {
-    const credential = await options.capabilities
-      .resolve("credentials")
-      .resolve(options.handle);
-    if (credential.kind !== "http")
-      throw new WorkflowHttpError(undefined, "credential_kind");
-    return mediatedHttpJson({ ...options, credential });
-  };
-  if (options.signedIn === undefined) return once();
-  return askingWhileRenewed(once, options.signal, options.signedIn);
+/**
+ * A call made with a credential the person may have signed in for. A call refused with a 401 is
+ * asked again while the signed-in token may be renewing, resolving the credential afresh each time.
+ * A credential nobody bound fails the call as unavailable.
+ */
+export async function signedInHttpJson(
+  options: Omit<MediatedCall, "credential"> & {
+    credential: () => Promise<HttpCredential | undefined>;
+    // What the waits between asks sleep with; a test passes its own.
+    sleep?: (ms: number) => Promise<void>;
+  },
+): Promise<unknown> {
+  const { credential, sleep = sleepFor, ...call } = options;
+  return askingWhileRenewed(
+    async () =>
+      mediatedHttpJson({ ...call, credential: await resolved(credential) }),
+    options.signal,
+    sleep,
+  );
 }
 
 /**
  * The origin still refused the credential after the waits a renewed sign-in gets. The person signs
- * in again, or tries again once the token is renewed. A tool answers it as try_again.
+ * in again, or tries again once the token is renewed.
  */
-export class CredentialRefused extends WorkflowHttpError {
+export class CredentialRefused extends HttpJsonError {
   constructor() {
-    super(
-      401,
-      "unspecified",
-      "try_again",
-      [],
-      "the account's sign-in was refused; it may still be renewing, so try again in a minute, or the person signs in again",
-    );
+    super("status", 401);
     this.name = "CredentialRefused";
   }
 }
 
 // How long to wait before each new ask after an origin refuses a signed-in token. The hub renews a
-// token before it expires and pushes the new one to the run, but a token renewed just as a call is
-// made reaches the run shortly after.
+// token before it expires, but one the origin rotated early is renewed only once the hub notices.
 const RENEWAL_WAITS = [2_000, 5_000, 10_000];
 
 export type HttpMethod = "GET" | "POST" | "PUT" | "DELETE";
 
-/** Marks a call made with a credential the person may have signed in for. sleep is what its waits
- * sleep with; a test passes its own. */
-export type SignedIn = { sleep?: (ms: number) => Promise<void> };
-
 const sleepFor = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/** Sleeps ms, unless the run is cancelled first, which throws as a cancelled call does. */
-export async function waitFor(
-  sleep: (ms: number) => Promise<void>,
-  ms: number,
-  signal: AbortSignal,
-) {
-  signal.throwIfAborted();
-  const cancelled = Promise.withResolvers<never>();
-  const cancel = () => cancelled.reject(signal.reason);
-  signal.addEventListener("abort", cancel, { once: true });
-  try {
-    await Promise.race([sleep(ms), cancelled.promise]);
-  } finally {
-    signal.removeEventListener("abort", cancel);
-  }
-}
-
 const refusedCredential = (error: unknown) =>
-  error instanceof WorkflowHttpError && error.status === 401;
+  error instanceof HttpJsonError && error.status === 401;
 
 /**
  * Makes a call whose 401 may only mean its signed-in token was renewed a moment ago. It asks again
@@ -178,7 +87,7 @@ const refusedCredential = (error: unknown) =>
 async function askingWhileRenewed(
   call: () => Promise<unknown>,
   signal: AbortSignal,
-  { sleep = sleepFor }: SignedIn,
+  sleep: (ms: number) => Promise<void>,
 ) {
   for (const wait of RENEWAL_WAITS) {
     try {
@@ -196,15 +105,23 @@ async function askingWhileRenewed(
   }
 }
 
-export async function mediatedHttpJson(options: {
-  credential: HttpMediatedCredential;
+/** One JSON call through a credential: where to, what to send, and how much and how long to allow. */
+type MediatedCall = {
+  credential: HttpCredential;
   path: string;
   body?: unknown;
+  // A call with a body is posted and one without is a GET, unless this says otherwise.
   method?: HttpMethod;
   maxResponseBytes: number;
   signal: AbortSignal;
   timeoutMs?: number;
-}): Promise<unknown> {
+};
+
+/**
+ * One JSON call through a credential. Of a refusal's body only the provider's message is kept, as
+ * the error's words.
+ */
+async function mediatedHttpJson(options: MediatedCall): Promise<unknown> {
   const { credential } = options;
   let response: Response;
   try {
@@ -225,64 +142,15 @@ export async function mediatedHttpJson(options: {
     }
     response = await credential.fetch(options.path, request);
   } catch (error) {
-    // The caller's own cancellation is not the hub's failure.
+    // The caller's own cancellation is not the origin's failure.
     if (options.signal.aborted) throw error;
-    throw new WorkflowHttpError(
-      undefined,
-      "unreachable",
-      undefined,
-      undefined,
-      undefined,
-      { cause: error },
-    );
+    throw new HttpJsonError("unreachable", undefined, { cause: error });
   }
   if (!response.ok) {
-    let refusalCode: string | undefined;
-    let issues: { path: string; message: string }[] | undefined;
-    let hint: string | undefined;
-    let words: string | undefined;
-    const text = await response.text();
-    try {
-      const value: unknown = JSON.parse(text);
-      if (!value || typeof value !== "object") throw new SyntaxError(text);
-      const parsed = value as {
-        code?: unknown;
-        error?: { code?: unknown };
-        issues?: unknown;
-        hint?: unknown;
-        message?: unknown;
-      };
-      if (typeof parsed.hint === "string") hint = parsed.hint.slice(0, 600);
-      words = providerLine(parsed.message);
-      // Interchange routes nest the code under `error`; hub routes put it at the top.
-      const code = parsed.code ?? parsed.error?.code;
-      if (typeof code === "string" && /^[a-z0-9_]+$/.test(code))
-        refusalCode = code;
-      if (Array.isArray(parsed.issues)) {
-        issues = [];
-        for (const issue of parsed.issues) {
-          if (!issue || typeof issue !== "object") continue;
-          if (
-            typeof issue.path !== "string" ||
-            typeof issue.message !== "string"
-          )
-            continue;
-          issues.push({
-            path: issue.path.slice(0, 200),
-            message: issue.message.slice(0, 200),
-          });
-        }
-      }
-    } catch (error) {
-      if (!(error instanceof SyntaxError)) throw error;
-      // A refusal body that is not JSON carries no code.
-    }
-    throw new WorkflowHttpError(
+    const words = refusalWords(await response.text());
+    throw new HttpJsonError(
+      "status",
       response.status,
-      "unspecified",
-      refusalCode,
-      issues,
-      hint,
       words === undefined ? undefined : { words },
     );
   }
@@ -296,6 +164,20 @@ export async function mediatedHttpJson(options: {
   return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
 }
 
+// The message of a refusal whose body is a JSON object with one; a body that is not JSON has none.
+function refusalWords(text: string) {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (error) {
+    if (error instanceof SyntaxError) return undefined;
+    throw error;
+  }
+  if (!value || typeof value !== "object" || !("message" in value))
+    return undefined;
+  return providerLine(value.message);
+}
+
 /**
  * The body of a response, refused as response_too_large once it passes maxBytes without reading
  * the rest: at once when it declares a longer length, else as soon as it streams past it.
@@ -304,7 +186,7 @@ export async function cappedBody(
   response: Response,
   maxBytes: number,
 ): Promise<Uint8Array<ArrayBuffer>> {
-  const tooLarge = () => new WorkflowHttpError(undefined, "response_too_large");
+  const tooLarge = () => new HttpJsonError("response_too_large");
   if (Number(response.headers.get("content-length")) > maxBytes) {
     await response.body?.cancel();
     throw tooLarge();

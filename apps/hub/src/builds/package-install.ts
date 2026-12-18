@@ -1,9 +1,13 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type } from "arktype";
-import { hasCode } from "@intx/types/has-code";
+import { hasCode } from "@corbits-builder/plugin";
 import { isRecord } from "../lib/json.ts";
-import type { ToolCall, ToolResult, ToolRunner } from "@intx/types/runtime";
+import type {
+  ToolCall,
+  ToolCallResult as ToolResult,
+  ToolRunner,
+} from "./tool-call.ts";
 import {
   type ApprovedPackages,
   PACKAGE_INSTALL_TOOL,

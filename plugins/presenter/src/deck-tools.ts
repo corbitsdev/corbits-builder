@@ -11,12 +11,15 @@ import {
   type Assets,
   type Deck as SlideDeck,
 } from "@corbits/slidedeck";
-import { hasCode } from "@intx/types";
 
 export const DECK_JSON = ".builder/deck.json";
 export const DECK_PPTX = ".builder/deck.pptx";
 export const DECK_PDF = ".builder/deck.pdf";
 export const DECK_CHECK = join(".builder", "deck-check.json");
+
+/** The errno code a filesystem call failed with, or undefined for any other failure. */
+export const errnoCode = (error: unknown): unknown =>
+  error instanceof Error && "code" in error ? error.code : undefined;
 
 async function resolveWorkspaceAssets(
   workspace: string,
@@ -34,12 +37,8 @@ async function resolveWorkspaceAssets(
       if (!target.startsWith(root + sep)) continue;
       merged.set(key, new Uint8Array(await readFile(target)));
     } catch (error) {
-      if (
-        hasCode(error) &&
-        (error.code === "ENOENT" ||
-          error.code === "EISDIR" ||
-          error.code === "ENOTDIR")
-      )
+      const code = errnoCode(error);
+      if (code === "ENOENT" || code === "EISDIR" || code === "ENOTDIR")
         continue;
       throw error;
     }

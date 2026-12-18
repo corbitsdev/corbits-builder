@@ -4,11 +4,8 @@ import createTools from "./create-tools.ts";
 import removeTools from "./remove-tools.ts";
 import tools from "./tools.ts";
 
-// The tool names an agent is given, as each factory declares them to Interchange.
-const names = (of: AgentTools) =>
-  of({ role: "digitalocean" }).flatMap((factory) =>
-    factory.definitions.map(({ name }) => name),
-  );
+// The tool names an agent is given.
+const names = (of: AgentTools) => of.map(({ name }) => name);
 
 test("making, publishing and removing are each one agent's, and none holds two of them", () => {
   expect(names(createTools)).toEqual(["digitalocean_create"]);

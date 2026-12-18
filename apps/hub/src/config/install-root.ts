@@ -5,9 +5,18 @@ import type { HubEnvironment } from "../environment.ts";
 export const installRoot = Object.freeze({
   slug: "builder-install",
   name: "Builder install",
-  // The only authority a person holds in the root: making a workspace under it.
-  creatorRole: "workspace-creator",
   connectionNote: "From the server environment",
+});
+
+// The `{ error: { code, message } }` envelope's messages when a request is refused before any
+// feature reads it.
+export const accessRefusals = Object.freeze({
+  unauthorized: "Authentication required",
+  missingTenant: "Missing tenantId",
+  tenantNotFound: "Tenant not found",
+  notMember: "Not a member of this tenant",
+  inactive: "Your membership in this tenant is not active",
+  forbidden: "You do not have permission to perform this action",
 });
 
 // Each server environment key and the provider entry (config/models.ts) it connects.
@@ -24,7 +33,6 @@ type ServerProviderKey = Readonly<{
   env: string;
   provider: string;
   secret: string;
-  baseURL?: string;
 }>;
 
 export type ServerProviderKeys = Readonly<{

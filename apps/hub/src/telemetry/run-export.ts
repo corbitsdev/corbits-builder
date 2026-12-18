@@ -16,7 +16,7 @@ import {
   ATTR_SERVICE_NAME,
   ATTR_SERVICE_VERSION,
 } from "@opentelemetry/semantic-conventions";
-import { getLogger } from "@intx/log";
+import { getLogger } from "@corbits-builder/log";
 import {
   createProductConfig,
   type ProductConfigEnvironment,

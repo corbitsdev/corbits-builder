@@ -6,10 +6,10 @@ import {
   type ValueType,
 } from "@corbits-builder/plugin";
 import {
-  ProjectError,
+  RequestError,
   typeIssues,
-  type ProjectErrorIssue,
-} from "../projects/errors.ts";
+  type RequestErrorIssue,
+} from "../http/errors.ts";
 import { declarations } from "../artifacts/design-tokens.ts";
 
 const STORED_TYPES = {
@@ -74,8 +74,8 @@ function writeStyled(value: string, styles: string, declaration: Styled) {
   ].join(", ");
 }
 
-const invalid = (key: string, issues: readonly ProjectErrorIssue[]) =>
-  new ProjectError(400, "invalid_project_value", { key, issues });
+const invalid = (key: string, issues: readonly RequestErrorIssue[]) =>
+  new RequestError(400, "invalid_project_value", { key, issues });
 
 function typeOfShape(value: unknown): ValueType {
   if (typeof value === "string") return "text";

@@ -2,7 +2,6 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import JSZip from "jszip";
-import { createArtifact, writeArtifactVersion } from "@corbits/artifacts";
 import type {
   AcceptanceChecklist,
   AppSnapshotReceipt,
@@ -10,13 +9,16 @@ import type {
   LiveApp,
 } from "@corbits-builder/schemas/artifact";
 import { APP_VERSION_HEADER } from "@corbits-builder/schemas/app-files";
-import { startInProcessHub } from "./support/in-process-hub.ts";
+import {
+  startInProcessHub,
+  type InProcessHub,
+} from "./support/in-process-hub.ts";
 
-let hub: Awaited<ReturnType<typeof startInProcessHub>>;
+let hub: InProcessHub;
 
 beforeAll(async () => {
   hub = await startInProcessHub();
-});
+}, 120_000);
 
 afterAll(() => hub?.close());
 
@@ -25,49 +27,53 @@ const appFiles = (checklist: string) => ({
   "ACCEPTANCE.md": checklist,
 });
 
-// A project whose coder run has ended.
+// A web app project, as a first build that names a starter declares it, whose coder run has ended.
 async function seedProject() {
   const { projectId, person, path } = await hub.seedProject("Saved app");
+  await hub.call("POST", `${path}/values`, {
+    values: { "stack.run": { command: "bun run dev", port: "PORT" } },
+  });
   const coder = await hub.seedRun(person, "coder");
-  let app: string | undefined;
   return {
     path,
     coder,
-    // The next version of the project's app, as the coder's sidecar files it once check-app
-    // passes, or as a person's Save or import files it.
+    // The next version of the project's app: filed by the coder's run, as its passing check files
+    // one, by the person, as an import files one, or by the person's Save of the coder's workspace.
     async file(
       checklist: string,
       source: "check" | "snapshot" | "import" = "check",
     ) {
-      const content = JSON.stringify({ files: appFiles(checklist) });
-      const version = {
-        scope: person,
-        title: "App",
-        content,
-        metadata: {
-          source,
-          runId: coder.id,
-          bytes: Buffer.byteLength(content),
+      if (source === "snapshot") {
+        await writeWorkspace(coder.workspace, appFiles(checklist));
+        await hub.call("POST", `${path}/app/snapshot`);
+        return;
+      }
+      const { artifacts } = hub.features();
+      await artifacts.write(
+        source === "check"
+          ? { kind: "run", id: coder.id, tenantId: person.tenantId }
+          : { kind: "person", id: person.userId, tenantId: person.tenantId },
+        projectId,
+        {
+          kind: "app",
+          title: "App",
+          content: JSON.stringify({ files: appFiles(checklist) }),
         },
-      };
-      if (app)
-        await writeArtifactVersion(hub.db, { ...version, artifactId: app });
-      else
-        app = (
-          await hub.db.transaction((tx) =>
-            createArtifact(tx, {
-              ...version,
-              ownerPrincipalId: person.principalId,
-              kind: "app",
-              source: { origin: "workflow" },
-            }),
-          )
-        ).id;
+      );
     },
-    repository: () => hub.seedAppRepository(person, projectId),
-    push: (checklist: string) =>
-      hub.pushApp(person, projectId, appFiles(checklist)),
+    repository: () => hub.seedAppRepository(projectId),
+    push: (checklist: string) => hub.pushApp(projectId, appFiles(checklist)),
   };
+}
+
+async function writeWorkspace(
+  workspace: string | undefined,
+  files: Record<string, string>,
+) {
+  if (workspace === undefined) throw new Error("The coder has no workspace");
+  await mkdir(workspace, { recursive: true });
+  for (const [path, content] of Object.entries(files))
+    await writeFile(join(workspace, path), content);
 }
 
 // What the download, the acceptance route and the live app each read.
@@ -95,7 +101,7 @@ test("a coder's push right after its check is what the download, the checklist a
     checklist: "# Pushed\n",
     live: "repository",
   });
-});
+}, 60_000);
 
 test("a project with filed versions and no app repository reads its main-line version, never a person's Save", async () => {
   const project = await seedProject();
@@ -107,7 +113,7 @@ test("a project with filed versions and no app repository reads its main-line ve
     checklist: "# Checked\n",
     live: "filed",
   });
-});
+}, 60_000);
 
 test("a filed version stays the saved app while the app repository holds no app yet", async () => {
   const project = await seedProject();
@@ -119,7 +125,7 @@ test("a filed version stays the saved app while the app repository holds no app 
     checklist: "# Checked\n",
     live: "filed",
   });
-});
+}, 60_000);
 
 test("a download names the version it holds as a check reads the saved app", async () => {
   const version = async (path: string) =>
@@ -139,14 +145,12 @@ test("a download names the version it holds as a check reads the saved app", asy
   expect(first).toMatch(/^[0-9a-f]{40}$/);
   expect(second).toMatch(/^[0-9a-f]{40}$/);
   expect(second).not.toBe(first);
-});
+}, 60_000);
 
 test("an export after a Save carries the version it filed in build/", async () => {
   const project = await seedProject();
   await project.push("# Pushed\n");
-  await mkdir(project.coder.workspace, { recursive: true });
-  for (const [path, content] of Object.entries(appFiles("# Workspace\n")))
-    await writeFile(join(project.coder.workspace, path), content);
+  await writeWorkspace(project.coder.workspace, appFiles("# Workspace\n"));
   const { artifact } = await hub.json<AppSnapshotReceipt>(
     hub.call("POST", `${project.path}/app/snapshot`),
   );
@@ -162,7 +166,7 @@ test("an export after a Save carries the version it filed in build/", async () =
   expect(await archive.file("build/ACCEPTANCE.md")?.async("string")).toBe(
     "# Workspace\n",
   );
-});
+}, 60_000);
 
 test("an imported app counts as built only once a coder's passing check files a version", async () => {
   const project = await seedProject();
@@ -173,4 +177,4 @@ test("an imported app counts as built only once a coder's passing check files a 
   expect(await built()).toBe(false);
   await project.file("# Checked\n");
   expect(await built()).toBe(true);
-});
+}, 60_000);

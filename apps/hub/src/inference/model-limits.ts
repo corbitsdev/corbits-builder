@@ -6,6 +6,7 @@
 // max_output_tokens nor temperature, and @corbits/codex-provider and @corbits/xai-provider omit
 // both, so there the caps are not sent.
 
+import type { PromptCache } from "@corbits-builder/inference-providers";
 import type { OutputBudget } from "@corbits-builder/plugin";
 import type { CustomModel } from "@corbits-builder/schemas/models";
 
@@ -19,6 +20,35 @@ export type ModelLimits = {
   thinksLong?: true;
   // A person's own model runs every budget on the one output cap they set.
   maxOutputTokens?: number;
+  // Absent for a provider that keeps no prompt cache.
+  promptCache?: PromptCache;
+};
+
+const MINUTE_MS = 60_000;
+
+// Each provider's prompt cache at the default retention, which is what every adapter asks for.
+const anthropicCache: PromptCache = {
+  softCapTokens: 170_000,
+  ttlMs: 5 * MINUTE_MS,
+};
+// OpenAI keeps a prefix up to 10 minutes; waiting the whole bound never rewrites a warm one.
+const openaiCache: PromptCache = {
+  softCapTokens: 220_000,
+  ttlMs: 10 * MINUTE_MS,
+};
+const xaiCache: PromptCache = { softCapTokens: 180_000, ttlMs: 5 * MINUTE_MS };
+const geminiCache: PromptCache = {
+  softCapTokens: 180_000,
+  ttlMs: 5 * MINUTE_MS,
+};
+
+// A person's own model caches as the protocol its endpoint speaks, by the provider kind it runs on.
+const CACHES_BY_KIND: Readonly<Record<string, PromptCache>> = {
+  anthropic: anthropicCache,
+  "openai-responses": openaiCache,
+  codex: openaiCache,
+  xai: xaiCache,
+  "google-genai": geminiCache,
 };
 
 const allEfforts: readonly Effort[] = ["low", "medium", "high", "max"];
@@ -37,12 +67,15 @@ const codex = (
 ): ModelLimits => ({
   contextWindow,
   efforts,
+  promptCache: openaiCache,
 });
 
-// Grok takes a 500K window with up to 64K output, on the login proxy and the xAI API alike.
+// Grok takes a 500K window with up to 64K output, and xAI's prompt cache, on the login proxy and
+// the xAI API alike.
 const xai: ModelLimits = {
   contextWindow: 500000,
   efforts: allEfforts,
+  promptCache: xaiCache,
 };
 
 // No role turn is measured on these models yet, so they take the budgets' caps, here sent as max
@@ -55,10 +88,12 @@ const claude: ModelLimits = {
   contextWindow: 1_000_000,
   efforts: allEfforts,
   thinksLong: true,
+  promptCache: anthropicCache,
 };
 const gemini: ModelLimits = {
   contextWindow: 1_048_576,
   efforts: allEfforts,
+  promptCache: geminiCache,
 };
 
 // The OpenAI API window is 1050000 with 128000 output, but input above 272000 is billed at twice
@@ -68,6 +103,7 @@ const gemini: ModelLimits = {
 const openai: ModelLimits = {
   contextWindow: 272000,
   efforts: allEfforts,
+  promptCache: openaiCache,
 };
 
 const bySource: Record<string, ModelLimits> = {
@@ -112,11 +148,16 @@ export function modelLimits(
 }
 
 // A person's own model runs every budget on the one output cap they set, and is sent no effort.
-export function customModelLimits(model: CustomModel): ModelLimits {
+export function customModelLimits(
+  model: CustomModel,
+  kind: string,
+): ModelLimits {
+  const promptCache = CACHES_BY_KIND[kind];
   return {
     contextWindow: model.contextWindow,
     efforts: [],
     maxOutputTokens: model.maxOutputTokens,
+    ...(promptCache === undefined ? {} : { promptCache }),
   };
 }
 
@@ -133,4 +174,19 @@ export function budgetOn(
       : budget.maxOutputTokens;
   if (budget.temperature === undefined) return { maxOutputTokens };
   return { maxOutputTokens, temperature: budget.temperature };
+}
+
+/**
+ * The effort a model is sent for a profile's effort, and the lower one a checked run's routine
+ * turns take: the highest the model takes below it. None when the model does not take the effort.
+ */
+export function effortsOn(
+  limits: ModelLimits,
+  effort: Effort,
+): { effort?: Effort; routineEffort?: Effort } {
+  if (!limits.efforts.includes(effort)) return {};
+  const below = allEfforts
+    .slice(0, allEfforts.indexOf(effort))
+    .findLast((each) => limits.efforts.includes(each));
+  return { effort, ...(below === undefined ? {} : { routineEffort: below }) };
 }

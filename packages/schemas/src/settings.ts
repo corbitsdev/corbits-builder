@@ -1,7 +1,7 @@
-import { type } from "arktype";
+import { type, type Type } from "arktype";
 import { ProjectId } from "./project.ts";
 import { Preferences } from "./preferences.ts";
-import { ModelChoice, StoredModelChoice } from "./models.ts";
+import { ModelChoice } from "./models.ts";
 import { PluginSettingsValue } from "./plugin-settings.ts";
 
 const version = type("number.integer >= 0").atMost(Number.MAX_SAFE_INTEGER);
@@ -22,7 +22,7 @@ export const PreferencesField = type({
 });
 export const ModelsField = type({
   "+": "reject",
-  value: StoredModelChoice.or("null"),
+  value: ModelChoice.or("null"),
   version,
 });
 export const SettingsFields = type({
@@ -62,17 +62,6 @@ export const SettingsSave = type({
   }),
 });
 export type SettingsSave = typeof SettingsSave.infer;
-export const ProviderAvailability = type.or(
-  { "+": "reject", state: "'configured'" },
-  {
-    "+": "reject",
-    state: "'unconfigured'",
-    requiredOperatorSetup: "string > 0",
-  },
-  { "+": "reject", state: "'unavailable'", detail: "string > 0" },
-  { "+": "reject", state: "'unsupported'" },
-);
-export type ProviderAvailability = typeof ProviderAvailability.infer;
 export const SettingsRecord = type({
   "+": "reject",
   scope: "'tenant' | 'project' | 'personal'",
@@ -109,18 +98,6 @@ export const SettingsReceipt = type({
   conflicts: SettingsConflict.array(),
 });
 export type SettingsReceipt = typeof SettingsReceipt.infer;
-export const SettingsProviders = type({
-  "+": "reject",
-  providers: type({
-    "+": "reject",
-    id: "string > 0",
-    name: "string > 0",
-    // Omitted for a custom endpoint, which is probed only on demand.
-    "availability?": ProviderAvailability,
-    secrets: { "+": "reject", credential: { "+": "reject", set: "boolean" } },
-  }).array(),
-});
-export type SettingsProviders = typeof SettingsProviders.infer;
 // Each credential name the installed plugins declare: what it is, the origin it is sent to and how,
 // and the plugins that declare it, by label. No key is in it.
 // An API key names the origin it is sent to, and has signIn when the person may sign in at the
@@ -161,7 +138,7 @@ export const ServerAddress = type({
 export type ServerAddress = typeof ServerAddress.infer;
 // SSH's default port, which a server's address leaves out when the server uses it.
 export const SSH_PORT = 22;
-// A host key's fingerprint as Interchange's ssh provider stores it in a server key's secret.
+// A host key's fingerprint as the vault stores it in a server key's secret, and checks it on connect.
 export const SshHostKeyFingerprint = type(/^SHA256:[A-Za-z0-9+/]{43}$/);
 // A server key the hub made for a project: the public key to put on the server, the server's name
 // at the provider that rents it, its state, and the server's address once proved. The state is
@@ -277,3 +254,60 @@ export function serverLabel(origin: string): string {
   if (url.port === "" || Number(url.port) === SSH_PORT) return url.hostname;
   return url.host;
 }
+
+/** A page of a list the hub serves: its items, and the cursor of the next page or null at the end. */
+export function paginatedSchema<T>(item: Type<T>) {
+  return type({ data: item.array(), nextCursor: "string | null" });
+}
+
+export const credentialKinds = [
+  "api-key",
+  "http",
+  "http-header",
+  "ssh",
+  "oauth",
+] as const;
+export const credentialStatuses = ["active", "expired", "revoked"] as const;
+
+// How a pasted key is sent: as a bearer token, or in a named header with an optional prefix. A
+// plugin's credential declaration says the same.
+const HeaderSending = type({
+  "+": "reject",
+  header: "string > 0",
+  "prefix?": "string > 0",
+});
+export const KeySending = type("'bearer'").or(HeaderSending);
+export type KeySending = typeof KeySending.infer;
+
+/**
+ * A key a person saves or puts in place of the one held: the origin it may be sent to, and how it
+ * is sent there. Without `sends` it is a model key, which only the model connection that names it
+ * sends, and only to that origin.
+ */
+export const CredentialKey = type({
+  origin: "string > 0",
+  "sends?": KeySending,
+  secret: "string > 0",
+});
+export type CredentialKey = typeof CredentialKey.infer;
+
+// A held credential as the hub describes it. It never carries the secret: the person's interface
+// shows only whether one is set.
+export const CredentialResponse = type({
+  id: "string",
+  tenantId: "string",
+  // The person it belongs to, or null for one the tenant holds as a whole.
+  ownerUserId: "string | null",
+  name: "string",
+  kind: type.enumerated(...credentialKinds),
+  // The origin a key or a sign-in's token is sent to; null for a server key.
+  origin: "string | null",
+  // The `ssh://host:port` server a server key signs in to; null for any other credential.
+  address: "string | null",
+  description: "string | null",
+  expiresAt: "string | null",
+  status: type.enumerated(...credentialStatuses),
+  metadata: "Record<string, unknown>",
+  createdAt: "string",
+});
+export type CredentialResponse = typeof CredentialResponse.infer;

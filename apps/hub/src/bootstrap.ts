@@ -1,4 +1,4 @@
-import { isRecord as record } from "./lib/json.ts";
+import { type } from "arktype";
 
 export type BootstrapOptions = {
   baseURL: string;
@@ -14,12 +14,31 @@ export type BootstrapTransport = (
   init?: RequestInit,
 ) => Promise<Response>;
 
-type PrincipalSummary = {
-  principalId: string;
-  tenantId: string;
-  tenantSlug: string;
-  status: string;
-};
+/** Makes the bootstrap workspace, owned by the signed-in account; the hub's access service does it. */
+export type SeedWorkspace = (input: {
+  userId: string;
+  name: string;
+  slug: string;
+}) => Promise<void>;
+
+const MembershipPage = type({
+  data: type({
+    membershipId: "string",
+    tenantId: "string",
+    tenantSlug: "string",
+    status: "string",
+  }).array(),
+  "nextCursor?": "string | null",
+});
+type MembershipSummary = (typeof MembershipPage.infer)["data"][number];
+
+const SessionLookup = type({ user: { id: "string" } });
+
+const Hello = type({
+  membershipId: "string",
+  tenantId: "string",
+  authenticated: "true",
+});
 
 function endpoint(baseURL: string, path: string): URL {
   const base = new URL(baseURL);
@@ -47,8 +66,8 @@ async function post(
   options: BootstrapOptions,
   path: string,
   body: unknown,
-  cookie?: string,
-  transport: BootstrapTransport = fetch,
+  cookie: string | undefined,
+  transport: BootstrapTransport,
 ): Promise<Response> {
   const url = endpoint(options.baseURL, path);
   return transport(url, {
@@ -67,7 +86,7 @@ async function post(
 // it is held by the caller and never written as bootstrap output.
 async function authenticateBootstrap(
   options: BootstrapOptions,
-  transport: BootstrapTransport = fetch,
+  transport: BootstrapTransport,
 ): Promise<string> {
   let response = await post(
     options,
@@ -102,41 +121,44 @@ async function authenticateBootstrap(
   return cookie;
 }
 
-function principalSummary(value: unknown): value is PrincipalSummary {
-  return (
-    record(value) &&
-    typeof value["principalId"] === "string" &&
-    typeof value["tenantId"] === "string" &&
-    typeof value["tenantSlug"] === "string" &&
-    typeof value["status"] === "string"
-  );
-}
-
-async function findPrincipal(
+async function sessionUserId(
   options: BootstrapOptions,
   cookie: string,
   transport: BootstrapTransport,
-): Promise<PrincipalSummary | undefined> {
+): Promise<string> {
+  const response = await transport(
+    endpoint(options.baseURL, "/api/auth/get-session"),
+    { redirect: "error", headers: { Cookie: cookie } },
+  );
+  if (!response.ok) throw new Error("Session lookup failed");
+  const body = SessionLookup(await response.json());
+  if (body instanceof type.errors)
+    throw new Error("Invalid session lookup response");
+  return body.user.id;
+}
+
+async function findMembership(
+  options: BootstrapOptions,
+  cookie: string,
+  transport: BootstrapTransport,
+): Promise<MembershipSummary | undefined> {
   let cursor: string | undefined;
   do {
-    const url = endpoint(options.baseURL, "/api/me/principals");
+    const url = endpoint(options.baseURL, "/api/me/memberships");
     if (cursor !== undefined) url.searchParams.set("cursor", cursor);
     const response = await transport(url, {
       redirect: "error",
       headers: { Cookie: cookie },
     });
-    if (!response.ok) throw new Error("Principal lookup failed");
-    const page: unknown = await response.json();
-    if (!record(page) || !Array.isArray(page["data"]))
-      throw new Error("Invalid principal lookup response");
-    for (const item of page["data"]) {
-      if (!principalSummary(item)) throw new Error("Invalid principal summary");
-      if (item.tenantSlug === options.tenantSlug) return item;
-    }
-    const next = page["nextCursor"];
-    if (next !== null && next !== undefined && typeof next !== "string")
-      throw new Error("Invalid principal cursor");
-    cursor = typeof next === "string" ? next : undefined;
+    if (!response.ok) throw new Error("Membership lookup failed");
+    const page = MembershipPage(await response.json());
+    if (page instanceof type.errors)
+      throw new Error("Invalid membership lookup response");
+    const found = page.data.find(
+      (item) => item.tenantSlug === options.tenantSlug,
+    );
+    if (found) return found;
+    cursor = page.nextCursor ?? undefined;
   } while (cursor !== undefined);
   return undefined;
 }
@@ -145,29 +167,23 @@ async function bootstrapAuthenticated(
   options: BootstrapOptions,
   cookie: string,
   transport: BootstrapTransport,
-) {
-  let principal = await findPrincipal(options, cookie, transport);
-  if (principal === undefined) {
-    const response = await post(
-      options,
-      "/api/tenants",
-      { name: options.tenantName, slug: options.tenantSlug },
-      cookie,
-      transport,
-    );
-    if (response.status !== 201) {
-      await response.body?.cancel();
-      throw new Error("Tenant bootstrap failed");
-    }
-    await response.body?.cancel();
-    principal = await findPrincipal(options, cookie, transport);
+  seedWorkspace: SeedWorkspace,
+): Promise<void> {
+  let membership = await findMembership(options, cookie, transport);
+  if (membership === undefined) {
+    await seedWorkspace({
+      userId: await sessionUserId(options, cookie, transport),
+      name: options.tenantName,
+      slug: options.tenantSlug,
+    });
+    membership = await findMembership(options, cookie, transport);
   }
-  if (principal === undefined || principal.status !== "active")
-    throw new Error("Bootstrap principal is not active");
+  if (membership === undefined || membership.status !== "active")
+    throw new Error("Bootstrap membership is not active");
   const hello = await transport(
     endpoint(
       options.baseURL,
-      `/api/tenants/${encodeURIComponent(principal.tenantId)}/product/hello`,
+      `/api/tenants/${encodeURIComponent(membership.tenantId)}/product/hello`,
     ),
     {
       redirect: "error",
@@ -175,22 +191,13 @@ async function bootstrapAuthenticated(
     },
   );
   if (!hello.ok) throw new Error("Authenticated hello failed");
-  const body: unknown = await hello.json();
+  const body = Hello(await hello.json());
   if (
-    !record(body) ||
-    body["principalId"] !== principal.principalId ||
-    body["tenantId"] !== principal.tenantId ||
-    body["authenticated"] !== true
-  ) {
-    throw new Error("Hello did not confirm the bootstrap principal");
-  }
-  return {
-    authenticated: true,
-    principalReady: true,
-    hello: true,
-    tenantId: principal.tenantId,
-    principalId: principal.principalId,
-  };
+    body instanceof type.errors ||
+    body.membershipId !== membership.membershipId ||
+    body.tenantId !== membership.tenantId
+  )
+    throw new Error("Hello did not confirm the bootstrap membership");
 }
 
 async function endBootstrapSession(
@@ -209,13 +216,18 @@ async function endBootstrapSession(
   if (!response.ok) throw new Error("Bootstrap session cleanup failed");
 }
 
-export async function bootstrapPrincipal(
+/**
+ * Signs the setup account in (or up) through the hub's own routes, makes its workspace when it has
+ * none, and proves the session reaches it; throws when any step fails.
+ */
+export async function bootstrapMembership(
   options: BootstrapOptions,
-  transport: BootstrapTransport = fetch,
-) {
+  seedWorkspace: SeedWorkspace,
+  transport: BootstrapTransport,
+): Promise<void> {
   const cookie = await authenticateBootstrap(options, transport);
   try {
-    return await bootstrapAuthenticated(options, cookie, transport);
+    await bootstrapAuthenticated(options, cookie, transport, seedWorkspace);
   } finally {
     // Setup needs a session only for this pass. Leaving one per retry would
     // make setup non-idempotent and accumulate unused bearer authority.

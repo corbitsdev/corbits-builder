@@ -3,14 +3,11 @@ import {
   PersonServerKeyState,
   PluginSignInStarted,
   PluginSignInState,
+  CredentialResponse,
+  paginatedSchema,
   serverLabel,
 } from "@corbits-builder/schemas/settings";
 import { credentialProvider } from "@corbits-builder/plugin";
-import {
-  CredentialResponse,
-  ProviderResponse,
-  paginatedSchema,
-} from "@intx/types";
 import {
   ProductApiError,
   tenantPath,
@@ -23,21 +20,19 @@ import {
 /**
  * BYOK model credentials, composed from the hub's real endpoints:
  *
- * 1. `POST /providers`         — native provider definition (the credential
- *                                 table's providerId foreign key needs a row;
- *                                 reused by deterministic name, never duplicated).
- * 2. `POST /credentials`       — the API key into the native encrypted
- *                                 credential slot (tenant-owned, so a catalog
- *                                 model provider may reference it). The hub
- *                                 encrypts it; no response ever carries it.
- * 3. `POST /catalog/providers` — the model provider that binds plugin,
+ * 1. `POST /credentials`       — the API key into the vault's encrypted
+ *                                 credential slot, pinned to the base URL's
+ *                                 origin (tenant-owned, so a catalog model
+ *                                 provider may reference it). The hub encrypts
+ *                                 it; no response ever carries it.
+ * 2. `POST /catalog/providers` — the model provider that binds plugin,
  *                                 base URL and credentialId; this is the row
  *                                 the hub's model catalog lists and deploys
  *                                 resolve.
  *
- * Secret handling: the key exists only in the request body of step 2 and in
+ * Secret handling: the key exists only in the request body of step 1 and in
  * the caller's transient form state. Responses are credential metadata only
- * (the native route never returns secret material) and this client never
+ * (the credential route never returns secret material) and this client never
  * logs, caches or echoes it.
  */
 
@@ -66,41 +61,23 @@ const pluginSignInsPath = (tenantId: string) =>
   `${tenantPath(tenantId)}/plugin-sign-ins`;
 
 /*
- * A plugin's credentials, through Interchange's provider and credential routes and the hub's
- * sign-in and server key routes. A key goes in; nothing that comes back holds a secret.
+ * A plugin's credentials, through the hub's credential, sign-in and server key routes. A key goes
+ * in; nothing that comes back holds a secret.
  */
 
-const Providers = paginatedSchema(ProviderResponse);
 const Credentials = paginatedSchema(CredentialResponse);
-
-// The Interchange plugin that sends a server key.
-const SSH_PLUGIN = "ssh";
 
 const credentialPath = (tenantId: string, id: string) =>
   `${tenantPath(tenantId)}/credentials/${encodeURIComponent(id)}`;
 
-const providerPath = (tenantId: string, id: string) =>
-  `${tenantPath(tenantId)}/providers/${encodeURIComponent(id)}`;
-
 const serverKeyPath = (tenantId: string, name: string, step: "key" | "bind") =>
   `${tenantPath(tenantId)}/server-keys/${encodeURIComponent(name)}/${step}`;
 
-function secretOf(sends: ApiKeySending["sends"], key: string): string {
-  if (sends === "bearer") return key;
-  const material: { header: string; prefix?: string; value: string } = {
-    header: sends.header,
-    value: key,
-  };
-  if (sends.prefix !== undefined) material.prefix = sends.prefix;
-  return JSON.stringify(material);
-}
-
-// How Interchange sends a credential: the plugin and the address it is pinned to.
-type ProviderShape = { plugin: string; apiBaseUrl: string };
-
-const apiKeyProvider = ({ origin, sends }: ApiKeySending): ProviderShape => ({
-  plugin: sends === "bearer" ? "http" : "http-header",
-  apiBaseUrl: origin,
+// A key as the hub saves it: pinned to the origin its plugin declares, sent there as declared.
+const keyOf = ({ origin, sends }: ApiKeySending, secret: string) => ({
+  origin,
+  sends,
+  secret,
 });
 
 function uniqueSuffix(): string {
@@ -206,77 +183,20 @@ export function buildCredentialsMethods(
     // Resolution walks up the tenants.
     return held.tenantId === tenantId ? held : undefined;
   }
-  // Creates the credential's provider in `workspace`, or updates it to match `shape`, and returns
-  // its id.
-  async function syncProvider(
-    workspace: string,
-    name: string,
-    shape: ProviderShape,
-    signal?: AbortSignal,
-  ): Promise<string> {
-    // The provider and the credential share a name.
-    const provider = credentialProvider(name);
-    const providers = `${tenantPath(workspace)}/providers`;
-    // The inherited listing is not paged. A provider with this name in this tenant shadows any
-    // above it.
-    const listed = Providers.assert(await request(providers, signal));
-    const existing = listed.data.find(
-      (row) => row.name === provider && row.tenantId === workspace,
-    );
-    if (!existing)
-      return ProviderResponse.assert(
-        await request(providers, signal, { name: provider, ...shape }),
-      ).id;
-    if (
-      existing.plugin !== shape.plugin ||
-      existing.apiBaseUrl !== shape.apiBaseUrl
-    )
-      await request(
-        providerPath(workspace, existing.id),
-        signal,
-        shape,
-        "PATCH",
-      );
-    return existing.id;
-  }
+  // A new key in the credential, and the credential active again.
   async function rotate(
-    owner: string,
+    tenantId: string,
     id: string,
+    sending: ApiKeySending,
     secret: string,
     signal?: AbortSignal,
   ) {
     await request(
-      credentialPath(owner, id),
+      credentialPath(tenantId, id),
       signal,
-      { secret, status: "active" },
+      { key: keyOf(sending, secret), status: "active" },
       "PATCH",
     );
-  }
-  // Reuse one native provider row per plugin so repeated additions do not multiply provider
-  // definitions; names are tenant-unique, so the deterministic name is the reuse key.
-  async function ensureNativeProvider(
-    tenantId: string,
-    plugin: string,
-    baseURL: string,
-    signal?: AbortSignal,
-  ): Promise<{ id: string }> {
-    const root = tenantPath(tenantId);
-    const listed = (await request(
-      `${root}/providers?inherited=false`,
-      signal,
-    )) as {
-      data?: { id?: unknown; name?: unknown }[];
-    };
-    const wanted = `byok-${plugin}`;
-    const existing = (Array.isArray(listed?.data) ? listed.data : []).find(
-      (candidate) => candidate?.name === wanted,
-    );
-    if (existing && typeof existing.id === "string") return { id: existing.id };
-    return (await request(`${root}/providers`, signal, {
-      name: wanted,
-      plugin,
-      ...(baseURL === "" ? {} : { apiBaseUrl: baseURL }),
-    })) as { id: string };
   }
   async function modelProviders(tenantId: string, signal?: AbortSignal) {
     const raw = (await request(
@@ -295,19 +215,11 @@ export function buildCredentialsMethods(
     // tenant-owned credential. A new credential name per sign-in, because a tenant-owned login
     // never replaces an existing credential.
     async startModelLogin(tenantId, plugin, name, signal) {
-      const baseURL = LOGIN_BASE_URLS[plugin];
-      const nativeProvider = await ensureNativeProvider(
-        tenantId,
-        plugin,
-        baseURL,
-        signal,
-      );
       const started = (await request(
         `${tenantPath(tenantId)}/oauth-logins`,
         signal,
         {
           provider: plugin,
-          providerId: nativeProvider.id,
           credentialName: `${name} ${uniqueSuffix()}`,
         },
       )) as { loginId?: unknown; authorizeUrl?: unknown };
@@ -387,67 +299,36 @@ export function buildCredentialsMethods(
     heldCredential,
     async heldServers(tenantId, signal) {
       const servers: Record<string, string> = {};
-      // The providers the tenant has itself, not inherited ones.
-      const own = await allPages(
-        `${tenantPath(tenantId)}/providers?inherited=false`,
-        Providers,
+      for (const held of await allPages(
+        `${tenantPath(tenantId)}/credentials`,
+        Credentials,
         signal,
-      );
-      for (const row of own)
-        if (row.plugin === SSH_PLUGIN && row.apiBaseUrl)
-          servers[row.id] = serverLabel(row.apiBaseUrl);
+      ))
+        if (held.kind === "ssh" && held.address)
+          servers[held.name] = serverLabel(held.address);
       return servers;
     },
-    async saveApiKey(tenants, name, sending, key, signal) {
-      const providerId = await syncProvider(
-        tenants.workspace,
-        name,
-        apiKeyProvider(sending),
-        signal,
-      );
-      const secret = secretOf(sending.sends, key);
-      const held = await heldCredential(tenants.owner, name, signal);
+    async saveApiKey(tenantId, name, sending, key, signal) {
+      const held = await heldCredential(tenantId, name, signal);
       if (held !== undefined) {
-        await rotate(tenants.owner, held.id, secret, signal);
+        await rotate(tenantId, held.id, sending, key, signal);
         return;
       }
-      await request(`${tenantPath(tenants.owner)}/credentials`, signal, {
-        providerId,
+      await request(`${tenantPath(tenantId)}/credentials`, signal, {
         name: credentialProvider(name),
-        type: "api_key",
-        secret,
+        ...keyOf(sending, key),
       });
     },
-    async replaceCredential(tenants, credentialId, name, sending, key, signal) {
-      await syncProvider(
-        tenants.workspace,
-        name,
-        apiKeyProvider(sending),
-        signal,
-      );
-      await rotate(
-        tenants.owner,
-        credentialId,
-        secretOf(sending.sends, key),
-        signal,
-      );
+    async replaceCredential(tenantId, credentialId, sending, key, signal) {
+      await rotate(tenantId, credentialId, sending, key, signal);
     },
     async revokeCredential(tenantId, credentialId, signal) {
-      const { providerId } = CredentialResponse.assert(
-        await request(credentialPath(tenantId, credentialId), signal),
-      );
       await request(
         credentialPath(tenantId, credentialId),
         signal,
         null,
         "DELETE",
       );
-      const provider = ProviderResponse.assert(
-        await request(providerPath(tenantId, providerId), signal),
-      );
-      if (provider.plugin !== SSH_PLUGIN || provider.tenantId !== tenantId)
-        return;
-      await request(providerPath(tenantId, providerId), signal, null, "DELETE");
     },
     async serverKey(tenantId, name, signal) {
       return PersonServerKeyState.assert(
@@ -474,18 +355,11 @@ export function buildCredentialsMethods(
           `A base URL is required for the ${input.plugin} provider.`,
         );
 
-      const nativeProvider = await ensureNativeProvider(
-        tenantId,
-        input.plugin,
-        baseURL,
-        signal,
-      );
-
-      // Org-owned (no principalId) so the catalog provider accepts a tenant-owned reference.
+      // Tenant-owned (no owner) so the catalog provider accepts it, and pinned to the base URL the
+      // connection sends it to.
       const credential = (await request(`${root}/credentials`, signal, {
-        providerId: nativeProvider.id,
         name: `${label} ${unique}`,
-        type: "api_key",
+        origin: baseURL,
         secret: input.secret,
         description: "Added through workspace model credentials",
       })) as { id: string; name: string };
@@ -502,12 +376,6 @@ export function buildCredentialsMethods(
       )) as { id: string; name: string; credentialId: string | null };
 
       return {
-        provider: {
-          id: nativeProvider.id,
-          name: `byok-${input.plugin}`,
-          plugin: input.plugin,
-          baseURL,
-        },
         credential: { id: credential.id, name: credential.name },
         modelProvider: {
           id: modelProvider.id,

@@ -1,15 +1,11 @@
 import { scope, type, type ArkErrors, type Type } from "arktype";
-import { ToolCredentialHandle } from "@intx/types/package-json";
 import { AppBuildPath } from "@corbits-builder/schemas/app-files";
 import type { DescribedField as Field } from "@corbits-builder/schemas/described-schema";
 import {
   WriterDocumentKind,
   type ProjectRun,
 } from "@corbits-builder/schemas/artifact";
-import {
-  AppRun,
-  PortVariable,
-} from "@corbits-builder/schemas/installed-workflows";
+import { AppRun, PortVariable } from "@corbits-builder/schemas/sandbox";
 import { Tier } from "@corbits-builder/schemas/models";
 import type {
   ReadyPlanOffer,
@@ -23,10 +19,20 @@ import {
   type PlanViewChild,
   type PlanViewGroup,
 } from "@corbits-builder/schemas/plan";
-import { SpecialistInstruction } from "@corbits-builder/schemas/native-specialist";
+import { SpecialistInstruction } from "@corbits-builder/schemas/assignment";
 
 export { canDrop } from "@corbits-builder/plan";
 export type { Field, ReadyPlanOffer, Removes, ScreenStatus };
+
+/** Whether an error carries a string code, as Node's file and network errors and isomorphic-git's do. */
+export function hasCode(error: unknown): error is { code: string } {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    typeof error.code === "string"
+  );
+}
 
 /** The value an arktype type checked, or undefined when the check failed. */
 export const parsed = <T>(checked: T | ArkErrors) => {
@@ -118,9 +124,7 @@ export type AppProduction = typeof AppProduction.infer;
 // Code a first build can start from. folder is the plugin's folder of files written as the
 // project's first code. run says how its program starts so a person can open it, and production how
 // it runs in production. setup prepares a fresh workspace, setupFailed says what an agent can do
-// when setup fails, and checks are the commands that prove the code. A project with code but no
-// recorded starter was built before projects recorded one, and started from the starter that says
-// legacyDefault.
+// when setup fails, and checks are the commands that prove the code.
 export const AppStarter = type({
   "+": "reject",
   about: "string > 0",
@@ -130,7 +134,6 @@ export const AppStarter = type({
   setup: "string > 0",
   setupFailed: "string > 0",
   checks: type("string > 0").array().atLeastLength(1),
-  "legacyDefault?": "true",
 });
 export type AppStarter = typeof AppStarter.infer;
 
@@ -239,12 +242,9 @@ export const WorkflowActionBuilder = type({
   "+": "reject",
   "requires?": Requires,
   returns: Facts,
-  // The installed workflow the host starts, and what that workflow's starter takes besides the input;
-  // or an agent the plugin declares, which the host starts with its default starter.
-  start: type({ workflow: "string > 0", "[string]": "unknown" }).or({
-    "+": "reject",
-    agent: "string > 0",
-  }),
+  // The agent of this plugin the host starts, and what the plugin's starter for that agent takes
+  // besides the input. An agent with no starter of its own takes nothing more.
+  start: type({ agent: "string > 0", "[string]": "unknown" }),
   // Project values, by name, that Builder puts in the run's assignment.
   "reads?": "string[]",
   // Project values, by name, that the run's agent may save with report_values as it learns them.
@@ -255,6 +255,10 @@ export const WorkflowActionBuilder = type({
   "provisions?": "string[] > 0",
   // The folder, relative to the app's root, that the action can write files to.
   "writesToFolder?": AppBuildPath,
+  // A first build of the project's code: its run's workspace opens from the app starter the run saved
+  // as stack.starter, which the host commits as the project's first code, and the run writes the
+  // project's checks.
+  "seedsStarter?": "true",
   // The screen actions of the same plugin that can show the finished work to the person; each
   // screen's when says which fits.
   "presents?": "string[] > 0",
@@ -412,13 +416,13 @@ export const Role = type({
   "writesCode?": "boolean",
   // It drafts the project's design in its workspace.
   "designs?": "boolean",
+  // Whose workspace its runs open: the project's slot, kept between runs, or a fresh one that the
+  // slot is emptied for each time a run opens it.
+  "workspace?": "'project' | 'run'",
 });
 export type Role = typeof Role.infer;
 
-// The agent tag every specialist's agent carries, naming its role, by which the hub tells its runs.
-export const ROLE_TAG = "role";
-
-// The workspace an agent works in on a POSIX sidecar, as a plugin's module declares it: an app
+// The workspace an agent works in, in the project's sandbox, as a plugin's module declares it: an app
 // workspace holds the project's code, a design workspace its mockup. commands are the check scripts
 // the workspace runs by name, commandModules the modules they share by the path they import, and,
 // for an app, pageWatcher the script that watches a served app's page, browser whether the agent
@@ -450,7 +454,7 @@ export const defineWorkspaceInputs = (inputs: WorkspaceInputs) => inputs;
 // files, with that kind's own fields, when it files no other; workspace a module whose default
 // export is the workspace it works in, as defineWorkspace makes one; inputs a module whose default
 // export makes files for that workspace's inputs folder, as defineWorkspaceInputs makes one; tools a
-// module whose default export is the tools it brings, as defineTools makes them. Its reply waits
+// module whose default export lists the tools it brings, each as defineTool makes one. Its reply waits
 // until it has filed its document when every action that starts it returns a filed fact.
 export const AgentBuilder = type({
   "+": "reject",
@@ -510,15 +514,14 @@ export type SignIn = typeof SignIn.infer;
 // A secret a plugin's tools use, declared by how it is sent, with the plugin's screen action that
 // shows its form.
 //
-// An http credential names the origin it may be sent to and how it is sent: as a bearer token
-// through Interchange's http provider, or in a named header through its http-header provider. A
-// bearer credential with signIn can also be had by signing in, and its form may still take a pasted
-// key. Only a bearer credential signs in, because a sign-in's token is sent as a bearer token.
+// An http credential names the origin it may be sent to and how it is sent: as a bearer token, or
+// in a named header. A bearer credential with signIn can also be had by signing in, and its form
+// may still take a pasted key. Only a bearer credential signs in, because a sign-in's token is sent
+// as a bearer token.
 //
-// An ssh credential names no origin: the person gives the server's address with the key, and
-// Interchange's ssh provider runs commands on that one server only. The hub makes a provisioned ssh
-// credential for the plugin's actions that say they provision it. No person types it, so it has no
-// form.
+// An ssh credential names no origin: the person gives the server's address with the key, and a tool
+// runs commands on that one server only. The hub makes a provisioned ssh credential for the
+// plugin's actions that say they provision it. No person types it, so it has no form.
 //
 // notNeededWhile names a project value that lets the plugin's actions start without the key while
 // it is set, for a plugin that has a way to work without one. Its tools then find the key missing
@@ -584,14 +587,17 @@ export const isProvisioned = (
 ): declaration is Extract<CredentialDeclaration, { provisioned: true }> =>
   "provisioned" in declaration;
 
-// Each credential by the Interchange provider it is saved under, which is also the handle the
-// plugin's tools declare it by.
+// The handle a plugin's tools declare a credential by: lowercase, so it reads the same in a manifest,
+// a vault name and a log line.
+const CredentialHandle = type(/^[a-z0-9][a-z0-9._-]*$/);
+
+// Each credential by the handle the plugin's tools declare it by.
 export const Credentials = type
-  .Record(ToolCredentialHandle, CredentialDeclaration)
+  .Record(CredentialHandle, CredentialDeclaration)
   .onUndeclaredKey("reject");
 
-// Interchange finds a credential by its provider's name up to the root tenant, where model
-// providers live; a plugin's names stay apart from those so a plugin is never handed their keys.
+// The vault finds a credential by its name up to the root tenant, where model providers live; a
+// plugin's names stay apart from those so a plugin is never handed their keys.
 export const credentialProvider = (name: string) => `plugin.${name}`;
 
 // A specialist the coordinator composes into its plan, and the actions it can be started on.
@@ -602,17 +608,11 @@ export const SpecialistBuilder = Common.merge({
   // The model settings and output budgets its roles name, by name.
   "settings?": { "[string]": ModelSetting },
   "budgets?": { "[string]": OutputBudget },
-  // The workflow packages the host builds and installs from this plugin, by package name: entry is
-  // the module whose default export is the workflow and whose named exports are its directors, and
-  // role the one of the plugin's roles its runs play, its handle's unless stated.
-  packages: type({
-    "[string]": { "+": "reject", entry: "string > 0", "role?": "string > 0" },
-  }).default(() => ({})),
-  // The module that starts each workflow its actions' start blocks name, by that name; its default
-  // export is a starter, as plugin-host's defineStarter makes one.
+  // The module that starts each agent whose start needs more than the default starter, by the
+  // agent's name; its default export is a starter, as defineStarter makes one.
   "starters?": { "[string]": "string > 0" },
-  // The agents the host builds and installs for this plugin with no code of its own, by package
-  // name; an action starts one with start: { agent }.
+  // The agents the host builds and installs for this plugin, by package name; an action starts one
+  // with start: { agent }.
   agents: type({ "[string]": AgentBuilder }).default(() => ({})),
   // The code a first build of the project can start from, by name.
   "appStarters?": { "[string]": AppStarter },
@@ -986,38 +986,35 @@ export type StarterProject = {
   working(): Promise<readonly Working[]>;
   // What the coordinator can do to free a start that these runs hold back, named as it lists them.
   heldBack(runIds: string): string;
-  // Deploys the installed workflow, one run of its role at a time: busy refuses while another is
+  // Starts the agent, one run of its role at a time: busy refuses while another is
   // starting, or is still at work once a replied one had time to end. assignment writes the run's
   // first message from the project as it then stands; the host adds the values block and the
-  // person's preferences. keep, when given, is kept for the run as deploy keeps it. With resume the
-  // run carries on the conversation of the workflow's newest run in the project, shortened, and the
+  // person's preferences. keep, when given, is kept for the run as startConcurrent keeps it. With resume the
+  // run carries on the conversation of the agent's newest run in the project, shortened, and the
   // assignment is its next message; it starts fresh when that run did not complete or ran on
   // another model.
   startAlone(run: {
-    workflow: string;
-    correlation: string;
+    agent: string;
     assignment(filed: Filed): string | Promise<string>;
     busy(live?: Working): Error;
     keep?: ((filed: Filed) => Kept | Promise<Kept>) | undefined;
     resume?: boolean | undefined;
   }): Promise<{ runId: string }>;
-  // Deploys the installed workflow, as many runs at a time as are started; assignment writes the
+  // Starts the agent, as many runs at a time as are started; assignment writes the
   // run's first message from the project as it then stands, and the host adds the values block and
   // the person's preferences. keep, when given, says what the host keeps for the run before the run
   // gets its assignment, from the same project as the assignment saw it.
-  deploy(run: {
-    workflow: string;
-    correlation: string;
+  startConcurrent(run: {
+    agent: string;
     assignment(filed: Filed): string | Promise<string>;
     keep?: (filed: Filed) => Kept | Promise<Kept>;
   }): Promise<{ runId: string }>;
-  // Deploys the installed workflow once for each concept, each concept one run's at a time and
+  // Starts the agent once for each concept, each concept one run's at a time and
   // recorded as that run's, within the host's ceiling on concepts at work. A concept's run starts
   // once its replied one had time to end; busy refuses it while another is starting, or while live
   // still works on it. Each concept reports its run, or why it did not start.
   startConcepts(run: {
-    workflow: string;
-    correlation: string;
+    agent: string;
     concepts: readonly Concept[];
     assignment(filed: Filed, concept: Concept): string;
     busy(concept: string, live?: Working): Error;
@@ -1452,7 +1449,7 @@ export function saidOf(phrase: string, thing: string | undefined) {
 }
 
 /**
- * A starter of one workflow: start is the start block it takes, input the fields of the action's
+ * A starter of one agent: start is the start block it takes, input the fields of the action's
  * checked input it reads, and run starts the work in the project with the index of the action's
  * skill packs for the assignment.
  */

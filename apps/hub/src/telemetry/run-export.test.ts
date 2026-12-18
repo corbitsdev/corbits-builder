@@ -3,6 +3,7 @@ import { SpanStatusCode } from "@opentelemetry/api";
 import { InMemorySpanExporter } from "@opentelemetry/sdk-trace-base";
 import { version } from "../../package.json";
 import { createRunExport } from "./run-export.ts";
+import type { RunEvent } from "@corbits-builder/run-control";
 import { createRunSpans } from "./run-spans.ts";
 
 const resourceAttributes = process.env.OTEL_RESOURCE_ATTRIBUTES;
@@ -20,59 +21,29 @@ test("children exported before their turn share its trace and parent id", async 
   expect(output).toBeDefined();
   if (!output) throw new Error("Exporter was not created");
   const tracker = createRunSpans({ captureContent: false });
-  const agent = {
-    address: "run-step@example.com",
-    runId: "run",
-    projectId: "project",
-    profile: "openai_default",
-    packageVersion: "0.34.0-sha-12345678",
-  };
-  tracker.accept(
-    agent.address,
-    agent.runId,
-    agent,
+  const context = { projectId: "project" };
+  const at = (ms: number) => new Date(ms).toISOString();
+  const events: RunEvent[] = [
+    { kind: "message", seq: 1, at: at(100), inputId: "in" },
     {
-      type: "message.run.started",
-      seq: 1,
-      data: { messageRunId: "turn-id", receivedAt: 1 },
-    },
-    100,
-  );
-  tracker.accept(
-    agent.address,
-    agent.runId,
-    agent,
-    {
-      type: "tool.start",
+      kind: "tool-issued",
       seq: 2,
-      data: { call: { id: "call", name: "tool", arguments: {} } },
+      at: at(101),
+      callId: "call",
+      name: "tool",
+      arguments: {},
     },
-    101,
-  );
-  output.send(
-    tracker.accept(
-      agent.address,
-      agent.runId,
-      agent,
-      {
-        type: "tool.done",
-        seq: 3,
-        data: { result: { callId: "call", content: "done" } },
-      },
-      102,
-    ),
-  );
-  tracker.accept(
-    agent.address,
-    agent.runId,
-    agent,
     {
-      type: "inference.start",
-      seq: 4,
-      data: { model: "requested" },
+      kind: "tool-settled",
+      seq: 3,
+      at: at(102),
+      callId: "call",
+      content: "done",
     },
-    103,
-  );
+    { kind: "inference-issued", seq: 4, at: at(103), intentId: "i1" },
+  ];
+  for (const event of events)
+    output.send(tracker.accept("run", context, event));
   output.send(tracker.shutdown(104));
   await output.shutdown();
   const [child, model, turn] = exporter.getFinishedSpans();

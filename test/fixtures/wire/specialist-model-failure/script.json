@@ -1,0 +1,190 @@
+{
+  "scenario": "specialist-model-failure",
+  "description": "The coordinator starts writer write; the provider answers every writer call 401 invalid_api_key; the writer run fails; the hub's end notice (which says to reconnect the provider) reaches the coordinator, which answers.",
+  "capturedFrom": {
+    "repository": "corbits-builder main (baseline clone)",
+    "commit": "8e08799a62f027aad82d937f0ba485cae5527ee8",
+    "harness": "test/e2e/support/hub.ts startTestHub, recorded-model.ts startRecordedModelServer"
+  },
+  "start": {
+    "idea": "A weather app for our team.",
+    "title": "Team Weather"
+  },
+  "model": {
+    "provider": "openai-compatible, model recorded-replay",
+    "streaming": {
+      "textPieces": 4,
+      "argumentPieces": 3
+    },
+    "runs": {
+      "coordinator": {
+        "role": "coordinator",
+        "turns": [
+          {
+            "when": {
+              "lastMessageRole": "user",
+              "toolResults": [],
+              "userTextContains": "weather app"
+            },
+            "reply": {
+              "text": "Tell me when you want the constraints written."
+            },
+            "requiredTools": [
+              "execute",
+              "question"
+            ]
+          },
+          {
+            "when": {
+              "lastMessageRole": "user",
+              "toolResults": [],
+              "userTextContains": "Write the constraints"
+            },
+            "reply": {
+              "toolCalls": [
+                {
+                  "id": "c_write",
+                  "name": "execute",
+                  "arguments": {
+                    "plugin": "writer",
+                    "action": "write",
+                    "input": {
+                      "kind": "constraints",
+                      "title": "Constraints: Team Weather",
+                      "instruction": "Write the constraints for a weather app for our team."
+                    }
+                  }
+                }
+              ]
+            },
+            "requiredTools": [
+              "execute",
+              "question"
+            ]
+          },
+          {
+            "when": {
+              "lastMessageRole": "tool",
+              "toolResults": [
+                {
+                  "callId": "c_write",
+                  "toolName": "execute",
+                  "isError": false
+                }
+              ]
+            },
+            "reply": {
+              "text": "The writer has started."
+            },
+            "requiredTools": [
+              "execute",
+              "question"
+            ]
+          },
+          {
+            "when": {
+              "lastMessageRole": "user",
+              "toolResults": [],
+              "userTextContains": "Reconnect the provider"
+            },
+            "reply": {
+              "text": "The writer could not reach its model. Reconnect the provider in Settings and I will start it again."
+            },
+            "requiredTools": [
+              "execute",
+              "question"
+            ]
+          }
+        ]
+      },
+      "writer": {
+        "role": "writer",
+        "refuse": {
+          "status": 401,
+          "body": {
+            "error": {
+              "message": "Incorrect API key provided.",
+              "type": "invalid_request_error",
+              "code": "invalid_api_key"
+            }
+          }
+        }
+      }
+    }
+  },
+  "person": [
+    {
+      "action": "mail",
+      "run": "coordinator",
+      "content": "Write the constraints, please."
+    }
+  ],
+  "observed": {
+    "exchanges": [
+      {
+        "at": 1797202695401,
+        "role": "coordinator",
+        "runKey": "coordinator",
+        "index": 0,
+        "received": {
+          "user": "[From: 81209be5957f4fbf809e4238a25a0beb@zesty-brook-panda.localhost]\n\nBackground: the person's standing settings for how they want to work (what they say in the conversation takes precedence).\r\n- Questions: Only essentials. Ask only what you cannot reasonably decide, and record the rest as assumptions they can correct.\r\n- Replies: Concise. Keep what the person reads short: the news and what it means for them.\r\n- Technical detail: Plain. The person is not an engineer: use plain words in anything they read, without code, file names or jargon.\r\n- Document approvals: You approve each. The person approves each document before work that builds on it goes ahead.\r\n- Open questions: Answered first. A document goes to the person for approval once its open questions are answered.\r\n- Nitpicky review: Real problems. Reviews raise real problems, not polish.\r\n\r\nThe person's new message:\r\n\r\nA weather app for our team."
+        }
+      },
+      {
+        "at": 1797202695673,
+        "role": "coordinator",
+        "runKey": "coordinator",
+        "index": 1,
+        "received": {
+          "user": "[From: 81209be5957f4fbf809e4238a25a0beb@zesty-brook-panda.localhost]\n\nWrite the constraints, please."
+        }
+      },
+      {
+        "at": 1797202697014,
+        "role": "coordinator",
+        "runKey": "coordinator",
+        "index": 2,
+        "received": {
+          "toolResults": [
+            {
+              "callId": "c_write",
+              "isError": false,
+              "text": "{\"started\":true,\"plugin\":\"writer\",\"action\":\"write\",\"runs\":[{\"runId\":\"run_b3532715c7d0f69b8a42ffc624ed8ebf\",\"role\":\"writer\",\"status\":\"pending\"}],\"presents\":[\"writer approve\"]}"
+            }
+          ]
+        }
+      },
+      {
+        "at": 1797202703598,
+        "role": "coordinator",
+        "runKey": "coordinator",
+        "index": 3,
+        "received": {
+          "user": "[From: 81209be5957f4fbf809e4238a25a0beb@zesty-brook-panda.localhost]\n\nHub note, not from the person: The work stopped because your model provider rejected its sign-in. Reconnect the provider in Settings, Providers, then send your request again.\r\n\r\nThe writer write action in run run_b3532715c7d0f69b8a42ffc624ed8ebf failed before finishing, so no result is coming from it. Recorded reason: reactor error: Director exception: model_credentials_rejected: Incorrect API key provided.\r\n\r\nTell the person what failed and what fixing it involves, and ask them before starting it again."
+        }
+      }
+    ],
+    "refusals": [
+      {
+        "at": 1797202699059,
+        "role": "writer",
+        "status": 401,
+        "received": "[From: run_a410ad7c67512a9f2b7fe565079e71bd@zesty-brook-panda.localhost]\n\n{\"type\":\"writer.task\",\"task\":\"Title: Constraints: Team Weather\\n\\nWrite the constraints for a weather app for our team.\",\"documents\":[],\"artifact\":\"constraints\"}\r\n\r\nProject values, as the project has them; follow each that is set:\r\n- brand.guidelines: The brand's guidelines: voice, tone, and what to do and avoid, in the person's words, at a link they gave, or in a file they attached. Not set.\r\n\r\nHow the person wants to work:\r\n- Technical detail: Plain. The person is not an engineer: use plain words in anything they read, without code, file names or jargon."
+      }
+    ],
+    "specialistRuns": [
+      {
+        "run_id": "run_b3532715c7d0f69b8a42ffc624ed8ebf",
+        "plugin": "writer",
+        "action": "write"
+      }
+    ],
+    "coordinatorRunId": "run_a410ad7c67512a9f2b7fe565079e71bd",
+    "streams": {
+      "coordinator": "run_a410ad7c67512a9f2b7fe565079e71bd",
+      "specialist": "run_b3532715c7d0f69b8a42ffc624ed8ebf"
+    },
+    "modelFailure": null,
+    "unconsumed": []
+  }
+}

@@ -1,6 +1,5 @@
 import { cappedBody } from "@corbits-builder/plugin/http-json";
-import { runHub } from "@corbits-builder/plugin/run-hub";
-import { fixedTools, type ToolEnv } from "@corbits-builder/plugin/tools";
+import { fixedTools, type ToolContext } from "@corbits-builder/plugin/tools";
 import { visit } from "@corbits-builder/publish-contract";
 import { release, status, type Deps } from "./release.ts";
 
@@ -25,16 +24,14 @@ async function answersFromOutside(url: string, signal: AbortSignal) {
  */
 export const sshReleaseDeps =
   (credential: string) =>
-  (env: ToolEnv, role: string, signal: AbortSignal): Deps => ({
+  ({ credentials, hub, signal }: ToolContext): Deps => ({
     server: async () => {
-      const server = await env.capabilities
-        .resolve("credentials")
-        .resolve(credential);
-      if (server.kind !== "ssh")
-        throw new Error(`${credential} is not a server key`);
+      const server = await credentials.ssh(credential);
+      if (server === undefined)
+        throw new Error(`${credential} is not bound for this run`);
       return server;
     },
-    hub: runHub(env.capabilities, role, signal),
+    hub,
     answersFromOutside: (url) => answersFromOutside(url, signal),
     download: async (url) => {
       const response = await fetch(url, {
@@ -63,15 +60,12 @@ type Named = { name: string; description: string };
  * `credential`.
  */
 export const sshReleaseTools = (options: {
-  // The tool package's id, as Interchange names its consumer.
-  id: string;
   target: string;
   credential: string;
   release: Named;
   status: Named;
 }) =>
   fixedTools<Deps>({
-    id: options.id,
     credentials: [options.credential],
     tools: {
       [options.release.name]: {

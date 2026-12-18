@@ -9,7 +9,6 @@
   },
   "dependencies": {
     "@corbits-builder/plugin": "workspace:*",
-    "@corbits-builder/schemas": "workspace:*",
-    "@intx/types": "workspace:*"
+    "@corbits-builder/schemas": "workspace:*"
   }
 }

@@ -19,7 +19,7 @@ export const Invitation = type({
   expiresAt: "string > 0",
   createdAt: "string > 0",
   acceptedAt: "string | null",
-  principalId: "string | null",
+  membershipId: "string | null",
   revokedAt: "string | null",
 });
 export type Invitation = typeof Invitation.infer;

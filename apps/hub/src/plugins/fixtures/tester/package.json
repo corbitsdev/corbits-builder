@@ -45,6 +45,10 @@
     "agents": {
       "tester": {
         "prompt": "./prompt.md"
+      },
+      "tester-probe": {
+        "prompt": "./prompt.md",
+        "role": "tester"
       }
     },
     "starters": {
@@ -65,7 +69,7 @@
           "tester.notes"
         ],
         "start": {
-          "workflow": "tester-probe"
+          "agent": "tester-probe"
         }
       }
     },

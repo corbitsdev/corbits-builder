@@ -1,9 +1,8 @@
 import { afterAll, expect, test } from "bun:test";
 import { cp, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { eq } from "drizzle-orm";
-import { workflowRun } from "@intx/db/schema";
-import { CredentialResponse, ProviderResponse } from "@intx/types";
+import { CredentialResponse } from "@corbits-builder/schemas/settings";
+import { projectRuns, runConversation } from "./support/runs.ts";
 import type { ScriptedProject } from "./support/scripted-project.ts";
 
 const KEY = "e2e-only-keyholder-key-0123456789";
@@ -45,29 +44,15 @@ await writeFile(join(INSTALLED, "package.json"), JSON.stringify(manifest));
 const { call, execute, ok, openProject, results, say, turn, user } =
   await import("./support/scripted-project.ts");
 
-// What the form sends with the person's session: the provider in the workspace, the key in the
-// project.
-const saveKey = async ({ hub, tenantId, call }: ScriptedProject) => {
-  const provider = ProviderResponse.assert(
-    (
-      await call("POST", `/api/tenants/${hub.workspaceTenantId}/providers`, {
-        name: NAME,
-        plugin: "http-header",
-        apiBaseUrl: ORIGIN,
-      })
-    ).body,
-  );
+// What the form sends with the person's session: the key in the project, with how it is sent.
+const saveKey = async ({ tenantId, call }: ScriptedProject) => {
   return CredentialResponse.assert(
     (
       await call("POST", `/api/tenants/${tenantId}/credentials`, {
-        providerId: provider.id,
         name: NAME,
-        type: "api_key",
-        secret: JSON.stringify({
-          header: "x-api-key",
-          prefix: "Token",
-          value: KEY,
-        }),
+        origin: ORIGIN,
+        sends: { header: "x-api-key", prefix: "Token" },
+        secret: KEY,
       })
     ).body,
   );
@@ -136,8 +121,7 @@ test("an action whose plugin's key is missing opens the plugin's form, and once 
     expect((await saveKey(project)).tenantId).toBe(tenantId);
 
     expect(
-      (await project.answer(form.signalName, { output: { saved: true } }))
-        .status,
+      (await project.answer(form.gateRef, { output: { saved: true } })).status,
     ).toBe(200);
     await project.heard("Your key works.");
     expect(sent).toEqual([`Token ${KEY}`]);
@@ -146,19 +130,13 @@ test("an action whose plugin's key is missing opens the plugin's form, and once 
       body: ANSWERED,
     });
 
-    const runs = await hub.db
-      .select({ id: workflowRun.id })
-      .from(workflowRun)
-      .where(eq(workflowRun.tenantId, tenantId));
-    expect(runs.length).toBeGreaterThan(1);
-    for (const { id } of runs) {
-      const turns = await project.call(
-        "GET",
-        `/api/tenants/${tenantId}/workflows/runs/${id}/turns`,
-      );
-      expect(turns.status).toBe(200);
-      expect(JSON.stringify(turns.body)).not.toContain(KEY);
-    }
+    const { runs } = hub.services();
+    const records = await projectRuns(runs, projectId);
+    expect(records.length).toBeGreaterThan(1);
+    for (const { runId } of records)
+      expect(
+        JSON.stringify(await runConversation(runs, projectId, runId)),
+      ).not.toContain(KEY);
     expect(
       JSON.stringify(await hub.client.conversationEvents(tenantId, projectId)),
     ).not.toContain(KEY);
@@ -168,7 +146,7 @@ test("an action whose plugin's key is missing opens the plugin's form, and once 
   }
 }, 600_000);
 
-test("once its key is gone from Interchange, the coordinator asks for it again", async () => {
+test("once its key is revoked, the coordinator asks for it again", async () => {
   const again = "Check my Keyholder key again.";
   const project = await openProject({
     start: { idea: "Check my Keyholder API key.", title: "Keyholder" },

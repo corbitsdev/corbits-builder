@@ -85,11 +85,11 @@ const answers = {
 // Continue stands where the host draws it; here, inline after the card.
 const inline = (buttons: ReactNode) => buttons;
 
-const open = (signalName: string, asked = ask) =>
+const open = (gateRef: string, asked = ask) =>
   renderToStaticMarkup(
     <ActionsSlot value={inline}>
       <QuestionsCard
-        question={{ at: 0, signalName, asked, status: "open" }}
+        question={{ at: 0, gateRef, asked, status: "open" }}
         disabled={false}
         onAnswer={send}
       />
@@ -199,7 +199,7 @@ describe("questions card", () => {
       <QuestionsCard
         question={{
           at: 0,
-          signalName: "call-1",
+          gateRef: "call-1",
           asked: ask,
           status: "answered",
           answer: { answers },
@@ -215,7 +215,7 @@ describe("questions card", () => {
   test("a closed card lists each question as not answered and takes no answer", () => {
     const html = renderToStaticMarkup(
       <QuestionsCard
-        question={{ at: 0, signalName: "call-1", asked: ask, status: "closed" }}
+        question={{ at: 0, gateRef: "call-1", asked: ask, status: "closed" }}
         disabled={false}
         onAnswer={send}
       />,
@@ -232,7 +232,7 @@ describe("questions card", () => {
       <QuestionsCard
         question={{
           at: 0,
-          signalName: "call-1",
+          gateRef: "call-1",
           asked: ask,
           status: "answered",
           answer: { reply: "Actually, let's build a game." },
@@ -360,7 +360,7 @@ test("a refusal sent outside the card is shown by the card from the shared quest
     >
       <QuestionsCard
         question={{
-          signalName: "typed-reply",
+          gateRef: "typed-reply",
           at: 1,
           asked: ask,
           status: "open",

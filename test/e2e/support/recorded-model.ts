@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type } from "arktype";
 
@@ -21,8 +21,6 @@ export const ToolResultExpectation = type({
   "bind?": "Record<string, string>",
 });
 export type ToolResultExpectation = typeof ToolResultExpectation.infer;
-export const ExpectedToolResult = ToolResultExpectation;
-export type ExpectedToolResult = ToolResultExpectation;
 
 export const ExchangeExpectation = type({
   "+": "reject",
@@ -33,26 +31,19 @@ export const ExchangeExpectation = type({
 });
 export type ExchangeExpectation = typeof ExchangeExpectation.infer;
 
-export const SessionManifest = type({
-  "+": "reject",
-  runKey: "string > 0",
-  role: "string > 0",
-  stage: "string > 0",
-  sourceRunId: "string > 0",
-  exchangeCount: "number.integer >= 0",
-});
-export type SessionManifest = typeof SessionManifest.infer;
-
-export const ScenarioManifest = type({
+// A fixture folder's scenario.json: the recorded runs, each with its turns in runs/<runKey>/.
+const ScenarioManifest = type({
   "+": "reject",
   scenario: "string > 0",
-  recordedFromCommit: "string > 0",
-  runs: SessionManifest.array(),
+  runs: type({
+    "+": "reject",
+    runKey: "string > 0",
+    role: "string > 0",
+  }).array(),
 });
-export type ScenarioManifest = typeof ScenarioManifest.infer;
 
-export const ResponseHeaders = type("Record<string, string>");
-export type ResponseHeaders = typeof ResponseHeaders.infer;
+const ResponseHeaders = type("Record<string, string>");
+const SSE_HEADERS = { "content-type": "text/event-stream; charset=utf-8" };
 
 const OpenAIMessageContentPart = type({
   "type?": "string",
@@ -122,18 +113,18 @@ const JsonRecord = type("Record<string, unknown>");
 const ScalarBindingValue = type("string | number");
 const StringValue = type("string");
 
+/** One model turn: the reply it streams, and what the request it answers must show. */
 export type RecordedExchange = Readonly<{
-  index: number;
   responseSse: string;
-  responseHeaders: ResponseHeaders;
+  // An event stream's unless the recording kept the provider's own.
+  responseHeaders?: Readonly<Record<string, string>>;
   expect: ExchangeExpectation;
 }>;
 
+/** One run's turns, in order, served to the requests of its role. */
 export type RecordedRunBundle = Readonly<{
   runKey: string;
   role: string;
-  stage: string;
-  sourceRunId: string;
   exchanges: readonly RecordedExchange[];
 }>;
 
@@ -156,19 +147,26 @@ export type ModelExchange = Readonly<{
   runKey?: string;
   index?: number;
   received: ModelReceived;
+  // Every message of the request but the system prompt, as text, oldest first: what the model was
+  // told, a carried-over conversation included.
+  told: readonly string[];
   responseSse?: string;
   failure?: string;
 }>;
 
 export type RecordedModelServer = Readonly<{
   url: string;
-  scenario: string;
   assertClean: () => void;
   firstFailure: () => Error | undefined;
-  onActivity: (listener: () => void) => () => void;
   exchanges: () => readonly ModelExchange[];
   stop: () => Promise<void>;
 }>;
+
+/**
+ * Called with the role of each request before it is answered: a response answers it in place of
+ * the recorded turn, as a provider that refuses the role would; undefined serves the turn.
+ */
+export type BeforeReply = (role: AgentRole) => Promise<Response | undefined>;
 
 function messageText(content: OpenAIChatMessage["content"]): string {
   if (content === undefined || content === null) return "";
@@ -208,6 +206,22 @@ function receivedIn(messages: readonly OpenAIChatMessage[]): ModelReceived {
       };
     }),
   };
+}
+
+function toldIn(messages: readonly OpenAIChatMessage[]): string[] {
+  return messages
+    .filter((message) => message.role !== "system")
+    .map((message) =>
+      [
+        messageText(message.content),
+        ...(message.tool_calls ?? []).map(
+          (made) =>
+            `${made.function?.name ?? ""} ${made.function?.arguments ?? ""}`,
+        ),
+      ]
+        .filter((part) => part !== "")
+        .join("\n"),
+    );
 }
 
 function offeredToolNames(req: OpenAIChatRequest): string[] {
@@ -266,12 +280,7 @@ function readPathValue(obj: unknown, dotPath: string): string | undefined {
 function substituteBindings(
   sse: string,
   bindings: ReadonlyMap<string, string>,
-  context: {
-    scenario: string;
-    stage: string;
-    runKey: string;
-    exchange: number;
-  },
+  context: { runKey: string; exchange: number },
 ): string {
   return sse.replace(
     /\{\{bind:([a-zA-Z0-9_.:-]+)\}\}/g,
@@ -282,12 +291,10 @@ function substituteBindings(
           bindings.size > 0 ? [...bindings.keys()].join(", ") : "(none)";
         throw new Error(
           [
-            `Recorded model binding missing in scenario "${context.scenario}"`,
-            `  stage: ${context.stage}`,
+            `Recorded model binding missing`,
             `  run: ${context.runKey} (exchange ${context.exchange})`,
             `  missing placeholder: {{bind:${key}}}`,
             `  known bindings: ${known}`,
-            `  re-record: bun --conditions=intx-src test/e2e/support/extract.ts`,
           ].join("\n"),
         );
       }
@@ -296,60 +303,48 @@ function substituteBindings(
   );
 }
 
+/** The runs of a recorded fixture folder (test/fixtures/pipeline). */
 export async function loadScenarioBundle(
   fixtureDir: string,
-): Promise<{ manifest: ScenarioManifest; runs: readonly RecordedRunBundle[] }> {
+): Promise<readonly RecordedRunBundle[]> {
   const manifest = ScenarioManifest.assert(
     JSON.parse(await readFile(join(fixtureDir, "scenario.json"), "utf8")),
   );
   const runs: RecordedRunBundle[] = [];
-  for (const entry of manifest.runs) {
-    const runDir = join(fixtureDir, "runs", entry.runKey);
-    const session = SessionManifest.assert(
-      JSON.parse(await readFile(join(runDir, "session.json"), "utf8")),
-    );
-    const exchangeDirs = (await readdir(join(runDir, "exchanges"))).sort(
+  for (const { runKey, role } of manifest.runs) {
+    const exchangesDir = join(fixtureDir, "runs", runKey, "exchanges");
+    const exchangeDirs = (await readdir(exchangesDir)).sort(
       (a, b) => Number(a) - Number(b),
     );
     const exchanges: RecordedExchange[] = [];
     for (const dir of exchangeDirs) {
-      const idx = Number(dir);
-      const exchPath = join(runDir, "exchanges", dir);
+      const exchPath = join(exchangesDir, dir);
       const [responseSse, responseHeadersRaw, expectRaw] = await Promise.all([
         readFile(join(exchPath, "response.sse"), "utf8"),
         readFile(join(exchPath, "response-headers.json"), "utf8"),
         readFile(join(exchPath, "expect.json"), "utf8"),
       ]);
       exchanges.push({
-        index: idx,
         responseSse,
         responseHeaders: ResponseHeaders.assert(JSON.parse(responseHeadersRaw)),
         expect: ExchangeExpectation.assert(JSON.parse(expectRaw)),
       });
     }
-    if (exchanges.length !== session.exchangeCount) {
-      throw new Error(
-        `Run "${entry.runKey}" session.json expected ${session.exchangeCount} exchanges, found ${exchanges.length}`,
-      );
-    }
-    runs.push({
-      runKey: session.runKey,
-      role: session.role,
-      stage: session.stage,
-      sourceRunId: session.sourceRunId,
-      exchanges,
-    });
+    runs.push({ runKey, role, exchanges });
   }
-  return { manifest, runs };
+  return runs;
 }
 
-export async function startRecordedModelServer(
-  fixtureDir: string,
-): Promise<RecordedModelServer> {
-  const { manifest, runs } = await loadScenarioBundle(fixtureDir);
+/**
+ * An OpenAI-compatible model server that answers each request with the next turn of a run of its
+ * role, after checking the request shows what the turn expects; the first mismatch fails the run.
+ */
+export function startRecordedModelServer(
+  runs: readonly RecordedRunBundle[],
+  beforeReply?: BeforeReply,
+): RecordedModelServer {
   const cursors = new Map<string, number>(runs.map((r) => [r.runKey, 0]));
   const bindings = new Map<string, string>();
-  const listeners = new Set<() => void>();
   const log: ModelExchange[] = [];
   let failure: Error | undefined;
 
@@ -361,16 +356,11 @@ export async function startRecordedModelServer(
     return value;
   }
 
-  function notify(): void {
-    for (const listener of listeners) {
-      listener();
-    }
-  }
-
   function recordFailure(message: string): Error {
-    const err = new Error(message);
+    const err = new Error(
+      `${message}\n  update the fixture: test/AGENTS.md, "Recorded model fixtures"`,
+    );
     if (!failure) failure = err;
-    notify();
     return err;
   }
 
@@ -396,9 +386,8 @@ export async function startRecordedModelServer(
       if (!picked) {
         throw recordFailure(
           [
-            `Recorded model received an unexpected new "${role}" run in scenario "${manifest.scenario}"`,
+            `Recorded model received an unexpected new "${role}" run`,
             `  last user message: ${JSON.stringify(lastText.slice(0, 200))}`,
-            `  re-record: bun --conditions=intx-src test/e2e/support/extract.ts`,
           ].join("\n"),
         );
       }
@@ -417,9 +406,8 @@ export async function startRecordedModelServer(
     if (!remaining) {
       throw recordFailure(
         [
-          `Recorded model has no remaining exchanges for role "${role}" in scenario "${manifest.scenario}"`,
+          `Recorded model has no remaining exchanges for role "${role}"`,
           `  assistant turns in request: ${assistantCount}`,
-          `  re-record: bun --conditions=intx-src test/e2e/support/extract.ts`,
         ].join("\n"),
       );
     }
@@ -428,20 +416,15 @@ export async function startRecordedModelServer(
 
   function verifyExpectation(
     run: RecordedRunBundle,
-    exchange: RecordedExchange,
+    index: number,
     req: OpenAIChatRequest,
     offered: ReadonlySet<string>,
   ): void {
+    const exchange = run.exchanges[index]!;
     const messages = req.messages;
     const last = messages.at(-1);
     const actualRole = last ? last.role : "(none)";
-    const ctx = [
-      `  scenario: ${manifest.scenario}`,
-      `  stage: ${run.stage}`,
-      `  run: ${run.runKey} (source ${run.sourceRunId})`,
-      `  exchange: ${exchange.index}`,
-      `  re-record: bun --conditions=intx-src test/e2e/support/extract.ts`,
-    ].join("\n");
+    const ctx = [`  run: ${run.runKey}`, `  exchange: ${index}`].join("\n");
 
     if (actualRole !== exchange.expect.lastMessageRole) {
       throw recordFailure(
@@ -576,56 +559,63 @@ export async function startRecordedModelServer(
       }
       let role = "unknown";
       let received: ModelReceived = { user: "" };
+      let told: string[] = [];
       try {
         const parsedBody = OpenAIChatRequest(await request.json());
         if (parsedBody instanceof type.errors) {
           throw recordFailure(
-            `Recorded model received invalid OpenAI chat request in scenario "${manifest.scenario}": ${parsedBody.summary}`,
+            `Recorded model received invalid OpenAI chat request: ${parsedBody.summary}`,
           );
         }
         received = receivedIn(parsedBody.messages);
+        told = toldIn(parsedBody.messages);
         const offered = new Set(offeredToolNames(parsedBody));
         const classified = classifyRole(parsedBody, offered);
         if (!classified) {
           throw recordFailure(
-            `Recorded model could not classify role from tools [${[...offered].join(", ")}] in scenario "${manifest.scenario}"`,
+            `Recorded model could not classify role from tools [${[...offered].join(", ")}]`,
           );
         }
         role = classified;
+        const answered = await beforeReply?.(classified);
+        if (answered !== undefined) return answered;
         const run = selectRun(role, parsedBody.messages);
         const cursor = cursorFor(run.runKey);
         const exchange = run.exchanges[cursor];
         if (!exchange) {
           throw recordFailure(
-            `Recorded model exhausted exchanges for run "${run.runKey}" at index ${cursor} in scenario "${manifest.scenario}"`,
+            `Recorded model exhausted exchanges for run "${run.runKey}" at index ${cursor}`,
           );
         }
-        verifyExpectation(run, exchange, parsedBody, offered);
+        verifyExpectation(run, cursor, parsedBody, offered);
         const sse = substituteBindings(exchange.responseSse, bindings, {
-          scenario: manifest.scenario,
-          stage: run.stage,
           runKey: run.runKey,
-          exchange: exchange.index,
+          exchange: cursor,
         });
         cursors.set(run.runKey, cursor + 1);
         log.push({
           at: Date.now(),
           role,
           runKey: run.runKey,
-          index: exchange.index,
+          index: cursor,
           received,
+          told,
           responseSse: sse,
         });
-        notify();
         return new Response(sse, {
-          headers: exchange.responseHeaders,
+          headers: exchange.responseHeaders ?? SSE_HEADERS,
         });
       } catch (error) {
         const err =
           error instanceof Error ? error : recordFailure(String(error));
         if (!failure) failure = err;
-        log.push({ at: Date.now(), role, received, failure: err.message });
-        notify();
+        log.push({
+          at: Date.now(),
+          role,
+          received,
+          told,
+          failure: err.message,
+        });
         return Response.json(
           { error: { message: err.message, type: "recorded_model_mismatch" } },
           { status: 500 },
@@ -636,15 +626,8 @@ export async function startRecordedModelServer(
 
   return {
     url: `http://127.0.0.1:${server.port}`,
-    scenario: manifest.scenario,
     firstFailure: () => failure,
     exchanges: () => log,
-    onActivity: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
     assertClean: () => {
       if (failure) throw failure;
       const unconsumed: string[] = [];
@@ -652,13 +635,13 @@ export async function startRecordedModelServer(
         const used = cursorFor(run.runKey);
         if (used !== run.exchanges.length) {
           unconsumed.push(
-            `${run.runKey} (${run.stage}): consumed ${used}/${run.exchanges.length}`,
+            `${run.runKey}: consumed ${used}/${run.exchanges.length}`,
           );
         }
       }
       if (unconsumed.length > 0) {
         throw new Error(
-          `Recorded model has unconsumed exchanges in scenario "${manifest.scenario}":\n  ${unconsumed.join("\n  ")}`,
+          `Recorded model has unconsumed exchanges:\n  ${unconsumed.join("\n  ")}`,
         );
       }
     },
@@ -668,153 +651,64 @@ export async function startRecordedModelServer(
   };
 }
 
-export function formatOpenAISseResponse(turn: {
-  text?: string;
-  toolCalls?: readonly {
-    id: string;
-    name: string;
-    arguments: Record<string, unknown>;
-  }[];
-}): string {
-  const chunks: OpenAISseChunk[] = [
-    {
-      choices: [
-        { index: 0, delta: { role: "assistant" }, finish_reason: null },
-      ],
-    },
-  ];
-  if (turn.text) {
-    chunks.push({
-      choices: [
-        { index: 0, delta: { content: turn.text }, finish_reason: null },
-      ],
-    });
-  }
-  const hasToolCalls =
-    turn.toolCalls !== undefined && turn.toolCalls.length > 0;
-  if (turn.toolCalls) {
-    for (let i = 0; i < turn.toolCalls.length; i += 1) {
-      const call = turn.toolCalls[i]!;
-      chunks.push({
-        choices: [
-          {
-            index: 0,
-            delta: {
-              tool_calls: [
-                {
-                  index: i,
-                  id: call.id,
-                  function: { name: call.name, arguments: "" },
-                },
-              ],
-            },
-            finish_reason: null,
-          },
-        ],
-      });
-      chunks.push({
-        choices: [
-          {
-            index: 0,
-            delta: {
-              tool_calls: [
-                {
-                  index: i,
-                  function: { arguments: JSON.stringify(call.arguments) },
-                },
-              ],
-            },
-            finish_reason: null,
-          },
-        ],
-      });
-    }
-  }
-  chunks.push({
-    choices: [
-      {
-        index: 0,
-        delta: {},
-        finish_reason: hasToolCalls ? "tool_calls" : "stop",
-      },
-    ],
+/** How many pieces a reply's text, and each tool call's arguments, stream in. */
+export type SsePieces = Readonly<{
+  textPieces: number;
+  argumentPieces: number;
+}>;
+
+function pieces(value: string, count: number): string[] {
+  if (value.length === 0) return [""];
+  const size = Math.ceil(value.length / count);
+  const out: string[] = [];
+  for (let at = 0; at < value.length; at += size)
+    out.push(value.slice(at, at + size));
+  return out;
+}
+
+/** A reply as an OpenAI-compatible chat stream, its text and each call's arguments in pieces. */
+export function formatOpenAISseResponse(
+  turn: {
+    text?: string;
+    toolCalls?: readonly {
+      id: string;
+      name: string;
+      arguments: Record<string, unknown>;
+    }[];
+  },
+  streaming: SsePieces = { textPieces: 1, argumentPieces: 1 },
+): string {
+  const chunk = (
+    delta: OpenAISseDelta,
+    finish: "tool_calls" | "stop" | null = null,
+  ): OpenAISseChunk => ({
+    choices: [{ index: 0, delta, finish_reason: finish }],
   });
+  const chunks: OpenAISseChunk[] = [chunk({ role: "assistant" })];
+  if (turn.text)
+    for (const content of pieces(turn.text, streaming.textPieces))
+      chunks.push(chunk({ content }));
+  const calls = turn.toolCalls ?? [];
+  calls.forEach((call, index) => {
+    chunks.push(
+      chunk({
+        tool_calls: [
+          { index, id: call.id, function: { name: call.name, arguments: "" } },
+        ],
+      }),
+    );
+    for (const fragment of pieces(
+      JSON.stringify(call.arguments),
+      streaming.argumentPieces,
+    ))
+      chunks.push(
+        chunk({ tool_calls: [{ index, function: { arguments: fragment } }] }),
+      );
+  });
+  chunks.push(chunk({}, calls.length > 0 ? "tool_calls" : "stop"));
   chunks.push({
     choices: [],
     usage: { prompt_tokens: 120, completion_tokens: 60 },
   });
   return `${chunks.map((c) => `data: ${JSON.stringify(OpenAISseChunk.assert(c))}\n\n`).join("")}data: [DONE]\n\n`;
-}
-
-export type ScenarioRunFixtureSpec = Readonly<{
-  runKey: string;
-  role: AgentRole;
-  stage: string;
-  sourceRunId: string;
-  exchanges: readonly {
-    sse: string;
-    expect: ExchangeExpectation;
-  }[];
-}>;
-
-export async function writeScenarioFixture(
-  root: string,
-  meta: { scenario: string; recordedFromCommit: string },
-  runs: readonly ScenarioRunFixtureSpec[],
-): Promise<void> {
-  const manifest: ScenarioManifest = {
-    scenario: meta.scenario,
-    recordedFromCommit: meta.recordedFromCommit,
-    runs: runs.map((run) => ({
-      runKey: run.runKey,
-      role: run.role,
-      stage: run.stage,
-      sourceRunId: run.sourceRunId,
-      exchangeCount: run.exchanges.length,
-    })),
-  };
-  await writeFile(
-    join(root, "scenario.json"),
-    JSON.stringify(manifest, null, 2),
-  );
-  for (const run of runs) {
-    const runDir = join(root, "runs", run.runKey);
-    await mkdir(runDir, { recursive: true });
-    const session: SessionManifest = {
-      runKey: run.runKey,
-      role: run.role,
-      stage: run.stage,
-      sourceRunId: run.sourceRunId,
-      exchangeCount: run.exchanges.length,
-    };
-    await writeFile(
-      join(runDir, "session.json"),
-      JSON.stringify(session, null, 2),
-    );
-    await writeFile(
-      join(runDir, "key.json"),
-      JSON.stringify(
-        {
-          role: run.role,
-          stage: run.stage,
-          sourceRunId: run.sourceRunId,
-        },
-        null,
-        2,
-      ),
-    );
-    for (let i = 0; i < run.exchanges.length; i += 1) {
-      const exDir = join(runDir, "exchanges", String(i));
-      await mkdir(exDir, { recursive: true });
-      await writeFile(join(exDir, "response.sse"), run.exchanges[i]!.sse);
-      await writeFile(
-        join(exDir, "response-headers.json"),
-        JSON.stringify({ "content-type": "text/event-stream; charset=utf-8" }),
-      );
-      await writeFile(
-        join(exDir, "expect.json"),
-        JSON.stringify(run.exchanges[i]!.expect, null, 2),
-      );
-    }
-  }
 }

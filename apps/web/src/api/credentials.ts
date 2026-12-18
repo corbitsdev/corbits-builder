@@ -14,8 +14,8 @@ export async function setCredential(input: {
   return productClient().addModelCredential(tenantId, input);
 }
 
-// Interchange's routes put a refusal's code under `error`; the hub's own routes put it at the top.
-const InterchangeRefusal = type({
+// The OAuth sign-in routes put a refusal's code under `error`; the other routes put it at the top.
+const NestedRefusal = type({
   error: { code: "string", message: "string" },
 });
 const HubRefusal = type({ code: "string" });
@@ -25,7 +25,7 @@ const HubRefusal = type({ code: "string" });
 async function refused(cause: unknown): Promise<unknown> {
   if (!(cause instanceof ProductApiError)) return cause;
   const body = await refusalBody(cause);
-  if (InterchangeRefusal.allows(body)) return new Error(body.error.code);
+  if (NestedRefusal.allows(body)) return new Error(body.error.code);
   if (HubRefusal.allows(body)) return new Error(body.code);
   return new Error(String(cause.response.status));
 }
@@ -46,12 +46,11 @@ export const heldServers = (tenant: string) =>
   coded(productClient().heldServers(tenant));
 
 export const replaceCredential = (
-  tenants: { owner: string; workspace: string },
+  tenant: string,
   id: string,
-  name: string,
   sending: ApiKeySending,
   key: string,
-) => coded(productClient().replaceCredential(tenants, id, name, sending, key));
+) => coded(productClient().replaceCredential(tenant, id, sending, key));
 
 export const revokeCredential = (tenant: string, id: string) =>
   coded(productClient().revokeCredential(tenant, id));
@@ -63,23 +62,16 @@ export function screenCredentials(tenants: {
   workspace: string;
 }): Credentials {
   const client = productClient();
-  const { project, workspace } = tenants;
+  const { project } = tenants;
   return {
     apiKey: {
       save: (scope, name, sending, key) =>
-        coded(
-          client.saveApiKey(
-            { owner: tenants[scope], workspace },
-            name,
-            sending,
-            key,
-          ),
-        ),
+        coded(client.saveApiKey(tenants[scope], name, sending, key)),
     },
     signIn: {
       saved: async (name) => {
         const held = await coded(client.heldCredential(project, name));
-        if (held?.type !== "oauth_token") return undefined;
+        if (held?.kind !== "oauth") return undefined;
         const account = held.metadata?.["account"];
         const accountId = held.metadata?.["accountId"];
         return {

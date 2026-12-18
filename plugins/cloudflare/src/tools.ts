@@ -26,7 +26,6 @@ const TOOLS: Record<string, FixedTool<Deps>> = {
 // The publisher's agent cannot take the app down. Only the remove action's agent can, and it starts
 // only after the person agreed on the take-down screen.
 export default fixedTools<Deps>({
-  id: "@corbits-builder/cloudflare/tools",
   credentials: [CREDENTIAL],
   tools: TOOLS,
   deps: cloudflareDeps,

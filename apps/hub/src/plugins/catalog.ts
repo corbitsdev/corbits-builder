@@ -1,5 +1,4 @@
 import { resolve } from "node:path";
-import { type } from "arktype";
 import {
   isReadyPlan,
   isSpecialist,
@@ -9,24 +8,53 @@ import {
   type Host,
 } from "@corbits-builder/plugin-host/catalog";
 import { readPluginFolder } from "@corbits-builder/plugin-host/folder";
-import type { Role } from "@corbits-builder/plugin";
+import type {
+  ModelSetting,
+  OutputBudget,
+  Role,
+  Workspace,
+  WorkspaceInputs,
+} from "@corbits-builder/plugin";
 import { PREFERENCES } from "../config/preferences.ts";
 import type { Actor } from "../lib/actor.ts";
 import {
   readProjectValues,
   type ProjectState,
 } from "../values/project-values.ts";
-import {
-  COORDINATOR,
-  COORDINATOR_BUDGET,
-  COORDINATOR_SETTING,
-} from "../workflows/coordinator-role.ts";
 import { FACTS } from "./facts.ts";
 
 export {
   isReadyPlan,
   isWorkflowAction,
 } from "@corbits-builder/plugin-host/catalog";
+
+// The coordinator is the hub's own agent, not a plugin's specialist, so the hub says here what a
+// role says of it: the one role no plugin declares.
+export const COORDINATOR: Pick<
+  Role,
+  "name" | "label" | "model" | "limits" | "preferences"
+> = {
+  name: "coordinator",
+  label: "Coordinator",
+  model: "coordinator",
+  limits: "coordinator",
+  preferences: [
+    "questions",
+    "replies",
+    "technical",
+    "nitpicky",
+    "agent_decides_approvals",
+    "ask_open_questions",
+  ],
+};
+
+// The model setting and output budget the coordinator runs on, as a plugin declares its roles'.
+export const COORDINATOR_SETTING: ModelSetting = {
+  label: "Coordinator",
+  hint: "Talks with you and plans the work.",
+  tier: "medium",
+};
+export const COORDINATOR_BUDGET: OutputBudget = { maxOutputTokens: 24576 };
 
 // From this file rather than the working directory, so every way of starting the hub finds it.
 export const PLUGINS_FOLDER = resolve(import.meta.dir, "../../../../plugins");
@@ -50,12 +78,6 @@ export const PLUGINS = CATALOG.plugins;
 // The project values that select, of each handle several plugins share, the one a project uses.
 const SELECTIONS = CATALOG.choices.map(({ handle }) => selectionName(handle));
 
-// Every workflow package Builder installs and the name of the role its runs play: the hub's
-// coordinator and each package a plugin brings.
-export const WORKFLOW_PACKAGES: ReadonlyMap<string, string> = new Map([
-  [COORDINATOR.name, COORDINATOR.name],
-  ...[...CATALOG.packages].map(([name, { role }]) => [name, role] as const),
-]);
 export const SCREENS = CATALOG.screens;
 
 // The specialists that have screens, which the hub's plugin hint names.
@@ -65,31 +87,21 @@ export const WITH_SCREENS = PLUGINS.filter(
     SCREENS.some((screen) => screen.plugin === plugin.builder.handle),
 );
 
-// The ready-made plans a project is following, as the hub stores them: their handles.
-export const ProjectFollowing = type({
-  "+": "reject",
-  following: type("string > 0").array(),
-});
-
 // Each installed ready-made plan, by its handle, with the fact that ends it.
-export const READY_PLANS = new Map(
+const READY_PLANS = new Map(
   PLUGINS.filter(isReadyPlan).map(({ builder }) => [
     builder.handle,
     builder.ends,
   ]),
 );
 
-// The catalog as the project sees it, with the plugins its selections name.
-export const catalogOf = async (
-  projectState: (actor: Actor, projectId: string) => Promise<ProjectState>,
-  actor: Actor,
-  projectId: string,
-) => {
-  const state = await projectState(actor, projectId);
-  return projectCatalog(async (names) =>
-    readProjectValues(names, state, CATALOG.values),
+/** The catalog as the project whose values these are sees it, with the plugins its selections name. */
+export const catalogFor = (state: ProjectState) =>
+  CATALOG.select(
+    SELECTIONS.length === 0
+      ? {}
+      : readProjectValues(SELECTIONS, state, CATALOG.values),
   );
-};
 
 /** The ready-made plans a project follows that are not finished: none whose ending fact holds. */
 export const unfinishedPlans = (
@@ -121,29 +133,38 @@ export async function projectCatalog(
  * installed, so the run is given nothing in that action's name.
  */
 export async function callingAction(
-  artifacts: {
+  runs: {
     actionRun: (
       actor: Actor,
       projectId: string,
       live: boolean,
     ) => Promise<{ plugin: string; action: string }>;
-    projectState: (actor: Actor, projectId: string) => Promise<ProjectState>;
   },
+  state: ProjectState,
   actor: Actor,
   projectId: string,
   live = false,
 ) {
-  const run = await artifacts.actionRun(actor, projectId, live);
-  const action = (
-    await catalogOf(artifacts.projectState, actor, projectId)
-  ).actions
-    .filter(isWorkflowAction)
+  const run = await runs.actionRun(actor, projectId, live);
+  const action = catalogFor(state)
+    .actions.filter(isWorkflowAction)
     .find(
       (installed) =>
         installed.plugin === run.plugin && installed.action === run.action,
     );
   return { run, action };
 }
+
+/** Whether the installed plugin action is a first build of the project's code, as it declares. */
+export const seedsStarter = (started: { plugin: string; action: string }) =>
+  CATALOG.actions
+    .filter(isWorkflowAction)
+    .some(
+      ({ plugin, action, builder }) =>
+        plugin === started.plugin &&
+        action === started.action &&
+        builder.seedsStarter === true,
+    );
 
 /** Whether a project value is the selection of one of the plugins sharing a handle. */
 export const isSelection = (name: string) => SELECTIONS.includes(name);
@@ -182,4 +203,21 @@ export function roleModel(role: Pick<Role, "model" | "limits">) {
   const budget = CATALOG.budgets.get(role.limits);
   if (!budget) throw new Error(`model_budget_unknown:${role.limits}`);
   return { setting: role.model, tier: setting.tier, budget };
+}
+
+/** What the plugin agent that plays the role declares of its workspace, with its inputs module. */
+export async function agentWorkspace(
+  role: string,
+): Promise<
+  | { role: string; workspace: Workspace; inputs?: WorkspaceInputs | undefined }
+  | undefined
+> {
+  for (const agent of CATALOG.agents.values()) {
+    if (agent.role.name !== role) continue;
+    const { workspace, inputs } = agent;
+    if (workspace === null) return undefined;
+    if (inputs === null) return { role, workspace };
+    return { role, workspace, inputs };
+  }
+  return undefined;
 }

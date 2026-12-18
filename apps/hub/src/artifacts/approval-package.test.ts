@@ -1,22 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { Hono } from "hono";
 import { unzip, zip } from "@corbits/zip";
-import type { TenantEnv } from "@intx/hub-api";
-import { base64Encode } from "@intx/types";
-import type { RuntimeCapabilities } from "@intx/types/runtime-capabilities";
 import type { ApprovalPackageBundle } from "@corbits-builder/schemas/artifact";
-import { ProjectError } from "../projects/errors.ts";
+import type { AccessEnv } from "../access/index.ts";
+import { RequestError } from "../http/errors.ts";
 import {
   assembleApprovalPackage,
   EXCLUDED_PACKAGE_SOURCE_KINDS,
   scanApprovalPackageForSecrets,
-  stripApprovalPackageBinaries,
   validateApprovalPackage,
   type PackageDocument,
 } from "./approval-package.ts";
 import { mountArtifactRoutes } from "./routes.ts";
-import type { createArtifactService } from "./service.ts";
-import { createReadArtifactTools } from "./tools.ts";
+import type { ProjectRuns } from "../projects/project-runs.ts";
+import type { ArtifactService } from "./service.ts";
 const BRIEF_ID = "11111111-1111-4111-8111-111111111111";
 const BRIEF_SHA = "a".repeat(64);
 const REQUIREMENTS_ID = "22222222-2222-4222-8222-222222222222";
@@ -75,8 +72,8 @@ function validBundle(
         },
       ],
     },
-    pptxBase64: base64Encode(PPTX_BYTES),
-    pdfBase64: base64Encode(PDF_BYTES),
+    pptxBase64: Buffer.from(PPTX_BYTES).toString("base64"),
+    pdfBase64: Buffer.from(PDF_BYTES).toString("base64"),
     documents: {
       "executive-summary.md": SUMMARY_MARKDOWN,
     },
@@ -102,40 +99,18 @@ function createFixtureStore() {
 }
 
 function createRouteHarness() {
-  const { readSource } = createFixtureStore();
-  const filed: { kind: string; title: string; content: string }[] = [];
-  const app = new Hono<TenantEnv>();
+  const app = new Hono<AccessEnv>();
   app.onError((error, c) => {
-    if (error instanceof ProjectError)
+    if (error instanceof RequestError)
       return c.json({ code: error.code, ...error.details }, error.status);
     throw error;
   });
   app.use("*", async (c, next) => {
-    c.set("tenant", { id: "tenant-1" } as TenantEnv["Variables"]["tenant"]);
-    c.set("principal", {
-      id: "principal-1",
-    } as TenantEnv["Variables"]["principal"]);
+    c.set("tenant", { id: "tenant-1" } as AccessEnv["Variables"]["tenant"]);
+    c.set("user", { id: "user-1" } as AccessEnv["Variables"]["user"]);
     await next();
   });
   const service = {
-    write: async (
-      _actor: unknown,
-      _projectId: string,
-      raw: { kind: string; title: string; content: string },
-    ) => {
-      if (raw.kind === "approval_package") {
-        await validateApprovalPackage(raw.content, readSource);
-      }
-      filed.push(raw);
-      return {
-        artifact: {
-          artifactId: "33333333-3333-4333-8333-333333333333",
-          kind: raw.kind,
-          version: filed.length,
-          sha256: "c".repeat(64),
-        },
-      };
-    },
     packageZip: async (
       _actor: unknown,
       _projectId: string,
@@ -143,7 +118,7 @@ function createRouteHarness() {
       reviewer?: { name?: string; persona?: string },
     ) => {
       if (version !== 1) {
-        throw new ProjectError(404, "package_not_found", { version });
+        throw new RequestError(404, "package_not_found", { version });
       }
       const recipient =
         reviewer?.name !== undefined && reviewer.name.trim() !== ""
@@ -180,11 +155,13 @@ function createRouteHarness() {
       );
       return { filename, archive: await zip(entries) };
     },
-  } as unknown as ReturnType<typeof createArtifactService>;
-  mountArtifactRoutes(app, service, {
+  } satisfies Pick<ArtifactService, "packageZip">;
+  // The package route reads only packageZip.
+  mountArtifactRoutes(app, service as unknown as ArtifactService, {
     answer: async () => {},
+    runs: {} as ProjectRuns,
   });
-  return { app, filed };
+  return { app };
 }
 
 function assemblyInput(
@@ -224,24 +201,11 @@ function bundleWithSources(
 
 describe("approval package validation and secret scanning", () => {
   test("files a valid approval_package with matching source version and sha256 cleanly", async () => {
-    const { app, filed } = createRouteHarness();
+    const { readSource } = createFixtureStore();
     const bundle = validBundle();
-    const response = await app.request("/project-1/artifacts", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        kind: "approval_package",
-        title: "Q4 Approval Package",
-        content: JSON.stringify(bundle),
-      }),
-    });
-    expect(response.status).toBe(200);
-    const body = (await response.json()) as {
-      artifact: { kind: string; version: number };
-    };
-    expect(body.artifact.kind).toBe("approval_package");
-    expect(body.artifact.version).toBe(1);
-    expect(filed).toHaveLength(1);
+    expect(
+      await validateApprovalPackage(JSON.stringify(bundle), readSource),
+    ).toEqual(bundle);
   });
 
   test("refuses stale or mismatched source versions and hashes with invalid_package_source", async () => {
@@ -290,7 +254,7 @@ describe("approval package validation and secret scanning", () => {
   });
 
   test("fails closed with package_contains_secret naming the file and never leaking the secret value", async () => {
-    const { app } = createRouteHarness();
+    const { readSource } = createFixtureStore();
     const secretKey = "sk-ant-api03-secretvalue1234567890abcdef";
     const awsKey = "AKIAIOSFODNN7EXAMPLE";
     const privateKey = "-----BEGIN RSA PRIVATE KEY-----";
@@ -309,11 +273,11 @@ describe("approval package validation and secret scanning", () => {
       },
     });
 
-    let caught: ProjectError | undefined;
+    let caught: RequestError | undefined;
     try {
       scanApprovalPackageForSecrets(withDeckSecret);
     } catch (error) {
-      if (error instanceof ProjectError) caught = error;
+      if (error instanceof RequestError) caught = error;
       else throw error;
     }
     expect(caught).toBeDefined();
@@ -328,30 +292,9 @@ describe("approval package validation and secret scanning", () => {
     expect(JSON.stringify(caught)).not.toContain(awsKey);
     expect(JSON.stringify(caught)).not.toContain(privateKey);
 
-    const response = await app.request("/project-1/artifacts", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        kind: "approval_package",
-        title: "Package with secret",
-        content: JSON.stringify(withDeckSecret),
-      }),
-    });
-    expect(response.status).toBe(422);
-    const text = await response.text();
-    expect(text).not.toContain(secretKey);
-    expect(text).not.toContain(awsKey);
-    expect(text).not.toContain(privateKey);
-    const parsed = JSON.parse(text) as {
-      code: string;
-      issues: { path: string; message: string }[];
-    };
-    expect(parsed.code).toBe("package_contains_secret");
-    expect(parsed.issues).toEqual([
-      { path: "deck", message: "api_key" },
-      { path: "documents/appendix.md", message: "api_key" },
-      { path: "documents/appendix.md", message: "private_key" },
-    ]);
+    await expect(
+      validateApprovalPackage(JSON.stringify(withDeckSecret), readSource),
+    ).rejects.toMatchObject({ status: 422, code: "package_contains_secret" });
   });
 
   test("refuses kind: app or approval_package sources and live-app URLs or demoLogin blocks", async () => {
@@ -399,102 +342,6 @@ describe("approval package validation and secret scanning", () => {
         issues: [{ path: "documents/notes.md", message: expectedLabel }],
       });
     }
-  });
-
-  test("read_artifact strips pptxBase64 and pdfBase64 from approval_package content for agents", async () => {
-    const bundle = validBundle({
-      pptxBase64: Buffer.alloc(12_000, 0x41).toString("base64"),
-      pdfBase64: Buffer.alloc(15_000, 0x42).toString("base64"),
-    });
-    const stripped = JSON.parse(
-      stripApprovalPackageBinaries(JSON.stringify(bundle)),
-    ) as Record<string, unknown>;
-    expect(stripped["pptxBase64"]).toBeUndefined();
-    expect(stripped["pdfBase64"]).toBeUndefined();
-    expect(stripped["pptxBytes"]).toBe(12_000);
-    expect(stripped["pdfBytes"]).toBe(15_000);
-    expect(stripped["manifest"]).toEqual(bundle.manifest);
-
-    const fetch = async (path: string) => {
-      if (path === "/api/workflow-project-scope") {
-        const deployment = {
-          source: {
-            kind: "asset" as const,
-            assetId: "asset-1",
-            package: { format: "tarball" as const },
-          },
-          entry: "dist/index.js",
-          pin: "@corbits-builder/writer@0.1.0",
-          sourceOfferingIds: ["offering-1"],
-          defaultSourceOfferingId: "offering-1",
-        };
-        return Response.json({
-          tenantId: "tenant-1",
-          projectId: "project-1",
-          domain: "example.invalid",
-          role: "coordinator",
-          workflows: {
-            "writer-product-requirements": deployment,
-            "writer-build-plan": deployment,
-            "writer-document": deployment,
-            reviewer: deployment,
-            coder: deployment,
-            designer: deployment,
-          },
-          openNetwork: false,
-          firstBuild: false,
-          toolchains: { paths: [], dataDir: "/unused" },
-          build: {
-            assetDirectory: "/tmp/assets",
-            browserCli: "/tmp/browser",
-            childPath: "/tmp/child.js",
-            dependencyRoots: ["/tmp/deps"],
-            ripgrepPath: "/usr/bin/rg",
-            runtimeVersion: "1.0.0",
-          },
-        });
-      }
-      if (path.endsWith("/artifacts/approval_package")) {
-        return Response.json({
-          artifactId: "33333333-3333-4333-8333-333333333333",
-          kind: "approval_package",
-          title: "Approval Package",
-          version: 1,
-          sha256: "c".repeat(64),
-          filedAt: new Date(0).toISOString(),
-          content: JSON.stringify(bundle),
-        });
-      }
-      return Response.json({ code: "not_found" }, { status: 404 });
-    };
-    const capabilities = {
-      resolve: () => ({
-        resolve: async () => ({ kind: "http", fetch }),
-      }),
-    } as unknown as RuntimeCapabilities;
-    const tool = createReadArtifactTools()({ capabilities } as never);
-    const result = await tool.run(
-      {
-        id: "call-1",
-        name: "read_artifact",
-        arguments: { kind: "approval_package" },
-      },
-      new AbortController().signal,
-    );
-    expect(result.isError).toBeUndefined();
-    const contentText = String(result.content);
-    expect(contentText.length).toBeLessThan(10_000);
-    expect(contentText).not.toContain(bundle.pptxBase64);
-    expect(contentText).not.toContain(bundle.pdfBase64);
-    const parsedToolOutput = JSON.parse(contentText) as {
-      content: string;
-    };
-    const inner = JSON.parse(parsedToolOutput.content) as {
-      pptxBytes: number;
-      pdfBytes: number;
-    };
-    expect(inner.pptxBytes).toBe(12_000);
-    expect(inner.pdfBytes).toBe(15_000);
   });
 });
 

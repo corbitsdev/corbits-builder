@@ -1,17 +1,19 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
-import JSZip from "jszip";
-import { toolConsumer } from "@intx/authz";
-import { createNoopCredentialCipher } from "@intx/crypto";
-import { createRunTokenStore } from "@intx/db";
-import { grant } from "@intx/db/schema";
+import { sql } from "drizzle-orm";
+import { CATALOG } from "@corbits-builder/hub/plugins/catalog";
+import { toolContexts } from "@corbits-builder/hub/worker/tool-context";
 import { APP_VERSION_HEADER } from "@corbits-builder/schemas/app-files";
-import { startInProcessHub } from "../support/in-process-hub.ts";
+import {
+  startInProcessHub,
+  type InProcessHub,
+} from "../support/in-process-hub.ts";
+import { runRecord, specialistRef } from "../support/runs.ts";
 import { toolReplay } from "../support/tool-replay.ts";
 
-let hub: Awaited<ReturnType<typeof startInProcessHub>>;
+let hub: InProcessHub;
+type Seeded = Awaited<ReturnType<InProcessHub["seedProject"]>>;
 
 beforeAll(async () => {
   hub = await startInProcessHub(
@@ -25,14 +27,6 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(() => hub?.close());
-
-// The person's session, unless a test calls with a run's token.
-async function answer(path: string, credentials?: Record<string, string>) {
-  return hub.call("GET", path, undefined, credentials).then(
-    (response) => response,
-    (error: Error) => error.message,
-  );
-}
 
 // A project whose saved app is these files, with values saying how it is built for production.
 async function project(
@@ -59,80 +53,83 @@ const production = (install: string, build: string) => ({
 
 const SOURCE = { "package.json": "{}", "src/page.txt": "page" };
 
-const builtPaths = async (response: Response) => {
-  const zip = await JSZip.loadAsync(await response.arrayBuffer());
-  return Object.values(zip.files)
-    .filter((entry) => !entry.dir)
-    .map((entry) => entry.name)
-    .sort();
-};
+type Built = Awaited<
+  ReturnType<Awaited<ReturnType<typeof actionRun>>["build"]>
+>;
 
-// A run the coordinator started for server publish in the project and its token; with read, it holds
-// the project read its package's grant requirements give it.
-async function publishingRun(
-  person: { tenantId: string; principalId: string },
-  projectId: string,
-  read: boolean,
-) {
-  const path = `/api/tenants/${person.tenantId}/projects/${projectId}`;
-  const run = await hub.seedRun(person, "server", true);
-  await hub.call("POST", `${path}/run-actions`, {
-    runId: run.id,
-    plugin: "server",
-    action: "publish",
-  });
-  if (read)
-    await hub.db.insert(grant).values({
-      id: randomUUID(),
-      tenantId: person.tenantId,
-      principalId: run.principalId,
-      resource: `sb-project:${projectId}`,
-      action: "read",
-      effect: "allow",
-      origin: "system",
-    });
-  const tokens = createRunTokenStore({
-    db: hub.db,
-    cipher: createNoopCredentialCipher(),
-  });
-  await tokens.mintIfAbsent(
-    {
-      principalId: run.principalId,
-      consumers: [toolConsumer("@corbits-builder/server/tools")],
-    },
-    hub.db,
-  );
-  const [delivery] = await tokens.loadDelivery(run.principalId);
-  return { authorization: `Bearer ${delivery!.token}` };
+// The paths of the files a build handed back, or the hub's refusal of it.
+function builtPaths(built: Built) {
+  if ("refused" in built) throw new Error(built.refused);
+  return [...built.files.keys()].sort();
 }
 
-test("a publishing run builds its own project's saved app, and nothing of a project it cannot read", async () => {
-  const build = production("mkdir dist", "echo page > dist/index.html");
-  const own = await project("Own", SOURCE, build);
-  const token = await publishingRun(own.person, own.projectId, true);
-  const built = await hub.call(
-    "GET",
-    `${own.path}/app/build-archive?path=dist`,
-    undefined,
-    token,
+// A live run of the plugin's action in the project, admitted under the project's coordinator as
+// execute admits one, and the hub as the run's tools reach it: its own project, and only what that
+// action may do there. No worker takes the run, so it stays where Core put it.
+async function actionRun(seeded: Seeded, plugin: string, action: string) {
+  const listed = CATALOG.actions.find(
+    (each) =>
+      each.kind === "workflow" &&
+      each.plugin === plugin &&
+      each.action === action,
   );
-  expect(built.headers.get(APP_VERSION_HEADER)).toBe("v1");
-  expect(await builtPaths(built)).toEqual(["dist/index.html"]);
+  if (listed?.kind !== "workflow")
+    throw new Error(`${plugin} ${action} is not installed`);
+  const agent = listed.agent;
+  const role = CATALOG.agents.get(agent)?.role;
+  if (!role) throw new Error(`${agent} is not an installed agent`);
+  const coordinator = await hub.services.coordinators.active(seeded.projectId);
+  if (!coordinator) throw new Error(`${seeded.projectId} holds no coordinator`);
+  const runId = `r-${crypto.randomUUID().replaceAll("-", "")}`;
+  await hub.db.execute(
+    sql`insert into run_action (run_id, project_id, parent_run_id, plugin, action, agent, role, slot) values (${runId}, ${seeded.projectId}, ${coordinator.runId}, ${plugin}, ${action}, ${agent}, ${role.name}, ${role.slot ?? role.name})`,
+  );
+  const actor = await hub.services.access.actorFor(
+    seeded.person.userId,
+    seeded.person.tenantId,
+  );
+  await hub.services.runs.start(actor, {
+    ref: specialistRef(plugin, agent),
+    labels: actor.scope,
+    content: `Seeded ${plugin} ${action}`,
+    runId,
+  });
+  const record = await runRecord(hub.services.runs, seeded.projectId, runId);
+  const { worker } = hub.features();
+  const contexts = toolContexts(worker, {
+    role: role.name,
+    declared: role,
+    optional: [],
+  });
+  const context = contexts.contextOf({
+    run: {
+      runId,
+      directorRef: record.directorRef,
+      labels: record.labels,
+      ...(record.principal === undefined
+        ? {}
+        : { principal: record.principal }),
+    },
+    call: { id: `call-${crypto.randomUUID()}`, name: "test" },
+    signal: new AbortController().signal,
+  });
+  return context.hub;
+}
 
-  // Another person's project, in a tenant the run is not in.
-  const other = await project("Other", SOURCE, build);
-  expect(
-    await answer(`${other.path}/app/build-archive?path=dist`, token),
-  ).toStartWith("HTTP 401");
-  // A run of the project that holds no read on it.
-  const unread = await publishingRun(own.person, own.projectId, false);
-  expect(await answer(`${own.path}/app/build-archive?path=dist`, unread)).toBe(
-    'HTTP 403: {"code":"forbidden"}',
+test("a publishing run builds its project's saved app as it would for production, only the paths named", async () => {
+  const own = await project(
+    "Own",
+    SOURCE,
+    production("mkdir dist", "echo page > dist/index.html"),
   );
-  // The route is a read: the run cannot reach it any other way.
-  await expect(
-    hub.call("POST", `${own.path}/app/build-archive?path=dist`, {}, token),
-  ).rejects.toThrow("HTTP 401");
+  const run = await actionRun(own, "server", "publish");
+  const built = await run.build(["dist"]);
+  // The build is of the saved app's version, the one its download names.
+  const download = await hub.call("GET", `${own.path}/app/archive`);
+  expect("version" in built && built.version).toBe(
+    download.headers.get(APP_VERSION_HEADER) ?? "",
+  );
+  expect(builtPaths(built)).toEqual(["dist/index.html"]);
 }, 120_000);
 
 // The coder's web-app starter as a project's saved app, the way a first build files it.
@@ -155,14 +152,16 @@ async function starterFiles() {
 }
 
 test("the web-app starter installs and builds as it would for production, and hands back its built client", async () => {
-  const { path } = await project("Starter", await starterFiles(), {
+  // What a first build that names the starter records of it.
+  const webApp = CATALOG.appStarters.get("web-app");
+  if (webApp === undefined)
+    throw new Error("web-app is not an installed starter");
+  const starter = await project("Starter", await starterFiles(), {
     "stack.starter": "web-app",
+    "stack.production": webApp.production,
   });
-  const built = await hub.call(
-    "GET",
-    `${path}/app/build-archive?path=client/dist`,
-  );
-  const paths = await builtPaths(built);
+  const run = await actionRun(starter, "server", "publish");
+  const paths = builtPaths(await run.build(["client/dist"]));
   expect(paths).toContain("client/dist/index.html");
   expect(
     paths.some((name) => /^client\/dist\/assets\/.+\.js$/.test(name)),

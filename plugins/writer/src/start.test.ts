@@ -14,7 +14,7 @@ const filed: Filed = {
   startHere: () => undefined,
 };
 
-async function keptFor(workflow: string): Promise<Kept> {
+async function keptFor(agent: string): Promise<Kept> {
   let kept: Kept | undefined;
   const project: StarterProject = {
     appStarters: new Map(),
@@ -24,13 +24,13 @@ async function keptFor(workflow: string): Promise<Kept> {
     working: unused,
     startConcepts: unused,
     startAlone: unused,
-    deploy: async ({ keep }) => {
+    startConcurrent: async ({ keep }) => {
       kept = await keep?.(filed);
       return { runId: "run-1" };
     },
   };
   await starter.run(
-    { workflow },
+    { agent },
     { instruction: "Write the document." },
     project,
     "",

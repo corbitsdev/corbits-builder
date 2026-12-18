@@ -49,7 +49,7 @@ test("a check's command reaches the hosts the project's builds reach", async () 
     summary: "passed",
     evidence: [],
     triggeredBy: "hub",
-    skippedBy: null,
+    skippedByUserId: null,
     createdAt: new Date(),
   };
   expect(project("no", [row]).records[0]?.current).toBe(true);
@@ -145,7 +145,11 @@ const ranBy = async (
   );
   return (
     left && {
-      row: { ...left.record, skippedBy: null, createdAt: new Date() } as Row,
+      row: {
+        ...left.record,
+        skippedByUserId: null,
+        createdAt: new Date(),
+      } as Row,
       note: left.note,
     }
   );

@@ -18,7 +18,6 @@ export const STATUS: FixedTool<Deps> = {
 // publish agent cannot take the app down. The remove action runs a separate agent for that, which
 // starts only once the person agreed on the take-down screen.
 export default sshReleaseTools({
-  id: "@corbits-builder/server/tools",
   target: TARGET,
   credential: SERVER_CREDENTIAL,
   release: {

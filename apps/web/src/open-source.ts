@@ -1,10 +1,11 @@
 /**
- * Third-party work that npm license metadata does not cover: vendored source,
- * binaries fetched at run time and local patches. `license` is
- * read from the named LICENSE file; where the repository holds no such file it
- * is null and the link is the only authority.
+ * Third-party work that npm license metadata does not cover: packages whose
+ * behaviour Builder re-states in its own code, and binaries fetched at run
+ * time. `license` is the one THIRD_PARTY_NOTICES.md copies from the work's
+ * LICENSE file; where none was obtained it is null and the link is the only
+ * authority.
  */
-export type OpenSourceKind = "vendored" | "binary" | "patched";
+export type OpenSourceKind = "reexpressed" | "binary";
 
 export interface OpenSourceNotice {
   name: string;
@@ -17,18 +18,39 @@ export interface OpenSourceNotice {
 
 export const openSourceNotices: readonly OpenSourceNotice[] = [
   {
-    name: "Interchange",
-    use: "The workflow runtime: agents, mail, approvals and the loop that runs them.",
-    kind: "vendored",
+    name: "@corbits/openai-responses 0.2.4",
+    use: "The OpenAI Responses dialect of the model providers.",
+    kind: "reexpressed",
     license: "LGPL-2.1-only",
-    link: "https://github.com/faremeter/interchange/blob/19d89be64de634ea6e0ecfbfa7036d3ced6f8bef/LICENSE",
+    link: "https://www.npmjs.com/package/@corbits/openai-responses/v/0.2.4",
   },
   {
-    name: "@corbits/mcp",
-    use: "Connects agents to MCP tools; carries a local patch to its approval floor.",
-    kind: "patched",
+    name: "@corbits/codex-provider 0.1.5",
+    use: "The Codex sign-in model provider.",
+    kind: "reexpressed",
     license: "LGPL-2.1-only",
-    link: "https://github.com/corbitsdev/corbits-mcp",
+    link: "https://www.npmjs.com/package/@corbits/codex-provider/v/0.1.5",
+  },
+  {
+    name: "@corbits/xai-provider 0.1.6",
+    use: "The xAI sign-in model provider.",
+    kind: "reexpressed",
+    license: "LGPL-2.1-only",
+    link: "https://www.npmjs.com/package/@corbits/xai-provider/v/0.1.6",
+  },
+  {
+    name: "@corbits/oauth-core 0.3.4",
+    use: "Signing in to model providers and plugins with OAuth.",
+    kind: "reexpressed",
+    license: "LGPL-2.1-only",
+    link: "https://www.npmjs.com/package/@corbits/oauth-core/v/0.3.4",
+  },
+  {
+    name: "@corbits/artifacts 0.3.0",
+    use: "The interface of the document store.",
+    kind: "reexpressed",
+    license: "LGPL-2.1-only",
+    link: "https://www.npmjs.com/package/@corbits/artifacts/v/0.3.0",
   },
   {
     name: "Sandbox Runtime",

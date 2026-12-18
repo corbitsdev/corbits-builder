@@ -1,8 +1,7 @@
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
-import { grant, principal, user as person } from "@intx/db/schema";
-import { signUpSessionCookie } from "./support/hub.ts";
+import { sql } from "drizzle-orm";
+import { signUpPerson } from "./support/hub.ts";
 import {
   execute,
   ok,
@@ -33,35 +32,27 @@ const pickFonts = (id: string, primary: string) =>
 // A second person who may read the project but not manage it, and the headers they call it with.
 async function reader(project: ScriptedProject) {
   const { hub, tenantId, projectId } = project;
-  const email = `reader-${randomUUID()}@example.invalid`;
-  const cookie = await signUpSessionCookie(
+  const { cookie, userId } = await signUpPerson(
     fetch,
     hub.baseUrl,
-    email,
+    `reader-${randomUUID()}@example.invalid`,
     "reader-password-123456",
     "Reader",
   );
-  const [signedUp] = await hub.db
-    .select({ id: person.id })
-    .from(person)
-    .where(eq(person.email, email));
-  const principalId = randomUUID();
-  await hub.db.insert(principal).values({
-    id: principalId,
-    tenantId,
-    kind: "user",
-    refId: signedUp!.id,
-    status: "active",
-  });
-  await hub.db.insert(grant).values({
-    id: randomUUID(),
-    tenantId,
-    principalId,
-    resource: `sb-project:${projectId}`,
-    action: "read",
-    effect: "allow",
-    origin: "system",
-  });
+  const roleId = `role_${randomUUID().replaceAll("-", "")}`;
+  const membershipId = `membership_${randomUUID().replaceAll("-", "")}`;
+  await hub.db.execute(
+    sql`insert into role (id, tenant_id, name, is_system) values (${roleId}, ${tenantId}, ${roleId}, false)`,
+  );
+  await hub.db.execute(
+    sql`insert into role_grant (id, role_id, resource, action, effect) values (${randomUUID()}, ${roleId}, ${`project:${projectId}`}, 'read', 'allow')`,
+  );
+  await hub.db.execute(
+    sql`insert into membership (id, tenant_id, user_id, status) values (${membershipId}, ${tenantId}, ${userId}, 'active')`,
+  );
+  await hub.db.execute(
+    sql`insert into membership_role (membership_id, role_id) values (${membershipId}, ${roleId})`,
+  );
   return { cookie, origin: hub.baseUrl, "content-type": "application/json" };
 }
 
@@ -112,27 +103,26 @@ test("the font picker opens from execute with the stored fonts behind it, refuse
     });
 
     const notManaging = await project.answer(
-      open.signalName,
+      open.gateRef,
       { output: ARIAL_AND_BITTER },
       await reader(project),
     );
     expect(notManaging.status).toBe(403);
 
-    const unfit = await project.answer(open.signalName, {
+    const unfit = await project.answer(open.gateRef, {
       output: { primary: font("Arial", "sans") },
     });
     expect(unfit.status).toBe(400);
     expect(unfit.body).toMatchObject({ code: "answer_refused" });
     expect(JSON.stringify(unfit.body)).toContain("secondary");
-    expect((await project.question()).signalName).toBe(open.signalName);
+    expect((await project.question()).gateRef).toBe(open.gateRef);
     expect(await project.values(FONTS)).toEqual(before);
 
-    const typed = await project.answer(open.signalName, { reply: SENTENCE });
+    const typed = await project.answer(open.gateRef, { reply: SENTENCE });
     expect(typed.status).toBe(200);
     const reopened = await project.until("the picker opened again", async () =>
       (await project.questions()).find(
-        (asked) =>
-          asked.status === "open" && asked.signalName !== open.signalName,
+        (asked) => asked.status === "open" && asked.gateRef !== open.gateRef,
       ),
     );
     expect(JSON.parse(project.resultOf("c_fonts").text)).toEqual({
@@ -140,11 +130,11 @@ test("the font picker opens from execute with the stored fonts behind it, refuse
     });
     expect(await project.values(FONTS)).toEqual(before);
 
-    const chosen = await project.answer(reopened.signalName, {
+    const chosen = await project.answer(reopened.gateRef, {
       output: ARIAL_AND_BITTER,
     });
     expect(chosen.status).toBe(200);
-    const changedMind = await project.answer(reopened.signalName, {
+    const changedMind = await project.answer(reopened.gateRef, {
       output: {
         primary: font("Inter", "sans"),
         secondary: font("JetBrains Mono", "mono"),
@@ -161,8 +151,8 @@ test("the font picker opens from execute with the stored fonts behind it, refuse
       "look.font-secondary": "Bitter",
     });
     expect(await project.questions()).toMatchObject([
-      { signalName: open.signalName, status: "answered" },
-      { signalName: reopened.signalName, status: "answered" },
+      { gateRef: open.gateRef, status: "answered" },
+      { gateRef: reopened.gateRef, status: "answered" },
     ]);
     await project.finish();
   } finally {
