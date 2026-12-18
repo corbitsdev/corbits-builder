@@ -43,15 +43,25 @@ describe("head", () => {
 describe("head on a producer that never ends", () => {
   test("prints what it was asked for and exits, which stops the producer", async () => {
     const producer = Bun.spawn(
-      [process.execPath, "-e", "setInterval(() => process.stdout.write('x\\n'), 5)"],
+      [
+        process.execPath,
+        "-e",
+        "setInterval(() => process.stdout.write('x\\n'), 5)",
+      ],
       { stdout: "pipe", stderr: "ignore" },
     );
     const head = Bun.spawn([process.execPath, TOOLS, "head", "-n", "3"], {
       stdin: producer.stdout,
       stdout: "pipe",
     });
-    const timeout = Bun.sleep(15_000).then(() => "timed out");
-    const result = await Promise.race([new Response(head.stdout).text(), timeout]);
+    const timeout = (async () => {
+      await Bun.sleep(15_000);
+      return "timed out";
+    })();
+    const result = await Promise.race([
+      new Response(head.stdout).text(),
+      timeout,
+    ]);
     producer.kill();
     head.kill();
     expect(result).toBe("x\nx\nx\n");
@@ -60,9 +70,16 @@ describe("head on a producer that never ends", () => {
 
 describe("tail", () => {
   test("keeps only the end of a long input", async () => {
-    const long = Array.from({ length: 5000 }, (_, i) => `line ${String(i)}\n`).join("");
-    expect((await run(["tail", "-n", "2"], long)).stdout).toBe("line 4998\nline 4999\n");
-    expect((await run(["tail", "-n", "+4999"], long)).stdout).toBe("line 4998\nline 4999\n");
+    const long = Array.from(
+      { length: 5000 },
+      (_, i) => `line ${String(i)}\n`,
+    ).join("");
+    expect((await run(["tail", "-n", "2"], long)).stdout).toBe(
+      "line 4998\nline 4999\n",
+    );
+    expect((await run(["tail", "-n", "+4999"], long)).stdout).toBe(
+      "line 4998\nline 4999\n",
+    );
   });
   test("takes the last lines, and +N starts at line N", async () => {
     expect((await run(["tail", "-n", "2"], five)).stdout).toBe("d\ne\n");
@@ -76,9 +93,15 @@ describe("tail", () => {
 describe("wc", () => {
   test("counts lines, words and bytes, or only the ones asked for", async () => {
     expect((await run(["wc", "-l"], five)).stdout.trim()).toBe("5");
-    expect((await run(["wc", "-w"], "one two  three\n")).stdout.trim()).toBe("3");
+    expect((await run(["wc", "-w"], "one two  three\n")).stdout.trim()).toBe(
+      "3",
+    );
     expect((await run(["wc", "-c"], five)).stdout.trim()).toBe("10");
-    expect((await run(["wc"], five)).stdout.trim().split(/\s+/)).toEqual(["5", "5", "10"]);
+    expect((await run(["wc"], five)).stdout.trim().split(/\s+/)).toEqual([
+      "5",
+      "5",
+      "10",
+    ]);
   });
   test("adds a total for several files", async () => {
     const out = await run(["wc", "-l", import.meta.path, TOOLS]);
