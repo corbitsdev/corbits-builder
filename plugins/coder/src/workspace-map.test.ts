@@ -57,6 +57,7 @@ test("excluded directories, secrets, and malformed manifests are filtered while 
     ".git",
     ".builder",
     ".skills",
+    "builder-documents/design",
   ])
     await fs.mkdir(join(ws, dir), { recursive: true });
   await Promise.all([
@@ -64,6 +65,10 @@ test("excluded directories, secrets, and malformed manifests are filtered while 
     fs.writeFile(join(ws, "dist/index.js"), ""),
     fs.writeFile(join(ws, ".git/HEAD"), ""),
     fs.writeFile(join(ws, ".skills/SKILL.md"), ""),
+    fs.writeFile(
+      join(ws, "builder-documents/design/tokens.css"),
+      ":root { --theirs: #fff; }",
+    ),
     fs.writeFile(join(ws, ".env"), "SECRET=1"),
     fs.writeFile(join(ws, ".env.example"), "SECRET="),
     fs.writeFile(join(ws, "cert.pem"), "PRIVATE"),
@@ -107,6 +112,8 @@ test("excluded directories, secrets, and malformed manifests are filtered while 
     "dist/index.js",
     ".git/HEAD",
     ".skills/SKILL.md",
+    "builder-documents/design/tokens.css",
+    "--theirs: #fff;",
     "### client/package.json",
     "### server/package.json",
   ])
@@ -155,6 +162,7 @@ test("a folder of the person's maps its guides, its git and the native-tools pro
   const emptyMap = await requireMap(ws);
   expect(emptyMap).toContain("## Native tools");
   expect(emptyMap).toContain("rg --no-ignore");
+  expect(emptyMap).toContain("`builder-documents`");
   expect(emptyMap).not.toContain("## Git");
   expect(emptyMap).not.toContain("## Read first");
 

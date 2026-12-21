@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { defineWorkspaceInputs } from "@corbits-builder/plugin";
 import {
   BOOKKEEPING_DIRECTORIES,
+  DOCUMENTS_DIRECTORY,
   EXCLUDED_DIRECTORIES,
   excludedFile,
 } from "@corbits-builder/schemas/app-files";
@@ -33,11 +34,16 @@ const GIT_SECTION = [
   "",
   "This folder is a git repository. Read its history, status and diffs as you need, but commits, branches and staging are the person's, and they may edit files while you work. Never change `.git`. If an install fails while writing under `.git`, as a hooks installer such as husky does, run it again with that step turned off (for husky, `HUSKY=0`); never work around the refusal.",
 ];
-const WORKING_FOLDERS_SECTION = [
-  "## Builder's working folders",
+const BUILDERS_FOLDERS_SECTION = [
+  "## Builder's folders",
   "",
-  `${BOOKKEEPING_DIRECTORIES.map((name) => `\`${name}\``).join(", ")} are Builder's. Each one is ignored by git, so search them with \`rg --no-ignore\`.`,
+  `${BOOKKEEPING_DIRECTORIES.map((name) => `\`${name}\``).join(", ")} are Builder's. Each one is ignored by git, so search them with \`rg --no-ignore\`. \`${DOCUMENTS_DIRECTORY}\` holds the project's documents, which Builder writes and git tracks; it cannot be changed.`,
 ];
+const NOT_LISTED: ReadonlySet<string> = new Set([
+  ...EXCLUDED_DIRECTORIES,
+  ...BOOKKEEPING_DIRECTORIES,
+  DOCUMENTS_DIRECTORY,
+]);
 const NATIVE_TOOLS_SECTION = [
   "## Native tools",
   "",
@@ -178,7 +184,7 @@ async function listWorkspaceFiles(workspaceReal: string): Promise<FileList> {
         if (entry.isSymbolicLink()) continue;
         let relPath = entry.name;
         if (relDir !== "") relPath = `${relDir}/${entry.name}`;
-        if (entry.isDirectory() && !EXCLUDED_DIRECTORIES.has(entry.name))
+        if (entry.isDirectory() && !NOT_LISTED.has(entry.name))
           dirs.push(relPath);
         else if (entry.isFile() && !excludedFile(entry.name))
           found.push(relPath);
@@ -230,7 +236,7 @@ function settingSections(setting: Setting): string[][] {
     ]);
   if (setting.git) sections.push(GIT_SECTION);
   if (setting.personsFolder)
-    sections.push(WORKING_FOLDERS_SECTION, NATIVE_TOOLS_SECTION);
+    sections.push(BUILDERS_FOLDERS_SECTION, NATIVE_TOOLS_SECTION);
   return sections;
 }
 
