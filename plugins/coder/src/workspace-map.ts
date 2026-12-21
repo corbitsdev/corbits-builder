@@ -47,7 +47,7 @@ const NOT_LISTED: ReadonlySet<string> = new Set([
 const NATIVE_TOOLS_SECTION = [
   "## Native tools",
   "",
-  "If Xcode, Swift packages or simulators fail, run `xcrun simctl list devices`. If that fails with 'CoreSimulatorService connection became invalid', this project is sandboxed. Stop and say so in your report: the person can delete this project (the folder stays; this conversation and its saved versions do not) and make it again unsandboxed.",
+  "If Xcode, Swift packages or simulators fail, run `xcrun simctl list devices`. If that fails with 'CoreSimulatorService connection became invalid', commands here run sandboxed. Stop and say so in your report: the person can switch this project to Unrestricted under the prompt box, then ask again.",
 ];
 
 const StringRecord = type({ "[string]": "string" });
