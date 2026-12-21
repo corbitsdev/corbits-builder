@@ -4,13 +4,15 @@ import { appFiles } from "@corbits-builder/isolation/preview-runner";
 import type { Concept, Filed, FiledVersion } from "@corbits-builder/plugin";
 import {
   BOOKKEEPING_DIRECTORIES,
+  DOCUMENTS_DIRECTORY,
+  PROTECTED_PATHS,
   BOOKKEEPING_MARK,
   bundleFiles,
   INPUTS_DIRECTORY,
 } from "@corbits-builder/schemas/app-files";
 import { AppBundle, MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
-import { isBuildersFolder, namesGit } from "./app-folder.ts";
+import { documentsIn, isBuildersFolder, namesGit } from "./app-folder.ts";
 import { readFiled, unpackFolder } from "./files.ts";
 import { FILE_KIND, readRunBytes, type Project } from "./project.ts";
 import {
@@ -383,7 +385,7 @@ export async function markWorkingFolders(
 const SETUP_MS = 300_000;
 
 // What a folder of the person's may hold and still be empty, besides Builder's marked working
-// folders: git's and Finder's files.
+// folders and its documents: git's and Finder's files.
 const NOT_THE_PERSONS: ReadonlySet<string> = new Set([
   ".git",
   ".gitignore",
@@ -408,13 +410,18 @@ async function holdsPersonsFiles(folder: string): Promise<boolean> {
       (await isBuildersFolder(join(folder, entry.name)))
     )
       continue;
+    if (
+      entry.name === DOCUMENTS_DIRECTORY &&
+      (await documentsIn(folder)) !== undefined
+    )
+      continue;
     return true;
   }
   return false;
 }
 
 // What a saved app may not write into in an app folder.
-const NOT_THE_APPS = [".git", ...BOOKKEEPING_DIRECTORIES] as const;
+const NOT_THE_APPS = [...PROTECTED_PATHS, ...BOOKKEEPING_DIRECTORIES] as const;
 
 /**
  * Whether a saved app's file belongs to the app: an imported one could otherwise plant a git hook, a

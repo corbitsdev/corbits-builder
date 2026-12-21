@@ -14,11 +14,18 @@ import { isErrnoCode } from "@corbits-builder/isolation/safe-files";
 import {
   BOOKKEEPING_DIRECTORIES,
   BOOKKEEPING_MARK,
+  DOCUMENTS_DIRECTORY,
+  PROTECTED_PATHS,
   type AppFolderAdmissionRefusal,
 } from "@corbits-builder/schemas/app-files";
-import type { AppFolderInspection } from "@corbits-builder/schemas/project";
+import {
+  MAX_PROJECT_FILE_BYTES,
+  ProjectExport,
+  type AppFolderInspection,
+} from "@corbits-builder/schemas/project";
+import { type } from "arktype";
 import { isSingleUserMode } from "../auth/local-session.ts";
-import { Refused } from "../auth/router.ts";
+import { refuse, Refused } from "../auth/router.ts";
 import { homeDirectory, ISOLATION_MODE } from "../db/environment.ts";
 import type { ProjectRecord } from "../db/store.ts";
 
@@ -28,6 +35,10 @@ export const projectRoot = (dataDirectory: string, id: string) =>
 
 /** The app folder Builder makes and owns inside a project's folder. */
 export const managedAppFolder = (root: string) => join(root, "app");
+
+/** What every sandboxed command may read but not change in a folder of the person's. */
+export const protectedIn = (folder: string) =>
+  PROTECTED_PATHS.map((name) => join(folder, name));
 
 /** Whether a path has a .git in it at any depth, by which a file could plant repository settings. */
 export const namesGit = (path: string): boolean =>
@@ -123,6 +134,42 @@ export async function isBuildersFolder(path: string): Promise<boolean> {
   }
 }
 
+const ProjectFile = type("string.json.parse").to(ProjectExport);
+
+/**
+ * The builder-documents in a folder, with the project file it holds: none when it is missing or
+ * empty. Undefined when it is not Builder's, which only its project file shows, as a clone of the
+ * folder carries no mark. Nothing is read through a link.
+ */
+export async function documentsIn(
+  folder: string,
+): Promise<{ project?: ProjectExport } | undefined> {
+  const documents = join(folder, DOCUMENTS_DIRECTORY);
+  try {
+    if (!(await lstat(documents)).isDirectory()) return undefined;
+  } catch (cause) {
+    return isErrnoCode(cause, "ENOENT") ? {} : undefined;
+  }
+  try {
+    if ((await readdir(documents)).length === 0) return {};
+    const handle = await open(
+      join(documents, "project.json"),
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+    try {
+      const info = await handle.stat();
+      if (!info.isFile() || info.size > MAX_PROJECT_FILE_BYTES)
+        return undefined;
+      const project = ProjectFile(await handle.readFile("utf8"));
+      return project instanceof type.errors ? undefined : { project };
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return undefined;
+  }
+}
+
 // Where a folder sits: its own device and inode, then each folder above it to the root. Paths can
 // name one folder twice, since a Mac's volumes ignore case and firmlinks give a folder two real
 // paths, but the device and inode cannot. Links are resolved first, as the folders above a link are
@@ -166,13 +213,28 @@ async function overlaps(folder: Folder, other: string): Promise<boolean> {
   return holds || inside;
 }
 
-type Admission = { path: string } | { refused: AppFolderAdmissionRefusal };
+type FolderRefusal = {
+  refused: AppFolderAdmissionRefusal;
+  /** The folder in it that is not Builder's, when that is why. */
+  found?: string;
+};
+type Admission =
+  | {
+      path: string;
+      /** The project file its builder-documents holds, when it holds one. */
+      project?: ProjectExport;
+    }
+  | FolderRefusal;
+
+/** The server's answer to a project that asked for a folder it cannot have. */
+export const refuseFolder = ({ refused, ...names }: FolderRefusal) =>
+  refuse(409, refused, "This folder can't be used for a project.", names);
 
 /**
  * Whether a new project may work in the folder at `path`, which the person chose: its real path when
  * it may, or why not. Changes nothing.
  */
-async function checkAppFolder(
+export async function checkAppFolder(
   path: string,
   records: readonly Pick<ProjectRecord, "appFolder">[],
   dataDirectory: string,
@@ -208,11 +270,15 @@ async function checkAppFolder(
       await lstat(working);
     } catch (cause) {
       if (isErrnoCode(cause, "ENOENT")) continue;
-      return { refused: "not_builders" };
+      return { refused: "not_builders", found: name };
     }
-    if (!(await isBuildersFolder(working))) return { refused: "not_builders" };
+    if (!(await isBuildersFolder(working)))
+      return { refused: "not_builders", found: name };
   }
-  return { path: real };
+  const documents = await documentsIn(real);
+  if (documents === undefined)
+    return { refused: "not_builders", found: DOCUMENTS_DIRECTORY };
+  return { path: real, ...documents };
 }
 
 /**
@@ -350,8 +416,6 @@ export async function inspectAppFolder(
   records: readonly Pick<ProjectRecord, "appFolder">[],
   dataDirectory: string,
 ): Promise<AppFolderInspection> {
-  // Nothing writes a project's documents into its folder yet, so no folder holds a project file.
-  const project = false;
   if (path === undefined) {
     const checked = await checkProjectsFolder(root, records, dataDirectory);
     const home = homeDirectory();
@@ -359,17 +423,17 @@ export async function inspectAppFolder(
       path: holdsPath(home, root) ? `~${root.slice(home.length)}` : root,
       ...("refused" in checked ? { refused: checked.refused } : {}),
       git: false,
-      project,
+      project: false,
     };
   }
   const checked = await checkAppFolder(path, records, dataDirectory);
   if ("refused" in checked)
-    return { path, refused: checked.refused, git: false, project };
+    return { path, ...checked, git: false, project: false };
   const git = await lstat(join(checked.path, ".git")).then(
     () => true,
     () => false,
   );
-  return { path: checked.path, git, project };
+  return { path: checked.path, git, project: checked.project !== undefined };
 }
 
 /**

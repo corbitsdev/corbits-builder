@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
+import { DOCUMENTS_DIRECTORY } from "@corbits-builder/schemas/app-files";
 import { LiveApp } from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
 import { appFiles, Preview } from "./preview-runner.ts";
@@ -167,7 +168,49 @@ describe("appFiles in a folder with .gitignore files", () => {
   });
 });
 
+const testSeatbelt = process.platform === "darwin" ? test : test.skip;
+
 describe("Preview", () => {
+  testSeatbelt(
+    "keeps Builder's documents out of the app and unchanged by its command",
+    async () => {
+      const { root, folder } = await createPreviewFixture();
+      const documents = join(folder, DOCUMENTS_DIRECTORY);
+      await mkdir(documents);
+      await writeFile(join(documents, "brief.md"), "# Brief");
+      const script = `Bun.serve({ hostname: "127.0.0.1", port: Number(process.env.PORT), fetch: () => new Response(Bun.file("written")) });`;
+      const preview = new Preview({
+        folder,
+        root,
+        readable: [documents],
+        values: () => ({
+          "stack.run": {
+            command: `(echo x > ${DOCUMENTS_DIRECTORY}/brief.md && echo changed || echo refused) > written; ${JSON.stringify(process.execPath)} -e ${JSON.stringify(script)}`,
+            port: "PORT",
+            extraPorts: [],
+          },
+        }),
+      });
+      try {
+        await preview.keepAlive();
+        const { url } = await waitForRunning(preview);
+        expect((await (await fetch(url)).text()).trim()).toBe("refused");
+        expect(await Bun.file(join(documents, "brief.md")).text()).toBe(
+          "# Brief",
+        );
+        const served = await fetch(`${url}/${DOCUMENTS_DIRECTORY}/brief.md`);
+        expect(served.status).toBe(404);
+        expect((await appFiles(folder)).map(({ path }) => path).sort()).toEqual(
+          ["index.txt", "written"],
+        );
+      } finally {
+        await preview.close();
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+    30_000,
+  );
+
   test("starts revision at 1 when the app answers and increments to 2 after a restart", async () => {
     const { root, folder } = await createPreviewFixture();
     let run = { command: serverCommand("v1"), port: "PORT", extraPorts: [] };

@@ -16,7 +16,10 @@ const DOCUMENT_TABS: Record<string, string> & { user_manual: string } = {
 
 // Why a folder can't become a project's place of work, one sentence per refusal code, each naming
 // the next move where there is one.
-const APP_FOLDER_REFUSALS: Record<AppFolderAdmissionRefusal, string> = {
+const APP_FOLDER_REFUSALS: Record<
+  AppFolderAdmissionRefusal,
+  string | ((found: string) => string)
+> = {
   unsupported_server: `Working in a folder needs the ${productName} desktop app on a Mac.`,
   missing: "Can't find that folder. Pick it again.",
   not_directory: "That's a file, not a folder. Pick a folder.",
@@ -25,7 +28,16 @@ const APP_FOLDER_REFUSALS: Record<AppFolderAdmissionRefusal, string> = {
   overlaps_data: `This folder holds, or is inside, ${productName}'s own data. Pick another folder.`,
   overlaps_project:
     "Another project already works in this folder, or in one inside or around it. Delete that project first; its folder stays.",
-  not_builders: `This folder has a .builder, .inputs, .scratch or .skills folder that ${productName} didn't make. Rename or move it, then try again.`,
+  not_builders: (found) =>
+    `This folder has a ${found} folder that ${productName} didn't make. Rename or move it, then try again.`,
+};
+/** The sentence for a refusal; `found` is the folder it names, when it names one. */
+const appFolderRefusal = (
+  code: AppFolderAdmissionRefusal,
+  found = "working",
+): string => {
+  const sentence = APP_FOLDER_REFUSALS[code];
+  return typeof sentence === "string" ? sentence : sentence(found);
 };
 
 // Refusals of the app's code a person reads in plain words instead of by status and code.
@@ -328,7 +340,7 @@ export const coreWording = {
     importing: (name: string) => `Importing ${name}…`,
     imported: (name: string) => `Imported ${name}.`,
     folderAction: "Import a folder",
-    appFolderRefusals: APP_FOLDER_REFUSALS,
+    appFolderRefusal,
     folderSource:
       "A folder of code, usually a git repository, to make a project from",
     folderTitle: (title: string, folder: string) =>

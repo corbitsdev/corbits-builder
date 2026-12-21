@@ -26,6 +26,7 @@ import { CATALOG, type Catalog } from "../plugins/catalog.ts";
 import { execute, executePause } from "../plugins/execute.ts";
 import { serveTarget, serveTargetHttp } from "@corbits-builder/isolation/host";
 import { Preview } from "@corbits-builder/isolation/preview-runner";
+import { safeMkdirInside } from "@corbits-builder/isolation/safe-files";
 import {
   targetSocketPath,
   type Target,
@@ -61,7 +62,8 @@ import {
   planFor,
   type Cards,
 } from "./plan.ts";
-import { managedAppFolder, projectRoot } from "./app-folder.ts";
+import { DOCUMENTS_DIRECTORY } from "@corbits-builder/schemas/app-files";
+import { managedAppFolder, projectRoot, protectedIn } from "./app-folder.ts";
 import { loginEnvironment } from "./login-environment.ts";
 import { buildProjectMap, writeProjectMap } from "./project-map.ts";
 import {
@@ -465,7 +467,7 @@ export class Session implements SessionContext {
       values: () => project.data.values,
       denyRead: projectDenyRead(options.dataDirectory, project.root),
       ...(options.appFolder
-        ? { readable: [join(appFolder, ".git")], gitignore: true }
+        ? { readable: protectedIn(appFolder), gitignore: true }
         : {}),
       cacheDir: this.cacheDir,
       // Bind previews to HOST only when LIVE_APP_PORTS is set (Docker published loopback range),
@@ -591,6 +593,9 @@ export class Session implements SessionContext {
     await mkdir(this.appFolder, { recursive: true });
     // A refused mark leaves that working folder as it is, so the project still opens.
     if (this.worksInPlace) await markWorkingFolders(this.appFolder, "skip");
+    // The restore leaves out every name the volume has for this folder, which has to exist for that.
+    if (this.options.restoreApp === true)
+      await safeMkdirInside(this.appFolder, DOCUMENTS_DIRECTORY);
     await hydrateAppFolder(
       this.project,
       this.appFolder,
@@ -904,8 +909,8 @@ export class Session implements SessionContext {
 
   /**
    * What a sandbox may read but not change. One that reaches the person's folder also gets the
-   * folder's .git, whether or not it exists, so no sandboxed command commits, rewrites history or
-   * makes a repository there.
+   * folder's protected paths, whether or not they exist, so no sandboxed command commits, rewrites
+   * history, makes a repository there or changes the documents Builder keeps in it.
    */
   private readableIn(
     workspace: string,
@@ -919,7 +924,7 @@ export class Session implements SessionContext {
       ...(reach.writable ?? []),
     ].includes(appFolder);
     return reached
-      ? [...(reach.readable ?? []), join(appFolder, ".git")]
+      ? [...(reach.readable ?? []), ...protectedIn(appFolder)]
       : reach.readable;
   }
 

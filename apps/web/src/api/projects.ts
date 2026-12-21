@@ -150,7 +150,7 @@ const JsonParse = type("string.json.parse");
 /** The server's refusal to create a project, with its code and message when it gave them. */
 async function creationFailure(cause: unknown): Promise<unknown> {
   if (!(cause instanceof ProductApiError)) return cause;
-  const { code, message } = parseRefusal(await refusalBody(cause));
+  const { code, message, found } = parseRefusal(await refusalBody(cause));
   const folderRefusal = AppFolderAdmissionRefusal(code);
   return new ApiFailure(
     {
@@ -158,7 +158,7 @@ async function creationFailure(cause: unknown): Promise<unknown> {
       message:
         folderRefusal instanceof type.errors
           ? (message ?? wording.newProject.createFailed)
-          : wording.importProject.appFolderRefusals[folderRefusal],
+          : wording.importProject.appFolderRefusal(folderRefusal, found),
       correlationId: "-",
       retryable: false,
     },

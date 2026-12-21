@@ -101,13 +101,17 @@ export const BOOKKEEPING_DIRECTORIES = [
 // a working folder is its own.
 export const BOOKKEEPING_MARK = "# Corbits Builder working folder\n*\n";
 
-// A project as one file: an export has it at its root.
+// Where a folder project keeps a copy of its documents, for git to track with the code.
+export const DOCUMENTS_DIRECTORY = "builder-documents";
+// A project as one file: an export has it at its root, a folder project in its documents.
 export const PROJECT_FILE = "project.json";
+// What no sandboxed command may write in a folder of the person's.
+export const PROTECTED_PATHS = [".git", DOCUMENTS_DIRECTORY] as const;
 
 // Why the server refuses a folder as a new project's place of work: it does not take folders, the path
 // names no folder, the folder is the home folder or holds it, it overlaps the server's own data or
-// another project's folder, or it holds a working-folder name that Builder did not make. A projects
-// folder, which new folders are made in, is also refused outside the home folder.
+// another project's folder, or it holds a folder named like one of Builder's that Builder did not
+// make. A projects folder, which new folders are made in, is also refused outside the home folder.
 export const AppFolderAdmissionRefusal = type.enumerated(
   "unsupported_server",
   "missing",

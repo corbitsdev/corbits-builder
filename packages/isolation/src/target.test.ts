@@ -7,6 +7,7 @@ import {
   expect,
   test,
 } from "bun:test";
+import { DOCUMENTS_DIRECTORY } from "@corbits-builder/schemas/app-files";
 import { rejects } from "node:assert/strict";
 import { existsSync } from "node:fs";
 import {
@@ -579,5 +580,35 @@ describeSeatbelt("a readable path inside the workspace under Seatbelt", () => {
     for (const change of ["git init -q", "mkdir .git"])
       expect((await sandboxed.exec(change)).code).not.toBe(0);
     expect(existsSync(gitPath)).toBe(false);
+  }, 30_000);
+
+  test("Builder's documents read, and refuse every change", async () => {
+    const documents = join(workspace, DOCUMENTS_DIRECTORY);
+    const sandboxed = await createTarget(
+      optionsIn(root, { commands: [], readable: [documents] }),
+    );
+    for (const make of [
+      `mkdir ${DOCUMENTS_DIRECTORY}`,
+      `ln -s /tmp ${DOCUMENTS_DIRECTORY}`,
+    ])
+      expect((await sandboxed.exec(make)).code).not.toBe(0);
+    expect(existsSync(documents)).toBe(false);
+
+    await mkdir(documents);
+    await writeFile(join(documents, "brief.md"), "# Brief\n");
+    const read = await sandboxed.exec(`cat ${DOCUMENTS_DIRECTORY}/brief.md`);
+    expect(read.output).toContain("# Brief");
+    for (const change of [
+      `echo x > ${DOCUMENTS_DIRECTORY}/brief.md`,
+      `echo x > ${DOCUMENTS_DIRECTORY.toUpperCase()}/new.md`,
+      `rm ${DOCUMENTS_DIRECTORY}/brief.md`,
+      `mv ${DOCUMENTS_DIRECTORY} moved`,
+      `ln ${DOCUMENTS_DIRECTORY}/brief.md linked && echo x > linked`,
+    ])
+      expect((await sandboxed.exec(change)).code).not.toBe(0);
+    expect(await readdir(documents)).toEqual(["brief.md"]);
+    expect(await Bun.file(join(documents, "brief.md")).text()).toBe(
+      "# Brief\n",
+    );
   }, 30_000);
 });

@@ -13,6 +13,7 @@ const FlatRefusal = type({
   "code?": "string",
   "message?": "string",
   "text?": "string",
+  "found?": "string",
 });
 export const ServerRefusal = NestedRefusal.or(FlatRefusal);
 
@@ -20,6 +21,8 @@ export type RefusalDetail = {
   code?: string;
   message?: string;
   text?: string;
+  /** The folder a refusal names. */
+  found?: string;
 };
 
 /** Parses a server refusal payload in either nested `{ error: { code, message } }` or flat `{ code, message, text }` form. */
@@ -38,6 +41,7 @@ export function parseRefusal(body: unknown): RefusalDetail {
       ? { message: parsed.message }
       : {}),
     ...(parsed.text !== undefined ? { text: parsed.text } : {}),
+    ...(parsed.found !== undefined ? { found: parsed.found } : {}),
   };
 }
 

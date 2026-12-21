@@ -1,9 +1,11 @@
-import { rm } from "node:fs/promises";
+import { readdir, rename, rm, rmdir } from "node:fs/promises";
 import { join } from "node:path";
 import {
   addBundleFile,
   APP_VERSION_HEADER,
+  BOOKKEEPING_MARK,
   bundleFiles,
+  DOCUMENTS_DIRECTORY,
   PROJECT_FILE,
 } from "@corbits-builder/schemas/app-files";
 import {
@@ -31,7 +33,7 @@ import type { Core } from "../core/runtime.ts";
 import { deleteProjectData } from "../db/db.ts";
 import type { ProjectRecord, Store } from "../db/store.ts";
 import type { Settings } from "../settings/settings.ts";
-import { namesGit, projectRoot } from "./app-folder.ts";
+import { documentsIn, namesGit, projectRoot } from "./app-folder.ts";
 import { fileContents, readFiled } from "./files.ts";
 import {
   artifactReader,
@@ -46,7 +48,12 @@ import {
   type FiledArtifact,
   type ProjectData,
 } from "./project.ts";
-import { safeWriteInside } from "@corbits-builder/isolation/safe-files";
+import {
+  isErrnoCode,
+  safeReadInside,
+  safeRemoveInside,
+  safeWriteInside,
+} from "@corbits-builder/isolation/safe-files";
 import { attachment, materialBytes, materialName } from "./shared.ts";
 import { WORDING } from "./wording.ts";
 
@@ -58,6 +65,10 @@ type AttachedMaterial = {
 };
 
 const APPROVAL_PACKAGE_KIND = "approval_package";
+// In a folder project the person's attached files are kept apart from the documents, so git tracks
+// the documents alone.
+const ATTACHMENTS_DIRECTORY = "attachments";
+const ATTACHMENTS_MARK = `${ATTACHMENTS_DIRECTORY}/.gitignore`;
 const PackageManifest = type("string.json.parse").to(
   ApprovalPackageManifest.onDeepUndeclaredKey("ignore"),
 );
@@ -220,11 +231,11 @@ function packedFiles(files: Readonly<Record<string, Uint8Array>>) {
     : { files: packed.files };
 }
 
-/** The project as project.json: its documents and the attached materials. */
+/** The project as project.json: its documents, and the materials when they are embedded. */
 function projectFile(
   record: ProjectRecord,
   documents: readonly ExportedDocument[],
-  materials: readonly AttachedMaterial[],
+  materials?: readonly AttachedMaterial[],
 ): ProjectExport {
   return ProjectExport.assert({
     format: "corbits-builder.project",
@@ -240,17 +251,21 @@ function projectFile(
         filedAs: { artifactId: artifact.artifactId, version },
         ...(files ? { files: packedFiles(files) } : {}),
       })),
-    materials: materials.map(({ name, bytes, mediaType }) => ({
-      title: name,
-      content: materialContent(bytes, mediaType),
-    })),
+    ...(materials
+      ? {
+          materials: materials.map(({ name, bytes, mediaType }) => ({
+            title: name,
+            content: materialContent(bytes, mediaType),
+          })),
+        }
+      : {}),
   });
 }
 
 /**
  * Project zip archive: project.json, then planning/, design/ and build/ as the sections ask. A
  * document saved as a folder has its files beside its text. The person's attached files are in
- * planning/ and embedded in project.json.
+ * planning/ and embedded in project.json, or only in a folder of their own when kept `apart`.
  */
 export async function projectArchive(
   core: Core,
@@ -258,6 +273,7 @@ export async function projectArchive(
   data: ProjectData,
   sections: readonly ExportSection[],
   appVersion: number | undefined,
+  attachments: "embedded" | "apart" = "embedded",
 ): Promise<Map<string, string | Uint8Array<ArrayBuffer>>> {
   const materials = sections.includes("planning")
     ? await attached(core, record.projectId, data)
@@ -272,7 +288,15 @@ export async function projectArchive(
   const files = new Map<string, string | Uint8Array<ArrayBuffer>>([
     [
       PROJECT_FILE,
-      JSON.stringify(projectFile(record, documents, materials), null, 2),
+      JSON.stringify(
+        projectFile(
+          record,
+          documents,
+          attachments === "embedded" ? materials : undefined,
+        ),
+        null,
+        2,
+      ),
     ],
   ]);
   const add = (
@@ -308,8 +332,146 @@ export async function projectArchive(
     }
   }
   for (const { name, bytes } of materials)
-    files.set(`planning/materials/${name}`, bytes);
+    files.set(
+      attachments === "embedded"
+        ? `planning/materials/${name}`
+        : `${ATTACHMENTS_DIRECTORY}/${besideMark(name)}`,
+      bytes,
+    );
   return files;
+}
+
+// An attached .gitignore would take the place of the mark that keeps git out of the folder. No
+// attached file is ever named this way, since a name keeps no stem without a letter or digit.
+const besideMark = (name: string) =>
+  name.toLowerCase() === ".gitignore" ? `_${name}` : name;
+
+/**
+ * Writes a folder project's documents into the folder it works in, laid out as its export lays them
+ * out with the attached files apart, and removes whatever else is there. Files already as they
+ * should be are left alone. Nothing changes while the folder's builder-documents is not Builder's,
+ * and nothing is written or removed through a link.
+ */
+async function fileDocuments(
+  core: Core,
+  record: ProjectRecord,
+  data: ProjectData,
+  appFolder: () => string,
+): Promise<void> {
+  const files = new Map<string, string | Uint8Array<ArrayBuffer>>([
+    // Before the files it keeps out of git.
+    [ATTACHMENTS_MARK, BOOKKEEPING_MARK],
+    ...(await projectArchive(
+      core,
+      record,
+      data,
+      ["planning", "design"],
+      undefined,
+      "apart",
+    )),
+  ]);
+  const folder = appFolder();
+  if ((await documentsIn(folder)) === undefined) return;
+  const root = join(folder, DOCUMENTS_DIRECTORY);
+  // First, so a name that changed only in case is not removed after it is written.
+  await removeOthers(root, "", files);
+  const projectJson = Buffer.from(files.get(PROJECT_FILE) ?? "");
+  files.delete(PROJECT_FILE);
+  if (!(await holds(root, PROJECT_FILE, projectJson))) {
+    // The project file is what shows the folder is Builder's, so it is never there half written.
+    const staged = `${PROJECT_FILE}.tmp`;
+    try {
+      await safeWriteInside(root, staged, projectJson);
+      await rename(join(root, staged), join(root, PROJECT_FILE));
+    } catch (cause) {
+      await safeRemoveInside(root, staged);
+      throw cause;
+    }
+  }
+  for (const [path, data] of files)
+    if (!(await holds(root, path, Buffer.from(data))))
+      await safeWriteInside(root, path, data);
+}
+
+async function holds(root: string, path: string, bytes: Uint8Array) {
+  const held = await safeReadInside(root, path);
+  return held !== undefined && Buffer.compare(held, bytes) === 0;
+}
+
+/** Removes every file under root/directory that `kept` does not name, and the folders that empties. */
+async function removeOthers(
+  root: string,
+  directory: string,
+  kept: ReadonlyMap<string, unknown>,
+): Promise<void> {
+  let entries;
+  try {
+    entries = await readdir(join(root, directory), { withFileTypes: true });
+  } catch (cause) {
+    if (isErrnoCode(cause, "ENOENT")) return;
+    throw cause;
+  }
+  for (const entry of entries) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      await removeOthers(root, path, kept);
+      await rmdir(join(root, path)).catch((cause: unknown) => {
+        if (!isErrnoCode(cause, "ENOTEMPTY")) throw cause;
+      });
+    } else if (!entry.isFile() || !kept.has(path))
+      await safeRemoveInside(root, path);
+  }
+}
+
+/** What a folder project's builder-documents depends on, which changes when any of it does. */
+const documentsSignature = (record: ProjectRecord, data: ProjectData) =>
+  JSON.stringify([
+    record.title,
+    data.artifacts
+      .filter(({ kind }) => exportSection(kind) !== "build")
+      .map(({ artifactId, title, versions, approvedVersion }) => [
+        artifactId,
+        title,
+        versions.at(-1)?.version,
+        approvedVersion,
+      ]),
+  ]);
+
+/**
+ * Files a project's documents into its folder each time it is called and they have changed since it
+ * last did. One write runs at a time, and calls made meanwhile share the next. The promise settles
+ * once the documents are filed or the write has failed, which the next call tries again.
+ */
+export function documentsFiler(
+  core: Core,
+  record: ProjectRecord,
+  data: () => ProjectData,
+  appFolder: () => string,
+): () => Promise<void> {
+  let filed: string | undefined;
+  let busy = false;
+  let latest = Promise.resolve();
+  const run = async () => {
+    busy = true;
+    try {
+      for (;;) {
+        const now = documentsSignature(record, data());
+        if (now === filed) return;
+        await fileDocuments(core, record, data(), appFolder);
+        filed = now;
+      }
+    } catch (cause) {
+      process.stderr.write(
+        `Documents of ${record.projectId} were not written into its folder: ${String(cause)}\n`,
+      );
+    } finally {
+      busy = false;
+    }
+  };
+  return () => {
+    if (!busy) latest = run();
+    return latest;
+  };
 }
 
 /** One approval package version as a zip archive, or why its folder cannot be packed. */

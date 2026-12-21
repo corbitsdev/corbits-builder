@@ -10,10 +10,12 @@ import {
   rename,
   rm,
   symlink,
+  truncate,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
+import { unzip } from "@corbits/zip";
 import * as aiModule from "@corbits-builder/ai";
 import type { Model } from "@corbits-builder/ai";
 import * as targetModule from "@corbits-builder/isolation/target";
@@ -29,9 +31,14 @@ import { Store, type ProjectRecord } from "../db/store.ts";
 import {
   BOOKKEEPING_DIRECTORIES,
   BOOKKEEPING_MARK,
+  DOCUMENTS_DIRECTORY,
+  PROTECTED_PATHS,
 } from "@corbits-builder/schemas/app-files";
+import { MAX_PROJECT_FILE_BYTES } from "@corbits-builder/schemas/project";
 import * as appFolderModule from "./app-folder.ts";
 import { acceptsAppFolder, projectRoot } from "./app-folder.ts";
+import * as filesModule from "./files.ts";
+import { fileFolder } from "./files.ts";
 import { hydrateAppFolder, seed } from "./inputs.ts";
 import * as loginModule from "./login-environment.ts";
 import { readLoginEnvironment } from "./login-environment.ts";
@@ -71,6 +78,13 @@ const initRepository = appFolderModule.initRepository.bind(undefined);
 const APP_WORKFLOW =
   [...CATALOG.packages.keys()].find((workflow) => isAppWorkflow(workflow)) ??
   "";
+
+const PROJECT_JSON = JSON.stringify({
+  format: "corbits-builder.project",
+  version: 1,
+  title: "Earlier",
+  documents: [],
+});
 
 describe("acceptsAppFolder", () => {
   test.each([
@@ -113,8 +127,15 @@ describe("a folder of the person's, before the coder's first run", () => {
         ".scratch/.gitignore",
         ".inputs/x.md",
         ".inputs/.gitignore",
+        "builder-documents/project.json",
+        "builder-documents/planning/problem_brief.md",
       ],
       false,
+    ],
+    [
+      "a folder named like Builder's documents, without its project file",
+      ["builder-documents/notes.md"],
+      true,
     ],
     ["a secret the app listing leaves out", [".env"], true],
     ["a file named like Builder's folder", [".scratch"], true],
@@ -129,7 +150,11 @@ describe("a folder of the person's, before the coder's first run", () => {
       await mkdir(join(folder, path, ".."), { recursive: true });
       await writeFile(
         join(folder, path),
-        path.endsWith("/.gitignore") ? BOOKKEEPING_MARK : "x",
+        path.endsWith("/.gitignore")
+          ? BOOKKEEPING_MARK
+          : path.endsWith("/project.json")
+            ? PROJECT_JSON
+            : "x",
       );
     }
     const project = {
@@ -294,9 +319,11 @@ describe("a project whose folder is gone", () => {
           .status,
       ).toBe(202);
       expect(opened.at(-1)?.isClosed).toBe(false);
-      expect((await readdir(folder)).sort()).toEqual(
-        [...BOOKKEEPING_DIRECTORIES].sort(),
-      );
+      expect(
+        (await readdir(folder))
+          .filter((name) => name !== DOCUMENTS_DIRECTORY)
+          .sort(),
+      ).toEqual([...BOOKKEEPING_DIRECTORIES].sort());
 
       expect((await call("", { method: "DELETE" })).status).toBe(200);
       expect(existsSync(projectRoot(dataDirectory, "proj-folder"))).toBe(false);
@@ -380,20 +407,20 @@ describe("the targets of a project", () => {
     ["a folder of the person's", "sandbox", true],
     ["a folder Builder owns", undefined, false],
   ] as const)(
-    "in %s, .git is read-only wherever the app is reached",
+    "in %s, the protected paths are read-only wherever the app is reached",
     async (_label, isolation, inPlace) => {
       const session = await openIn(isolation);
-      const git = join(session.appFolder, ".git");
       const coordinator = made.at(-1)?.readable ?? [];
-      expect(coordinator.includes(git)).toBe(inPlace);
       expect(coordinator).toContain(session.appFolder);
-      for (const app of ["works in", "reads"] as const)
-        expect(
-          (await targetOf(session, app))?.readable?.includes(git) ?? false,
-        ).toBe(inPlace);
-      expect(
-        (await targetOf(session, "neither"))?.readable ?? [],
-      ).not.toContain(git);
+      const works = (await targetOf(session, "works in"))?.readable ?? [];
+      const reads = (await targetOf(session, "reads"))?.readable ?? [];
+      const neither = (await targetOf(session, "neither"))?.readable ?? [];
+      for (const name of PROTECTED_PATHS) {
+        const path = join(session.appFolder, name);
+        for (const readable of [coordinator, works, reads])
+          expect(readable.includes(path)).toBe(inPlace);
+        expect(neither).not.toContain(path);
+      }
     },
   );
 
@@ -430,7 +457,7 @@ describe("the targets of a project", () => {
   );
 
   test.each(["sandbox", "none"] as const)(
-    "the preview of a %s folder project reads its .git and stays sandboxed",
+    "the preview of a %s folder project changes no protected path and stays sandboxed",
     async (isolation) => {
       const session = await openIn(isolation);
       await writeFile(join(folder, "index.html"), "<p>Hi</p>");
@@ -456,7 +483,7 @@ describe("the targets of a project", () => {
         })),
       ).toEqual([
         {
-          readable: [join(folder, ".git")],
+          readable: PROTECTED_PATHS.map((name) => join(folder, name)),
           isolation: undefined,
           loginEnvironment: undefined,
         },
@@ -1330,115 +1357,183 @@ describe("making a project in a folder", () => {
     await writeFile(path, text);
   };
 
-  const REFUSED: readonly (readonly [string, string, () => Promise<string>])[] =
+  const REFUSED: readonly (readonly [
+    label: string,
+    code: string,
+    arrange: () => Promise<string>,
+    found?: string,
+  ])[] = [
     [
+      "on a server that takes no folders",
+      "unsupported_server",
+      async () => {
+        spies.push(
+          spyOn(localSession, "isSingleUserMode").mockReturnValue(false),
+        );
+        return join(root, "own");
+      },
+    ],
+    ["a path that names nothing", "missing", async () => join(root, "gone")],
+    ["a relative path", "missing", async () => "own"],
+    [
+      "a file",
+      "not_directory",
+      async () => {
+        await place(join(root, "file.txt"), "x");
+        return join(root, "file.txt");
+      },
+    ],
+    [
+      "the root, which holds the home folder",
+      "home_or_ancestor",
+      async () => "/",
+    ],
+    [
+      "a folder inside the server's data",
+      "overlaps_data",
+      async () => {
+        await mkdir(join(dataDirectory, "inside"));
+        return join(dataDirectory, "inside");
+      },
+    ],
+    [
+      "another project's folder",
+      "overlaps_project",
+      async () => {
+        workingIn(join(root, "own"), "active");
+        return join(root, "own");
+      },
+    ],
+    [
+      "an archived project's folder",
+      "overlaps_project",
+      async () => {
+        workingIn(join(root, "own"), "archived");
+        return join(root, "own");
+      },
+    ],
+    [
+      "a folder inside another project's",
+      "overlaps_project",
+      async () => {
+        workingIn(join(root, "own"), "active");
+        await mkdir(join(root, "own", "sub"));
+        return join(root, "own", "sub");
+      },
+    ],
+    [
+      "a folder around another project's",
+      "overlaps_project",
+      async () => {
+        await mkdir(join(root, "own", "sub"));
+        workingIn(join(root, "own", "sub"), "active");
+        return join(root, "own");
+      },
+    ],
+    [
+      "another project's folder by a different path",
+      "overlaps_project",
+      async () => {
+        workingIn(join(root, "own"), "active");
+        await symlink(root, join(root, "elsewhere", "link"));
+        return join(root, "elsewhere", "link", "own");
+      },
+    ],
+    [
+      "a missing project folder named by its path",
+      "overlaps_project",
+      async () => {
+        workingIn(join(root, "own", "gone"), "active");
+        return join(root, "own");
+      },
+    ],
+    [
+      "a .scratch of the person's own",
+      "not_builders",
+      async () => {
+        await place(join(root, "own", ".scratch", ".gitignore"), "*\n");
+        await place(join(root, "own", ".scratch", "keep.txt"), "mine");
+        return join(root, "own");
+      },
+      ".scratch",
+    ],
+    [
+      "a .inputs that is a link",
+      "not_builders",
+      async () => {
+        await place(join(root, "elsewhere", ".gitignore"), BOOKKEEPING_MARK);
+        await symlink(join(root, "elsewhere"), join(root, "own", ".inputs"));
+        return join(root, "own");
+      },
+      ".inputs",
+    ],
+    ...(
       [
-        "on a server that takes no folders",
-        "unsupported_server",
-        async () => {
-          spies.push(
-            spyOn(localSession, "isSingleUserMode").mockReturnValue(false),
-          );
-          return join(root, "own");
-        },
-      ],
-      ["a path that names nothing", "missing", async () => join(root, "gone")],
-      ["a relative path", "missing", async () => "own"],
-      [
-        "a file",
-        "not_directory",
-        async () => {
-          await place(join(root, "file.txt"), "x");
-          return join(root, "file.txt");
-        },
-      ],
-      [
-        "the root, which holds the home folder",
-        "home_or_ancestor",
-        async () => "/",
-      ],
-      [
-        "a folder inside the server's data",
-        "overlaps_data",
-        async () => {
-          await mkdir(join(dataDirectory, "inside"));
-          return join(dataDirectory, "inside");
-        },
-      ],
-      [
-        "another project's folder",
-        "overlaps_project",
-        async () => {
-          workingIn(join(root, "own"), "active");
-          return join(root, "own");
-        },
-      ],
-      [
-        "an archived project's folder",
-        "overlaps_project",
-        async () => {
-          workingIn(join(root, "own"), "archived");
-          return join(root, "own");
-        },
-      ],
-      [
-        "a folder inside another project's",
-        "overlaps_project",
-        async () => {
-          workingIn(join(root, "own"), "active");
-          await mkdir(join(root, "own", "sub"));
-          return join(root, "own", "sub");
-        },
-      ],
-      [
-        "a folder around another project's",
-        "overlaps_project",
-        async () => {
-          await mkdir(join(root, "own", "sub"));
-          workingIn(join(root, "own", "sub"), "active");
-          return join(root, "own");
-        },
-      ],
-      [
-        "another project's folder by a different path",
-        "overlaps_project",
-        async () => {
-          workingIn(join(root, "own"), "active");
-          await symlink(root, join(root, "elsewhere", "link"));
-          return join(root, "elsewhere", "link", "own");
-        },
-      ],
-      [
-        "a missing project folder named by its path",
-        "overlaps_project",
-        async () => {
-          workingIn(join(root, "own", "gone"), "active");
-          return join(root, "own");
-        },
-      ],
-      [
-        "a .scratch of the person's own",
-        "not_builders",
-        async () => {
-          await place(join(root, "own", ".scratch", ".gitignore"), "*\n");
-          await place(join(root, "own", ".scratch", "keep.txt"), "mine");
-          return join(root, "own");
-        },
-      ],
-      [
-        "a .inputs that is a link",
-        "not_builders",
-        async () => {
-          await place(join(root, "elsewhere", ".gitignore"), BOOKKEEPING_MARK);
-          await symlink(join(root, "elsewhere"), join(root, "own", ".inputs"));
-          return join(root, "own");
-        },
-      ],
-    ];
+        ["holds no project file", async () => {}],
+        [
+          "holds a project.json of another kind",
+          () =>
+            place(join(root, "own", DOCUMENTS_DIRECTORY, "project.json"), "{}"),
+        ],
+        [
+          "holds a project file past the size an import takes",
+          async () => {
+            const path = join(root, "own", DOCUMENTS_DIRECTORY, "project.json");
+            await place(path, PROJECT_JSON);
+            await truncate(path, MAX_PROJECT_FILE_BYTES + 1);
+          },
+        ],
+        [
+          "links to its project file",
+          async () => {
+            await place(join(root, "elsewhere", "project.json"), PROJECT_JSON);
+            await symlink(
+              join(root, "elsewhere", "project.json"),
+              join(root, "own", DOCUMENTS_DIRECTORY, "project.json"),
+            );
+          },
+        ],
+      ] as const
+    ).map(
+      ([label, arrange]) =>
+        [
+          `a ${DOCUMENTS_DIRECTORY} that ${label}`,
+          "not_builders",
+          async () => {
+            await place(
+              join(root, "own", DOCUMENTS_DIRECTORY, "notes.md"),
+              "mine",
+            );
+            await arrange();
+            return join(root, "own");
+          },
+          DOCUMENTS_DIRECTORY,
+        ] as const,
+    ),
+    [
+      `a ${DOCUMENTS_DIRECTORY} that is a link`,
+      "not_builders",
+      async () => {
+        await place(join(root, "elsewhere", "project.json"), PROJECT_JSON);
+        await symlink(
+          join(root, "elsewhere"),
+          join(root, "own", DOCUMENTS_DIRECTORY),
+        );
+        return join(root, "own");
+      },
+      DOCUMENTS_DIRECTORY,
+    ],
+  ];
 
-  test.each(REFUSED)(
+  // The runner passes a callback in place of a missing last cell.
+  test.each(
+    REFUSED.map(
+      ([label, code, arrange, found]) =>
+        [label, code, arrange, found ?? null] as const,
+    ),
+  )(
     "refuses %s as %s, and changes nothing",
-    async (_label, code, arrange) => {
+    async (_label, code, arrange, found) => {
       const path = await arrange();
       const before = await Array.fromAsync(
         new Bun.Glob("**").scan({ cwd: root, dot: true, onlyFiles: false }),
@@ -1448,11 +1543,20 @@ describe("making a project in a folder", () => {
           ? { status: 409, body: { code } }
           : {
               status: 200,
-              body: { path, refused: code, git: false, project: false },
+              body: {
+                path,
+                refused: code,
+                git: false,
+                project: false,
+                ...(found ? { found } : {}),
+              },
             },
       );
       const answer = await create(path);
-      expect(answer).toMatchObject({ status: 409, body: { code } });
+      expect(answer).toMatchObject({
+        status: 409,
+        body: { code, ...(found ? { found } : {}) },
+      });
       expect(recordOf(answer.projectId)).toBeUndefined();
       expect(
         await Array.fromAsync(
@@ -1501,6 +1605,216 @@ describe("making a project in a folder", () => {
     expect(await readdir(join(root, "own", ".inputs"))).toEqual([".gitignore"]);
     expect(await Bun.file(join(root, "own", "README.md")).text()).toBe(
       "# Mine",
+    );
+  });
+
+  // The files under a folder, each with its text; a link is only named.
+  const textsIn = async (folder: string) =>
+    Object.fromEntries(
+      await Promise.all(
+        (await readdir(folder, { recursive: true, withFileTypes: true }))
+          .filter((entry) => !entry.isDirectory())
+          .map(async (entry) => {
+            const path = join(entry.parentPath, entry.name);
+            return [
+              relative(folder, path),
+              entry.isFile() ? await Bun.file(path).text() : "a link",
+            ];
+          }),
+      ),
+    ) as Record<string, string>;
+  const until = async (holds: () => Promise<boolean>) => {
+    for (let tries = 0; tries < 200; tries++) {
+      if (await holds().catch(() => false)) return;
+      await Bun.sleep(10);
+    }
+    throw new Error("Timed out waiting.");
+  };
+  const openedSessions = () => {
+    const sessions: Session[] = [];
+    const open = Session.open.bind(Session);
+    spies.push(
+      spyOn(Session, "open").mockImplementation(async (id, options) => {
+        const session = await open(id, options);
+        sessions.push(session);
+        return session;
+      }),
+    );
+    return sessions;
+  };
+  const fileDeck = async (session: Session) => {
+    const made = join(root, "elsewhere", "deck");
+    await place(join(made, "index.html"), "<h1>Slides</h1>");
+    return session.project.file({
+      kind: "approval_package",
+      title: "Deck",
+      content: "",
+      files: await fileFolder(session.core, session.project.id, made),
+    });
+  };
+
+  test("keeps the project's documents in its folder as its export lays them out, attachments apart", async () => {
+    const own = join(root, "own");
+    const documents = join(own, DOCUMENTS_DIRECTORY);
+    await place(join(own, "index.html"), "<p>Hi</p>");
+    Bun.spawnSync(["git", "init", "-q"], { cwd: own });
+    const sessions = openedSessions();
+    const { projectId } = await create(own);
+    const [session] = sessions;
+    if (!session) throw new Error("The project did not open.");
+    const { project } = session;
+    const brief = await project.file({
+      kind: "problem_brief",
+      title: "Brief",
+      content: "# Brief",
+    });
+    const deck = await fileDeck(session);
+    await project.file({ kind: "design", title: "Look", content: "# Look" });
+    for (const title of ["notes.txt", ".gitignore"])
+      await project.attach(
+        { title, bytes: Buffer.from("!notes.txt") },
+        async () => {},
+      );
+    await project.approve(brief.artifactId, brief.version);
+    await mutate("rename_project", { title: "Renamed" }, projectId);
+    const projectFile = async () =>
+      (await Bun.file(join(documents, "project.json")).json()) as {
+        title: string;
+        documents: { kind: string; approved: boolean }[];
+      };
+    await until(async () => (await projectFile()).title === "Renamed");
+
+    const archive = await router.fetch(
+      new Request(
+        `http://localhost/api/tenants/ws-admit/projects/${projectId}/export/archive?sections=planning,design`,
+      ),
+    );
+    const exported = Object.fromEntries(
+      (await unzip(new Uint8Array(await archive.arrayBuffer())))
+        .filter(({ path }) => !path.startsWith("planning/materials/"))
+        .map(({ path, data }) => [path, new TextDecoder().decode(data)]),
+    );
+    const { materials, ...withoutAttachments } = JSON.parse(
+      exported["project.json"] ?? "",
+    ) as { materials: unknown[] };
+    expect(materials).toHaveLength(2);
+    expect(await textsIn(documents)).toEqual({
+      ...exported,
+      "project.json": JSON.stringify(withoutAttachments, null, 2),
+      "attachments/.gitignore": BOOKKEEPING_MARK,
+      "attachments/_.gitignore": "!notes.txt",
+      "attachments/notes.txt": "!notes.txt",
+    });
+    expect(Object.keys(exported)).toContain(
+      "planning/approval_package/index.html",
+    );
+    expect(
+      (await projectFile()).documents.map(({ kind, approved }) => [
+        kind,
+        approved,
+      ]),
+    ).toEqual([
+      ["problem_brief", true],
+      ["approval_package", false],
+      ["design", false],
+    ]);
+    const status = Bun.spawnSync(
+      ["git", "status", "--porcelain", "--untracked-files=all"],
+      { cwd: own },
+    ).stdout.toString();
+    expect(status).toContain(
+      `${DOCUMENTS_DIRECTORY}/planning/problem_brief.md`,
+    );
+    expect(status).not.toContain("attachments");
+
+    // A change that files nothing reads no document again.
+    const reads = spyOn(filesModule, "readFiled");
+    spies.push(reads);
+    project.live({ type: "records.changed" });
+    await Bun.sleep(20);
+    expect(reads).not.toHaveBeenCalled();
+
+    // Whatever else is there goes at the next write, and a link's target stays.
+    await place(join(documents, "planning", "mine", "a.md"), "mine");
+    await symlink(join(root, "elsewhere"), join(documents, "linked"));
+    await project.record({
+      type: "artifact.removed",
+      artifactId: deck.artifactId,
+    });
+    await until(async () => !existsSync(join(documents, "linked")));
+    await until(async () => !(await textsIn(documents))["planning/mine/a.md"]);
+    expect(Object.keys(await textsIn(documents)).sort()).toEqual([
+      "attachments/.gitignore",
+      "attachments/_.gitignore",
+      "attachments/notes.txt",
+      "design/DESIGN.md",
+      "planning/problem_brief.md",
+      "project.json",
+    ]);
+    expect(await readdir(join(documents, "planning"))).toEqual([
+      "problem_brief.md",
+    ]);
+    expect(existsSync(join(root, "elsewhere", "deck", "index.html"))).toBe(
+      true,
+    );
+  });
+
+  test("writes nothing through a builder-documents that became a link", async () => {
+    const own = join(root, "own");
+    const documents = join(own, DOCUMENTS_DIRECTORY);
+    const sessions = openedSessions();
+    const { projectId } = await create(own);
+    await until(async () => existsSync(join(documents, "project.json")));
+    await rm(join(root, "elsewhere"), { recursive: true });
+    await rename(documents, join(root, "elsewhere"));
+    await place(join(root, "elsewhere", "mine.md"), "mine");
+    await symlink(join(root, "elsewhere"), documents);
+    const before = await textsIn(join(root, "elsewhere"));
+    await sessions[0]?.project.file({
+      kind: "problem_brief",
+      title: "Brief",
+      content: "# Brief",
+    });
+    // Archiving closes the project, which waits for its last write.
+    const archived = await router.fetch(
+      new Request(
+        `http://localhost/api/tenants/ws-admit/projects/${projectId}/archive`,
+        { method: "POST" },
+      ),
+    );
+    expect(archived.status).toBe(200);
+    expect(await textsIn(join(root, "elsewhere"))).toEqual(before);
+  });
+
+  test("a creation that fails leaves the folder's documents, and one that succeeds replaces them", async () => {
+    const own = join(root, "own");
+    const documents = join(own, DOCUMENTS_DIRECTORY);
+    await place(join(documents, "project.json"), PROJECT_JSON);
+    await place(join(documents, "planning", "problem_brief.md"), "# Earlier");
+    const before = await textsIn(documents);
+    const payload = {
+      title: "Folder",
+      appFolder: { path: own },
+      problemStatement: "Go",
+    };
+    const tell = spyOn(Session.prototype, "tell").mockRejectedValue(
+      new Error("no first message"),
+    );
+    await rejects(
+      mutate("create_project", payload, "proj-fails"),
+      /no first message/,
+    );
+    tell.mockRestore();
+    expect(recordOf("proj-fails")).toBeUndefined();
+    expect(await textsIn(documents)).toEqual(before);
+
+    expect((await mutate("create_project", payload)).status).toBe(200);
+    await until(async () => !existsSync(join(documents, "planning")));
+    await until(
+      async () =>
+        Object.keys(await textsIn(documents)).length === 2 &&
+        JSON.parse(await Bun.file(join(documents, "project.json")).text())
+          .title === "Folder",
     );
   });
 
@@ -1557,7 +1871,7 @@ describe("making a project in a folder", () => {
     ]);
   });
 
-  test("says of a folder what it is and whether it holds a .git, and changes nothing", async () => {
+  test("says of a folder what it is and whether it holds a .git and a project file, and changes nothing", async () => {
     await place(join(root, "own", ".inputs", ".gitignore"), BOOKKEEPING_MARK);
     await place(join(root, "own", ".inputs", "old", "brief.md"), "# Old");
     await symlink(join(root, "own"), join(root, "link"));
@@ -1565,12 +1879,21 @@ describe("making a project in a folder", () => {
       Array.fromAsync(
         new Bun.Glob("**").scan({ cwd: root, dot: true, onlyFiles: false }),
       );
-    for (const git of [false, true]) {
-      if (git) await mkdir(join(root, "own", ".git"));
+    for (const [git, project] of [
+      [false, false],
+      [true, false],
+      [true, true],
+    ] as const) {
+      if (git) await mkdir(join(root, "own", ".git"), { recursive: true });
+      if (project)
+        await place(
+          join(root, "own", DOCUMENTS_DIRECTORY, "project.json"),
+          PROJECT_JSON,
+        );
       const before = await contents();
       expect(await inspect({ path: join(root, "link") })).toEqual({
         status: 200,
-        body: { path: join(root, "own"), git, project: false },
+        body: { path: join(root, "own"), git, project },
       });
       expect(await inspect({})).toEqual({
         status: 200,
@@ -1822,6 +2145,8 @@ describe("making a project in a folder", () => {
       ".Inputs/y",
       "./.inputs/y",
       ".ſkills/x/SKILL.md",
+      "builder-documents/z",
+      "Builder-documentſ/y",
     ];
     const { path } = await importApp({
       files: {
@@ -1833,7 +2158,13 @@ describe("making a project in a folder", () => {
     expect(path).toBe(join(projectsFolder, "imported"));
     expect(await Bun.file(join(path, "index.html")).text()).toBe("<p>Hi</p>");
     expect(await Bun.file(join(path, "img", "logo.png")).bytes()).toEqual(png);
-    for (const name of [".git", "x/.git", ".inputs", ".skills"]) {
+    for (const name of [
+      ".git",
+      "x/.git",
+      ".inputs",
+      ".skills",
+      DOCUMENTS_DIRECTORY,
+    ]) {
       const files = await Array.fromAsync(
         new Bun.Glob("**").scan({ cwd: join(path, name), dot: true }),
       ).catch(() => []);

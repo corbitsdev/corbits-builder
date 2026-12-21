@@ -64,6 +64,7 @@ import {
   isolationOf,
   makeAppFolder,
   projectRoot,
+  refuseFolder,
 } from "./app-folder.ts";
 import { cardsFromLog, effectiveApprovalGates, planFor } from "./plan.ts";
 import {
@@ -77,6 +78,7 @@ import {
 } from "./project.ts";
 import { appFolderHeld, fileAppFolder } from "./session-files.ts";
 import { projectValues, Session } from "./session.ts";
+import { documentsFiler } from "./transfer.ts";
 import { WORDING } from "./wording.ts";
 
 const PROJECT_PREFIX = "/api/tenants/:tenantId/projects/:projectId";
@@ -124,6 +126,11 @@ export class Projects {
   // Projects whose folder Builder made and nothing has opened yet: their first open alone puts the
   // saved app, which an imported project has, into the folder.
   private readonly restoring = new Set<string>();
+  // Projects still being made: their folder's documents stay as they were until creation is done, so
+  // one that fails changes none.
+  private readonly creating = new Set<string>();
+  // What files each open folder project's documents into its folder.
+  private readonly filers = new Map<string, () => Promise<void>>();
 
   constructor(
     private readonly store: Store,
@@ -260,6 +267,8 @@ export class Projects {
           await session.close();
           throw new Refused(409, "project_archived", WORDING.archived);
         }
+        if (!this.creating.has(record.projectId))
+          this.keepDocumentsFiled(record, session);
         return session;
       } catch (cause) {
         if (this.running.get(record.projectId) === holder.current)
@@ -272,6 +281,22 @@ export class Projects {
     return opening;
   }
 
+  /** Files a folder project's documents into its folder now and whenever they change. */
+  private keepDocumentsFiled(record: ProjectRecord, session: Session) {
+    if (!session.worksInPlace || session.isClosed) return;
+    const file = documentsFiler(
+      session.core,
+      record,
+      () => session.project.data,
+      () => session.appFolder,
+    );
+    this.filers.set(record.projectId, file);
+    session.project.subscribe((heard) => {
+      if ("run" in heard && heard.run.type === "records.changed") void file();
+    });
+    void file();
+  }
+
   private async close(projectId: string) {
     const open = this.running.get(projectId);
     this.running.delete(projectId);
@@ -281,6 +306,8 @@ export class Projects {
       if (open) {
         const session = await open.catch(() => undefined);
         if (session) await session.close();
+        await this.filers.get(projectId)?.();
+        this.filers.delete(projectId);
       }
     })();
     this.closing.set(projectId, nextClose);
@@ -643,6 +670,7 @@ export class Projects {
       const record = this.record(tenantId, validProjectId);
       record.title = body.payload.title;
       record.updatedAt = now;
+      void this.filers.get(validProjectId)?.();
     } else {
       const asked =
         body.command === "create_project" ? body.payload : undefined;
@@ -689,6 +717,7 @@ export class Projects {
           createdAt: now,
           updatedAt: now,
         };
+        this.creating.add(validProjectId);
         this.store.state.projects.push(record);
         return record;
       };
@@ -724,17 +753,16 @@ export class Projects {
                   });
             })
           : created();
-      if ("refused" in admitted)
-        return refuse(
-          409,
-          admitted.refused,
-          "This folder can't be used for a project.",
+      if ("refused" in admitted) return refuseFolder(admitted);
+      try {
+        await this.finishCreation(
+          admitted,
+          person?.id,
+          asked?.problemStatement?.trim(),
         );
-      await this.finishCreation(
-        admitted,
-        person?.id,
-        asked?.problemStatement?.trim(),
-      );
+      } finally {
+        this.creating.delete(validProjectId);
+      }
     }
     await this.store.save();
     return json({
@@ -771,6 +799,9 @@ export class Projects {
       await this.remove(record);
       throw cause;
     }
+    // Another request may have closed and opened the project since.
+    const current = await this.activeSession(record.projectId);
+    if (current) this.keepDocumentsFiled(record, current);
   }
 
   private mountLifecycleRoutes(router: Router, ctx: RouteContext) {

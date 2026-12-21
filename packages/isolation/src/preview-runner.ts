@@ -5,6 +5,7 @@ import {
   addBundleFile,
   BUILDER_DIRECTORY,
   bundleContent,
+  DOCUMENTS_DIRECTORY,
   EXCLUDED_DIRECTORIES,
   excludedFile,
   gitignoreRules,
@@ -88,6 +89,7 @@ const BUILDER_FOLDERS: ReadonlySet<string> = new Set([
   INPUTS_DIRECTORY,
   SKILLS_DIRECTORY,
   BUILDER_DIRECTORY,
+  DOCUMENTS_DIRECTORY,
 ]);
 const COOKIE_PREFIX_START = "__cb_";
 // Previews are served on localhost, the workspace's own site, so browsers keep an app's session cookies in its iframe.
@@ -181,7 +183,11 @@ export async function appFiles(
     for (const entry of entries) {
       const path = join(directory, entry.name);
       if (entry.isDirectory()) {
-        if (!EXCLUDED_DIRECTORIES.has(entry.name) && !leftOut(path, true))
+        if (
+          !EXCLUDED_DIRECTORIES.has(entry.name) &&
+          entry.name !== DOCUMENTS_DIRECTORY &&
+          !leftOut(path, true)
+        )
           subdirs.push(path);
       } else if (
         entry.isFile() &&
@@ -677,7 +683,7 @@ export class Preview {
     } catch {
       return new Response("Bad Request", { status: 400 });
     }
-    // Builder's workspace folders hold agent inputs and skills outside the app's public files.
+    // Builder's folders hold agent inputs, skills and documents outside the app's public files.
     if (parts.some((part) => BUILDER_FOLDERS.has(part)))
       return new Response("Not found", { status: 404 });
     const upstream = this.upstream();
