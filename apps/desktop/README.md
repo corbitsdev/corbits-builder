@@ -48,6 +48,11 @@ process checks the name and keeps it in `app-icon.json` in the app's user data f
 `assets/icons` holds a 512px PNG per icon and appearance, and each icon's Icon Composer source
 (`*.icon`) for packaging.
 
+## Folder picker
+
+**Work in a folder** on the home screen asks the main process, through the same bridge, to show the
+system's folder dialog. The page gets back the path the person chose and nothing else.
+
 ## Next step: packaging
 
 `bun build --compile` can't ship the server: it starts `.ts` files at run time, and plugins read
