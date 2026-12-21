@@ -37,3 +37,19 @@ export function useProjectRestore({
     onRestore: () => void restore(),
   };
 }
+
+/** Looks for a folder project's missing folder again by reading the project afresh. */
+export function useFolderRetry(
+  refetchProject: () => Promise<QueryObserverResult>,
+) {
+  const [retrying, setRetrying] = useState(false);
+  const retry = async () => {
+    setRetrying(true);
+    try {
+      await refetchProject();
+    } finally {
+      setRetrying(false);
+    }
+  };
+  return { retrying, onRetry: () => void retry() };
+}

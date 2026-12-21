@@ -8,6 +8,12 @@ import type { RoomPhase } from "./room-status.ts";
 export type DockRoom = {
   archived: boolean;
   restore: { restoring: boolean; fault: string | null; onRestore: () => void };
+  /** A folder project's folder that the server cannot find, with the way to look again. */
+  folderMissing: {
+    path: string;
+    retrying: boolean;
+    onRetry: () => void;
+  } | null;
   providerMissing: boolean;
   phase: Pick<RoomPhase, "busy" | "composerWaits" | "streaming" | "thinking">;
   composer: {
@@ -41,6 +47,8 @@ export function roomDock(room: DockRoom): RoomDock {
       fault: room.restore.fault,
       onRestore: room.restore.onRestore,
     };
+  if (room.folderMissing !== null)
+    return { kind: "folder_missing", ...room.folderMissing };
   const { box, promptBox, comments } = room.composer;
   const planRunning = promptBox.facts.plan.some((step) =>
     "steps" in step

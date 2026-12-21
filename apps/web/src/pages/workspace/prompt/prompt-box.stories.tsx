@@ -312,6 +312,17 @@ export const Archived: Story = {
   },
 };
 
+export const FolderMissing: Story = {
+  args: {
+    dock: {
+      kind: "folder_missing",
+      path: "/Users/ada/src/shop",
+      retrying: false,
+      onRetry: fn(),
+    },
+  },
+};
+
 export const DarkWorking: Story = {
   args: { dock: working },
   globals: { mode: "dark" },

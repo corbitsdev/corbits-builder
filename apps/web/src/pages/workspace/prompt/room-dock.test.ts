@@ -8,6 +8,7 @@ type PlanSteps = DockRoom["composer"]["promptBox"]["facts"]["plan"];
 const ready: DockRoom = {
   archived: false,
   restore: { restoring: false, fault: null, onRestore: none },
+  folderMissing: null,
   providerMissing: false,
   phase: {
     busy: false,
@@ -77,6 +78,21 @@ describe("what the foot of the room holds", () => {
         providerMissing: true,
       }),
     ).toMatchObject({ kind: "archived", restoring: false, fault: null });
+  });
+
+  test("a folder project whose folder is gone offers to look again in place of the composer", () => {
+    const folderMissing = {
+      path: "/Users/ada/src/shop",
+      retrying: false,
+      onRetry: none,
+    };
+    expect(roomDock({ ...ready, folderMissing })).toMatchObject({
+      kind: "folder_missing",
+      path: "/Users/ada/src/shop",
+    });
+    expect(roomDock({ ...ready, archived: true, folderMissing })).toMatchObject(
+      { kind: "archived" },
+    );
   });
 
   test("a missing provider keeps the composer, which offers to connect one", () => {

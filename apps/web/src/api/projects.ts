@@ -19,8 +19,12 @@ import {
   listProjectArtifacts,
   readableFailure,
 } from "./artifacts.ts";
-import { PROJECT_FILE } from "@corbits-builder/schemas/app-files";
 import {
+  AppFolderAdmissionRefusal,
+  PROJECT_FILE,
+} from "@corbits-builder/schemas/app-files";
+import {
+  type AppFolderChoice,
   type ExportSection,
   exportSection,
   MAX_PROJECT_FILE_BYTES,
@@ -73,12 +77,14 @@ function mutateProject(
 /**
  * Creates the project with one `create_project` mutation. The server deploys and
  * attaches the coordinator, then mails it `problemStatement` as the first chat
- * message, before this returns.
+ * message, before this returns. With `appFolder`, the project works in that folder on the
+ * server's machine, run as the person chose.
  */
 export async function createProject(payload: {
   title?: string;
   problemStatement?: string;
   profile?: string;
+  appFolder?: AppFolderChoice;
 }): Promise<{ projectId: string }> {
   const trimmedTitle = payload.title?.trim();
   const firstLine = payload.problemStatement?.trim().split("\n")[0]?.trim();
@@ -107,6 +113,9 @@ export async function createProject(payload: {
       payload: {
         title,
         ...(payload.profile === undefined ? {} : { profile: payload.profile }),
+        ...(payload.appFolder === undefined
+          ? {}
+          : { appFolder: payload.appFolder }),
         ...(payload.problemStatement?.trim()
           ? { problemStatement: payload.problemStatement.trim() }
           : {}),
@@ -124,10 +133,14 @@ const JsonParse = type("string.json.parse");
 async function creationFailure(cause: unknown): Promise<unknown> {
   if (!(cause instanceof ProductApiError)) return cause;
   const { code, message } = parseRefusal(await refusalBody(cause));
+  const folderRefusal = AppFolderAdmissionRefusal(code);
   return new ApiFailure(
     {
       code: code ?? "project_create_failed",
-      message: message ?? wording.newProject.createFailed,
+      message:
+        folderRefusal instanceof type.errors
+          ? (message ?? wording.newProject.createFailed)
+          : wording.importProject.appFolderRefusals[folderRefusal],
       correlationId: "-",
       retryable: false,
     },

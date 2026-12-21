@@ -1,6 +1,9 @@
 import { ChevronDown } from "lucide-react";
 import { Button as UiButton, ConversationEmptyState } from "@corbits/react-ui";
-import type { SurfaceStatusIcon } from "@corbits-builder/schemas/project";
+import type {
+  AppFolderIsolation,
+  SurfaceStatusIcon,
+} from "@corbits-builder/schemas/project";
 import { wording } from "../../../config.ts";
 import { StatusIcon } from "../screens/status-icon.tsx";
 import type { StatusTone } from "../screens/surface-status.ts";
@@ -22,10 +25,29 @@ const isDesignTab = (tab: string | null | undefined) =>
     tab === "design_option" ||
     tab.startsWith("design_option:"));
 
+/** A folder project's folder as a new conversation names it. */
+export type EmptyFolder = {
+  path: string;
+  isolation: AppFolderIsolation;
+  git: boolean;
+};
+
+// One line of text, since the empty state sets its lead in a paragraph of its own.
+function folderLead({ path, isolation, git }: EmptyFolder): string {
+  const text = wording.folderProject;
+  return [
+    text.working(path),
+    ...(isolation === "none" ? [text.unsandboxed] : []),
+    ...(git ? [] : [text.noGit]),
+  ].join(" ");
+}
+
 export function EmptyConversation({
   empty,
+  folder,
 }: {
   empty: "archived" | "new" | null;
+  folder?: EmptyFolder | undefined;
 }) {
   if (empty === "archived")
     return (
@@ -38,7 +60,11 @@ export function EmptyConversation({
     return (
       <ConversationEmptyState
         title={wording.conversation.empty}
-        description={wording.conversation.emptyLead}
+        description={
+          folder === undefined
+            ? wording.conversation.emptyLead
+            : folderLead(folder)
+        }
       />
     );
   return null;

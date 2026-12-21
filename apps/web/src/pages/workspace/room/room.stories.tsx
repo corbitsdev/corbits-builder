@@ -135,6 +135,42 @@ export const NewProject: Story = {
   },
 };
 
+/** A new project working in a folder of the person's, sandboxed, in a git repository. */
+export const NewFolderProject: Story = {
+  args: {
+    ...NewProject.args,
+    conversation: {
+      thread: { turns: [] },
+      empty: "new",
+      folder: { path: "/Users/ada/src/shop", isolation: "sandbox", git: true },
+    },
+  },
+};
+
+/** A new project working in a folder of the person's, unsandboxed. */
+export const NewUnsandboxedFolderProject: Story = {
+  args: {
+    ...NewProject.args,
+    conversation: {
+      thread: { turns: [] },
+      empty: "new",
+      folder: { path: "/Users/ada/src/Shop", isolation: "none", git: true },
+    },
+  },
+};
+
+/** A new project working in a folder with no git repository. */
+export const NewFolderProjectWithoutGit: Story = {
+  args: {
+    ...NewProject.args,
+    conversation: {
+      thread: { turns: [] },
+      empty: "new",
+      folder: { path: "/Users/ada/src/shop", isolation: "sandbox", git: false },
+    },
+  },
+};
+
 export const Conversation: Story = {};
 
 /** With the sidebar hidden from the header, the page's surface takes the whole width. */
@@ -348,6 +384,18 @@ export const Archived: Story = {
   args: {
     conversation: { thread: thread.args, empty: "archived" },
     dock: { kind: "archived", restoring: false, fault: null, onRestore: fn() },
+  },
+};
+
+/** A folder project whose folder the server cannot find: read-only until it is back. */
+export const FolderMissing: Story = {
+  args: {
+    dock: {
+      kind: "folder_missing",
+      path: "/Users/ada/src/shop",
+      retrying: false,
+      onRetry: fn(),
+    },
   },
 };
 

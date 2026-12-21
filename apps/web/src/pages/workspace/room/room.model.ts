@@ -30,7 +30,7 @@ import type { SpaceScreenProps } from "../screens/plugin-screens.tsx";
 import type { AnswerOutcome } from "../screens/question-outcome.tsx";
 import { MANUAL_TAB, USER_MANUAL_TAB } from "../tab-follow.ts";
 import { useProjectSidebar } from "../sidebar/project-sidebar.model.ts";
-import { useProjectRestore } from "./project-restore.model.ts";
+import { useFolderRetry, useProjectRestore } from "./project-restore.model.ts";
 import { useRoomConversation } from "./room-conversation.model.ts";
 import type { ReadyRoomProps } from "./room-gate.model.ts";
 import {
@@ -151,6 +151,7 @@ function useRoomDocumentsAndDelivery(args: {
     refetchProject,
   } = props;
   const restore = useProjectRestore({ projectId, refetchProject, onChanged });
+  const folderRetry = useFolderRetry(refetchProject);
   const screenData = useScreenSupplies({
     projectId,
     archived: conv.archived,
@@ -218,6 +219,7 @@ function useRoomDocumentsAndDelivery(args: {
   });
   return {
     restore,
+    folderRetry,
     docs,
     answerScreen,
     deliver,
@@ -343,9 +345,14 @@ function assembleRoomDock(args: {
         })();
       }
     : undefined;
+  const { appFolder } = props;
   return roomDock({
     archived: conv.archived,
     restore: ws.restore,
+    folderMissing:
+      appFolder === undefined || appFolder.available
+        ? null
+        : { path: appFolder.path, ...ws.folderRetry },
     providerMissing: props.providerMissing,
     phase: conv.phase,
     composer: {
@@ -420,6 +427,14 @@ function assembleRoomView(args: {
         conv.shownTurns,
         conv.phase.thinking,
       ),
+      folder:
+        props.appFolder === undefined
+          ? undefined
+          : {
+              path: props.appFolder.path,
+              isolation: props.appFolder.isolation,
+              git: props.appFolder.git,
+            },
     },
     dock: assembleRoomDock(args),
     sidebar: ws.sidebar,

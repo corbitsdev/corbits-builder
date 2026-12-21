@@ -337,4 +337,15 @@ export const workspaceWording = {
     conversationLead:
       "Restore the project to see its conversation and continue it.",
   },
+  folderProject: {
+    working: (path: string) => `Working in ${path}.`,
+    unsandboxed:
+      "Unsandboxed: the coder's commands run as your user, with access to everything you can access on this Mac.",
+    noGit:
+      "No git here. Builder keeps saved versions you can download, but it won't put one back into this folder. Run git init there if you want your own undo.",
+    missing: (path: string) =>
+      `Can't find the folder at ${path}. Move it back, or start a new project from where it is now.`,
+    retry: "Try again",
+    retrying: "Trying again…",
+  },
 } as const;

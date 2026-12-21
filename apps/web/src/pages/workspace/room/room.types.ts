@@ -4,7 +4,7 @@ import type { ArtifactPaneContent } from "../pane/artifact-pane.tsx";
 import type { BoxWaiting, RoomDock } from "../prompt/prompt-box.types.ts";
 import type { ProjectSidebarViewProps } from "../sidebar/project-sidebar.types.ts";
 import type { RoomSpaceDescriptor } from "./room-view-hooks.ts";
-import type { TabStatus } from "./room-view-parts.tsx";
+import type { EmptyFolder, TabStatus } from "./room-view-parts.tsx";
 
 export type RoomSpaceHandle = {
   opening: (tab: string) => void;
@@ -24,6 +24,8 @@ export type RoomContent = {
   conversation: {
     thread: RoomThreadContent;
     empty: "archived" | "new" | null;
+    /** Where a folder project works, for its empty conversation to say. */
+    folder?: EmptyFolder | undefined;
   };
   dock: RoomDock;
   sidebar: ProjectSidebarViewProps;
