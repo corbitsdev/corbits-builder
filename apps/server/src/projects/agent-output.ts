@@ -44,7 +44,7 @@ export async function made(
   const workspace = session.workspaceOf(run);
   if (session.inApp(run)) {
     const since = Date.parse(run.stretchAt);
-    return (await appFiles(workspace))
+    return (await appFiles(workspace, { gitignore: session.worksInPlace }))
       .filter(({ changedAt }) => changedAt > since)
       .map(({ path }) => path);
   }

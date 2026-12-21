@@ -25,7 +25,7 @@ import { filed, seed, startApp } from "./inputs.ts";
 import { agentStartApprovalRefusal } from "./plan.ts";
 import type { RunRecord } from "./project.ts";
 import { rulesSection, subagentPrompt } from "../coordinator/prompt.ts";
-import { kindRefusal } from "./session-files.ts";
+import { fileAppFolder, kindRefusal } from "./session-files.ts";
 import { writeBundle } from "@corbits-builder/isolation/safe-files";
 import {
   AGENTS_FOLDER,
@@ -234,6 +234,12 @@ export async function spawn(
     const root = join(session.project.root, "runs", runId);
     const workspace = agent.inApp ? session.appFolder : join(root, "workspace");
     await mkdir(workspace, { recursive: true });
+    // An agent that reads the app is handed the person's folder as it is now, unless a coder's
+    // work there is unfinished.
+    const held =
+      session.worksInPlace &&
+      !agent.inApp &&
+      (await fileAppFolder(session)).outcome === "held";
     const given = filed(session);
     const kept = await spec.keep?.(given);
     if (kept?.values) {
@@ -255,7 +261,7 @@ export async function spawn(
     const assignment = [
       await spec.assignment(given),
       setUp,
-      savedAppLine(session, spec.context, agent.inApp),
+      savedAppLine(session, spec.context, agent.inApp, held),
       spec.context.values,
     ]
       .filter((part) => part.trim() !== "")
@@ -305,18 +311,25 @@ export async function spawn(
   }
 }
 
-/** For an action that publishes the app: where the saved app it publishes is. */
+/**
+ * For an action that publishes the app: where the saved app it publishes is, and whether newer
+ * changes in the folder were held back.
+ */
 function savedAppLine(
   session: SessionContext,
   context: ActionContext,
   inApp: boolean,
+  held: boolean,
 ) {
   const action = session.catalog.action(context.plugin, context.action);
   const app = session.project.artifact("app")?.versions.at(-1);
   const reads =
     action && "reads" in action.builder ? (action.builder.reads ?? []) : [];
   if (inApp || !app || !reads.includes("stack.production")) return "";
-  return `The saved app, version ${String(app.version)}, is in .inputs/app.`;
+  const line = `The saved app, version ${String(app.version)}, is in .inputs/app.`;
+  return held
+    ? `${line} Changes made in the folder after this version are not in it, because earlier work there is unfinished. Say so in your report.`
+    : line;
 }
 
 /** Whether the keyless search fallback plugin is installed and enabled in workspace settings. */

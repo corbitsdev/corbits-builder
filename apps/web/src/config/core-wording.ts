@@ -276,6 +276,7 @@ export const coreWording = {
       "Downloaded the saved code. The working copy cannot be read from here, so its current code is not in it.",
     failed:
       "Downloaded the saved code. The latest changes could not be included.",
+    held: `Downloaded the saved code. The coder's work in this folder is unfinished, so changes since the last save aren't in it. Ask ${productName} to finish or save that work, then download again.`,
     refused: "Request failed. Try again.",
     refusals: CODE_REFUSALS,
     unreadable: "The saved code could not be read. Reload the page.",

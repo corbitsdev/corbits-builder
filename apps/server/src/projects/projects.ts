@@ -60,7 +60,7 @@ import {
   type ProjectEvent,
   type Stamped,
 } from "./project.ts";
-import { fileAppFolder } from "./session-files.ts";
+import { appFolderHeld, fileAppFolder } from "./session-files.ts";
 import { projectValues, Session } from "./session.ts";
 import { WORDING } from "./wording.ts";
 
@@ -388,12 +388,21 @@ export class Projects {
     if (record.status === "archived" || !this.mayChange(request, tenantId))
       return { ready: false, code: "forbidden" };
     const appFolder = appFolderIfAvailable(this.dataDirectory, record);
-    const files = appFolder === undefined ? [] : await appFiles(appFolder);
-    if (!holdsApp(files.map(({ path }) => path)))
+    if (
+      appFolder === undefined ||
+      !holdsApp(
+        (
+          await appFiles(appFolder, {
+            gitignore: record.appFolder !== undefined,
+          })
+        ).map(({ path }) => path),
+      )
+    )
       return { ready: false, code: "coder_run_not_found" };
-    return session
-      ? { ready: true }
-      : { ready: false, code: "app_workspace_unavailable" };
+    if (!session) return { ready: false, code: "app_workspace_unavailable" };
+    return appFolderHeld(session)
+      ? { ready: true, held: true }
+      : { ready: true };
   }
 
   private summary(record: ProjectRecord, log: Log, data: ProjectData) {
@@ -841,11 +850,26 @@ export class Projects {
       ctx.changes(
         ctx.withSession(async (session) => {
           const filing = await fileAppFolder(session);
-          if (filing.outcome === "empty")
+          const saved = session.project.artifact("app");
+          const latest = saved?.versions.at(-1);
+          if (filing.outcome === "held" && saved && latest)
+            return json({
+              artifact: {
+                artifactId: saved.artifactId,
+                kind: saved.kind,
+                version: latest.version,
+                sha256: latest.sha256,
+              },
+              filed: false,
+              held: true,
+            });
+          if (filing.outcome !== "filed")
             return refuse(
               404,
               "coder_run_not_found",
-              "The app folder is empty, so there is nothing to save.",
+              filing.outcome === "held"
+                ? "The coder's work in the app folder is unfinished, and no version of it is saved yet."
+                : "The app folder is empty, so there is nothing to save.",
             );
           const { artifactId, kind, version, sha256 } = filing.artifact;
           return json({

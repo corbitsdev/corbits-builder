@@ -185,7 +185,8 @@ export type Change =
   | { type: "plan.saved"; plan: Plan }
   | { type: "following.set"; handles: string[] }
   | { type: "rule.added"; rule: Rule }
-  | { type: "rule.removed"; id: string };
+  | { type: "rule.removed"; id: string }
+  | { type: "app.saved" };
 
 /** What the plugin host reads of a project besides its conversation. */
 export type ProjectData = {
@@ -196,4 +197,6 @@ export type ProjectData = {
   following: string[];
   runs: RunRecord[];
   rules: Rule[];
+  /** When the coordinator last saved a folder project's app by hand. */
+  appSavedAt?: string;
 };

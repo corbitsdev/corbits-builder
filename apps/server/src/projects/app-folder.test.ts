@@ -36,7 +36,9 @@ import { readLoginEnvironment } from "./login-environment.ts";
 import { makeStubTarget } from "./session-mbt-harness.ts";
 import { Projects } from "./projects.ts";
 import { saveCommand } from "./session-files.ts";
-import { Session } from "./session.ts";
+import { CATALOG } from "../plugins/catalog.ts";
+import { spawn } from "./agents.ts";
+import { isAppWorkflow, Session } from "./session.ts";
 
 const TEST_MODEL: Model = {
   provider: "openrouter",
@@ -665,5 +667,275 @@ describe("Builder's bookkeeping in a folder of the person's", () => {
     } finally {
       await session.close();
     }
+  });
+});
+
+describe("the app a folder project hands over", () => {
+  let dataDirectory: string;
+  let folder: string;
+  let forwarder: Forwarder;
+  let projects: Projects | undefined;
+  const spies: { mockRestore(): void }[] = [];
+  const platform = process.platform;
+  const APP_WORKFLOW =
+    [...CATALOG.packages.keys()].find((workflow) => isAppWorkflow(workflow)) ??
+    "";
+
+  beforeEach(async () => {
+    dataDirectory = await mkdtemp(join(tmpdir(), "builder-handover-data-"));
+    folder = await realpath(await mkdtemp(join(tmpdir(), "builder-handover-")));
+    forwarder = new Forwarder({ resolve: async () => undefined } as never);
+    Object.defineProperty(process, "platform", { value: "darwin" });
+    spies.push(
+      spyOn(localSession, "isSingleUserMode").mockReturnValue(true),
+      spyOn(Session.prototype, "sandbox").mockResolvedValue({
+        target: makeStubTarget(),
+        close: async () => {},
+      }),
+      spyOn(aiModule, "createModelInference").mockImplementation(() => ({
+        complete: async () => ({
+          ok: true as const,
+          output: {
+            turn: {
+              role: "assistant" as const,
+              at: new Date().toISOString(),
+              content: [{ type: "text" as const, text: "Noted." }],
+            },
+            stopReason: "end" as const,
+            usage: {
+              input: 1,
+              output: 1,
+              cacheRead: 0,
+              cacheWrite: 0,
+              thinking: 0,
+            },
+          },
+        }),
+      })),
+      spyOn(authModule, "personOf").mockReturnValue({
+        id: "u1",
+        name: "U",
+        email: "u@e",
+      }),
+      spyOn(authModule, "mayChange").mockReturnValue(true),
+      spyOn(authModule, "requireWorkspaceChange").mockImplementation(() => {}),
+    );
+  });
+
+  afterEach(async () => {
+    await projects?.stop();
+    projects = undefined;
+    for (const spy of spies.splice(0)) spy.mockRestore();
+    Object.defineProperty(process, "platform", { value: platform });
+    forwarder.stop();
+    await rm(dataDirectory, { recursive: true, force: true });
+    await rm(folder, { recursive: true, force: true });
+  });
+
+  /** A folder project behind its routes, and the session they open. */
+  const folderProject = async () => {
+    await migrate();
+    const store = await Store.open();
+    store.save = async () => {};
+    store.state.projects.push({
+      projectId: "proj-handover",
+      tenantId: "ws-handover",
+      title: "Handover",
+      status: "active",
+      shippedAt: null,
+      profile: "test",
+      appFolder: { path: folder, isolation: "sandbox" },
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    projects = new Projects(store, SETTINGS as never, dataDirectory, forwarder);
+    const router = new Router(store);
+    projects.mount(router);
+    const snapshot = async () => {
+      const response = await router.fetch(
+        new Request(
+          "http://localhost/api/tenants/ws-handover/projects/proj-handover/app/snapshot",
+          { method: "POST" },
+        ),
+      );
+      return {
+        status: response.status,
+        body: (await response.json()) as object,
+      };
+    };
+    return { snapshot };
+  };
+
+  const openedSession = () => {
+    const opened: Session[] = [];
+    const open = Session.open.bind(Session);
+    spies.push(
+      spyOn(Session, "open").mockImplementation(async (id, options) => {
+        const session = await open(id, options);
+        opened.push(session);
+        return session;
+      }),
+    );
+    return () => {
+      const session = opened.at(-1);
+      if (!session) throw new Error("no session opened");
+      return session;
+    };
+  };
+
+  const startAgent = (session: Session) =>
+    spawn(session, {
+      workflow: "agent",
+      context: {
+        plugin: "builder",
+        action: "agent",
+        values: "",
+        step: undefined,
+        minutes: 5,
+        kind: undefined,
+      },
+      assignment: () => "Read the app.",
+    });
+
+  const coder = (session: Session) => ({
+    start: (runId: string) =>
+      session.project.record({
+        type: "run.started",
+        run: {
+          runId,
+          plugin: APP_WORKFLOW,
+          action: "change",
+          workflow: APP_WORKFLOW,
+          role: "coder",
+        },
+      }),
+    pause: (runId: string) =>
+      session.project.record({ type: "run.paused", runId, reason: "time" }),
+    resume: (runId: string) =>
+      session.project.record({ type: "run.continued", runId, minutes: 5 }),
+    end: (runId: string, status: "completed" | "failed" | "cancelled") =>
+      session.project.record({ type: "run.ended", runId, status }),
+  });
+
+  const saveByHand = async (session: Session) => {
+    const cwd = session.coordinatorWorkspace;
+    await mkdir(cwd, { recursive: true });
+    await symlink(folder, join(cwd, "app"));
+    const saved = await saveCommand(
+      session,
+      { operation: "save", path: join(cwd, "app") },
+      cwd,
+    );
+    expect(saved.isError).toBeUndefined();
+  };
+
+  // A later stretch of work must read as later.
+  const tick = () => Bun.sleep(5);
+
+  const STATES: readonly (readonly [
+    string,
+    "current" | "held",
+    (session: Session) => Promise<unknown>,
+  ])[] = [
+    ["none", "current", async () => {}],
+    [
+      "starting, its starter still setting up",
+      "held",
+      async (session) => session.acquireAppWriter("agent-starting", "start"),
+    ],
+    ["running", "held", (session) => coder(session).start("agent-a")],
+    [
+      "paused",
+      "held",
+      async (session) => {
+        await coder(session).start("agent-a");
+        await coder(session).pause("agent-a");
+      },
+    ],
+    ...(["failed", "cancelled"] as const).map(
+      (status) =>
+        [
+          status,
+          "held",
+          async (session: Session) => {
+            await coder(session).start("agent-a");
+            await coder(session).end("agent-a", status);
+          },
+        ] as const,
+    ),
+    [
+      "failed, then saved by the coordinator with a change",
+      "current",
+      async (session) => {
+        await coder(session).start("agent-a");
+        await coder(session).end("agent-a", "failed");
+        await writeFile(join(folder, "index.html"), "<p>fixed</p>");
+        await saveByHand(session);
+      },
+    ],
+    [
+      "failed, then saved by the coordinator without a change",
+      "current",
+      async (session) => {
+        await coder(session).start("agent-a");
+        await coder(session).end("agent-a", "failed");
+        await saveByHand(session);
+      },
+    ],
+    [
+      "completed",
+      "current",
+      async (session) => {
+        await coder(session).start("agent-a");
+        await coder(session).end("agent-a", "completed");
+      },
+    ],
+    [
+      "A paused, B completed, then A continued and failed",
+      "held",
+      async (session) => {
+        const runs = coder(session);
+        await runs.start("agent-a");
+        await runs.pause("agent-a");
+        await tick();
+        await runs.start("agent-b");
+        await runs.end("agent-b", "completed");
+        await tick();
+        await runs.resume("agent-a");
+        await runs.end("agent-a", "failed");
+      },
+    ],
+  ];
+
+  test.each(STATES)(
+    "with the coder %s, the folder's edit is handed over as %s",
+    async (_label, expected, reach) => {
+      await writeFile(join(folder, "index.html"), "<p>saved</p>");
+      const session = openedSession();
+      const { snapshot } = await folderProject();
+      expect((await snapshot()).status).toBe(200);
+      await reach(session());
+      await writeFile(join(folder, "index.html"), "<p>edited</p>");
+      await startAgent(session());
+      const answer = await snapshot();
+      expect(answer.status).toBe(200);
+      expect("held" in answer.body).toBe(expected === "held");
+      const app = session().project.artifact("app");
+      const latest = app && (await session().project.content(app));
+      expect(latest?.content.includes("edited")).toBe(expected === "current");
+    },
+  );
+
+  test("an empty folder hands over nothing and holds no agent back", async () => {
+    const session = openedSession();
+    const { snapshot } = await folderProject();
+    expect((await snapshot()).status).toBe(404);
+    await startAgent(session());
+    const answer = await snapshot();
+    expect(answer).toMatchObject({
+      status: 404,
+      body: { code: "coder_run_not_found" },
+    });
+    expect(session().project.artifact("app")).toBeUndefined();
   });
 });

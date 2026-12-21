@@ -104,7 +104,10 @@ async function previewCall(
       extraPorts,
     });
     if (run instanceof type.errors) return refused(run.summary);
-    if ((await appFiles(session.appFolder)).length === 0)
+    if (
+      (await appFiles(session.appFolder, { gitignore: session.worksInPlace }))
+        .length === 0
+    )
       return refused(
         "app/ is empty; the run command runs there, so put the app in app/ first.",
       );

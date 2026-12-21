@@ -146,6 +146,7 @@ export function projectDataFromModuleState(
     following: [...state.following],
     runs: state.children.map((child) => ({ ...child })),
     rules: [...state.rules],
+    ...(state.appSavedAt !== undefined ? { appSavedAt: state.appSavedAt } : {}),
   };
 }
 
@@ -373,6 +374,11 @@ function toCoreInput(
       return builderModule.inputs.ruleRemoved(
         { id: change.id },
         { id: inputId("rule-removed") },
+      );
+    case "app.saved":
+      return builderModule.inputs.appSaved(
+        { at },
+        { id: inputId("app-saved") },
       );
   }
 }

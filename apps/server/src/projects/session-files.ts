@@ -361,6 +361,8 @@ export async function saveCommand(
 
 export type AppFolderFiling =
   | { readonly outcome: "empty" }
+  /** The coder's work in the folder is unfinished, so the latest app version stands. */
+  | { readonly outcome: "held" }
   | {
       readonly outcome: "filed";
       readonly artifact: FiledArtifact;
@@ -368,27 +370,74 @@ export type AppFolderFiling =
       readonly changed: boolean;
     };
 
-/** Files the app folder as it stands as the next app version. Every app version is filed here. */
+type AppFolderGiven = {
+  title?: string | undefined;
+  writtenFor?: { step: string } | undefined;
+  /** The coordinator's own save, which takes the folder as it stands whatever the coder's state. */
+  force?: boolean;
+};
+
+/**
+ * Whether a folder project's app is held at its latest version because the coder's work in the
+ * folder is unfinished: a coder holds the folder now, or the coder that last worked there ended
+ * without completing and the coordinator has not saved the folder by hand since.
+ */
+export function appFolderHeld(session: SessionContext): boolean {
+  if (!session.worksInPlace) return false;
+  if (session.activeAppWriter() !== undefined) return true;
+  const latest = session.project.data.runs
+    .filter((run) => session.inApp(run))
+    .reduce<RunRecord | undefined>(
+      (last, run) =>
+        last === undefined || run.stretchAt > last.stretchAt ? run : last,
+      undefined,
+    );
+  if (latest === undefined || latest.status === "completed") return false;
+  const savedAt = session.project.data.appSavedAt;
+  return (
+    latest.endedAt === undefined ||
+    savedAt === undefined ||
+    savedAt < latest.endedAt
+  );
+}
+
+/**
+ * Files the app folder as it stands as the next app version. Every app version is filed here. In a
+ * folder project it files only once the coder's work there is finished, unless `force` is set.
+ */
 export async function fileAppFolder(
   session: SessionContext,
-  given: {
-    title?: string | undefined;
-    writtenFor?: { step: string } | undefined;
-  } = {},
+  given: AppFolderGiven & { force: true },
+): Promise<Exclude<AppFolderFiling, { outcome: "held" }>>;
+export async function fileAppFolder(
+  session: SessionContext,
+  given?: AppFolderGiven,
+): Promise<AppFolderFiling>;
+export async function fileAppFolder(
+  session: SessionContext,
+  given: AppFolderGiven = {},
 ): Promise<AppFolderFiling> {
-  if (session.worksInPlace) await markWorkingFolders(session.appFolder, "fail");
-  const files = await appFiles(session.appFolder);
+  const held = () => given.force !== true && appFolderHeld(session);
+  if (held()) return { outcome: "held" };
+  const reading = { gitignore: session.worksInPlace };
+  if (session.worksInPlace)
+    await markWorkingFolders(
+      session.appFolder,
+      given.force === true ? "fail" : "skip",
+    );
+  const files = await appFiles(session.appFolder, reading);
   if (!holdsApp(files.map(({ path }) => path))) return { outcome: "empty" };
   const app = session.project.artifact("app");
   const before = app?.versions.at(-1)?.version;
+  const content = await appBundle(session.appFolder, files, reading);
+  // A coder may have started while the folder was read; its half-written tree is never filed.
+  if (held()) return { outcome: "held" };
   const artifact = await session.project.file(
-    {
-      kind: "app",
-      title: given.title ?? app?.title ?? "App",
-      content: await appBundle(session.appFolder, files),
-    },
+    { kind: "app", title: given.title ?? app?.title ?? "App", content },
     given.writtenFor,
   );
+  if (given.force === true && session.worksInPlace)
+    await session.project.record({ type: "app.saved" });
   return { outcome: "filed", artifact, changed: artifact.version !== before };
 }
 
@@ -474,6 +523,7 @@ async function saveFolder(
       filing = await fileAppFolder(session, {
         title: given.title,
         writtenFor: writtenFor(given.run),
+        force: true,
       });
     } catch (cause) {
       if (cause instanceof WorkingFolderRefused) return cause.message;

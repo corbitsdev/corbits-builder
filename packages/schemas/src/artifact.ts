@@ -233,10 +233,12 @@ export const AppVersion = type({
 });
 export type AppVersion = typeof AppVersion.infer;
 // Whether this viewer can snapshot the project's newest coder workspace now, or why not: they may
-// only read the project, no coder has run, or its workspace cannot be read by this server.
+// only read the project, no coder has run, or its workspace cannot be read by this server. held says
+// a folder project's coder has unfinished work there, so a snapshot gives the last saved version.
 export const AppSnapshotState = type({
   "+": "reject",
   ready: "true",
+  "held?": "true",
 }).or({
   "+": "reject",
   ready: "false",
@@ -262,11 +264,13 @@ export const ArtifactRef = type({
 export type ArtifactRef = typeof ArtifactRef.infer;
 
 // A snapshot names the version that now holds the workspace; filed is false when the latest
-// version already held exactly these files.
+// version already held exactly these files. held says the folder was not read, because a coder's
+// work in it is unfinished, so the version named is the last saved one.
 export const AppSnapshotReceipt = type({
   "+": "reject",
   artifact: ArtifactRef,
   filed: "boolean",
+  "held?": "true",
 });
 export type AppSnapshotReceipt = typeof AppSnapshotReceipt.infer;
 

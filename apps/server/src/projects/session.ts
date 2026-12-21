@@ -469,7 +469,9 @@ export class Session implements SessionContext {
       root: project.root,
       values: () => project.data.values,
       denyRead: projectDenyRead(options.dataDirectory, project.root),
-      ...(options.appFolder ? { readable: [join(appFolder, ".git")] } : {}),
+      ...(options.appFolder
+        ? { readable: [join(appFolder, ".git")], gitignore: true }
+        : {}),
       cacheDir: this.cacheDir,
       // Bind previews to HOST only when LIVE_APP_PORTS is set (Docker published loopback range),
       // so non-Docker HOST=0.0.0.0 servers never expose unfinished apps on the network.
