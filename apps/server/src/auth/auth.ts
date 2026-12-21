@@ -11,6 +11,7 @@ import {
   shouldRenewLocalSession,
   SINGLE_USER,
 } from "./local-session.ts";
+import { acceptsAppFolder } from "../projects/app-folder.ts";
 import { json, readJsonBody, refuse, Refused, type Router } from "./router.ts";
 import type { AuthUser } from "./workspace.ts";
 
@@ -259,6 +260,7 @@ export function mountAuth(
       verificationEmail: false,
       collaborators: Boolean(env.BUILDER_COLLABORATORS),
       singleUser: isSingleUserMode(),
+      appFolder: acceptsAppFolder(),
     }),
   );
 

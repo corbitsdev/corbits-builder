@@ -939,3 +939,311 @@ describe("the app a folder project hands over", () => {
     expect(session().project.artifact("app")).toBeUndefined();
   });
 });
+
+describe("making a project in a folder", () => {
+  let root: string;
+  let dataDirectory: string;
+  let forwarder: Forwarder;
+  let store: Store;
+  let projects: Projects | undefined;
+  let router: Router;
+  const spies: { mockRestore(): void }[] = [];
+  const platform = process.platform;
+
+  beforeEach(async () => {
+    root = await realpath(await mkdtemp(join(tmpdir(), "builder-admit-")));
+    dataDirectory = join(root, "data");
+    await mkdir(join(root, "own"), { recursive: true });
+    await mkdir(join(root, "elsewhere"));
+    await mkdir(dataDirectory);
+    forwarder = new Forwarder({ resolve: async () => undefined } as never);
+    Object.defineProperty(process, "platform", { value: "darwin" });
+    spies.push(
+      spyOn(localSession, "isSingleUserMode").mockReturnValue(true),
+      spyOn(Session.prototype, "sandbox").mockResolvedValue({
+        target: makeStubTarget(),
+        close: async () => {},
+      }),
+      spyOn(aiModule, "createModelInference").mockImplementation(() => ({
+        complete: async () => ({
+          ok: false as const,
+          error: { code: "unused", message: "unused", retryable: false },
+        }),
+      })),
+      spyOn(authModule, "personOf").mockReturnValue({
+        id: "u1",
+        name: "U",
+        email: "u@e",
+      }),
+      spyOn(authModule, "mayChange").mockReturnValue(true),
+      spyOn(authModule, "requireWorkspaceChange").mockImplementation(() => {}),
+    );
+    await migrate();
+    store = await Store.open();
+    store.save = async () => {};
+    store.state.projects = [];
+    projects = new Projects(store, SETTINGS as never, dataDirectory, forwarder);
+    router = new Router(store);
+    projects.mount(router);
+  });
+
+  afterEach(async () => {
+    await projects?.stop();
+    projects = undefined;
+    for (const spy of spies.splice(0)) spy.mockRestore();
+    Object.defineProperty(process, "platform", { value: platform });
+    forwarder.stop();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  let made = 0;
+  const mutate = async (
+    command: "create_project" | "rename_project" | "version_project",
+    payload: object,
+    projectId = `proj-made-${String(++made)}`,
+  ) => {
+    const response = await router.fetch(
+      new Request(
+        `http://localhost/api/tenants/ws-admit/projects/${projectId}/mutations`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            mutationId: crypto.randomUUID(),
+            command,
+            payload,
+          }),
+        },
+      ),
+    );
+    return {
+      projectId,
+      status: response.status,
+      body: (await response.json()) as { code?: string },
+    };
+  };
+  const create = (path: string, isolation?: "sandbox" | "none") =>
+    mutate("create_project", {
+      title: "Folder",
+      appFolder: { path, ...(isolation ? { isolation } : {}) },
+    });
+  const recordOf = (projectId: string) =>
+    store.state.projects.find((record) => record.projectId === projectId);
+  const workingIn = (path: string, status: "active" | "archived") =>
+    store.state.projects.push({
+      projectId: `proj-other-${String(++made)}`,
+      tenantId: "ws-admit",
+      title: "Other",
+      status,
+      shippedAt: null,
+      profile: "test",
+      appFolder: { path, isolation: "sandbox" },
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+  const place = async (path: string, text: string) => {
+    await mkdir(join(path, ".."), { recursive: true });
+    await writeFile(path, text);
+  };
+
+  const REFUSED: readonly (readonly [string, string, () => Promise<string>])[] =
+    [
+      [
+        "on a server that takes no folders",
+        "unsupported_server",
+        async () => {
+          spies.push(
+            spyOn(localSession, "isSingleUserMode").mockReturnValue(false),
+          );
+          return join(root, "own");
+        },
+      ],
+      ["a path that names nothing", "missing", async () => join(root, "gone")],
+      ["a relative path", "missing", async () => "own"],
+      [
+        "a file",
+        "not_directory",
+        async () => {
+          await place(join(root, "file.txt"), "x");
+          return join(root, "file.txt");
+        },
+      ],
+      [
+        "the root, which holds the home folder",
+        "home_or_ancestor",
+        async () => "/",
+      ],
+      [
+        "a folder inside the server's data",
+        "overlaps_data",
+        async () => {
+          await mkdir(join(dataDirectory, "inside"));
+          return join(dataDirectory, "inside");
+        },
+      ],
+      [
+        "another project's folder",
+        "overlaps_project",
+        async () => {
+          workingIn(join(root, "own"), "active");
+          return join(root, "own");
+        },
+      ],
+      [
+        "an archived project's folder",
+        "overlaps_project",
+        async () => {
+          workingIn(join(root, "own"), "archived");
+          return join(root, "own");
+        },
+      ],
+      [
+        "a folder inside another project's",
+        "overlaps_project",
+        async () => {
+          workingIn(join(root, "own"), "active");
+          await mkdir(join(root, "own", "sub"));
+          return join(root, "own", "sub");
+        },
+      ],
+      [
+        "a folder around another project's",
+        "overlaps_project",
+        async () => {
+          await mkdir(join(root, "own", "sub"));
+          workingIn(join(root, "own", "sub"), "active");
+          return join(root, "own");
+        },
+      ],
+      [
+        "another project's folder by a different path",
+        "overlaps_project",
+        async () => {
+          workingIn(join(root, "own"), "active");
+          await symlink(root, join(root, "elsewhere", "link"));
+          return join(root, "elsewhere", "link", "own");
+        },
+      ],
+      [
+        "a missing project folder named by its path",
+        "overlaps_project",
+        async () => {
+          workingIn(join(root, "own", "gone"), "active");
+          return join(root, "own");
+        },
+      ],
+      [
+        "a .scratch of the person's own",
+        "not_builders",
+        async () => {
+          await place(join(root, "own", ".scratch", ".gitignore"), "*\n");
+          await place(join(root, "own", ".scratch", "keep.txt"), "mine");
+          return join(root, "own");
+        },
+      ],
+      [
+        "a .inputs that is a link",
+        "not_builders",
+        async () => {
+          await place(join(root, "elsewhere", ".gitignore"), BOOKKEEPING_MARK);
+          await symlink(join(root, "elsewhere"), join(root, "own", ".inputs"));
+          return join(root, "own");
+        },
+      ],
+    ];
+
+  test.each(REFUSED)(
+    "refuses %s as %s, and changes nothing",
+    async (_label, code, arrange) => {
+      const path = await arrange();
+      const before = await Array.fromAsync(
+        new Bun.Glob("**").scan({ cwd: root, dot: true, onlyFiles: false }),
+      );
+      const answer = await create(path);
+      expect(answer).toMatchObject({ status: 409, body: { code } });
+      expect(recordOf(answer.projectId)).toBeUndefined();
+      expect(
+        await Array.fromAsync(
+          new Bun.Glob("**").scan({ cwd: root, dot: true, onlyFiles: false }),
+        ),
+      ).toEqual(before);
+    },
+  );
+
+  test("takes a folder, files the app it holds, and says where it works", async () => {
+    await place(join(root, "own", "index.html"), "<p>Hi</p>");
+    await mkdir(join(root, "own", ".git"));
+    const answer = await create(join(root, "own"), "none");
+    expect(answer.status).toBe(200);
+    expect(recordOf(answer.projectId)?.appFolder).toEqual({
+      path: join(root, "own"),
+      isolation: "none",
+    });
+    const view = await router.fetch(
+      new Request(
+        `http://localhost/api/tenants/ws-admit/projects/${answer.projectId}`,
+      ),
+    );
+    expect(await view.json()).toMatchObject({
+      appFolder: {
+        path: join(root, "own"),
+        isolation: "none",
+        available: true,
+        git: true,
+      },
+    });
+    const versions = await router.fetch(
+      new Request(
+        `http://localhost/api/tenants/ws-admit/projects/${answer.projectId}/app/versions`,
+      ),
+    );
+    expect(await versions.json()).toMatchObject({ versions: [{ version: 1 }] });
+  });
+
+  test("takes back a folder Builder worked in, emptying only its own working folders", async () => {
+    await place(join(root, "own", ".inputs", ".gitignore"), BOOKKEEPING_MARK);
+    await place(join(root, "own", ".inputs", "old", "brief.md"), "# Old");
+    await place(join(root, "own", "README.md"), "# Mine");
+    const answer = await create(join(root, "own"));
+    expect(answer.status).toBe(200);
+    expect(recordOf(answer.projectId)?.appFolder?.isolation).toBe("sandbox");
+    expect(await readdir(join(root, "own", ".inputs"))).toEqual([".gitignore"]);
+    expect(await Bun.file(join(root, "own", "README.md")).text()).toBe(
+      "# Mine",
+    );
+  });
+
+  test("gives a folder to only one of two projects made at once", async () => {
+    const answers = await Promise.all([
+      create(join(root, "own")),
+      create(join(root, "own")),
+    ]);
+    expect(answers.map(({ status }) => status).sort((a, b) => a - b)).toEqual([
+      200, 409,
+    ]);
+  });
+
+  test("never carries the folder into a new version, and takes a folder only at creation", async () => {
+    const { projectId } = await create(join(root, "own"));
+    const version = await mutate("version_project", {
+      title: "Folder, again",
+      sourceProjectId: projectId,
+    });
+    expect(version.status).toBe(200);
+    expect(recordOf(version.projectId)?.appFolder).toBeUndefined();
+    const appFolder = { path: join(root, "elsewhere"), isolation: "none" };
+    for (const [command, payload] of [
+      ["rename_project", { title: "Renamed", appFolder }],
+      [
+        "version_project",
+        { title: "Again", sourceProjectId: projectId, appFolder },
+      ],
+    ] as const) {
+      const refused = await mutate(command, payload, projectId);
+      expect(refused).toMatchObject({
+        status: 400,
+        body: { code: "invalid_mutation" },
+      });
+    }
+    expect(recordOf(projectId)?.appFolder?.isolation).toBe("sandbox");
+  });
+});

@@ -1,10 +1,16 @@
+import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
+import { join } from "node:path";
 import type { Model } from "@corbits-builder/ai";
 import { holdsApp } from "@corbits-builder/schemas/app-files";
 import type { AppSnapshotState } from "@corbits-builder/schemas/artifact";
 import { deliveredText } from "@corbits-builder/schemas/conversation";
 import type { PlanView } from "@corbits-builder/schemas/plan";
-import { ProjectId, ProjectMutation } from "@corbits-builder/schemas/project";
+import {
+  ProjectId,
+  ProjectMutation,
+  type ProjectView,
+} from "@corbits-builder/schemas/project";
 import { type } from "arktype";
 import { mayChange, personOf, requireWorkspaceChange } from "../auth/auth.ts";
 import {
@@ -22,6 +28,7 @@ import {
 } from "../core/runtime.ts";
 import type { Forwarder } from "../credentials/forward.ts";
 import { deleteProjectData } from "../db/db.ts";
+import { createSerialQueue } from "../db/serial-queue.ts";
 import { env } from "../db/environment.ts";
 import { rolesIn, type ProjectRecord, type Store } from "../db/store.ts";
 import { askedScreens, projectRead, shownScreens } from "../plugins/screens.ts";
@@ -46,6 +53,7 @@ import {
 } from "./project-routes-helpers.ts";
 import { CATALOG } from "../plugins/catalog.ts";
 import {
+  admitAppFolder,
   appFolderIfAvailable,
   appFolderOf,
   projectRoot,
@@ -95,6 +103,8 @@ export class Projects {
   private _core: Core | undefined;
   private stopped = false;
   private stopPromise: Promise<void> | undefined;
+  // One folder admission at a time, each ending in its record, so two projects never take one folder.
+  private readonly admitting = createSerialQueue();
 
   constructor(
     private readonly store: Store,
@@ -405,6 +415,30 @@ export class Projects {
       : { ready: true };
   }
 
+  private view(record: ProjectRecord): ProjectView {
+    const folder = record.appFolder;
+    const available =
+      folder !== undefined &&
+      appFolderIfAvailable(this.dataDirectory, record) !== undefined;
+    return {
+      projectId: record.projectId,
+      tenantId: record.tenantId,
+      title: record.title,
+      status: record.status,
+      ...(record.versionOf ? { versionOf: record.versionOf } : {}),
+      ...(folder
+        ? {
+            appFolder: {
+              path: folder.path,
+              isolation: folder.isolation,
+              available,
+              git: available && existsSync(join(folder.path, ".git")),
+            },
+          }
+        : {}),
+    };
+  }
+
   private summary(record: ProjectRecord, log: Log, data: ProjectData) {
     return {
       projectId: record.projectId,
@@ -552,6 +586,7 @@ export class Projects {
     } else {
       const asked =
         body.command === "create_project" ? body.payload : undefined;
+      const chosen = asked?.appFolder;
       if (
         this.store.state.projects.some(
           (record) => record.projectId === validProjectId,
@@ -573,23 +608,50 @@ export class Projects {
         body.command === "version_project"
           ? this.record(tenantId, body.payload.sourceProjectId)
           : undefined;
-      const record: ProjectRecord = {
-        projectId: validProjectId,
-        tenantId,
-        title: body.payload.title,
-        status: "active",
-        shippedAt: null,
-        profile,
-        ...(person ? { createdBy: person.id } : {}),
-        ...(source
-          ? { versionOf: { projectId: source.projectId, title: source.title } }
-          : {}),
-        createdAt: now,
-        updatedAt: now,
+      const created = (appFolder?: ProjectRecord["appFolder"]) => {
+        const record: ProjectRecord = {
+          projectId: validProjectId,
+          tenantId,
+          title: body.payload.title,
+          status: "active",
+          shippedAt: null,
+          profile,
+          ...(person ? { createdBy: person.id } : {}),
+          ...(source
+            ? {
+                versionOf: { projectId: source.projectId, title: source.title },
+              }
+            : {}),
+          ...(appFolder ? { appFolder } : {}),
+          createdAt: now,
+          updatedAt: now,
+        };
+        this.store.state.projects.push(record);
+        return record;
       };
-      this.store.state.projects.push(record);
+      const admitted = chosen
+        ? await this.admitting(async () => {
+            const admission = await admitAppFolder(
+              chosen.path,
+              this.store.state.projects,
+              this.dataDirectory,
+            );
+            return "refused" in admission
+              ? admission
+              : created({
+                  path: admission.path,
+                  isolation: chosen.isolation ?? "sandbox",
+                });
+          })
+        : created();
+      if ("refused" in admitted)
+        return refuse(
+          409,
+          admitted.refused,
+          "This folder can't be used for a project.",
+        );
       await this.finishCreation(
-        record,
+        admitted,
         person?.id,
         asked?.problemStatement?.trim(),
       );
@@ -620,6 +682,9 @@ export class Projects {
       throw cause;
     }
     try {
+      // A folder that already holds an app is its first version, so the coordinator's first turn
+      // sees that the app exists.
+      if (record.appFolder) await fileAppFolder(session);
       if (firstMessage) await session.tell(deliveredText(firstMessage));
     } catch (cause) {
       await this.remove(record);
@@ -650,15 +715,7 @@ export class Projects {
     );
     router.get(
       P,
-      ctx.withRecord(async (record) =>
-        json({
-          projectId: record.projectId,
-          tenantId: record.tenantId,
-          title: record.title,
-          status: record.status,
-          ...(record.versionOf ? { versionOf: record.versionOf } : {}),
-        }),
-      ),
+      ctx.withRecord(async (record) => json(this.view(record))),
     );
     router.post(
       `${P}/mutations`,
@@ -749,7 +806,7 @@ export class Projects {
 
   /**
    * Removes a project: its session, Core runs, data and folder under the data directory, then its
-   * record.
+   * record. A folder of the person's that it worked in stays.
    */
   private async remove(record: ProjectRecord) {
     await this.close(record.projectId);

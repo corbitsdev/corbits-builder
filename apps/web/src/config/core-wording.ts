@@ -1,3 +1,4 @@
+import type { AppFolderAdmissionRefusal } from "@corbits-builder/schemas/app-files";
 import { productName, withSubject } from "./shared.ts";
 
 /** Tab labels by document kind; the document's own title is the tab's tooltip and heading. */
@@ -11,6 +12,19 @@ const DOCUMENT_TABS: Record<string, string> & { user_manual: string } = {
   approval_package: "Approval",
   app: "App",
   user_manual: "User manual",
+};
+
+// Why a folder can't become a project's place of work, one sentence per refusal code, each naming
+// the next move where there is one.
+const APP_FOLDER_REFUSALS: Record<AppFolderAdmissionRefusal, string> = {
+  unsupported_server: `Working in a folder needs the ${productName} desktop app on a Mac.`,
+  missing: "Can't find that folder. Pick it again.",
+  not_directory: "That's a file, not a folder. Pick a folder.",
+  home_or_ancestor: `${productName} can't work in your home folder or one that contains it. Pick a folder inside it.`,
+  overlaps_data: `This folder holds, or is inside, ${productName}'s own data. Pick another folder.`,
+  overlaps_project:
+    "Another project already works in this folder, or in one inside or around it. Delete that project first; its folder stays.",
+  not_builders: `This folder has a .builder, .inputs, .scratch or .skills folder that ${productName} didn't make. Rename or move it, then try again.`,
 };
 
 // Refusals of the app's code a person reads in plain words instead of by status and code.
@@ -313,6 +327,7 @@ export const coreWording = {
     importing: (name: string) => `Importing ${name}…`,
     imported: (name: string) => `Imported ${name}.`,
     folderAction: "Import a folder",
+    appFolderRefusals: APP_FOLDER_REFUSALS,
     folderSource:
       "A folder of code, usually a git repository, to make a project from",
     folderTitle: (title: string, folder: string) =>

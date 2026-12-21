@@ -4,6 +4,17 @@ import { ProfileId } from "./models.ts";
 
 export const ProjectId = type(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/);
 export const text = type("string > 0").atMostLength(2000);
+// How a folder project's coder runs its commands: in the sandbox, or as the person.
+export const AppFolderIsolation = type("'sandbox' | 'none'");
+export type AppFolderIsolation = typeof AppFolderIsolation.infer;
+// A folder on the server's machine that a new project works in, in place of an app folder Builder
+// owns. The person chooses how its coder runs, sandboxed unless they say otherwise.
+export const AppFolderChoice = type({
+  "+": "reject",
+  path: "string > 0",
+  "isolation?": AppFolderIsolation,
+});
+export type AppFolderChoice = typeof AppFolderChoice.infer;
 export const ProjectMutation = type.or(
   {
     "+": "reject",
@@ -17,6 +28,7 @@ export const ProjectMutation = type.or(
       title: text,
       "profile?": ProfileId,
       "problemStatement?": "string > 0",
+      "appFolder?": AppFolderChoice,
     },
   },
   {
@@ -44,6 +56,15 @@ export const ProjectView = type({
   title: text,
   status: ProjectLifecycleStatus,
   "versionOf?": { "+": "reject", projectId: ProjectId, title: text },
+  // The folder a folder project works in: where it is, how its coder runs, whether the server finds
+  // it now, and whether it holds a .git.
+  "appFolder?": {
+    "+": "reject",
+    path: "string > 0",
+    isolation: AppFolderIsolation,
+    available: "boolean",
+    git: "boolean",
+  },
 });
 export type ProjectView = typeof ProjectView.infer;
 export const ProjectMutationReceipt = type({

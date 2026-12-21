@@ -104,6 +104,20 @@ export const BOOKKEEPING_MARK = "# Corbits Builder working folder\n*\n";
 // A project as one file: an export has it at its root.
 export const PROJECT_FILE = "project.json";
 
+// Why the server refuses a folder as a new project's place of work: it does not take folders, the path
+// names no folder, the folder is the home folder or holds it, it overlaps the server's own data or
+// another project's folder, or it holds a working-folder name that Builder did not make.
+export const AppFolderAdmissionRefusal = type.enumerated(
+  "unsupported_server",
+  "missing",
+  "not_directory",
+  "home_or_ancestor",
+  "overlaps_data",
+  "overlaps_project",
+  "not_builders",
+);
+export type AppFolderAdmissionRefusal = typeof AppFolderAdmissionRefusal.infer;
+
 // The directories that are no part of the app: installs and builds are rebuilt by setup and
 // check-app, and the rest are git's and Builder's.
 export const EXCLUDED_DIRECTORIES: ReadonlySet<string> = new Set([

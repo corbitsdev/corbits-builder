@@ -1,7 +1,12 @@
 import { constants, realpathSync, statSync } from "node:fs";
-import { lstat, open } from "node:fs/promises";
-import { join } from "node:path";
-import { BOOKKEEPING_MARK } from "@corbits-builder/schemas/app-files";
+import { lstat, open, readdir, realpath, rm, stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join } from "node:path";
+import {
+  BOOKKEEPING_DIRECTORIES,
+  BOOKKEEPING_MARK,
+  type AppFolderAdmissionRefusal,
+} from "@corbits-builder/schemas/app-files";
 import { isSingleUserMode } from "../auth/local-session.ts";
 import { Refused } from "../auth/router.ts";
 import { ISOLATION_MODE } from "../db/environment.ts";
@@ -102,4 +107,92 @@ export async function isBuildersFolder(path: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+// Where a folder sits: its own device and inode, then each folder above it to the root. Paths can
+// name one folder twice, since a Mac's volumes ignore case and firmlinks give a folder two real
+// paths, but the device and inode cannot.
+async function placeOf(path: string): Promise<string[] | undefined> {
+  const place: string[] = [];
+  for (let current = path; ; current = dirname(current)) {
+    try {
+      const { dev, ino } = await stat(current);
+      place.push(`${String(dev)}:${String(ino)}`);
+    } catch {
+      return undefined;
+    }
+    if (dirname(current) === current) return place;
+  }
+}
+
+const holdsPath = (outer: string, inner: string) =>
+  inner === outer ||
+  inner.startsWith(outer.endsWith("/") ? outer : `${outer}/`);
+
+// Whether one folder is the other or holds it, by place where both can be read, else by path.
+async function overlaps(
+  folder: { path: string; place: readonly string[] },
+  other: string,
+): Promise<boolean> {
+  const place = await placeOf(other);
+  if (place === undefined)
+    return holdsPath(folder.path, other) || holdsPath(other, folder.path);
+  return (
+    place.includes(folder.place[0] ?? "") ||
+    folder.place.includes(place[0] ?? "")
+  );
+}
+
+/**
+ * Whether a new project may work in the folder at `path`, which the person chose: its real path when
+ * it may, or why not. A folder Builder worked in before is taken again, its working folders emptied
+ * of what an earlier project left there, which is the only thing admission ever changes.
+ */
+export async function admitAppFolder(
+  path: string,
+  records: readonly Pick<ProjectRecord, "appFolder">[],
+  dataDirectory: string,
+): Promise<{ path: string } | { refused: AppFolderAdmissionRefusal }> {
+  if (!acceptsAppFolder()) return { refused: "unsupported_server" };
+  let real: string;
+  try {
+    if (!isAbsolute(path)) return { refused: "missing" };
+    if (!(await stat(path)).isDirectory()) return { refused: "not_directory" };
+    real = await realpath(path);
+  } catch {
+    return { refused: "missing" };
+  }
+  const place = await placeOf(real);
+  if (place === undefined) return { refused: "missing" };
+  const folder = { path: real, place };
+  const home = homedir();
+  const homePlace = await placeOf(home);
+  if (
+    homePlace === undefined
+      ? holdsPath(real, home)
+      : homePlace.includes(place[0] ?? "")
+  )
+    return { refused: "home_or_ancestor" };
+  if (await overlaps(folder, dataDirectory))
+    return { refused: "overlaps_data" };
+  for (const record of records)
+    if (record.appFolder && (await overlaps(folder, record.appFolder.path)))
+      return { refused: "overlaps_project" };
+  const marked: string[] = [];
+  for (const name of BOOKKEEPING_DIRECTORIES) {
+    const working = join(real, name);
+    try {
+      await lstat(working);
+    } catch (cause) {
+      if ((cause as NodeJS.ErrnoException).code === "ENOENT") continue;
+      return { refused: "not_builders" };
+    }
+    if (!(await isBuildersFolder(working))) return { refused: "not_builders" };
+    marked.push(working);
+  }
+  for (const working of marked)
+    for (const entry of await readdir(working))
+      if (entry !== ".gitignore")
+        await rm(join(working, entry), { recursive: true, force: true });
+  return { path: real };
 }
