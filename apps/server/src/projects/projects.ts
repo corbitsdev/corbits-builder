@@ -295,7 +295,7 @@ export class Projects {
     }
   }
 
-  /** Sets how a folder project's coder runs, from the next one started. */
+  /** Sets how a folder project's coder runs, and stops one that runs as the person once it may not. */
   private async setIsolation(
     record: ProjectRecord,
     isolation: AppFolderIsolation,
@@ -307,9 +307,21 @@ export class Projects {
         "app_folder_missing",
         "This project doesn't work in a folder.",
       );
+    const switchedOn =
+      isolationOf(record) === "none" && isolation === "sandbox";
     record.appFolder.isolation = isolation;
     record.updatedAt = new Date().toISOString();
-    await this.store.save();
+    // The commands stop without waiting for the disk.
+    await Promise.all([
+      this.store.save(),
+      switchedOn ? this.stopAppWriter(record.projectId) : undefined,
+    ]);
+  }
+
+  private async stopAppWriter(projectId: string): Promise<void> {
+    // A project that fails to open has no writer.
+    const session = await this.running.get(projectId)?.catch(() => undefined);
+    await session?.stopAppWriter();
   }
 
   private async tryOpenSession(

@@ -17,7 +17,7 @@ import { join } from "node:path";
 import * as aiModule from "@corbits-builder/ai";
 import type { Model } from "@corbits-builder/ai";
 import * as targetModule from "@corbits-builder/isolation/target";
-import type { TargetOptions } from "@corbits-builder/isolation/target";
+import type { Target, TargetOptions } from "@corbits-builder/isolation/target";
 import * as targetsModule from "@corbits-builder/isolation/targets";
 import * as authModule from "../auth/auth.ts";
 import * as localSession from "../auth/local-session.ts";
@@ -61,6 +61,10 @@ const SETTINGS = {
   pluginAccess: () => TEST_ACCESS,
   pluginSettings: () => ({}),
 };
+
+const APP_WORKFLOW =
+  [...CATALOG.packages.keys()].find((workflow) => isAppWorkflow(workflow)) ??
+  "";
 
 describe("acceptsAppFolder", () => {
   test.each([
@@ -462,6 +466,7 @@ describe("a folder project's sandbox mode", () => {
   let projects: Projects;
   let session: Session;
   let made: TargetOptions[];
+  let makeTarget: (options: TargetOptions) => Promise<Target>;
   let switchTo: (isolation: "sandbox" | "none") => Promise<void>;
   const spies: { mockRestore(): void }[] = [];
   const platform = process.platform;
@@ -471,6 +476,7 @@ describe("a folder project's sandbox mode", () => {
     folder = await realpath(await mkdtemp(join(tmpdir(), "builder-mode-")));
     forwarder = new Forwarder({ resolve: async () => undefined } as never);
     made = [];
+    makeTarget = async () => makeStubTarget();
     Object.defineProperty(process, "platform", { value: "darwin" });
     let opened: Session | undefined;
     const open = Session.open.bind(Session);
@@ -479,13 +485,30 @@ describe("a folder project's sandbox mode", () => {
       spyOn(targetsModule, "resolveTargetFactory").mockReturnValue(
         async (options) => {
           made.push(options);
-          return makeStubTarget();
+          return makeTarget(options);
         },
       ),
       spyOn(loginModule, "loginEnvironment").mockResolvedValue({
         HOME: "/Users/person",
         PATH: "/usr/bin",
       }),
+      // Every agent works until it is stopped.
+      spyOn(aiModule, "createModelInference").mockImplementation(() => ({
+        complete: (_input, _context, signal) =>
+          new Promise((resolve) => {
+            const stopped = () =>
+              resolve({
+                ok: false,
+                error: {
+                  code: "aborted",
+                  message: "Stopped",
+                  retryable: false,
+                },
+              });
+            if (signal?.aborted) stopped();
+            else signal?.addEventListener("abort", stopped, { once: true });
+          }),
+      })),
       spyOn(authModule, "personOf").mockReturnValue({
         id: "u1",
         name: "U",
@@ -561,6 +584,89 @@ describe("a folder project's sandbox mode", () => {
       modes.push(await mode());
     }
     expect(modes).toEqual(["sandbox", "none", "sandbox", "none"]);
+  });
+
+  const start = (workflow: string) =>
+    spawn(session, {
+      workflow,
+      context: {
+        plugin: workflow,
+        action: "work",
+        values: "",
+        step: undefined,
+        minutes: 5,
+        kind: undefined,
+      },
+      assignment: () => "Work.",
+    });
+  const coderRun = () =>
+    session.project.data.runs.find(({ workflow }) => workflow === APP_WORKFLOW);
+
+  test("switching to Sandboxed stops a running coder and leaves the other agents", async () => {
+    await switchTo("none");
+    const other = await start("agent");
+    const coder = await start(APP_WORKFLOW);
+    expect(made.at(-1)?.isolation).toBe("none");
+    await switchTo("sandbox");
+    expect(session.run(coder.runId).status).toBe("cancelled");
+    expect(session.live.has(coder.runId)).toBe(false);
+    expect(session.run(other.runId).status).toBe("running");
+  });
+
+  test("switching to Sandboxed stops a coder whose target is still being made", async () => {
+    await switchTo("none");
+    const reached = Promise.withResolvers<void>();
+    const goOn = Promise.withResolvers<void>();
+    makeTarget = async () => {
+      reached.resolve();
+      await goOn.promise;
+      return makeStubTarget();
+    };
+    const starting = Promise.allSettled([start(APP_WORKFLOW)]);
+    await reached.promise;
+    // The target is ready the moment the switch lands, before the run's stop is recorded.
+    const stop = session.stopAppWriter.bind(session);
+    spies.push(
+      spyOn(session, "stopAppWriter").mockImplementation(() => {
+        const stopping = stop();
+        goOn.resolve();
+        return stopping;
+      }),
+    );
+    await switchTo("sandbox");
+    expect(await starting).toMatchObject([{ status: "rejected" }]);
+    expect(coderRun()?.status).toBe("cancelled");
+    expect(session.live.size).toBe(0);
+  });
+
+  test("switching to Sandboxed ends a starter's setup, and its coder then works sandboxed", async () => {
+    const [starter = ""] = CATALOG.appStarters.keys();
+    await session.project.record({
+      type: "values.saved",
+      values: { "stack.starter": starter },
+    });
+    await switchTo("none");
+    const reached = Promise.withResolvers<void>();
+    const ended = Promise.withResolvers<void>();
+    makeTarget = async () => ({
+      ...makeStubTarget(),
+      exec: async (_command, options) => {
+        options?.signal?.addEventListener("abort", () => ended.resolve());
+        reached.resolve();
+        await ended.promise;
+        return { code: 143, output: "", timedOut: false };
+      },
+    });
+    const starting = start(APP_WORKFLOW);
+    await reached.promise;
+    expect(made.at(-1)?.isolation).toBe("none");
+    await switchTo("sandbox");
+    await starting;
+    expect(made.at(-1)?.isolation).toBeUndefined();
+    expect(coderRun()?.status).toBe("running");
+    expect(coderRun()?.assignment).toContain(
+      "was stopped before it finished because the person turned the sandbox on",
+    );
   });
 });
 
@@ -788,9 +894,6 @@ describe("the app a folder project hands over", () => {
   let projects: Projects | undefined;
   const spies: { mockRestore(): void }[] = [];
   const platform = process.platform;
-  const APP_WORKFLOW =
-    [...CATALOG.packages.keys()].find((workflow) => isAppWorkflow(workflow)) ??
-    "";
 
   beforeEach(async () => {
     dataDirectory = await mkdtemp(join(tmpdir(), "builder-handover-data-"));

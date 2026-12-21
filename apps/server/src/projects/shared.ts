@@ -94,6 +94,7 @@ export type SessionContext = {
   activeAppWriter(): string | undefined;
   acquireAppWriter(runId: string, label: string): string | undefined;
   releaseAppWriter(runId: string): void;
+  renewAppWriterSignal(runId: string): AbortSignal;
   workspaceOf(run: RunRecord): string;
   usageOf(key: string): Promise<TokenUsage>;
   coreRunIdOf(key: string): string | undefined;
@@ -111,6 +112,14 @@ export const STATUS_WORD: Record<RunRecord["status"], string> = {
   failed: "failed",
   cancelled: "stopped",
 };
+
+/** Whether a start or a turn failed because it was stopped, not because its work went wrong. */
+export function isStopAbort(cause: unknown): boolean {
+  return (
+    cause instanceof Error &&
+    (cause.message === "session_stopping" || cause.message === "session_closed")
+  );
+}
 
 export const PlainRecord = type
   .Record("string", "unknown")

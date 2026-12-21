@@ -29,6 +29,7 @@ import { fileAppFolder, kindRefusal } from "./session-files.ts";
 import { writeBundle } from "@corbits-builder/isolation/safe-files";
 import {
   AGENTS_FOLDER,
+  isStopAbort,
   json,
   need,
   newId,
@@ -180,6 +181,17 @@ function isRunHalted(
   );
 }
 
+/** Whether a start that threw was stopped, so its run ends as cancelled and not as failed or paused. */
+function wasHalted(
+  session: SessionContext,
+  epoch: number,
+  cause: unknown,
+): boolean {
+  return (
+    session.isStopping || session.stopEpoch !== epoch || isStopAbort(cause)
+  );
+}
+
 /** Holds a role's concept for one run, or says why not: two runs on one concept file over each other. */
 function reserveConcept(
   session: SessionContext,
@@ -249,7 +261,7 @@ export async function spawn(
         values: kept.values,
       });
     }
-    const setUp = agent.inApp ? await startApp(session, root) : "";
+    const setUp = agent.inApp ? await startApp(session, runId, root) : "";
     await seed(
       session,
       workspace,
@@ -295,7 +307,7 @@ export async function spawn(
       !session.isClosed &&
       session.run(runId).status === "running"
     ) {
-      const halted = session.isStopping || session.stopEpoch !== epoch;
+      const halted = wasHalted(session, epoch, cause);
       await session.project.record(
         halted
           ? { type: "run.ended", runId, status: "cancelled" }
@@ -351,12 +363,17 @@ async function launch(
   message: string,
   epoch: number,
 ) {
-  await session.refreshModel();
-  if (isRunHalted(session, runId, epoch)) {
-    throw haltError(session);
-  }
   const record = session.run(runId);
   const agent = agentOf(session, record.workflow);
+  // Taken before the target reads the sandbox mode, so a switch that lands while the target is made
+  // is seen here even before the stop it causes is recorded on the run.
+  const writing = agent.inApp ? session.renewAppWriterSignal(runId) : undefined;
+  const assertRunning = () => {
+    if (writing?.aborted === true || isRunHalted(session, runId, epoch))
+      throw haltError(session);
+  };
+  await session.refreshModel();
+  assertRunning();
   const root = join(session.project.root, "runs", runId);
   const usageTool: HostTool = {
     name: "usage",
@@ -396,9 +413,7 @@ async function launch(
     | undefined;
   let registered = false;
   try {
-    if (isRunHalted(session, runId, epoch)) {
-      throw haltError(session);
-    }
+    assertRunning();
     const { target } = sandboxed;
     access = session.options.forwarder.grant({
       tenantId: session.options.tenantId,
@@ -449,9 +464,7 @@ async function launch(
       savedCoreRunId !== undefined
         ? await session.core.readChildStatus(savedCoreRunId)
         : undefined;
-    if (isRunHalted(session, runId, epoch)) {
-      throw haltError(session);
-    }
+    assertRunning();
     const childDirector = defineBuilderDirector({
       id: "child-director",
       systemPrompt,
@@ -541,9 +554,7 @@ async function launch(
         return closing;
       },
     };
-    if (isRunHalted(session, runId, epoch)) {
-      throw haltError(session);
-    }
+    assertRunning();
     session.live.set(runId, live);
     void work(session, live, message, {
       fileBeforeDone: agent.fileBeforeDone,
@@ -720,7 +731,7 @@ async function continueAgent(
     } catch (cause) {
       if (inApp) session.releaseAppWriter(run.runId);
       if (!session.isClosed && session.run(run.runId).status === "running") {
-        const halted = session.isStopping || session.stopEpoch !== epoch;
+        const halted = wasHalted(session, epoch, cause);
         await session.project.record(
           halted
             ? { type: "run.ended", runId: run.runId, status: "cancelled" }

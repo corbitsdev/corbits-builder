@@ -454,6 +454,7 @@ async function keepingOwnGitignore(
 
 export async function startApp(
   session: SessionContext,
+  runId: string,
   root: string,
 ): Promise<string> {
   if (
@@ -477,12 +478,16 @@ export async function startApp(
       ? await keepingOwnGitignore(session.appFolder, starter.files)
       : starter.files,
   );
+  const signal = session.renewAppWriterSignal(runId);
   const { target, close } = await session.sandbox(root, [], session.appFolder);
   try {
     const { code, output } = await target.exec(starter.setup, {
       timeoutMs: SETUP_MS,
+      signal,
     });
     if (code === 0) return "";
+    if (signal.aborted)
+      return `Builder wrote the ${starterName} starter into your workspace. Its setup, \`${starter.setup}\`, was stopped before it finished because the person turned the sandbox on. Your commands run sandboxed: run the setup again before you build.`;
     return `Builder wrote the ${starterName} starter into your workspace, but \`${starter.setup}\` failed with exit code ${String(code)}:\n${output.slice(-2000)}`;
   } finally {
     await close();

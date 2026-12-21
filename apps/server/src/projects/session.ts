@@ -79,6 +79,7 @@ import {
 } from "../coordinator/prompt.ts";
 import {
   AGENTS_FOLDER,
+  isStopAbort,
   json,
   need,
   newId,
@@ -262,13 +263,6 @@ async function approveShownArtifact(
   await project.approve(design.artifactId, design.version, "screen");
 }
 
-function isStopAbort(cause: unknown): boolean {
-  return (
-    cause instanceof Error &&
-    (cause.message === "session_stopping" || cause.message === "session_closed")
-  );
-}
-
 async function resumeQuestionAnswer(
   session: SessionContext,
   resume: NonNullable<Question["resume"]>,
@@ -419,8 +413,9 @@ export class Session implements SessionContext {
   async waitStopped(): Promise<void> {
     if (this.stopping) await this.stopping;
   }
-  // Single-writer lock for app/: at most one inApp agent may mutate app/ per session.
-  private appWriter: string | undefined;
+  // Single-writer lock for app/: at most one inApp agent may mutate app/ per session. Only what the
+  // writer runs can be outside the sandbox, so its abort is what ends that.
+  private appWriter: { runId: string; abort: AbortController } | undefined;
   // Question IDs currently being answered, preventing concurrent double-answer or double-rerun.
   private answering = new Set<string>();
   private lastSentMapHash = "";
@@ -1032,6 +1027,8 @@ export class Session implements SessionContext {
     this.closePromise = (async () => {
       this.closeAbort.abort();
       this.turnAbort?.abort();
+      // A starter's setup belongs to no run yet, so closing the runs below would leave it going.
+      this.appWriter?.abort.abort();
       const liveEntries = [...this.live.entries()];
       await Promise.all(liveEntries.map(([, run]) => run.close()));
       this.appWriter = undefined;
@@ -1335,7 +1332,7 @@ export class Session implements SessionContext {
 
   activeAppWriter(): string | undefined {
     return (
-      this.appWriter ??
+      this.appWriter?.runId ??
       this.project.data.runs.find(
         (run) => run.status === "running" && this.inApp(run),
       )?.runId
@@ -1347,12 +1344,36 @@ export class Session implements SessionContext {
     if (active !== undefined && active !== runId) {
       return `Cannot ${label}: agent ${active} is already editing app/. Wait for ${active} to report back, or stop it first with builder agents stop ${active}.`;
     }
-    this.appWriter = runId;
+    this.appWriter = { runId, abort: new AbortController() };
     return undefined;
   }
 
+  /**
+   * The signal that ends what the app writer runs next: its starter's setup, or its run. Each step
+   * takes a new one before its target is made, because a step begun after the person switched the
+   * sandbox on is sandboxed and need not stop. A run that no longer holds the folder gets a signal
+   * already aborted.
+   */
+  renewAppWriterSignal(runId: string): AbortSignal {
+    if (this.appWriter?.runId !== runId) return AbortSignal.abort();
+    this.appWriter.abort = new AbortController();
+    return this.appWriter.abort.signal;
+  }
+
+  /**
+   * Stops what the app writer runs now, as a person's stop of that agent does. A writer still
+   * setting up has no run to stop: its setup ends and its agent then starts sandboxed.
+   */
+  async stopAppWriter(): Promise<void> {
+    if (this.appWriter === undefined) return;
+    const { runId, abort } = this.appWriter;
+    abort.abort();
+    if (this.working().some((run) => run.runId === runId))
+      await this.stopRun(runId, { notify: true });
+  }
+
   releaseAppWriter(runId: string): void {
-    if (this.appWriter === runId) this.appWriter = undefined;
+    if (this.appWriter?.runId === runId) this.appWriter = undefined;
   }
 
   workspaceOf(run: RunRecord) {
