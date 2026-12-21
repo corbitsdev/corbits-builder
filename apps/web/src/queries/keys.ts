@@ -69,8 +69,13 @@ export const keys = {
   modelLogin: (loginId: string) => ["modelLogin", loginId] as const,
   /** The person's versioned model choice field ({ value, version }). */
   modelChoiceField: ["modelChoice", "field"] as const,
-  /** What the server offers, such as collaborators. */
+  /** What the server offers, such as folder projects. */
   serverFeatures: ["serverFeatures"] as const,
+  /** The person's projects folder and default sandbox mode, versioned ({ value, version }). */
+  appFolders: ["appFolders", "field"] as const,
+  /** What creating a project would find in a folder; the projects folder's own is under null. */
+  appFolderInspection: (path: string | null) =>
+    ["appFolderInspection", path] as const,
   /** The workspace's roles, open invitations, and the caller's own membership. */
   collaborators: ["collaborators"] as const,
   /** The workspace's plugin settings, with what each installed plugin declares. */

@@ -11,6 +11,7 @@ import {
   DangerMenuItem,
   MenuPanel,
   MenuTooltip,
+  QuietSelect,
 } from "../../components/primitives.tsx";
 import styles from "./settings-row.module.css";
 
@@ -57,9 +58,20 @@ function SettingsRowKey({
 }
 
 /** A row's right column, when it holds more than a single control. */
-export function SettingsRowValue({ children }: { children: ReactNode }) {
+export function SettingsRowValue({
+  face = "mono",
+  children,
+}: {
+  /** The interface's own face suits a value among rows of plain selects. */
+  face?: "mono" | "interface";
+  children: ReactNode;
+}) {
   return (
-    <span className={styles.value} data-slot="settings-row-value">
+    <span
+      className={styles.value}
+      data-slot="settings-row-value"
+      data-face={face}
+    >
       {children}
     </span>
   );
@@ -99,6 +111,53 @@ export function SettingsRow({
       )}
       {children}
     </div>
+  );
+}
+
+/** A setting with one of a few values, picked in the row's quiet select. */
+export function SettingsSelectRow<T extends string>({
+  id,
+  name,
+  label = name,
+  hint,
+  values,
+  options,
+  value,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  /** The setting's name, for a screen reader. */
+  name: string;
+  /** The name as the row shows it, when it holds more than the words. */
+  label?: ReactNode;
+  hint?: ReactNode;
+  values: readonly T[];
+  /** Each value's name in the select. */
+  options: Readonly<Record<T, string>>;
+  value: T;
+  disabled?: boolean;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <SettingsRow label={label} hint={hint} htmlFor={id}>
+      <QuietSelect
+        id={id}
+        aria-label={name}
+        value={value}
+        disabled={disabled}
+        onChange={(event) => {
+          const next = values.find((entry) => entry === event.target.value);
+          if (next !== undefined) onChange(next);
+        }}
+      >
+        {values.map((entry) => (
+          <option key={entry} value={entry}>
+            {options[entry]}
+          </option>
+        ))}
+      </QuietSelect>
+    </SettingsRow>
   );
 }
 

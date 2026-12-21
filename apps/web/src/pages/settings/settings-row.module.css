@@ -67,6 +67,11 @@
   max-width: min(440px, 100%);
 }
 
+.value[data-face="interface"] {
+  font-family: var(--font-sans);
+  font-size: var(--font-size-ui);
+}
+
 /* Buttons keep the interface face; mono is for the values themselves. */
 .value [data-slot="button"] {
   font-family: var(--font-sans);

@@ -21,3 +21,10 @@ export const withSubject = (
   alone: string,
   named: (subject: string) => string,
 ) => (subject === undefined ? alone : named(subject));
+
+/** The modes a folder project's coder runs its commands in, named and explained alike wherever they show. */
+export const sandboxModes = {
+  labels: { sandbox: "Sandboxed", none: "Unrestricted" },
+  unrestrictedWarning:
+    "Running in this mode will expose the contents of your entire computer to Builder and allow it to run commands as you.",
+} as const;

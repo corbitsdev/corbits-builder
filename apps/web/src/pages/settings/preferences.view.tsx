@@ -8,11 +8,10 @@ import {
   Banner,
   BannerAction,
   Button,
-  QuietSelect,
   QuietState,
   type Tone,
 } from "../../components/primitives.tsx";
-import { SettingsRow } from "./settings-row.tsx";
+import { SettingsRow, SettingsSelectRow } from "./settings-row.tsx";
 import { SettingsGroup } from "./settings-section.tsx";
 import type {
   BuilderPersonality,
@@ -156,28 +155,17 @@ function PreferenceSelectRow<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <SettingsRow
+    <SettingsSelectRow
+      id={id}
+      name={choice.label}
       label={
         <PreferenceLabel label={choice.label} tip={choiceTip(values, choice)} />
       }
-      htmlFor={id}
-    >
-      <QuietSelect
-        id={id}
-        aria-label={choice.label}
-        value={value}
-        onChange={(event) => {
-          const next = values.find((entry) => entry === event.target.value);
-          if (next !== undefined) onChange(next);
-        }}
-      >
-        {values.map((entry) => (
-          <option key={entry} value={entry}>
-            {choice.options[entry]}
-          </option>
-        ))}
-      </QuietSelect>
-    </SettingsRow>
+      values={values}
+      options={choice.options}
+      value={value}
+      onChange={onChange}
+    />
   );
 }
 

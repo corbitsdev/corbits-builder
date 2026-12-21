@@ -1,5 +1,5 @@
 import type { Tier } from "@corbits-builder/schemas/models";
-import { forCount, productName } from "./shared.ts";
+import { forCount, productName, sandboxModes } from "./shared.ts";
 
 const TIER_LABELS: Record<Tier, string> = {
   low: "Fast",
@@ -341,6 +341,23 @@ export const settingsWording = {
       openSourceLead:
         "Licenses and notices for open-source packages used by Builder.",
       openSourceLink: "THIRD_PARTY_NOTICES.md",
+    },
+    projectPreferences: {
+      title: "Projects",
+      loading: "Reading your project settings…",
+      readFailed: "Your project settings could not be read. Try again.",
+      saveFailed: "Your project settings could not be saved. Try again.",
+      changedElsewhere:
+        "Your project settings changed elsewhere. Showing the latest saved values.",
+      root: "Projects folder",
+      rootHint: `${productName} makes each new project's folder in it.`,
+      chooseRoot: "Choose folder…",
+      sandbox: "Sandbox",
+      sandboxHints: {
+        sandbox: "The default for new projects.",
+        none: sandboxModes.unrestrictedWarning,
+      },
+      sandboxModes: sandboxModes.labels,
     },
     preferences: {
       saving: "Saving…",
