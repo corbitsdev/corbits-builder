@@ -336,11 +336,15 @@ export { MenuPanel } from "@corbits-builder/plugin-ui/menu-panel";
 export function MenuTooltip({
   label,
   side,
+  delay,
   children,
   ...props
 }: ComponentProps<typeof Slot> & {
+  /** Null for a trigger whose own words say enough for now. */
   label: ReactNode;
   side?: TooltipSide | undefined;
+  /** How long the pointer rests on the trigger first, in place of a tooltip's usual time. */
+  delay?: number;
   children: ReactElement;
 }) {
   const [hint, setHint] = useState(false);
@@ -361,7 +365,8 @@ export function MenuTooltip({
     <Tooltip
       label={label}
       side={side}
-      open={hint && !open && !quiet}
+      {...(delay === undefined ? {} : { delay })}
+      open={label !== null && hint && !open && !quiet}
       onOpenChange={setHint}
     >
       <Slot

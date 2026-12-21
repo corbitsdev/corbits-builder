@@ -32,6 +32,11 @@
   overflow-y: auto;
 }
 
+.foot {
+  flex: none;
+  min-width: 0;
+}
+
 .notes:empty {
   display: none;
 }

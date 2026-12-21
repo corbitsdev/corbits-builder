@@ -1,3 +1,4 @@
+import type { ProjectFolderRow } from "../../../components/composer/project-folder.ts";
 import { wording } from "../../../config.ts";
 import { composerPlaceholder } from "./composer-placeholder.ts";
 import type { BoxComments, PromptBox } from "./prompt-box.model.ts";
@@ -35,6 +36,8 @@ export type DockRoom = {
     nothingFiled: boolean;
     promptBox: Pick<PromptBox, "facts" | "status" | "decides">;
     comments: BoxComments | null;
+    /** The folder a folder project works in, for the row under the box. */
+    folder: ProjectFolderRow | null;
   };
 };
 
@@ -88,6 +91,7 @@ export function roomDock(room: DockRoom): RoomDock {
     needsProvider: providerMissing,
     onEnableAi: room.composer.onEnableAi,
     status: promptBox.status,
+    folder: room.composer.folder,
     suggestedReplies: room.composer.suggestedReplies,
     onReply: room.composer.onReply,
     // Words typed or comments beside a screen asking to approve something ask for changes instead.

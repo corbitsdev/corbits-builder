@@ -17,6 +17,8 @@ type DesktopBridge = {
   folder: {
     /** Asks the person for a folder on this machine: its path, or undefined when they cancel. */
     pick: () => Promise<string | undefined>;
+    /** Where a folder dropped on the page is on this machine; empty for a file the page made. */
+    pathOf: (dropped: File) => string;
   };
   onCommand: (listener: (command: DesktopCommand) => void) => () => void;
 };

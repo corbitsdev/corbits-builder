@@ -30,6 +30,7 @@ import type { SpaceScreenProps } from "../screens/plugin-screens.tsx";
 import type { AnswerOutcome } from "../screens/question-outcome.tsx";
 import { MANUAL_TAB, USER_MANUAL_TAB } from "../tab-follow.ts";
 import { useProjectSidebar } from "../sidebar/project-sidebar.model.ts";
+import { useProjectFolderRow } from "./project-folder-row.model.ts";
 import { useFolderRetry, useProjectRestore } from "./project-restore.model.ts";
 import { useRoomConversation } from "./room-conversation.model.ts";
 import type { ReadyRoomProps } from "./room-gate.model.ts";
@@ -288,6 +289,7 @@ function useRoomWorkspace(args: {
     seen: base.docs.seen,
     hasApp: base.liveApp !== null,
   });
+  const folder = useProjectFolderRow(props);
   const { sidebar, projectMenu } = useProjectSidebar(session, {
     title: props.projectTitle,
     project: props.menuProject,
@@ -307,6 +309,7 @@ function useRoomWorkspace(args: {
     projectShown,
     commentDrafts,
     promptBox,
+    folder,
     sidebar,
     projectMenu,
   };
@@ -373,6 +376,7 @@ function assembleRoomDock(args: {
       nothingFiled: ws.nothingYet,
       promptBox: ws.promptBox,
       comments: ws.commentDrafts.box,
+      folder: ws.folder,
     },
   });
 }
@@ -427,13 +431,6 @@ function assembleRoomView(args: {
         conv.shownTurns,
         conv.phase.thinking,
       ),
-      folder:
-        props.appFolder === undefined
-          ? undefined
-          : {
-              path: props.appFolder.path,
-              git: props.appFolder.git,
-            },
     },
     dock: assembleRoomDock(args),
     sidebar: ws.sidebar,

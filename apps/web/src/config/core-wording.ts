@@ -1,5 +1,5 @@
 import type { AppFolderAdmissionRefusal } from "@corbits-builder/schemas/app-files";
-import { productName, withSubject } from "./shared.ts";
+import { productName, sandboxModes, withSubject } from "./shared.ts";
 
 /** Tab labels by document kind; the document's own title is the tab's tooltip and heading. */
 const DOCUMENT_TABS: Record<string, string> & { user_manual: string } = {
@@ -324,6 +324,24 @@ export const coreWording = {
       build: "Code",
     },
     action: "Export",
+  },
+  /** The row under the prompt box: which folder a project works in, and how its coder runs. */
+  projectFolder: {
+    newFolder: "New folder",
+    newFolderIn: (path: string) => `New folder in ${path}`,
+    chooseFolder: "Choose folder…",
+    folderMenu: (label: string) => `Folder: ${label}`,
+    asProject: `Import as ${productName} project`,
+    asProjectHint:
+      "Unticked, the documents in `builder-documents/` are replaced by the new project's.",
+    noGit: `This folder is not a git repository. ${productName} cannot revert the coder's changes. Run \`git init\` and commit first.`,
+    notInspected: `${productName} could not inspect this folder. Pick it again.`,
+    sandbox: {
+      ...sandboxModes,
+      menu: (mode: string) => `Sandbox: ${mode}`,
+      stopsCoder: "Switching to Sandboxed stops a coder that is running.",
+      changeFailed: "The sandbox mode could not be changed. Try again.",
+    },
   },
   importProject: {
     action: "Import project",

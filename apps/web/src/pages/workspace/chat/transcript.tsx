@@ -50,6 +50,7 @@ import {
 import {
   askedLabel,
   builderNoteLine,
+  importedPrompt,
   ChatProse,
   personTurnKind,
   shownParts,
@@ -248,12 +249,27 @@ function PersonSection({
 }) {
   const itemId = turnItemId(turn, index);
   const entry = personTurnKind(turn.text);
-  if (entry === "divider")
+  if (entry === "divider") {
+    const prompt = importedPrompt(turn.text);
     return (
-      <ConversationItem itemId={itemId}>
-        <ConversationDivider>{wording.projectImported}</ConversationDivider>
-      </ConversationItem>
+      <>
+        <ConversationItem itemId={`${itemId}:imported`}>
+          <ConversationDivider>{wording.projectImported}</ConversationDivider>
+        </ConversationItem>
+        {prompt === "" ? null : (
+          <ThreadMessage
+            itemId={itemId}
+            turn={turn}
+            visible={[{ kind: "text", text: prompt }]}
+            streaming={false}
+            thinkingHere={false}
+            documents={documents}
+            onOpenDocument={onOpenDocument}
+          />
+        )}
+      </>
     );
+  }
   if (entry === "notice")
     return (
       <ConversationItem itemId={itemId}>

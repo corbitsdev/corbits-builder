@@ -180,7 +180,8 @@
     [data-slot="composer-box"],
     [data-slot="chat-grip"] > *,
     [data-slot="chat-sheet"]:not([data-state="closed"]),
-    [data-slot="composer-notes"] > *
+    [data-slot="composer-notes"] > *,
+    [data-slot="composer-foot"]
   ) {
   pointer-events: auto;
 }

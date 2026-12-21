@@ -22,24 +22,10 @@ const isDesignTab = (tab: string | null | undefined) =>
     tab === "design_option" ||
     tab.startsWith("design_option:"));
 
-/** A folder project's folder as a new conversation names it. */
-export type EmptyFolder = {
-  path: string;
-  git: boolean;
-};
-
-// One line of text, since the empty state sets its lead in a paragraph of its own.
-function folderLead({ path, git }: EmptyFolder): string {
-  const text = wording.folderProject;
-  return [text.working(path), ...(git ? [] : [text.noGit])].join(" ");
-}
-
 export function EmptyConversation({
   empty,
-  folder,
 }: {
   empty: "archived" | "new" | null;
-  folder?: EmptyFolder | undefined;
 }) {
   if (empty === "archived")
     return (
@@ -52,11 +38,7 @@ export function EmptyConversation({
     return (
       <ConversationEmptyState
         title={wording.conversation.empty}
-        description={
-          folder === undefined
-            ? wording.conversation.emptyLead
-            : folderLead(folder)
-        }
+        description={wording.conversation.emptyLead}
       />
     );
   return null;

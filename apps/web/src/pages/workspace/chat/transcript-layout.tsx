@@ -2,6 +2,7 @@ import { wording } from "../../../config.ts";
 import { DOCUMENT_LINK, Markdown } from "@corbits-builder/plugin-ui/markdown";
 import type { ConversationPart } from "@corbits/react-ui";
 import {
+  attachedFiles,
   BUILDER_NOTE_LEAD,
   IMPORTED_PROJECT_LEAD,
   type AskedQuestion,
@@ -156,6 +157,13 @@ export const wordsOf = (parts: readonly ConversationPart[]) =>
 export function builderNoteLine(text: string): string | undefined {
   return text.slice(BUILDER_NOTE_LEAD.length).split("\n\n", 1)[0];
 }
+
+/**
+ * What the person wrote themselves in the message that opens an imported project: the server puts
+ * its own request, and a line naming the imported attachments, before their words.
+ */
+export const importedPrompt = (text: string): string =>
+  attachedFiles(text.slice(IMPORTED_PROJECT_LEAD.length).trim()).words;
 
 export type PersonTurnKind = "divider" | "notice" | "message";
 

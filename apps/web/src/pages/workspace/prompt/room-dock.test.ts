@@ -43,6 +43,7 @@ const ready: DockRoom = {
       decides: false,
     },
     comments: null,
+    folder: null,
   },
 };
 

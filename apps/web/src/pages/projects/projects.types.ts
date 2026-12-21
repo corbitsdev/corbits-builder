@@ -1,5 +1,6 @@
 import type { ReactElement, ReactNode } from "react";
 import type { AttachmentItem, PromptInputModelOption } from "@corbits/react-ui";
+import type { ProjectFolderRow } from "../../components/composer/project-folder.ts";
 import type { LibraryProject } from "./project-cards.tsx";
 
 export type StartingRoomProps = {
@@ -50,7 +51,7 @@ export type ImportReview =
     };
 
 export type ProjectsViewProps = {
-  /** What the page is busy with; the prompt and both imports wait until it is idle. */
+  /** What the page is busy with; the prompt, its folder and both imports wait until it is idle. */
   activity: "idle" | "starting" | "importing";
   /** The sidebar as the person keeps it, for the room a starting project opens into. */
   sidebar: {
@@ -71,6 +72,12 @@ export type ProjectsViewProps = {
   followUp: string;
   onFollowUpChange: (followUp: string) => void;
   onStart: () => void;
+  /** Whether a project can start where the folder row says; the idea is still needed. */
+  canStart: boolean;
+  /** The folder the new project works in; null where the server takes no folders. */
+  projectFolder: ProjectFolderRow | null;
+  /** Dropping a folder on the prompt box picks it; null where a folder can't be picked. */
+  onDropFolder: ((folder: File) => void) | null;
   /** Dropping what may be an export on the prompt box imports it; null in a browser. */
   onDropExport: ((file: File) => void) | null;
   /** The model profiles a project can start on; the picker is absent when there are none. */
@@ -89,12 +96,12 @@ export type ProjectsViewProps = {
   /** The room placeholder shown while a new project is starting. */
   renderStarting: (props: StartingRoomProps) => ReactNode;
   onImportFile: (file: File) => void;
-  /** Importing a copy of a folder. */
+  /** Importing a copy of a folder; null where a project can work in the folder itself. */
   folderImport: {
     /** Opens the browser's own folder picker; null where it has none, and the page lists a folder's files instead. */
     onPick: (() => void) | null;
     onFiles: (files: readonly File[]) => void;
-  };
+  } | null;
   /** A chosen import, read and waiting on the person's go-ahead. */
   importReview: ImportReview | null;
 };

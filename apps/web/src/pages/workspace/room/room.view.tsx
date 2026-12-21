@@ -162,10 +162,7 @@ function RoomConversationPane({
         data-top-right={topRightShown ? "" : undefined}
       >
         <RoomThread {...conversation.thread}>
-          <EmptyConversation
-            empty={conversation.empty}
-            folder={conversation.folder}
-          />
+          <EmptyConversation empty={conversation.empty} />
         </RoomThread>
       </div>
     </section>

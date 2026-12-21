@@ -27,6 +27,7 @@ import {
   type AppFolderChoice,
   type AppFolderInspect,
   type AppFolderInspection,
+  type AppFolderIsolation,
   type ExportSection,
   exportSection,
   MAX_PROJECT_FILE_BYTES,
@@ -260,6 +261,19 @@ export async function renameProject(
     idempotencyKey: crypto.randomUUID(),
     command: "rename_project",
     payload: { title: trimmed },
+  });
+}
+
+/** Sets how a folder project's coder runs; sandboxing one also stops a coder that is running. */
+export async function setProjectIsolation(
+  projectId: string,
+  isolation: AppFolderIsolation,
+): Promise<void> {
+  await mutateProject(await workspaceTenantId(), projectId, {
+    mutationId: crypto.randomUUID(),
+    idempotencyKey: crypto.randomUUID(),
+    command: "set_isolation",
+    payload: { isolation },
   });
 }
 

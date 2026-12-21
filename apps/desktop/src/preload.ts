@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { APP_ICON_CHANNEL } from "./app-icon.ts";
 import { COMMAND_CHANNEL } from "./commands.ts";
 import { FOLDER_CHANNEL } from "./folder.ts";
@@ -38,6 +38,8 @@ contextBridge.exposeInMainWorld("builderDesktop", {
   },
   folder: {
     pick: (): Promise<unknown> => ipcRenderer.invoke(FOLDER_CHANNEL.pick),
+    // Only a File the person dropped or picked has a path, so the page can't name one itself.
+    pathOf: (dropped: File): string => webUtils.getPathForFile(dropped),
   },
   /** Calls the listener with each command the app's menu sends; returns how to stop. */
   onCommand: (listener: (command: unknown) => void): (() => void) => {

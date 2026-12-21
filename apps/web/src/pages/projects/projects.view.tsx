@@ -11,6 +11,7 @@ import { wording } from "../../config.ts";
 import { Button, EntryHeading } from "../../components/primitives.tsx";
 import { pastedFiles } from "../../components/composer/pasted-files.ts";
 import { Dictated } from "../../components/dictation/dictation.jsx";
+import { FolderRow } from "../../components/composer/folder-row.tsx";
 import { Composer } from "../../components/composer/composer.tsx";
 import {
   ComposerAttachButton,
@@ -57,7 +58,9 @@ function ImportActions({
           if (file) onImportFile(file);
         }}
       />
-      <FolderImportAction {...folderImport} busy={busy} />
+      {folderImport === null ? null : (
+        <FolderImportAction {...folderImport} busy={busy} />
+      )}
     </>
   );
 }
@@ -66,7 +69,7 @@ function FolderImportAction({
   busy,
   onPick,
   onFiles,
-}: ProjectsViewProps["folderImport"] & { busy: boolean }) {
+}: NonNullable<ProjectsViewProps["folderImport"]> & { busy: boolean }) {
   const folderInput = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -140,21 +143,34 @@ function RecentProjectsSection({
   );
 }
 
-/** Takes a dropped export, which means something other than a file to attach, ahead of the drop zone inside. */
+/**
+ * Takes a drop that means something other than files to attach, ahead of the drop zone inside: a
+ * folder, which a refused one can be swapped for this way, and an export.
+ */
 function projectDrops({
   busy,
+  onDropFolder,
   onDropExport,
-}: Pick<ProjectsViewProps, "onDropExport"> & {
+}: Pick<ProjectsViewProps, "onDropFolder" | "onDropExport"> & {
   busy: boolean;
 }) {
   return {
+    onDragOver: (event: DragEvent) => {
+      if (busy || onDropFolder === null) return;
+      if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+    },
     onDropCapture: (event: DragEvent) => {
-      if (busy || onDropExport === null) return;
+      if (busy) return;
       const dropped = soleDrop(event.dataTransfer);
-      if (dropped === null || dropped.folder || !mayBeExport(dropped.file))
-        return;
+      if (dropped === null) return;
+      const take = dropped.folder
+        ? onDropFolder
+        : mayBeExport(dropped.file)
+          ? onDropExport
+          : null;
+      if (take === null) return;
       event.preventDefault();
-      onDropExport(dropped.file);
+      take(dropped.file);
     },
   };
 }
@@ -164,6 +180,9 @@ function IdeaComposer({
   onIdeaChange,
   attachments,
   onStart,
+  canStart,
+  projectFolder,
+  onDropFolder,
   onDropExport,
   busy,
   profiles,
@@ -175,17 +194,27 @@ function IdeaComposer({
   | "onIdeaChange"
   | "attachments"
   | "onStart"
+  | "canStart"
+  | "projectFolder"
+  | "onDropFolder"
   | "onDropExport"
   | "profiles"
   | "profile"
   | "onProfileChange"
 > & { busy: boolean }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // Nothing can start in a refused folder, so the box closes with the words kept in it.
+  const closed =
+    busy || (projectFolder !== null && projectFolder.refusal !== null);
+  const ready = canStart && idea.trim() !== "";
   const composer = (
-    <Composer variant="page">
+    <Composer
+      variant="page"
+      foot={projectFolder === null ? null : <FolderRow {...projectFolder} />}
+    >
       <AttachmentDropZone
         onFiles={attachments.onAdd}
-        disabled={busy}
+        disabled={closed}
         label={wording.conversation.dropFiles}
       >
         <ComposerAttachmentStrip
@@ -196,9 +225,9 @@ function IdeaComposer({
         <Dictated
           onValueChange={onIdeaChange}
           onSubmit={() => {
-            if (idea.trim() !== "") onStart();
+            if (ready) onStart();
           }}
-          disabled={busy}
+          disabled={closed}
         >
           {({ mic, stop, submit, active, submitting }) => (
             <PromptInput
@@ -208,16 +237,16 @@ function IdeaComposer({
                 onIdeaChange(next);
               }}
               onSubmit={submit}
-              canSubmit={idea.trim() !== "" || active}
+              canSubmit={ready || active}
               status="ready"
-              disabled={busy}
+              disabled={closed}
             >
               <ComposerAttachButton onAdd={attachments.onAdd} />
               <PromptInputTextarea
                 ref={textareaRef}
                 onPaste={(event) => {
                   const pasted = pastedFiles(event.clipboardData);
-                  if (busy || pasted.length === 0) return;
+                  if (closed || pasted.length === 0) return;
                   event.preventDefault();
                   attachments.onAdd(pasted);
                 }}
@@ -244,7 +273,11 @@ function IdeaComposer({
       </AttachmentDropZone>
     </Composer>
   );
-  return <div {...projectDrops({ busy, onDropExport })}>{composer}</div>;
+  return (
+    <div {...projectDrops({ busy, onDropFolder, onDropExport })}>
+      {composer}
+    </div>
+  );
 }
 
 export function ProjectsView(props: ProjectsViewProps) {
@@ -293,6 +326,9 @@ export function ProjectsView(props: ProjectsViewProps) {
           onIdeaChange={onIdeaChange}
           attachments={props.attachments}
           onStart={onStart}
+          canStart={props.canStart}
+          projectFolder={props.projectFolder}
+          onDropFolder={props.onDropFolder}
           onDropExport={props.onDropExport}
           busy={busy}
           profiles={profiles}

@@ -338,9 +338,6 @@ export const workspaceWording = {
       "Restore the project to see its conversation and continue it.",
   },
   folderProject: {
-    working: (path: string) => `Working in ${path}.`,
-    noGit:
-      "No git here. Builder keeps saved versions you can download, but it won't put one back into this folder. Run git init there if you want your own undo.",
     missing: (path: string) =>
       `Can't find the folder at ${path}. Move it back, or start a new project from where it is now.`,
     retry: "Try again",
