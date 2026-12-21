@@ -16,6 +16,7 @@ import {
   BOOKKEEPING_MARK,
   type AppFolderAdmissionRefusal,
 } from "@corbits-builder/schemas/app-files";
+import type { AppFolderInspection } from "@corbits-builder/schemas/project";
 import { isSingleUserMode } from "../auth/local-session.ts";
 import { Refused } from "../auth/router.ts";
 import { homeDirectory, ISOLATION_MODE } from "../db/environment.ts";
@@ -169,10 +170,9 @@ type Admission = { path: string } | { refused: AppFolderAdmissionRefusal };
 
 /**
  * Whether a new project may work in the folder at `path`, which the person chose: its real path when
- * it may, or why not. A folder Builder worked in before is taken again, its working folders emptied
- * of what an earlier project left there, which is the only thing admission ever changes.
+ * it may, or why not. Changes nothing.
  */
-export async function admitAppFolder(
+async function checkAppFolder(
   path: string,
   records: readonly Pick<ProjectRecord, "appFolder">[],
   dataDirectory: string,
@@ -202,7 +202,6 @@ export async function admitAppFolder(
   for (const record of records)
     if (record.appFolder && (await overlaps(folder, record.appFolder.path)))
       return { refused: "overlaps_project" };
-  const marked: string[] = [];
   for (const name of BOOKKEEPING_DIRECTORIES) {
     const working = join(real, name);
     try {
@@ -212,13 +211,30 @@ export async function admitAppFolder(
       return { refused: "not_builders" };
     }
     if (!(await isBuildersFolder(working))) return { refused: "not_builders" };
-    marked.push(working);
   }
-  for (const working of marked)
+  return { path: real };
+}
+
+/**
+ * Takes the folder at `path` for a new project when it passes every check. A folder Builder worked
+ * in before is taken again, its working folders emptied of what an earlier project left there, which
+ * is the only thing admission ever changes.
+ */
+export async function admitAppFolder(
+  path: string,
+  records: readonly Pick<ProjectRecord, "appFolder">[],
+  dataDirectory: string,
+): Promise<Admission> {
+  const checked = await checkAppFolder(path, records, dataDirectory);
+  if ("refused" in checked) return checked;
+  for (const name of BOOKKEEPING_DIRECTORIES) {
+    const working = join(checked.path, name);
+    if (!(await isBuildersFolder(working))) continue;
     for (const entry of await readdir(working))
       if (entry !== ".gitignore")
         await rm(join(working, entry), { recursive: true, force: true });
-  return { path: real };
+  }
+  return checked;
 }
 
 // A projects folder not made yet is judged by where it would be, and has no place of its own, so
@@ -254,7 +270,7 @@ async function projectsFolderAt(
  * one above it does: its real path when they may, or why not. It has to be inside the home folder,
  * which the sandbox hides, so one project's agents never read another's folder. Changes nothing.
  */
-export async function checkProjectsFolder(
+async function checkProjectsFolder(
   root: string,
   records: readonly Pick<ProjectRecord, "appFolder">[],
   dataDirectory: string,
@@ -321,6 +337,39 @@ export async function makeAppFolder(
       return admitted;
     await rmdir(path);
   }
+}
+
+/**
+ * What creation would find in the folder at `path`, or without one in the projects folder at `root`,
+ * whose path is for showing. It answers a code and two flags and never what a folder holds, and
+ * changes nothing.
+ */
+export async function inspectAppFolder(
+  path: string | undefined,
+  root: string,
+  records: readonly Pick<ProjectRecord, "appFolder">[],
+  dataDirectory: string,
+): Promise<AppFolderInspection> {
+  // Nothing writes a project's documents into its folder yet, so no folder holds a project file.
+  const project = false;
+  if (path === undefined) {
+    const checked = await checkProjectsFolder(root, records, dataDirectory);
+    const home = homeDirectory();
+    return {
+      path: holdsPath(home, root) ? `~${root.slice(home.length)}` : root,
+      ...("refused" in checked ? { refused: checked.refused } : {}),
+      git: false,
+      project,
+    };
+  }
+  const checked = await checkAppFolder(path, records, dataDirectory);
+  if ("refused" in checked)
+    return { path, refused: checked.refused, git: false, project };
+  const git = await lstat(join(checked.path, ".git")).then(
+    () => true,
+    () => false,
+  );
+  return { path: checked.path, git, project };
 }
 
 /**

@@ -1,4 +1,5 @@
 import { type } from "arktype";
+import { AppFolderAdmissionRefusal } from "./app-files.ts";
 import { APP_KIND, ArtifactKindWrite, DocumentContent } from "./artifact.ts";
 import { ProfileId } from "./models.ts";
 
@@ -15,6 +16,20 @@ export const AppFolderChoice = type({
   "isolation?": AppFolderIsolation,
 });
 export type AppFolderChoice = typeof AppFolderChoice.infer;
+// Asks what a new project would find in a folder, before one is made: the folder at `path`, or
+// without it the projects folder, which a new folder would be made in.
+export const AppFolderInspect = type({ "+": "reject", "path?": "string > 0" });
+export type AppFolderInspect = typeof AppFolderInspect.infer;
+// The folder, with the home folder written as ~ when it is the projects folder; why it is refused,
+// when it is; and whether it holds a .git and a project file of Builder's.
+export const AppFolderInspection = type({
+  "+": "reject",
+  path: "string > 0",
+  "refused?": AppFolderAdmissionRefusal,
+  git: "boolean",
+  project: "boolean",
+});
+export type AppFolderInspection = typeof AppFolderInspection.infer;
 export const ProjectMutation = type.or(
   {
     "+": "reject",

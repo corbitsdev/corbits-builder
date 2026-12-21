@@ -7,6 +7,7 @@ import type { AppSnapshotState } from "@corbits-builder/schemas/artifact";
 import { deliveredText } from "@corbits-builder/schemas/conversation";
 import type { PlanView } from "@corbits-builder/schemas/plan";
 import {
+  AppFolderInspect,
   type AppFolderIsolation,
   ProjectId,
   ProjectMutation,
@@ -59,6 +60,7 @@ import {
   appFolderIfAvailable,
   appFolderOf,
   initRepository,
+  inspectAppFolder,
   isolationOf,
   makeAppFolder,
   projectRoot,
@@ -791,6 +793,28 @@ export class Projects {
           ),
         });
       }),
+    );
+    router.post(
+      "/api/tenants/:tenantId/projects/app-folder",
+      ctx.changes(
+        ctx.guarded(async (request, { tenantId = "" }) => {
+          requireAppFolders();
+          const body = AppFolderInspect(await readJsonBody(request));
+          if (body instanceof type.errors)
+            return refuse(400, "invalid_inspection", body.summary);
+          return json(
+            await inspectAppFolder(
+              body.path,
+              this.settings.appFolders(
+                tenantId,
+                personOf(this.store, request)?.id,
+              ).root,
+              this.store.state.projects,
+              this.dataDirectory,
+            ),
+          );
+        }),
+      ),
     );
     router.get(
       P,

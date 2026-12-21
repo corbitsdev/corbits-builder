@@ -1281,6 +1281,15 @@ describe("making a project in a folder", () => {
     const answer = await mutate("create_project", { title });
     return { ...answer, path: recordOf(answer.projectId)?.appFolder?.path };
   };
+  const inspect = async (body: { path?: string }) => {
+    const response = await router.fetch(
+      new Request("http://localhost/api/tenants/ws-admit/projects/app-folder", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    );
+    return { status: response.status, body: (await response.json()) as object };
+  };
   const place = async (path: string, text: string) => {
     await mkdir(join(path, ".."), { recursive: true });
     await writeFile(path, text);
@@ -1399,6 +1408,14 @@ describe("making a project in a folder", () => {
       const before = await Array.fromAsync(
         new Bun.Glob("**").scan({ cwd: root, dot: true, onlyFiles: false }),
       );
+      expect(await inspect({ path })).toMatchObject(
+        code === "unsupported_server"
+          ? { status: 409, body: { code } }
+          : {
+              status: 200,
+              body: { path, refused: code, git: false, project: false },
+            },
+      );
       const answer = await create(path);
       expect(answer).toMatchObject({ status: 409, body: { code } });
       expect(recordOf(answer.projectId)).toBeUndefined();
@@ -1503,6 +1520,29 @@ describe("making a project in a folder", () => {
     expect(answers.map(({ status }) => status).sort((a, b) => a - b)).toEqual([
       200, 409,
     ]);
+  });
+
+  test("says of a folder what it is and whether it holds a .git, and changes nothing", async () => {
+    await place(join(root, "own", ".inputs", ".gitignore"), BOOKKEEPING_MARK);
+    await place(join(root, "own", ".inputs", "old", "brief.md"), "# Old");
+    await symlink(join(root, "own"), join(root, "link"));
+    const contents = () =>
+      Array.fromAsync(
+        new Bun.Glob("**").scan({ cwd: root, dot: true, onlyFiles: false }),
+      );
+    for (const git of [false, true]) {
+      if (git) await mkdir(join(root, "own", ".git"));
+      const before = await contents();
+      expect(await inspect({ path: join(root, "link") })).toEqual({
+        status: 200,
+        body: { path: join(root, "own"), git, project: false },
+      });
+      expect(await inspect({})).toEqual({
+        status: 200,
+        body: { path: "~/Builder", git: false, project: false },
+      });
+      expect(await contents()).toEqual(before);
+    }
   });
 
   test("gives a new version a folder of its own, and takes a chosen one only at creation", async () => {
@@ -1669,6 +1709,10 @@ describe("making a project in a folder", () => {
     async (_label, code, arrange) => {
       projectsFolder = await arrange();
       const before = await everything();
+      expect(await inspect({})).toMatchObject({
+        status: 200,
+        body: { refused: code },
+      });
       expect(await createNew("Refused")).toMatchObject({
         status: 409,
         body: { code },

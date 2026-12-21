@@ -25,6 +25,8 @@ import {
 } from "@corbits-builder/schemas/app-files";
 import {
   type AppFolderChoice,
+  type AppFolderInspect,
+  type AppFolderInspection,
   type ExportSection,
   exportSection,
   MAX_PROJECT_FILE_BYTES,
@@ -125,6 +127,22 @@ export async function createProject(payload: {
     throw await creationFailure(cause);
   }
   return { projectId };
+}
+
+/**
+ * What creating a project would find: in the folder at `path`, or without one in the projects
+ * folder. Only a server that takes folders answers. Nothing in the folder changes.
+ */
+export async function inspectAppFolder(
+  input: AppFolderInspect,
+  signal?: AbortSignal,
+): Promise<AppFolderInspection> {
+  const tenantId = await workspaceTenantId();
+  return apiRequest(
+    `${tenantPath(tenantId)}/projects/app-folder`,
+    signal,
+    input,
+  );
 }
 
 const JsonParse = type("string.json.parse");
