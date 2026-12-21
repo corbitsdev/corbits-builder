@@ -27,12 +27,12 @@ import type { Core } from "../core/runtime.ts";
 import { deleteProjectData } from "../db/db.ts";
 import type { ProjectRecord, Store } from "../db/store.ts";
 import type { Settings } from "../settings/settings.ts";
+import { projectRoot } from "./app-folder.ts";
 import { readFiled } from "./files.ts";
 import {
   artifactReader,
   findArtifact,
   Project,
-  projectRoot,
   readExistingProjectData,
   readRunBytes,
   type Artifact,

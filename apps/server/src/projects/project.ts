@@ -1,4 +1,4 @@
-import { join, parse } from "node:path";
+import { parse } from "node:path";
 import { MIMEType } from "node:util";
 import type { WorkOrigin } from "@corbits-builder/plugin";
 import {
@@ -88,10 +88,6 @@ export class StaleDocumentVersionError extends Error {
     );
   }
 }
-
-/** The project's folder on the host, which holds only its agents' workspaces. */
-export const projectRoot = (dataDirectory: string, id: string) =>
-  join(dataDirectory, "projects", id);
 
 const sha256 = (content: string | Uint8Array) =>
   new Bun.CryptoHasher("sha256").update(content).digest("hex");

@@ -25,8 +25,9 @@ import { migrate } from "../db/db.ts";
 import { Store, type ProjectRecord } from "../db/store.ts";
 import { Settings } from "../settings/settings.ts";
 import { fileFolder } from "./files.ts";
+import { projectRoot } from "./app-folder.ts";
 import { writeProjectMap } from "./project-map.ts";
-import { Project, projectRoot } from "./project.ts";
+import { Project } from "./project.ts";
 import {
   safeMkdirInside,
   safeReadInside,

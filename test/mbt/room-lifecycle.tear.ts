@@ -171,7 +171,7 @@ function makeRouter(session: Session, record: ProjectRecord): Router {
   const router = new Router();
   const ctx: RouteContext = {
     core: () => session.core,
-    projectRoot: () => session.project.root,
+    appFolder: () => session.appFolder,
     guarded: (handler) => handler,
     withRecord: (handler) => (request, params, url) =>
       handler(record, request, url, params),

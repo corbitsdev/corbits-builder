@@ -60,10 +60,10 @@ import {
   planFor,
   type Cards,
 } from "./plan.ts";
+import { managedAppFolder, projectRoot } from "./app-folder.ts";
 import { buildProjectMap, writeProjectMap } from "./project-map.ts";
 import {
   Project,
-  projectRoot,
   unhandled,
   type ProjectData,
   type Question,
@@ -461,7 +461,7 @@ export class Session implements SessionContext {
     this.ownsCore = ownsCore;
     this._actingUserId = options.userId;
     this.currentModel = options.model;
-    this.appFolder = join(project.root, "app");
+    this.appFolder = managedAppFolder(project.root);
     this.cacheDir = join(project.root, ".cache");
     this.coordinatorWorkspace = join(project.root, "coordinator", "workspace");
     this.preview = new Preview({

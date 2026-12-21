@@ -1,5 +1,4 @@
 import { rm } from "node:fs/promises";
-import { join } from "node:path";
 import type { Model } from "@corbits-builder/ai";
 import type { AppSnapshotState } from "@corbits-builder/schemas/artifact";
 import { deliveredText } from "@corbits-builder/schemas/conversation";
@@ -45,12 +44,12 @@ import {
   type RouteHandler,
 } from "./project-routes-helpers.ts";
 import { CATALOG } from "../plugins/catalog.ts";
+import { appFolderOf, projectRoot } from "./app-folder.ts";
 import { cardsFromLog, effectiveApprovalGates, planFor } from "./plan.ts";
 import {
   artifactReader,
   findArtifact,
   projectDataFromModuleState,
-  projectRoot,
   wakingUnhandled,
   type ProjectData,
   type ProjectEvent,
@@ -368,13 +367,13 @@ export class Projects {
     if (session)
       return {
         session,
-        root: session.project.root,
+        appFolder: session.appFolder,
         data: session.project.data,
       };
     const { data } = await this.snapshotDataAndLog(record);
     return {
       session: undefined,
-      root: projectRoot(this.dataDirectory, record.projectId),
+      appFolder: appFolderOf(this.dataDirectory, record),
       data,
     };
   }
@@ -388,10 +387,10 @@ export class Projects {
   ): Promise<AppSnapshotState> {
     if (record.status === "archived" || !this.mayChange(request, tenantId))
       return { ready: false, code: "forbidden" };
-    const root = session
-      ? session.project.root
-      : projectRoot(this.dataDirectory, record.projectId);
-    if ((await appFiles(join(root, "app"))).length === 0)
+    const appFolder = session
+      ? session.appFolder
+      : appFolderOf(this.dataDirectory, record);
+    if ((await appFiles(appFolder)).length === 0)
       return { ready: false, code: "coder_run_not_found" };
     return session
       ? { ready: true }
@@ -502,7 +501,7 @@ export class Projects {
       };
     return {
       core: () => this.core(),
-      projectRoot: (projectId) => projectRoot(this.dataDirectory, projectId),
+      appFolder: (record) => appFolderOf(this.dataDirectory, record),
       guarded,
       withRecord,
       withSession,
@@ -804,7 +803,7 @@ export class Projects {
       `${P}/app/snapshot`,
       ctx.changes(
         ctx.withSession(async (session) => {
-          const folder = join(session.project.root, "app");
+          const folder = session.appFolder;
           const files = await appFiles(folder);
           if (files.length === 0)
             return refuse(
@@ -830,9 +829,9 @@ export class Projects {
     router.get(
       `${P}/acceptance`,
       ctx.withRecord(async (record, request) => {
-        const { root, data } = await this.readableProject(record, request);
+        const { appFolder, data } = await this.readableProject(record, request);
         const read = artifactReader(this.core(), record.projectId);
-        const markdown = await appFile(read, root, data, ACCEPTANCE);
+        const markdown = await appFile(read, appFolder, data, ACCEPTANCE);
         if (!markdown) return json(null);
         return json({ markdown: new TextDecoder().decode(markdown) });
       }),
@@ -840,9 +839,9 @@ export class Projects {
     router.get(
       `${P}/manual`,
       ctx.withRecord(async (record, request) => {
-        const { root, data } = await this.readableProject(record, request);
+        const { appFolder, data } = await this.readableProject(record, request);
         const read = artifactReader(this.core(), record.projectId);
-        const bytes = await appFile(read, root, data, MANUAL);
+        const bytes = await appFile(read, appFolder, data, MANUAL);
         let markdown =
           bytes !== undefined ? new TextDecoder().decode(bytes) : undefined;
         if (markdown === undefined) {
@@ -853,7 +852,7 @@ export class Projects {
         if (markdown === undefined) return json(null);
         return json({
           markdown,
-          pictures: await manualPictures(read, root, data, markdown),
+          pictures: await manualPictures(read, appFolder, data, markdown),
         });
       }),
     );
