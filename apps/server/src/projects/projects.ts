@@ -24,7 +24,7 @@ import { deleteProjectData } from "../db/db.ts";
 import { env } from "../db/environment.ts";
 import { rolesIn, type ProjectRecord, type Store } from "../db/store.ts";
 import { askedScreens, projectRead, shownScreens } from "../plugins/screens.ts";
-import { appBundle, appFiles } from "@corbits-builder/isolation/preview-runner";
+import { appFiles } from "@corbits-builder/isolation/preview-runner";
 import type { Settings } from "../settings/settings.ts";
 import { editFolder } from "./files.ts";
 import { mountArtifactRoutes } from "./artifact-routes.ts";
@@ -55,6 +55,7 @@ import {
   type ProjectEvent,
   type Stamped,
 } from "./project.ts";
+import { fileAppFolder } from "./session-files.ts";
 import { projectValues, Session } from "./session.ts";
 import { WORDING } from "./wording.ts";
 
@@ -803,25 +804,17 @@ export class Projects {
       `${P}/app/snapshot`,
       ctx.changes(
         ctx.withSession(async (session) => {
-          const folder = session.appFolder;
-          const files = await appFiles(folder);
-          if (files.length === 0)
+          const filing = await fileAppFolder(session);
+          if (filing.outcome === "empty")
             return refuse(
               404,
               "coder_run_not_found",
               "The app folder is empty, so there is nothing to save.",
             );
-          const app = session.project.artifact("app");
-          const before = app?.versions.at(-1)?.version;
-          const { artifactId, kind, version, sha256 } =
-            await session.project.file({
-              kind: "app",
-              title: app?.title ?? "App",
-              content: await appBundle(folder, files),
-            });
+          const { artifactId, kind, version, sha256 } = filing.artifact;
           return json({
             artifact: { artifactId, kind, version, sha256 },
-            filed: version !== before,
+            filed: filing.changed,
           });
         }),
       ),

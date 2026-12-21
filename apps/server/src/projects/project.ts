@@ -50,7 +50,7 @@ type RunLifecycleChange = Extract<
   { type: "run.started" | "run.paused" | "run.continued" | "run.ended" }
 >;
 
-type FiledArtifact = {
+export type FiledArtifact = {
   artifactId: string;
   kind: string;
   title: string;
