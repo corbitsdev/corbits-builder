@@ -82,6 +82,18 @@ export type AppFolderRefusal = typeof AppFolderRefusal.infer;
 // A warmed designer or coder workspace holds the filed documents it works from here.
 export const INPUTS_DIRECTORY = ".inputs";
 export const SCRATCH_DIRECTORY = ".scratch";
+// The design an app is built to, written from filed documents.
+export const BUILDER_DIRECTORY = ".builder";
+// An agent's skills, beside its inputs.
+export const SKILLS_DIRECTORY = ".skills";
+
+// The folders Builder writes into an app's workspace for its own work; none is part of the app.
+export const BOOKKEEPING_DIRECTORIES = [
+  BUILDER_DIRECTORY,
+  INPUTS_DIRECTORY,
+  SCRATCH_DIRECTORY,
+  SKILLS_DIRECTORY,
+] as const;
 
 // Installs and builds are rebuilt by setup and check-app, .builder and the inputs come from filed
 // documents, and .scratch holds the coder's throwaway files, such as the screenshots it takes.
@@ -89,7 +101,7 @@ export const EXCLUDED_DIRECTORIES: ReadonlySet<string> = new Set([
   "node_modules",
   "dist",
   ".git",
-  ".builder",
+  BUILDER_DIRECTORY,
   SCRATCH_DIRECTORY,
   INPUTS_DIRECTORY,
 ]);
