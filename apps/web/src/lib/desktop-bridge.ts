@@ -14,6 +14,10 @@ type DesktopBridge = {
     get: () => Promise<AppIcon>;
     set: (icon: AppIcon) => Promise<void>;
   };
+  folder: {
+    /** Asks the person for a folder on this machine: its path, or undefined when they cancel. */
+    pick: () => Promise<string | undefined>;
+  };
   onCommand: (listener: (command: DesktopCommand) => void) => () => void;
 };
 
