@@ -3,6 +3,7 @@ import { rejects } from "node:assert/strict";
 import { existsSync } from "node:fs";
 import {
   chmod,
+  cp,
   mkdir,
   mkdtemp,
   readdir,
@@ -44,6 +45,7 @@ import * as loginModule from "./login-environment.ts";
 import { readLoginEnvironment } from "./login-environment.ts";
 import { makeStubTarget } from "./session-mbt-harness.ts";
 import { Projects } from "./projects.ts";
+import { WORDING } from "./wording.ts";
 import { mountTransfer } from "./transfer.ts";
 import { saveCommand } from "./session-files.ts";
 import { CATALOG } from "../plugins/catalog.ts";
@@ -1816,6 +1818,143 @@ describe("making a project in a folder", () => {
         JSON.parse(await Bun.file(join(documents, "project.json")).text())
           .title === "Folder",
     );
+  });
+
+  const importFolder = async (path: string, isolation?: "sandbox" | "none") => {
+    const response = await router.fetch(
+      new Request("http://localhost/api/tenants/ws-admit/projects/import", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          appFolder: { path, ...(isolation ? { isolation } : {}) },
+          problemStatement: "Add a dark mode.",
+        }),
+      }),
+    );
+    return {
+      status: response.status,
+      body: (await response.json()) as { projectId?: string; code?: string },
+    };
+  };
+
+  test("imports the documents a folder holds, none approved, and works in that folder", async () => {
+    const own = join(root, "own");
+    const documents = join(own, DOCUMENTS_DIRECTORY);
+    await place(join(own, "index.html"), "<p>Hi</p>");
+    const sessions = openedSessions();
+    const tell = spyOn(Session.prototype, "tell");
+    spies.push(tell);
+    const { projectId } = await create(own);
+    const [first] = sessions;
+    if (!first) throw new Error("The project did not open.");
+    const brief = await first.project.file({
+      kind: "problem_brief",
+      title: "Brief",
+      content: "# Brief",
+    });
+    await fileDeck(first);
+    await first.project.file({
+      kind: "design",
+      title: "Look",
+      content: "# Look",
+    });
+    for (const title of ["notes.txt", ".gitignore"])
+      await first.project.attach(
+        { title, bytes: Buffer.from("Brand notes") },
+        async () => {},
+      );
+    await first.project.approve(brief.artifactId, brief.version);
+    // Deleting closes the project, which waits for its last write.
+    await router.fetch(
+      new Request(
+        `http://localhost/api/tenants/ws-admit/projects/${projectId}`,
+        { method: "DELETE" },
+      ),
+    );
+    const clone = join(root, "clone");
+    await cp(own, clone, { recursive: true });
+    await rm(join(clone, DOCUMENTS_DIRECTORY, "attachments"), {
+      recursive: true,
+    });
+    // An app in the file, as an export has, is not this folder's app.
+    const exported = (await Bun.file(
+      join(clone, DOCUMENTS_DIRECTORY, "project.json"),
+    ).json()) as { documents: object[] };
+    exported.documents.push({
+      kind: "app",
+      title: "App",
+      content: JSON.stringify({ files: { "other.html": "other" } }),
+      approved: false,
+    });
+    await writeFile(
+      join(clone, DOCUMENTS_DIRECTORY, "project.json"),
+      JSON.stringify(exported),
+    );
+
+    for (const [path, attached, isolation] of [
+      [own, [".gitignore", "notes.txt"], "none"],
+      [clone, [], undefined],
+    ] as const) {
+      const answer = await importFolder(path, isolation);
+      expect(answer.status).toBe(200);
+      const id = answer.body.projectId ?? "";
+      expect(recordOf(id)?.appFolder).toEqual({
+        path,
+        isolation: isolation ?? "sandbox",
+      });
+      const session = sessions.at(-1);
+      const artifacts = session?.project.data.artifacts ?? [];
+      const titles = (material: boolean) =>
+        artifacts
+          .filter(({ kind }) => (kind === "material") === material)
+          .map(({ title }) => title)
+          .sort();
+      expect(titles(false)).toEqual(["App", "Brief", "Deck", "Look"]);
+      expect(titles(true)).toEqual([...attached]);
+      expect(
+        artifacts.filter(
+          ({ approvedVersion }) => approvedVersion !== undefined,
+        ),
+      ).toEqual([]);
+      const app = session?.project.artifact("app");
+      expect(app?.versions).toHaveLength(1);
+      expect(
+        JSON.parse(
+          (app && (await session?.project.content(app)))?.content ?? "",
+        ),
+      ).toEqual({ files: { "index.html": "<p>Hi</p>" } });
+      const message = tell.mock.calls.at(-1)?.[0] ?? "";
+      expect(message.startsWith(WORDING.imported)).toBe(true);
+      expect(message.endsWith("Add a dark mode.")).toBe(true);
+      await until(
+        async () =>
+          !(
+            await Bun.file(
+              join(path, DOCUMENTS_DIRECTORY, "project.json"),
+            ).text()
+          ).includes('"approved": true'),
+      );
+    }
+    expect(
+      (await textsIn(documents))["planning/approval_package/index.html"],
+    ).toBe("<h1>Slides</h1>");
+  });
+
+  test("imports nothing from a folder without a project file, or one it refuses", async () => {
+    const own = join(root, "own");
+    expect(await importFolder(own)).toMatchObject({
+      status: 409,
+      body: { code: "project_file_missing" },
+    });
+    await place(join(own, DOCUMENTS_DIRECTORY, "notes.md"), "mine");
+    expect(await importFolder(own)).toMatchObject({
+      status: 409,
+      body: { code: "not_builders", found: DOCUMENTS_DIRECTORY },
+    });
+    expect(store.state.projects).toEqual([]);
+    expect(await textsIn(own)).toEqual({
+      [`${DOCUMENTS_DIRECTORY}/notes.md`]: "mine",
+    });
   });
 
   test.each([

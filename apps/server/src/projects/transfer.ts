@@ -9,6 +9,7 @@ import {
   PROJECT_FILE,
 } from "@corbits-builder/schemas/app-files";
 import {
+  APP_KIND,
   AppBundle,
   ApprovalPackageManifest,
   DocumentContent,
@@ -22,6 +23,7 @@ import {
   isContainedPath,
   MAX_PROJECT_FILE_BYTES,
   ProjectExport,
+  ProjectFolderImport,
   ProjectImportReceipt,
 } from "@corbits-builder/schemas/project";
 import { readProjectImport } from "@corbits-builder/schemas/project-import";
@@ -33,7 +35,13 @@ import type { Core } from "../core/runtime.ts";
 import { deleteProjectData } from "../db/db.ts";
 import type { ProjectRecord, Store } from "../db/store.ts";
 import type { Settings } from "../settings/settings.ts";
-import { documentsIn, namesGit, projectRoot } from "./app-folder.ts";
+import {
+  checkAppFolder,
+  documentsIn,
+  namesGit,
+  projectRoot,
+  refuseFolder,
+} from "./app-folder.ts";
 import { fileContents, readFiled } from "./files.ts";
 import {
   artifactReader,
@@ -345,6 +353,8 @@ export async function projectArchive(
 // attached file is ever named this way, since a name keeps no stem without a letter or digit.
 const besideMark = (name: string) =>
   name.toLowerCase() === ".gitignore" ? `_${name}` : name;
+const withoutMark = (name: string) =>
+  name.toLowerCase() === "_.gitignore" ? name.slice(1) : name;
 
 /**
  * Writes a folder project's documents into the folder it works in, laid out as its export lays them
@@ -603,12 +613,90 @@ function withFiledSources(
 const filedKey = (filed: { artifactId: string; version: number }) =>
   `${filed.artifactId}\0${String(filed.version)}`;
 
+type NamedFile = { name: string; bytes: Uint8Array };
+
+/** What an import files, wherever its project file came from. */
+type ImportSource = {
+  file: ProjectExport;
+  omitted: string[];
+  /** Attached files besides the ones the project file embeds. */
+  attachments: readonly NamedFile[];
+  /** The folder the project file was read from, which the new project works in, and its mode. */
+  appFolder?: ProjectFolderImport["appFolder"];
+  /** The person's own first message. */
+  problemStatement?: string;
+};
+
+function fileSource(body: unknown): ImportSource | Response {
+  const read = readProjectImport(body);
+  return read instanceof type.errors
+    ? refuse(400, "invalid_project_import", read.summary)
+    : { ...read, attachments: [] };
+}
+
+/**
+ * The project file a folder holds. Anything on the person's machine can change that file, and an
+ * approval is a decision the server recorded, so no document in it counts as approved. The folder
+ * itself is the app.
+ */
+async function folderSource(
+  body: ProjectFolderImport,
+  records: readonly ProjectRecord[],
+  dataDirectory: string,
+): Promise<ImportSource | Response> {
+  const checked = await checkAppFolder(
+    body.appFolder.path,
+    records,
+    dataDirectory,
+  );
+  if ("refused" in checked) return refuseFolder(checked);
+  const { path, project } = checked;
+  if (!project)
+    return refuse(
+      409,
+      "project_file_missing",
+      "This folder holds no Builder project file.",
+    );
+  return {
+    file: {
+      ...project,
+      documents: project.documents
+        .filter(({ kind }) => kind !== APP_KIND)
+        .map((document) => ({ ...document, approved: false })),
+    },
+    omitted: [],
+    attachments: await attachmentsIn(join(path, DOCUMENTS_DIRECTORY)),
+    appFolder: { ...body.appFolder, path },
+    problemStatement: body.problemStatement,
+  };
+}
+
+/** The attached files kept beside a folder's documents; none in a clone, as git ignores them. */
+async function attachmentsIn(documents: string): Promise<NamedFile[]> {
+  let names: string[];
+  try {
+    names = await readdir(join(documents, ATTACHMENTS_DIRECTORY));
+  } catch (cause) {
+    if (isErrnoCode(cause, "ENOENT") || isErrnoCode(cause, "ENOTDIR"))
+      return [];
+    throw cause;
+  }
+  const files: NamedFile[] = [];
+  for (const name of names.sort()) {
+    const path = join(ATTACHMENTS_DIRECTORY, name);
+    if (path === ATTACHMENTS_MARK || name === ".DS_Store") continue;
+    const bytes = await safeReadInside(documents, path);
+    if (bytes) files.push({ name: withoutMark(name), bytes });
+  }
+  return files;
+}
+
 /** Files an imported project's documents and materials into a project no session has opened yet. */
 async function fileImport(
   core: Core,
   project: Project,
   inputs: string,
-  file: ProjectExport,
+  { file, attachments }: ImportSource,
 ) {
   const filed = new Map<string, FiledArtifact>();
   const isPackage = ({ files }: ProjectExport["documents"][number]) =>
@@ -634,8 +722,10 @@ async function fileImport(
     if (approved) await project.approve(kept.artifactId, kept.version);
   }
   const names = new Set<string>();
-  for (const { title, content } of file.materials ?? []) {
-    const bytes = materialBytes(content);
+  const materials: NamedFile[] = (file.materials ?? []).map(
+    ({ title, content }) => ({ name: title, bytes: materialBytes(content) }),
+  );
+  for (const { name: title, bytes } of [...materials, ...attachments]) {
     const kept = await project.attach(
       { title: materialName(title), bytes },
       (name) => safeWriteInside(inputs, name, bytes),
@@ -813,9 +903,12 @@ async function importProjectResponse(
       "Send the project file as JSON.",
     );
   const body = await readJsonBody(request, MAX_PROJECT_FILE_BYTES);
-  const read = readProjectImport(body);
-  if (read instanceof type.errors)
-    return refuse(400, "invalid_project_import", read.summary);
+  const folderImport = ProjectFolderImport(body);
+  const read =
+    folderImport instanceof type.errors
+      ? fileSource(body)
+      : await folderSource(folderImport, store.state.projects, dataDirectory);
+  if (read instanceof Response) return read;
   const kinds = read.file.documents
     .map((document) => document.kind)
     .filter((kind) => kind !== FILE_KIND);
@@ -862,7 +955,7 @@ async function importProjectResponse(
       core,
       project,
       inputsOf(dataDirectory, projectId),
-      read.file,
+      read,
     );
     // The project is created through the server's own create route, after filing, so the coordinator's
     // first look already shows every imported document.
@@ -887,9 +980,12 @@ async function importProjectResponse(
               problemStatement: [
                 WORDING.imported,
                 materials.length > 0 ? WORDING.materialNote(materials) : "",
+                "",
+                read.problemStatement ?? "",
               ]
                 .join("\n")
                 .trim(),
+              ...(read.appFolder ? { appFolder: read.appFolder } : {}),
             },
           }),
         },

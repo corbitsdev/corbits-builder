@@ -275,6 +275,18 @@ export const ProjectExport = type({
   "materials?": ProjectExportMaterial.array(),
 });
 export type ProjectExport = typeof ProjectExport.infer;
+// Imports the project file a folder holds, in place of an exported one: the new project works in that
+// folder, and the person's words follow the server's own line in its first message.
+export const ProjectFolderImport = type({
+  "+": "reject",
+  appFolder: {
+    "+": "reject",
+    path: "string > 0",
+    "isolation?": AppFolderIsolation,
+  },
+  problemStatement: "string > 0",
+});
+export type ProjectFolderImport = typeof ProjectFolderImport.infer;
 // Files embedded in a project file can take it far past the default limit of a JSON body.
 export const MAX_PROJECT_FILE_BYTES = 128 * 1024 * 1024;
 // A project zip's parts: the planning documents and materials, the design with its options and

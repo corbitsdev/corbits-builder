@@ -31,6 +31,7 @@ import {
   exportSection,
   MAX_PROJECT_FILE_BYTES,
   ProjectExport,
+  type ProjectFolderImport,
   ProjectImportReceipt,
   type ProjectLifecycleReceipt,
   type ProjectMutation,
@@ -417,10 +418,22 @@ export async function readImportFile(file: Blob): Promise<ProjectImport> {
 }
 
 /** Starts a new project from an exported file; the server files its documents first. */
-export async function importProject({
-  file,
+export const importProject = ({ file, profile }: ProjectImportOptions) =>
+  postImport(ProjectExport.assert(file), profile);
+
+/**
+ * Starts a new project that works in a folder holding a project file of Builder's; the server files
+ * the documents it finds there first, none of them approved.
+ */
+export const importProjectFolder = ({
   profile,
-}: ProjectImportOptions): Promise<{ projectId: string }> {
+  ...source
+}: ProjectFolderImport & { profile?: string }) => postImport(source, profile);
+
+async function postImport(
+  source: ProjectExport | ProjectFolderImport,
+  profile: string | undefined,
+): Promise<{ projectId: string }> {
   const tenantId = await workspaceTenantId();
   const search = new URLSearchParams();
   if (profile !== undefined) search.set("profile", profile);
@@ -430,7 +443,7 @@ export async function importProject({
       await apiRequest(
         `${tenantPath(tenantId)}/projects/import${qs ? `?${qs}` : ""}`,
         undefined,
-        ProjectExport.assert(file),
+        source,
       ),
     );
   } catch (cause) {
