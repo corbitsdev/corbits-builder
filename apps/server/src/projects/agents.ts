@@ -225,6 +225,12 @@ export async function spawn(
   assertSessionActive(session, epoch);
   const agent = agentOf(session, spec.workflow);
   const runId = newId("agent");
+  // The person's folder as it is now becomes a saved version, unless a coder's work there is
+  // unfinished: an agent that reads the app is handed it, and before a coder changes the folder it
+  // is what the person can go back to. A coder taking the folder would itself hold the filing.
+  const held =
+    session.worksInPlace && (await fileAppFolder(session)).outcome === "held";
+  assertSessionActive(session, epoch);
   if (agent.inApp) {
     const busy = session.acquireAppWriter(
       runId,
@@ -246,12 +252,6 @@ export async function spawn(
     const root = join(session.project.root, "runs", runId);
     const workspace = agent.inApp ? session.appFolder : join(root, "workspace");
     await mkdir(workspace, { recursive: true });
-    // An agent that reads the app is handed the person's folder as it is now, unless a coder's
-    // work there is unfinished.
-    const held =
-      session.worksInPlace &&
-      !agent.inApp &&
-      (await fileAppFolder(session)).outcome === "held";
     const given = filed(session);
     const kept = await spec.keep?.(given);
     if (kept?.values) {

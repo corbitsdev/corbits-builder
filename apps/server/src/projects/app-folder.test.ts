@@ -1003,18 +1003,22 @@ describe("the app a folder project hands over", () => {
     };
   };
 
-  const startAgent = (session: Session) =>
+  const startAgent = (
+    session: Session,
+    workflow = "agent",
+    assignment: () => string | Promise<string> = () => "Read the app.",
+  ) =>
     spawn(session, {
-      workflow: "agent",
+      workflow,
       context: {
-        plugin: "builder",
-        action: "agent",
+        plugin: workflow,
+        action: "work",
         values: "",
         step: undefined,
         minutes: 5,
         kind: undefined,
       },
-      assignment: () => "Read the app.",
+      assignment,
     });
 
   const coder = (session: Session) => ({
@@ -1143,6 +1147,37 @@ describe("the app a folder project hands over", () => {
       const app = session().project.artifact("app");
       const latest = app && (await session().project.content(app));
       expect(latest?.content.includes("edited")).toBe(expected === "current");
+    },
+  );
+
+  test.each([
+    ["no unfinished work", "current", async () => {}],
+    [
+      "failed work nobody saved",
+      "held",
+      async (session: Session) => {
+        await coder(session).start("agent-a");
+        await coder(session).end("agent-a", "failed");
+      },
+    ],
+  ] as const)(
+    "before a coder starts after %s, the folder's edit is saved: %s",
+    async (_label, expected, reach) => {
+      await writeFile(join(folder, "index.html"), "<p>saved</p>");
+      const session = openedSession();
+      const { snapshot } = await folderProject();
+      await snapshot();
+      await reach(session());
+      await writeFile(join(folder, "index.html"), "<p>edited</p>");
+      // The assignment is written once the coder holds the folder, before it starts.
+      let before: string | undefined;
+      await startAgent(session(), APP_WORKFLOW, async () => {
+        const app = session().project.artifact("app");
+        const saved = app && (await session().project.content(app));
+        before = saved?.content;
+        return "Change the app.";
+      });
+      expect(before?.includes("edited")).toBe(expected === "current");
     },
   );
 
