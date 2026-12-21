@@ -42,6 +42,8 @@ export type ProjectRecord = {
   profile: string | null;
   createdBy?: string;
   versionOf?: { projectId: string; title: string };
+  /** A folder of the person's that the project works in, in place of an app folder Builder owns. */
+  appFolder?: { path: string };
   createdAt: string;
   updatedAt: string;
 };

@@ -27,6 +27,11 @@ export type SessionOptions = {
   coreAccess?: Access;
   coreDbPath?: string;
   core?: Core;
+  /**
+   * A folder of the person's that the project works in. `path` names it each time it is read, and
+   * throws `app_folder_unavailable` once it is gone.
+   */
+  appFolder?: { path: () => string };
 };
 
 export type Live = {
@@ -46,6 +51,7 @@ export type SessionContext = {
   readonly live: Map<string, Live>;
   readonly catalog: Catalog;
   readonly appFolder: string;
+  readonly worksInPlace: boolean;
   readonly coordinatorWorkspace: string;
   readonly coordinatorTarget: Target;
   readonly preview: Preview;

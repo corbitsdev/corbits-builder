@@ -444,8 +444,6 @@ export class Session implements SessionContext {
   coordinatorTarget!: Target;
   private closeCoordinator: (() => Promise<void>) | undefined;
   readonly catalog: Catalog = CATALOG;
-  // The project's code: the one folder every agent with an app workspace works in.
-  readonly appFolder: string;
   readonly cacheDir: string;
   readonly coordinatorWorkspace: string;
   readonly preview: Preview;
@@ -456,16 +454,16 @@ export class Session implements SessionContext {
     readonly options: SessionOptions,
     core: Core,
     ownsCore: boolean,
+    appFolder: string,
   ) {
     this._core = core;
     this.ownsCore = ownsCore;
     this._actingUserId = options.userId;
     this.currentModel = options.model;
-    this.appFolder = managedAppFolder(project.root);
     this.cacheDir = join(project.root, ".cache");
     this.coordinatorWorkspace = join(project.root, "coordinator", "workspace");
     this.preview = new Preview({
-      folder: this.appFolder,
+      folder: appFolder,
       root: project.root,
       values: () => project.data.values,
       denyRead: projectDenyRead(options.dataDirectory, project.root),
@@ -482,7 +480,31 @@ export class Session implements SessionContext {
     this.previewTool = previewCommand(this);
   }
 
+  /**
+   * The project's code: the one folder every agent with an app workspace works in. Throws
+   * `app_folder_unavailable` when the person's folder the project works in is gone.
+   */
+  get appFolder(): string {
+    return this.options.appFolder
+      ? this.options.appFolder.path()
+      : managedAppFolder(this.project.root);
+  }
+
+  /** Whether the project works in a folder of the person's rather than one Builder owns. */
+  get worksInPlace(): boolean {
+    return this.options.appFolder !== undefined;
+  }
+
+  /** Whether nothing works in the project now: no coordinator turn and no running agent. */
+  idle(): boolean {
+    return !this.project.working() && this.working().length === 0;
+  }
+
   static async open(id: string, options: SessionOptions): Promise<Session> {
+    // A folder that is gone opens nothing, so the project is read from what it saved.
+    const appFolder =
+      options.appFolder?.path() ??
+      managedAppFolder(projectRoot(options.dataDirectory, id));
     let core: Core;
     let ownsCore = false;
     if (options.core) {
@@ -513,7 +535,7 @@ export class Session implements SessionContext {
           principal: options.userId,
         },
       );
-      session = new Session(project, options, core, ownsCore);
+      session = new Session(project, options, core, ownsCore, appFolder);
       // Initialize coordinator before marking recovery state so a failed startup leaves the log untouched.
       await session.startCoordinator();
       // The turns the server stopped in are lost; what they were handling comes back in one note.
@@ -567,7 +589,7 @@ export class Session implements SessionContext {
     const root = join(this.project.root, "coordinator");
     const runs = join(this.project.root, "runs");
     await mkdir(this.appFolder, { recursive: true });
-    await hydrateAppFolder(this.project, this.appFolder);
+    await hydrateAppFolder(this.project, this.appFolder, !this.worksInPlace);
     await mkdir(runs, { recursive: true });
     const { target, close } = await this.sandbox(
       root,

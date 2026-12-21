@@ -45,7 +45,11 @@ import {
   type RouteHandler,
 } from "./project-routes-helpers.ts";
 import { CATALOG } from "../plugins/catalog.ts";
-import { appFolderOf, projectRoot } from "./app-folder.ts";
+import {
+  appFolderIfAvailable,
+  appFolderOf,
+  projectRoot,
+} from "./app-folder.ts";
 import { cardsFromLog, effectiveApprovalGates, planFor } from "./plan.ts";
 import {
   artifactReader,
@@ -78,7 +82,8 @@ function isReadOnlyFallbackCause(cause: unknown): boolean {
   return (
     cause instanceof Refused &&
     (cause.code === "project_archived" ||
-      cause.code === "model_provider_missing")
+      cause.code === "model_provider_missing" ||
+      cause.code === "app_folder_unavailable")
   );
 }
 
@@ -200,6 +205,13 @@ export class Projects {
           ...(ownerId !== undefined ? { userId: ownerId } : {}),
           forwarder: this.forwarder,
           core: this.core(),
+          ...(record.appFolder
+            ? {
+                appFolder: {
+                  path: () => appFolderOf(this.dataDirectory, record),
+                },
+              }
+            : {}),
         });
         if (this.stopped) {
           await session.close();
@@ -359,18 +371,10 @@ export class Projects {
 
   private async readableProject(record: ProjectRecord, request: Request) {
     const session = await this.tryOpenSession(record, request);
-    if (session)
-      return {
-        session,
-        appFolder: session.appFolder,
-        data: session.project.data,
-      };
+    const appFolder = appFolderIfAvailable(this.dataDirectory, record);
+    if (session) return { session, appFolder, data: session.project.data };
     const { data } = await this.snapshotDataAndLog(record);
-    return {
-      session: undefined,
-      appFolder: appFolderOf(this.dataDirectory, record),
-      data,
-    };
+    return { session: undefined, appFolder, data };
   }
 
   /** Whether this person can save the app folder as an app version now. */
@@ -382,10 +386,9 @@ export class Projects {
   ): Promise<AppSnapshotState> {
     if (record.status === "archived" || !this.mayChange(request, tenantId))
       return { ready: false, code: "forbidden" };
-    const appFolder = session
-      ? session.appFolder
-      : appFolderOf(this.dataDirectory, record);
-    if (!holdsApp((await appFiles(appFolder)).map(({ path }) => path)))
+    const appFolder = appFolderIfAvailable(this.dataDirectory, record);
+    const files = appFolder === undefined ? [] : await appFiles(appFolder);
+    if (!holdsApp(files.map(({ path }) => path)))
       return { ready: false, code: "coder_run_not_found" };
     return session
       ? { ready: true }
@@ -481,7 +484,19 @@ export class Projects {
           canChange ? person?.id : undefined,
         );
         if (canChange && person) session.setActingUser(person.id);
-        return handler(session, request, url, params);
+        try {
+          return await handler(session, request, url, params);
+        } catch (cause) {
+          // A folder gone while nothing works leaves the project to open read-only next time; a
+          // run that needed it fails on its own.
+          if (
+            cause instanceof Refused &&
+            cause.code === "app_folder_unavailable" &&
+            session.idle()
+          )
+            await this.close(record.projectId);
+          throw cause;
+        }
       });
     const changes =
       (handler: RouteHandler): RouteHandler =>
@@ -496,7 +511,7 @@ export class Projects {
       };
     return {
       core: () => this.core(),
-      appFolder: (record) => appFolderOf(this.dataDirectory, record),
+      appFolder: (record) => appFolderIfAvailable(this.dataDirectory, record),
       guarded,
       withRecord,
       withSession,

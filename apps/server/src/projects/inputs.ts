@@ -1,7 +1,9 @@
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { appFiles } from "@corbits-builder/isolation/preview-runner";
 import type { Concept, Filed, FiledVersion } from "@corbits-builder/plugin";
 import {
+  BOOKKEEPING_DIRECTORIES,
   bundleFiles,
   INPUTS_DIRECTORY,
 } from "@corbits-builder/schemas/app-files";
@@ -11,6 +13,8 @@ import { namesGit } from "./app-folder.ts";
 import { readFiled, unpackFolder } from "./files.ts";
 import { FILE_KIND, readRunBytes, type Project } from "./project.ts";
 import {
+  isErrnoCode,
+  safeReadInside,
   safeRemoveInside,
   safeWriteInside,
   writeBundle,
@@ -344,10 +348,42 @@ export async function seed(
 
 const SETUP_MS = 300_000;
 
+// What a folder of the person's may hold and still be empty: Builder's working folders, git's and
+// Finder's files.
+const NOT_THE_PERSONS: ReadonlySet<string> = new Set([
+  ".git",
+  ".gitignore",
+  ".DS_Store",
+]);
+const BOOKKEEPING: ReadonlySet<string> = new Set(BOOKKEEPING_DIRECTORIES);
+
+// Read raw rather than through appFiles, so a folder holding only files the app listing leaves
+// out, such as a .env, is never written over by a starter.
+async function holdsPersonsFiles(folder: string): Promise<boolean> {
+  let entries;
+  try {
+    entries = await readdir(folder, { withFileTypes: true });
+  } catch (cause) {
+    if (isErrnoCode(cause, "ENOENT")) return false;
+    throw cause;
+  }
+  return entries.some(
+    (entry) =>
+      !NOT_THE_PERSONS.has(entry.name) &&
+      !(BOOKKEEPING.has(entry.name) && entry.isDirectory()),
+  );
+}
+
+/**
+ * Whether the app folder holds an app, writing the last saved app into an empty one when
+ * `restore` is set. A folder of the person's is never restored into.
+ */
 export async function hydrateAppFolder(
   project: Project,
   appFolder: string,
+  restore: boolean,
 ): Promise<boolean> {
+  if (!restore) return holdsPersonsFiles(appFolder);
   if ((await appFiles(appFolder)).length > 0) return true;
   const app = project.artifact("app");
   const read = app && (await project.content(app));
@@ -359,11 +395,36 @@ export async function hydrateAppFolder(
   return true;
 }
 
+// A starter's .gitignore adds its lines to the one the person already has.
+async function keepingOwnGitignore(
+  appFolder: string,
+  files: Readonly<Record<string, string>>,
+): Promise<Readonly<Record<string, string>>> {
+  const theirs = files[".gitignore"];
+  const own = await safeReadInside(appFolder, ".gitignore");
+  if (theirs === undefined || own === undefined) return files;
+  const text = new TextDecoder().decode(own);
+  const present = new Set(text.split("\n").map((line) => line.trim()));
+  const added = theirs
+    .split("\n")
+    .filter((line) => line.trim() !== "" && !present.has(line.trim()));
+  if (added.length === 0) return { ...files, ".gitignore": text };
+  const joined = text === "" || text.endsWith("\n") ? text : `${text}\n`;
+  return { ...files, ".gitignore": `${joined}${added.join("\n")}\n` };
+}
+
 export async function startApp(
   session: SessionContext,
   root: string,
 ): Promise<string> {
-  if (await hydrateAppFolder(session.project, session.appFolder)) return "";
+  if (
+    await hydrateAppFolder(
+      session.project,
+      session.appFolder,
+      !session.worksInPlace,
+    )
+  )
+    return "";
   const name = session.project.data.values["stack.starter"];
   const starterName = typeof name === "string" ? name : undefined;
   const starter =
@@ -371,7 +432,12 @@ export async function startApp(
       ? session.catalog.appStarters.get(starterName)
       : undefined;
   if (!starter || starterName === undefined) return "";
-  await writeBundle(session.appFolder, starter.files);
+  await writeBundle(
+    session.appFolder,
+    session.worksInPlace
+      ? await keepingOwnGitignore(session.appFolder, starter.files)
+      : starter.files,
+  );
   const { target, close } = await session.sandbox(root, [], session.appFolder);
   try {
     const { code, output } = await target.exec(starter.setup, {
