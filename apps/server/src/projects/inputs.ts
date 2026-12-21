@@ -1,5 +1,5 @@
-import { readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, readdir } from "node:fs/promises";
+import { join, relative, resolve, sep } from "node:path";
 import { appFiles } from "@corbits-builder/isolation/preview-runner";
 import type { Concept, Filed, FiledVersion } from "@corbits-builder/plugin";
 import {
@@ -413,9 +413,40 @@ async function holdsPersonsFiles(folder: string): Promise<boolean> {
   return false;
 }
 
+// What a saved app may not write into in an app folder.
+const NOT_THE_APPS = [".git", ...BOOKKEEPING_DIRECTORIES] as const;
+
+/**
+ * Whether a saved app's file belongs to the app: an imported one could otherwise plant a git hook, a
+ * skill or an input. The volume says what a name refers to, since one that ignores case has several
+ * names for each folder. A .git at any depth is refused by its name, as it may not exist yet.
+ */
+async function appFileFilter(
+  appFolder: string,
+): Promise<(path: string) => Promise<boolean>> {
+  const identity = async (name: string) => {
+    try {
+      const { dev, ino } = await lstat(join(appFolder, name));
+      return `${String(dev)}:${String(ino)}`;
+    } catch (cause) {
+      if (isErrnoCode(cause, "ENOENT")) return undefined;
+      throw cause;
+    }
+  };
+  const reserved = new Set(await Promise.all(NOT_THE_APPS.map(identity)));
+  reserved.delete(undefined);
+  return async (path) => {
+    const inside = relative(appFolder, resolve(appFolder, path));
+    return (
+      !namesGit(inside) &&
+      !reserved.has(await identity(inside.split(sep)[0] ?? ""))
+    );
+  };
+}
+
 /**
  * Whether the app folder holds an app, writing the last saved app into an empty one when
- * `restore` is set. A folder of the person's is never restored into.
+ * `restore` is set. A folder of the person's is restored into only when Builder has just made it.
  */
 export async function hydrateAppFolder(
   project: Project,
@@ -427,10 +458,11 @@ export async function hydrateAppFolder(
   const app = project.artifact("app");
   const read = app && (await project.content(app));
   if (!read) return false;
+  const isAppFile = await appFileFilter(appFolder);
   for (const [path, data] of Object.entries(
     bundleFiles(AppBundle.assert(JSON.parse(read.content))),
   ))
-    if (!namesGit(path)) await safeWriteInside(appFolder, path, data);
+    if (await isAppFile(path)) await safeWriteInside(appFolder, path, data);
   return true;
 }
 

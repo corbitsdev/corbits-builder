@@ -7,11 +7,11 @@ export const text = type("string > 0").atMostLength(2000);
 // How the coder of a folder project runs its commands: in the sandbox, or as the person.
 export const AppFolderIsolation = type("'sandbox' | 'none'");
 export type AppFolderIsolation = typeof AppFolderIsolation.infer;
-// A folder on the server's machine that a new project works in, in place of an app folder Builder
-// owns, and the mode its coder starts in, the person's default without one.
+// The folder on the server's machine that a new project works in, a new one in the projects folder
+// without a path, and the mode its coder starts in, the person's default without one.
 export const AppFolderChoice = type({
   "+": "reject",
-  path: "string > 0",
+  "path?": "string > 0",
   "isolation?": AppFolderIsolation,
 });
 export type AppFolderChoice = typeof AppFolderChoice.infer;

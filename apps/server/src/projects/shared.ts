@@ -33,6 +33,8 @@ export type SessionOptions = {
    * project's record has it when it is called.
    */
   appFolder?: { path: () => string; isolation: () => "sandbox" | "none" };
+  /** Whether Builder has just made `appFolder`, so this open puts the saved app into it. */
+  restoreApp?: boolean;
 };
 
 export type Live = {

@@ -24,17 +24,20 @@ import * as localSession from "../auth/local-session.ts";
 import { Router } from "../auth/router.ts";
 import { Forwarder } from "../credentials/forward.ts";
 import { migrate } from "../db/db.ts";
+import * as environment from "../db/environment.ts";
 import { Store, type ProjectRecord } from "../db/store.ts";
 import {
   BOOKKEEPING_DIRECTORIES,
   BOOKKEEPING_MARK,
 } from "@corbits-builder/schemas/app-files";
+import * as appFolderModule from "./app-folder.ts";
 import { acceptsAppFolder, projectRoot } from "./app-folder.ts";
 import { hydrateAppFolder, seed } from "./inputs.ts";
 import * as loginModule from "./login-environment.ts";
 import { readLoginEnvironment } from "./login-environment.ts";
 import { makeStubTarget } from "./session-mbt-harness.ts";
 import { Projects } from "./projects.ts";
+import { mountTransfer } from "./transfer.ts";
 import { saveCommand } from "./session-files.ts";
 import { CATALOG } from "../plugins/catalog.ts";
 import { spawn } from "./agents.ts";
@@ -61,6 +64,9 @@ const SETTINGS = {
   pluginAccess: () => TEST_ACCESS,
   pluginSettings: () => ({}),
 };
+
+// Held apart, since a spy on the module's function replaces every import of it.
+const initRepository = appFolderModule.initRepository.bind(undefined);
 
 const APP_WORKFLOW =
   [...CATALOG.packages.keys()].find((workflow) => isAppWorkflow(workflow)) ??
@@ -1156,7 +1162,9 @@ describe("the app a folder project hands over", () => {
 
 describe("making a project in a folder", () => {
   let root: string;
+  let projectsFolder: string;
   let defaultIsolation: "sandbox" | "none";
+  let toolsProbe: string[];
   let dataDirectory: string;
   let forwarder: Forwarder;
   let store: Store;
@@ -1171,11 +1179,18 @@ describe("making a project in a folder", () => {
     await mkdir(join(root, "own"), { recursive: true });
     await mkdir(join(root, "elsewhere"));
     await mkdir(dataDirectory);
+    await mkdir(join(root, "home"));
+    projectsFolder = join(root, "home", "Builder");
     defaultIsolation = "sandbox";
+    toolsProbe = ["/bin/echo", "/"];
     forwarder = new Forwarder({ resolve: async () => undefined } as never);
     Object.defineProperty(process, "platform", { value: "darwin" });
     spies.push(
       spyOn(localSession, "isSingleUserMode").mockReturnValue(true),
+      spyOn(environment, "homeDirectory").mockReturnValue(join(root, "home")),
+      spyOn(appFolderModule, "initRepository").mockImplementation((folder) =>
+        initRepository(folder, toolsProbe),
+      ),
       spyOn(Session.prototype, "sandbox").mockResolvedValue({
         target: makeStubTarget(),
         close: async () => {},
@@ -1200,11 +1215,12 @@ describe("making a project in a folder", () => {
     store.state.projects = [];
     const settings = {
       ...SETTINGS,
-      appFolders: () => ({ isolation: defaultIsolation }),
+      appFolders: () => ({ root: projectsFolder, isolation: defaultIsolation }),
     } as never;
     projects = new Projects(store, settings, dataDirectory, forwarder);
     router = new Router(store);
     projects.mount(router);
+    mountTransfer(router, store, settings, dataDirectory, projects.core());
   });
 
   afterEach(async () => {
@@ -1261,6 +1277,10 @@ describe("making a project in a folder", () => {
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
     });
+  const createNew = async (title: string) => {
+    const answer = await mutate("create_project", { title });
+    return { ...answer, path: recordOf(answer.projectId)?.appFolder?.path };
+  };
   const place = async (path: string, text: string) => {
     await mkdir(join(path, ".."), { recursive: true });
     await writeFile(path, text);
@@ -1440,34 +1460,39 @@ describe("making a project in a folder", () => {
     "with %s as the default and %p chosen, starts a new project in %s",
     async (saved, isolation, started) => {
       defaultIsolation = saved;
-      const path = join(root, "own");
-      const { projectId } = await mutate("create_project", {
-        title: "Mode",
-        appFolder: { path, ...(isolation ? { isolation } : {}) },
-      });
-      expect(recordOf(projectId)?.appFolder).toEqual({
-        path,
-        isolation: started,
-      });
+      const chosen = isolation ? { isolation } : {};
+      for (const folder of [{ path: join(root, "own") }, {}]) {
+        const { projectId } = await mutate("create_project", {
+          title: "Mode",
+          appFolder: { ...folder, ...chosen },
+        });
+        expect(recordOf(projectId)?.appFolder).toEqual({
+          path: folder.path ?? join(projectsFolder, "mode"),
+          isolation: started,
+        });
+      }
     },
   );
 
   test("switches a mode only in a folder project, on a server that takes folders", async () => {
     const { projectId } = await create(join(root, "own"));
-    const stored = await mutate("create_project", { title: "Stored" });
-    const switched = (id: string) =>
+    const switched = (id = projectId) =>
       mutate("set_isolation", { isolation: "none" }, id);
-    expect((await switched(projectId)).status).toBe(200);
+    expect((await switched()).status).toBe(200);
     expect(recordOf(projectId)?.appFolder?.isolation).toBe("none");
+
+    spies.push(spyOn(localSession, "isSingleUserMode").mockReturnValue(false));
+    const stored = await createNew("Stored");
+    expect(await switched(stored.projectId)).toMatchObject({
+      status: 409,
+      body: { code: "unsupported_server" },
+    });
+    spies.push(spyOn(localSession, "isSingleUserMode").mockReturnValue(true));
     expect(await switched(stored.projectId)).toMatchObject({
       status: 409,
       body: { code: "app_folder_missing" },
     });
-    spies.push(spyOn(localSession, "isSingleUserMode").mockReturnValue(false));
-    expect(await switched(projectId)).toMatchObject({
-      status: 409,
-      body: { code: "unsupported_server" },
-    });
+    expect(recordOf(stored.projectId)?.appFolder).toBeUndefined();
   });
 
   test("gives a folder to only one of two projects made at once", async () => {
@@ -1480,14 +1505,17 @@ describe("making a project in a folder", () => {
     ]);
   });
 
-  test("never carries the folder into a new version, and takes a folder only at creation", async () => {
+  test("gives a new version a folder of its own, and takes a chosen one only at creation", async () => {
     const { projectId } = await create(join(root, "own"));
     const version = await mutate("version_project", {
       title: "Folder, again",
       sourceProjectId: projectId,
     });
     expect(version.status).toBe(200);
-    expect(recordOf(version.projectId)?.appFolder).toBeUndefined();
+    expect(recordOf(version.projectId)?.appFolder).toEqual({
+      path: join(projectsFolder, "folder-again"),
+      isolation: "sandbox",
+    });
     const appFolder = { path: join(root, "elsewhere") };
     for (const [command, payload] of [
       ["rename_project", { title: "Renamed", appFolder }],
@@ -1506,5 +1534,269 @@ describe("making a project in a folder", () => {
       path: join(root, "own"),
       isolation: "sandbox",
     });
+  });
+
+  test.each([
+    ["My Habit Tracker!", "my-habit-tracker"],
+    ["Привет, мир 2", "привет-мир-2"],
+    ["习惯追踪", "习惯追踪"],
+    ["आदत ट्रैकर", "आदत-ट्रैकर"],
+    ["ตัวติดตามนิสัย", "ตัวติดตามนิสัย"],
+    ["❤️ Habits", "habits"],
+    ["?!…", "project"],
+    ["../x", "x"],
+    ["a".repeat(600), "a".repeat(48)],
+    [`${"a".repeat(47)}𠀀b`, `${"a".repeat(47)}𠀀`],
+    [`${"a".repeat(47)} b`, "a".repeat(47)],
+  ])("names the folder of a new project %p", async (title, name) => {
+    const { status, path } = await createNew(title);
+    expect(status).toBe(200);
+    expect(path).toBe(join(projectsFolder, name));
+    expect(await realpath(path ?? "")).toBe(join(projectsFolder, name));
+  });
+
+  test("makes a folder of its own for each project, never taking one that is there or was", async () => {
+    await place(join(projectsFolder, "taken", "keep.txt"), "mine");
+    await symlink(join(root, "gone"), join(projectsFolder, "taken-2"));
+    workingIn(join(projectsFolder, "taken-3"), "active");
+    const made = [];
+    for (const title of ["Taken", "TAKEN", "Other"])
+      made.push((await createNew(title)).path);
+    expect(made).toEqual(
+      ["taken-4", "taken-5", "other"].map((name) => join(projectsFolder, name)),
+    );
+    expect(await readdir(join(projectsFolder, "taken"))).toEqual(["keep.txt"]);
+    expect(existsSync(join(projectsFolder, "taken-3"))).toBe(false);
+  });
+
+  test("makes one project of two requests with one id", async () => {
+    const both = await Promise.all(
+      [1, 2].map(() =>
+        mutate("create_project", { title: "Twice" }, "proj-twice"),
+      ),
+    );
+    expect(both.map(({ status }) => status).sort((a, b) => a - b)).toEqual([
+      200, 409,
+    ]);
+    expect(await readdir(projectsFolder)).toEqual(["twice"]);
+  });
+
+  test("keeps the app in the server's storage where folders are not taken", async () => {
+    spies.push(spyOn(localSession, "isSingleUserMode").mockReturnValue(false));
+    const { status, path } = await createNew("Stored");
+    expect(status).toBe(200);
+    expect(path).toBeUndefined();
+    expect(existsSync(projectsFolder)).toBe(false);
+  });
+
+  const PROJECTS_FOLDERS: readonly (readonly [
+    string,
+    string,
+    () => Promise<string>,
+  ])[] = [
+    ["a relative path", "missing", async () => "Builder"],
+    [
+      "one whose parent is missing",
+      "missing",
+      async () => join(root, "home", "gone", "Builder"),
+    ],
+    [
+      "a link to a folder that is gone",
+      "missing",
+      async () => {
+        await symlink(join(root, "home", "gone"), projectsFolder);
+        return projectsFolder;
+      },
+    ],
+    [
+      "a file",
+      "not_directory",
+      async () => {
+        await place(projectsFolder, "x");
+        return projectsFolder;
+      },
+    ],
+    [
+      "one outside the home folder",
+      "outside_home",
+      async () => join(root, "elsewhere", "Builder"),
+    ],
+    ["the home folder", "outside_home", async () => join(root, "home")],
+    [
+      "one inside the home folder that links outside it",
+      "outside_home",
+      async () => {
+        await symlink(join(root, "elsewhere"), projectsFolder);
+        return projectsFolder;
+      },
+    ],
+    [
+      "one inside the server's data",
+      "overlaps_data",
+      async () => {
+        await rename(dataDirectory, join(root, "home", "data"));
+        await symlink(join(root, "home", "data"), dataDirectory);
+        return join(root, "home", "data", "Builder");
+      },
+    ],
+    [
+      "one that holds the server's data",
+      "overlaps_data",
+      async () => {
+        await mkdir(projectsFolder);
+        await rename(dataDirectory, join(projectsFolder, "data"));
+        await symlink(join(projectsFolder, "data"), dataDirectory);
+        return projectsFolder;
+      },
+    ],
+    [
+      "one inside a project's folder",
+      "overlaps_project",
+      async () => {
+        await mkdir(join(root, "home", "app"));
+        workingIn(join(root, "home", "app"), "active");
+        return join(root, "home", "app", "Builder");
+      },
+    ],
+  ];
+  const everything = () =>
+    Array.fromAsync(
+      new Bun.Glob("home/**").scan({ cwd: root, dot: true, onlyFiles: false }),
+    );
+
+  test.each(PROJECTS_FOLDERS)(
+    "refuses as the projects folder %s: %s, and makes nothing",
+    async (_label, code, arrange) => {
+      projectsFolder = await arrange();
+      const before = await everything();
+      expect(await createNew("Refused")).toMatchObject({
+        status: 409,
+        body: { code },
+        path: undefined,
+      });
+      expect(await everything()).toEqual(before);
+    },
+  );
+
+  test.each([
+    ["with git's tools", ["/bin/echo", "/"], true],
+    ["when the tools' probe fails", ["/usr/bin/false"], false],
+    ["when the tools are not where it says", ["/bin/echo", "/gone"], false],
+    ["when there is no probe", ["/gone"], false],
+  ])(
+    "%s: %p, a new folder is a repository without a commit: %p",
+    async (_label, probe, repository) => {
+      toolsProbe = probe;
+      const elsewhere = join(root, "elsewhere", ".git");
+      process.env["GIT_DIR"] = elsewhere;
+      process.env["DEVELOPER_DIR"] = "/gone";
+      try {
+        const { status, path = "" } = await createNew("Repository");
+        expect(status).toBe(200);
+        expect(existsSync(join(path, ".git", "HEAD"))).toBe(repository);
+        expect(existsSync(elsewhere)).toBe(false);
+        const branches = await readdir(
+          join(path, ".git", "refs", "heads"),
+        ).catch(() => []);
+        expect(branches).toEqual([]);
+      } finally {
+        delete process.env["GIT_DIR"];
+        delete process.env["DEVELOPER_DIR"];
+      }
+    },
+  );
+
+  const importApp = async (bundle: {
+    files: Record<string, string>;
+    binary?: Record<string, string>;
+  }) => {
+    const response = await router.fetch(
+      new Request("http://localhost/api/tenants/ws-admit/projects/import", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          format: "corbits-builder.project",
+          version: 1,
+          title: "Imported",
+          documents: [
+            {
+              kind: "app",
+              title: "App",
+              content: JSON.stringify(bundle),
+              approved: false,
+            },
+          ],
+        }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    const { projectId } = (await response.json()) as { projectId: string };
+    return { projectId, path: recordOf(projectId)?.appFolder?.path ?? "" };
+  };
+
+  test("puts an imported app into the new folder, and nothing of git's or Builder's", async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0xff, 0x00]);
+    const planted = [
+      ".git/hooks/x",
+      ".GIT/config",
+      "x/.git/config",
+      ".Inputs/y",
+      "./.inputs/y",
+      ".ſkills/x/SKILL.md",
+    ];
+    const { path } = await importApp({
+      files: {
+        "index.html": "<p>Hi</p>",
+        ...Object.fromEntries(planted.map((name) => [name, "planted"])),
+      },
+      binary: { "img/logo.png": Buffer.from(png).toString("base64") },
+    });
+    expect(path).toBe(join(projectsFolder, "imported"));
+    expect(await Bun.file(join(path, "index.html")).text()).toBe("<p>Hi</p>");
+    expect(await Bun.file(join(path, "img", "logo.png")).bytes()).toEqual(png);
+    for (const name of [".git", "x/.git", ".inputs", ".skills"]) {
+      const files = await Array.fromAsync(
+        new Bun.Glob("**").scan({ cwd: join(path, name), dot: true }),
+      ).catch(() => []);
+      for (const file of files)
+        expect(await Bun.file(join(path, name, file)).text()).not.toBe(
+          "planted",
+        );
+    }
+  });
+
+  test("restores the imported app only when its project first opens", async () => {
+    const opened = spyOn(Session, "open");
+    spies.push(opened);
+    // Another request opens the project the moment it exists.
+    const base = "http://localhost/api/tenants/ws-admit/projects";
+    let other: Promise<Response> | undefined;
+    store.save = async () => {
+      const { projectId } = store.state.projects.at(-1) ?? {};
+      other ??= Promise.resolve(
+        router.fetch(new Request(`${base}/${projectId ?? ""}/plan`)),
+      );
+      await Bun.sleep(1);
+    };
+    const { projectId, path } = await importApp({
+      files: { "index.html": "<p>Hi</p>" },
+    });
+    expect((await other)?.status).toBe(200);
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(await Bun.file(join(path, "index.html")).text()).toBe("<p>Hi</p>");
+    const read = async (route: string) =>
+      (await router.fetch(new Request(`${base}/${projectId}${route}`))).json();
+    expect(await read("/app/versions")).toMatchObject({
+      versions: [{ version: 1 }],
+    });
+
+    await rm(join(path, "index.html"));
+    for (const change of ["archive", "restore"])
+      await router.fetch(
+        new Request(`${base}/${projectId}/${change}`, { method: "POST" }),
+      );
+    await read("/plan");
+    expect(opened).toHaveBeenCalledTimes(2);
+    expect(existsSync(join(path, "index.html"))).toBe(false);
   });
 });

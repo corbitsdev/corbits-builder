@@ -1,7 +1,16 @@
-import { constants, realpathSync, statSync } from "node:fs";
-import { lstat, open, readdir, realpath, rm, stat } from "node:fs/promises";
-import { homedir } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
+import { constants, existsSync, realpathSync, statSync } from "node:fs";
+import {
+  lstat,
+  mkdir,
+  open,
+  readdir,
+  realpath,
+  rm,
+  rmdir,
+  stat,
+} from "node:fs/promises";
+import { basename, dirname, isAbsolute, join } from "node:path";
+import { isErrnoCode } from "@corbits-builder/isolation/safe-files";
 import {
   BOOKKEEPING_DIRECTORIES,
   BOOKKEEPING_MARK,
@@ -9,7 +18,7 @@ import {
 } from "@corbits-builder/schemas/app-files";
 import { isSingleUserMode } from "../auth/local-session.ts";
 import { Refused } from "../auth/router.ts";
-import { ISOLATION_MODE } from "../db/environment.ts";
+import { homeDirectory, ISOLATION_MODE } from "../db/environment.ts";
 import type { ProjectRecord } from "../db/store.ts";
 
 /** The project's folder on the host, which holds only its agents' workspaces. */
@@ -115,17 +124,18 @@ export async function isBuildersFolder(path: string): Promise<boolean> {
 
 // Where a folder sits: its own device and inode, then each folder above it to the root. Paths can
 // name one folder twice, since a Mac's volumes ignore case and firmlinks give a folder two real
-// paths, but the device and inode cannot.
+// paths, but the device and inode cannot. Links are resolved first, as the folders above a link are
+// not the ones above what it names.
 async function placeOf(path: string): Promise<string[] | undefined> {
   const place: string[] = [];
-  for (let current = path; ; current = dirname(current)) {
-    try {
+  try {
+    for (let current = await realpath(path); ; current = dirname(current)) {
       const { dev, ino } = await stat(current);
       place.push(`${String(dev)}:${String(ino)}`);
-    } catch {
-      return undefined;
+      if (dirname(current) === current) return place;
     }
-    if (dirname(current) === current) return place;
+  } catch {
+    return undefined;
   }
 }
 
@@ -133,19 +143,29 @@ const holdsPath = (outer: string, inner: string) =>
   inner === outer ||
   inner.startsWith(outer.endsWith("/") ? outer : `${outer}/`);
 
-// Whether one folder is the other or holds it, by place where both can be read, else by path.
-async function overlaps(
-  folder: { path: string; place: readonly string[] },
-  other: string,
-): Promise<boolean> {
+type Folder = { path: string; place: readonly string[] };
+
+// Whether a folder is another or holds it, and whether it is the other or sits inside it: by place
+// where both can be read, else by path.
+async function against(folder: Folder, other: string) {
   const place = await placeOf(other);
-  if (place === undefined)
-    return holdsPath(folder.path, other) || holdsPath(other, folder.path);
-  return (
-    place.includes(folder.place[0] ?? "") ||
-    folder.place.includes(place[0] ?? "")
-  );
+  return place === undefined
+    ? {
+        holds: holdsPath(folder.path, other),
+        inside: holdsPath(other, folder.path),
+      }
+    : {
+        holds: place.includes(folder.place[0] ?? ""),
+        inside: folder.place.includes(place[0] ?? ""),
+      };
 }
+
+async function overlaps(folder: Folder, other: string): Promise<boolean> {
+  const { holds, inside } = await against(folder, other);
+  return holds || inside;
+}
+
+type Admission = { path: string } | { refused: AppFolderAdmissionRefusal };
 
 /**
  * Whether a new project may work in the folder at `path`, which the person chose: its real path when
@@ -156,7 +176,7 @@ export async function admitAppFolder(
   path: string,
   records: readonly Pick<ProjectRecord, "appFolder">[],
   dataDirectory: string,
-): Promise<{ path: string } | { refused: AppFolderAdmissionRefusal }> {
+): Promise<Admission> {
   if (!acceptsAppFolder()) return { refused: "unsupported_server" };
   let real: string;
   try {
@@ -169,7 +189,7 @@ export async function admitAppFolder(
   const place = await placeOf(real);
   if (place === undefined) return { refused: "missing" };
   const folder = { path: real, place };
-  const home = homedir();
+  const home = homeDirectory();
   const homePlace = await placeOf(home);
   if (
     homePlace === undefined
@@ -188,7 +208,7 @@ export async function admitAppFolder(
     try {
       await lstat(working);
     } catch (cause) {
-      if ((cause as NodeJS.ErrnoException).code === "ENOENT") continue;
+      if (isErrnoCode(cause, "ENOENT")) continue;
       return { refused: "not_builders" };
     }
     if (!(await isBuildersFolder(working))) return { refused: "not_builders" };
@@ -199,4 +219,143 @@ export async function admitAppFolder(
       if (entry !== ".gitignore")
         await rm(join(working, entry), { recursive: true, force: true });
   return { path: real };
+}
+
+// A projects folder not made yet is judged by where it would be, and has no place of its own, so
+// nothing is found inside it.
+async function projectsFolderAt(
+  root: string,
+): Promise<Folder | { refused: AppFolderAdmissionRefusal }> {
+  if (!isAbsolute(root)) return { refused: "missing" };
+  try {
+    const exists = await lstat(root).then(
+      () => true,
+      (cause: unknown) => {
+        if (isErrnoCode(cause, "ENOENT")) return false;
+        throw cause;
+      },
+    );
+    const nearest = exists ? root : dirname(root);
+    if (!(await stat(nearest)).isDirectory())
+      return { refused: "not_directory" };
+    const real = await realpath(nearest);
+    const place = await placeOf(real);
+    if (place === undefined) return { refused: "missing" };
+    return exists
+      ? { path: real, place }
+      : { path: join(real, basename(root)), place: ["", ...place] };
+  } catch {
+    return { refused: "missing" };
+  }
+}
+
+/**
+ * Whether new projects' folders may be made in the folder at `root`, which need not exist while the
+ * one above it does: its real path when they may, or why not. It has to be inside the home folder,
+ * which the sandbox hides, so one project's agents never read another's folder. Changes nothing.
+ */
+export async function checkProjectsFolder(
+  root: string,
+  records: readonly Pick<ProjectRecord, "appFolder">[],
+  dataDirectory: string,
+): Promise<Admission> {
+  if (!acceptsAppFolder()) return { refused: "unsupported_server" };
+  const folder = await projectsFolderAt(root);
+  if ("refused" in folder) return folder;
+  const home = (await placeOf(homeDirectory()))?.[0];
+  if (home === undefined || !folder.place.slice(1).includes(home))
+    return { refused: "outside_home" };
+  if (await overlaps(folder, dataDirectory))
+    return { refused: "overlaps_data" };
+  for (const { appFolder } of records)
+    if (appFolder && (await against(folder, appFolder.path)).inside)
+      return { refused: "overlaps_project" };
+  return { path: folder.path };
+}
+
+// A project's title as a folder name: letters with their combining marks, digits and "-" only, so it
+// can hold no "/" or "..". A mark on anything else, such as an emoji's, goes with what it is on.
+function folderName(title: string): string {
+  const dashed = title
+    .toLowerCase()
+    .replace(/(?:^\p{M}+|[^\p{L}\p{N}\p{M}]\p{M}*)+/gu, "-");
+  // Cut by code point, which "u" makes "." match.
+  const cut = /^.{0,48}/u.exec(dashed)?.[0] ?? "";
+  return cut.replace(/^-|-$/g, "") || "project";
+}
+
+/** Makes one folder and says whether it did; false when something of that name is there. */
+async function madeFolder(path: string): Promise<boolean> {
+  try {
+    await mkdir(path);
+    return true;
+  } catch (cause) {
+    if (isErrnoCode(cause, "EEXIST")) return false;
+    throw cause;
+  }
+}
+
+/**
+ * Makes a folder in the projects folder at `root` for a new project, named after its title, and
+ * admits it. A folder or link already there is never taken over, and neither is the name of a
+ * project's folder that is missing for now: the next free name is used.
+ */
+export async function makeAppFolder(
+  root: string,
+  title: string,
+  records: readonly Pick<ProjectRecord, "appFolder">[],
+  dataDirectory: string,
+): Promise<Admission> {
+  const parent = await checkProjectsFolder(root, records, dataDirectory);
+  if ("refused" in parent) return parent;
+  await madeFolder(parent.path);
+  const name = folderName(title);
+  for (let count = 1; ; count++) {
+    const path = join(
+      parent.path,
+      count === 1 ? name : `${name}-${String(count)}`,
+    );
+    if (!(await madeFolder(path))) continue;
+    const admitted = await admitAppFolder(path, records, dataDirectory);
+    if (!("refused" in admitted) || admitted.refused !== "overlaps_project")
+      return admitted;
+    await rmdir(path);
+  }
+}
+
+/**
+ * Makes the folder Builder has just made a git repository, with no commit. It runs before any agent
+ * exists, so nothing an agent wrote is read, and inherits nothing from the server, whose GIT_DIR
+ * could move the repository. A folder left without one still works.
+ */
+export async function initRepository(
+  folder: string,
+  // On a Mac without the command-line tools /usr/bin/git opens an install prompt, so they are
+  // looked for first: this prints where they are.
+  toolsProbe: readonly string[] = ["/usr/bin/xcode-select", "-p"],
+): Promise<void> {
+  const run = async (command: readonly string[]) => {
+    const child = Bun.spawn([...command], {
+      cwd: folder,
+      env: {
+        HOME: homeDirectory(),
+        PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
+        LANG: "en_US.UTF-8",
+      },
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "ignore",
+    });
+    const [printed, code] = await Promise.all([
+      new Response(child.stdout).text(),
+      child.exited,
+    ]);
+    return code === 0 ? printed.trim() : undefined;
+  };
+  try {
+    const tools = await run(toolsProbe);
+    if (tools && existsSync(tools)) await run(["/usr/bin/git", "init", "-q"]);
+  } catch {
+    // A program that is not there cannot be started.
+  }
 }

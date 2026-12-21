@@ -106,12 +106,14 @@ export const PROJECT_FILE = "project.json";
 
 // Why the server refuses a folder as a new project's place of work: it does not take folders, the path
 // names no folder, the folder is the home folder or holds it, it overlaps the server's own data or
-// another project's folder, or it holds a working-folder name that Builder did not make.
+// another project's folder, or it holds a working-folder name that Builder did not make. A projects
+// folder, which new folders are made in, is also refused outside the home folder.
 export const AppFolderAdmissionRefusal = type.enumerated(
   "unsupported_server",
   "missing",
   "not_directory",
   "home_or_ancestor",
+  "outside_home",
   "overlaps_data",
   "overlaps_project",
   "not_builders",

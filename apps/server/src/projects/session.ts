@@ -591,7 +591,11 @@ export class Session implements SessionContext {
     await mkdir(this.appFolder, { recursive: true });
     // A refused mark leaves that working folder as it is, so the project still opens.
     if (this.worksInPlace) await markWorkingFolders(this.appFolder, "skip");
-    await hydrateAppFolder(this.project, this.appFolder, !this.worksInPlace);
+    await hydrateAppFolder(
+      this.project,
+      this.appFolder,
+      !this.worksInPlace || this.options.restoreApp === true,
+    );
     await mkdir(runs, { recursive: true });
     const { target, close } = await this.sandbox(
       root,

@@ -1,4 +1,3 @@
-import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Model } from "@corbits-builder/ai";
 import {
@@ -27,6 +26,7 @@ import {
 import type { ChatGptKeys } from "../credentials/logins.ts";
 import type { PluginCredentials } from "../credentials/plugin-credentials.ts";
 import type { CatalogRow, Vault } from "../credentials/vault.ts";
+import { homeDirectory } from "../db/environment.ts";
 import type { Store } from "../db/store.ts";
 import { CATALOG } from "../plugins/catalog.ts";
 import {
@@ -131,7 +131,7 @@ export class Settings {
               ?.value,
           );
     return {
-      root: root ?? join(homedir(), "Builder"),
+      root: root ?? join(homeDirectory(), "Builder"),
       isolation: isolation ?? "sandbox",
     };
   }

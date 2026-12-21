@@ -21,6 +21,7 @@ const APP_FOLDER_REFUSALS: Record<AppFolderAdmissionRefusal, string> = {
   missing: "Can't find that folder. Pick it again.",
   not_directory: "That's a file, not a folder. Pick a folder.",
   home_or_ancestor: `${productName} can't work in your home folder or one that contains it. Pick a folder inside it.`,
+  outside_home: "The projects folder must be inside your home folder.",
   overlaps_data: `This folder holds, or is inside, ${productName}'s own data. Pick another folder.`,
   overlaps_project:
     "Another project already works in this folder, or in one inside or around it. Delete that project first; its folder stays.",

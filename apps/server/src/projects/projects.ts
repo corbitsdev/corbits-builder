@@ -58,7 +58,9 @@ import {
   admitAppFolder,
   appFolderIfAvailable,
   appFolderOf,
+  initRepository,
   isolationOf,
+  makeAppFolder,
   projectRoot,
 } from "./app-folder.ts";
 import { cardsFromLog, effectiveApprovalGates, planFor } from "./plan.ts";
@@ -117,6 +119,9 @@ export class Projects {
   private stopPromise: Promise<void> | undefined;
   // One folder admission at a time, each ending in its record, so two projects never take one folder.
   private readonly admitting = createSerialQueue();
+  // Projects whose folder Builder made and nothing has opened yet: their first open alone puts the
+  // saved app, which an imported project has, into the folder.
+  private readonly restoring = new Set<string>();
 
   constructor(
     private readonly store: Store,
@@ -233,6 +238,7 @@ export class Projects {
                   path: () => appFolderOf(this.dataDirectory, record),
                   isolation: () => isolationOf(record),
                 },
+                restoreApp: this.restoring.delete(record.projectId),
               }
             : {}),
         });
@@ -639,16 +645,19 @@ export class Projects {
       const asked =
         body.command === "create_project" ? body.payload : undefined;
       const chosen = asked?.appFolder;
-      if (
-        this.store.state.projects.some(
-          (record) => record.projectId === validProjectId,
+      const refuseExisting = () => {
+        if (
+          this.store.state.projects.some(
+            (record) => record.projectId === validProjectId,
+          )
         )
-      )
-        return refuse(
-          409,
-          "project_already_exists",
-          "A project with this id exists.",
-        );
+          throw new Refused(
+            409,
+            "project_already_exists",
+            "A project with this id exists.",
+          );
+      };
+      refuseExisting();
       const profile = this.settings.profileFor(
         tenantId,
         person?.id,
@@ -681,23 +690,38 @@ export class Projects {
         this.store.state.projects.push(record);
         return record;
       };
-      const admitted = chosen
-        ? await this.admitting(async () => {
-            const admission = await admitAppFolder(
-              chosen.path,
-              this.store.state.projects,
-              this.dataDirectory,
-            );
-            return "refused" in admission
-              ? admission
-              : created({
-                  path: admission.path,
-                  isolation:
-                    chosen.isolation ??
-                    this.settings.appFolders(tenantId, person?.id).isolation,
-                });
-          })
-        : created();
+      const takeFolder = async () => {
+        // The same request may have come twice and waited here.
+        refuseExisting();
+        const records = this.store.state.projects;
+        if (chosen?.path !== undefined)
+          return admitAppFolder(chosen.path, records, this.dataDirectory);
+        const made = await makeAppFolder(
+          this.settings.appFolders(tenantId, person?.id).root,
+          body.payload.title,
+          records,
+          this.dataDirectory,
+        );
+        if ("path" in made) {
+          await initRepository(made.path);
+          this.restoring.add(validProjectId);
+        }
+        return made;
+      };
+      const admitted =
+        chosen || acceptsAppFolder()
+          ? await this.admitting(async () => {
+              const folder = await takeFolder();
+              return "refused" in folder
+                ? folder
+                : created({
+                    path: folder.path,
+                    isolation:
+                      chosen?.isolation ??
+                      this.settings.appFolders(tenantId, person?.id).isolation,
+                  });
+            })
+          : created();
       if ("refused" in admitted)
         return refuse(
           409,
@@ -729,6 +753,7 @@ export class Projects {
       await this.store.save();
       session = await this.open(record, userId);
     } catch (cause) {
+      this.restoring.delete(record.projectId);
       this.store.state.projects = this.store.state.projects.filter(
         (candidate) => candidate !== record,
       );
