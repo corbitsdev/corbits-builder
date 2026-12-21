@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { LiveApp } from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
-import { Preview } from "./preview-runner.ts";
+import { appFiles, Preview } from "./preview-runner.ts";
 import { createTarget, type TargetFactory } from "./target.ts";
 
 type RunningPreview = LiveApp & { url: string };
@@ -125,6 +125,47 @@ async function createPreviewFixture() {
   await writeFile(join(folder, "index.txt"), "hello\n");
   return { root, folder };
 }
+
+describe("appFiles in a folder with .gitignore files", () => {
+  test("lists only what git would track, without entering an ignored folder", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "builder-app-files-"));
+    try {
+      const files = {
+        ".gitignore": "build/\n*.log\n",
+        "index.html": "<p>Hi</p>",
+        "debug.log": "noise",
+        "build/out.js": "built",
+        "src/.gitignore": "generated\n!keep.log\n",
+        "src/keep.log": "taken back from the root's *.log",
+        "src/main.ts": "main",
+        "src/generated/types.ts": "made",
+        "src/build": "a file, which build/ does not name",
+      };
+      for (const [path, text] of Object.entries(files)) {
+        await mkdir(join(folder, path, ".."), { recursive: true });
+        await writeFile(join(folder, path), text);
+      }
+      await chmod(join(folder, "build"), 0o000);
+      const listed = async (gitignore: boolean) =>
+        (await appFiles(folder, { gitignore })).map(({ path }) => path);
+      try {
+        expect(await listed(true)).toEqual([
+          ".gitignore",
+          "index.html",
+          "src/.gitignore",
+          "src/build",
+          "src/keep.log",
+          "src/main.ts",
+        ]);
+      } finally {
+        await chmod(join(folder, "build"), 0o755);
+      }
+      expect(await listed(false)).toContain("src/generated/types.ts");
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("Preview", () => {
   test("starts revision at 1 when the app answers and increments to 2 after a restart", async () => {

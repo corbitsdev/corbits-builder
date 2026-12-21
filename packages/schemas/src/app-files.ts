@@ -243,11 +243,12 @@ function fromRoot(line: string, base: string): string {
 /**
  * Whether a folder's .gitignore files leave out a path, or a folder on the way to it, as git would:
  * the deepest file with a matching rule decides, by its last one, and nothing inside a folder left
- * out is taken back.
+ * out is taken back. A path is a file unless `directory` is set, since a rule such as `build/`
+ * leaves out only a folder.
  */
 export function gitignoreRules(
   files: readonly GitignoreFile[],
-): (path: string) => boolean {
+): (path: string, directory?: boolean) => boolean {
   // One list, a folder's rules after those of the folders above it, since the last match decides.
   const rules = ignore();
   for (const { base, text } of files.toSorted(
@@ -261,5 +262,6 @@ export function gitignoreRules(
             .filter((line) => !/^(#|!?\s*$)/.test(line))
             .map((line) => fromRoot(line, base)),
     );
-  return (path) => rules.ignores(path);
+  return (path, directory = false) =>
+    rules.ignores(directory ? `${path}/` : path);
 }
