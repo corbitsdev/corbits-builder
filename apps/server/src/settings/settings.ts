@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
 import type { Model } from "@corbits-builder/ai";
 import {
   CustomProviderCreate,
@@ -56,6 +58,7 @@ import {
   customProviders,
   isRunnableProfile,
   liveCatalogRows,
+  parseAppFolderSettings,
   parseBuilderPreferences,
   parsePluginSettingsValue,
   pluginsOf,
@@ -113,6 +116,24 @@ export class Settings {
         ?.value,
     );
     return { ...tenant, ...personal };
+  }
+
+  /**
+   * Where this person's new projects get their folders, and the mode their coder runs in unless the
+   * creation says otherwise. Read from the personal scope alone.
+   */
+  appFolders(tenantId: string, userId: string | undefined) {
+    const { root, isolation } =
+      userId === undefined
+        ? {}
+        : parseAppFolderSettings(
+            scopeRecord(this.store, tenantId, `personal:${userId}`).appFolders
+              ?.value,
+          );
+    return {
+      root: root ?? join(homedir(), "Builder"),
+      isolation: isolation ?? "sandbox",
+    };
   }
 
   /**

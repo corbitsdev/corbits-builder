@@ -1,5 +1,5 @@
 import { type, type Type } from "arktype";
-import { ProjectId } from "./project.ts";
+import { AppFolderIsolation, ProjectId } from "./project.ts";
 import { ModelChoice, StoredModelChoice } from "./models.ts";
 import { PluginSettingsValue } from "./plugin-settings.ts";
 
@@ -19,11 +19,24 @@ export const ModelsField = type({
   value: StoredModelChoice.or("null"),
   version,
 });
+// The folder new folder projects go in, and the mode a new one's coder runs in unless its creation
+// says otherwise. A personal setting only: it says what may run as the person on their machine.
+export const AppFolderSettings = type({
+  "+": "reject",
+  "root?": "string > 0",
+  "isolation?": AppFolderIsolation,
+});
+export type AppFolderSettings = typeof AppFolderSettings.infer;
 export const SettingsFields = type({
   "+": "reject",
   providerNames: { "+": "reject", value: ProviderNames, version },
   title: { "+": "reject", value: "string | null", version },
   "models?": ModelsField,
+  "appFolders?": {
+    "+": "reject",
+    value: AppFolderSettings.or("null"),
+    version,
+  },
   "plugins?": PluginsField,
 });
 export type SettingsFields = typeof SettingsFields.infer;
@@ -44,6 +57,11 @@ export const SettingsSave = type({
       baseVersion: version,
     },
     "models?": { "+": "reject", value: ModelChoice, baseVersion: version },
+    "appFolders?": {
+      "+": "reject",
+      value: AppFolderSettings.or("null"),
+      baseVersion: version,
+    },
     "plugins?": {
       "[string]": {
         "+": "reject",
@@ -79,7 +97,7 @@ export const SettingsRecord = type({
 });
 export type SettingsRecord = typeof SettingsRecord.infer;
 const OneValueFieldName = type("'providerNames' | 'title' | 'models'");
-const SettingsFieldName = OneValueFieldName.or("'plugins'");
+const SettingsFieldName = OneValueFieldName.or("'appFolders' | 'plugins'");
 const settingValue = ProviderNames.or("string").or(ModelChoice);
 export const SettingsConflict = type({
   "+": "reject",
@@ -88,15 +106,24 @@ export const SettingsConflict = type({
   currentVersion: version,
   requestedValue: settingValue,
   currentValue: settingValue,
-}).or({
-  "+": "reject",
-  field: "'plugins'",
-  plugin: "string > 0",
-  baseVersion: version,
-  currentVersion: version,
-  requestedValue: PluginSettingsValue,
-  currentValue: PluginSettingsValue.or("null"),
-});
+})
+  .or({
+    "+": "reject",
+    field: "'appFolders'",
+    baseVersion: version,
+    currentVersion: version,
+    requestedValue: AppFolderSettings.or("null"),
+    currentValue: AppFolderSettings.or("null"),
+  })
+  .or({
+    "+": "reject",
+    field: "'plugins'",
+    plugin: "string > 0",
+    baseVersion: version,
+    currentVersion: version,
+    requestedValue: PluginSettingsValue,
+    currentValue: PluginSettingsValue.or("null"),
+  });
 export type SettingsConflict = typeof SettingsConflict.infer;
 export const SettingsReceipt = type({
   "+": "reject",
