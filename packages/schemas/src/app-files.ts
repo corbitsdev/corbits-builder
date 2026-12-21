@@ -96,6 +96,11 @@ export const BOOKKEEPING_DIRECTORIES = [
   SKILLS_DIRECTORY,
 ] as const;
 
+// The .gitignore Builder writes into each of its working folders in a folder of the person's, so git
+// leaves the folder out wherever the repository's root is. Its exact text is also how Builder knows
+// a working folder is its own.
+export const BOOKKEEPING_MARK = "# Corbits Builder working folder\n*\n";
+
 // A project as one file: an export has it at its root.
 export const PROJECT_FILE = "project.json";
 

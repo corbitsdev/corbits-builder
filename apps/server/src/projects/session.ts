@@ -49,6 +49,7 @@ import {
   clearInputsCache,
   DESIGN_INPUTS,
   hydrateAppFolder,
+  markWorkingFolders,
   writeInputs,
 } from "./inputs.ts";
 import {
@@ -591,6 +592,8 @@ export class Session implements SessionContext {
     const root = join(this.project.root, "coordinator");
     const runs = join(this.project.root, "runs");
     await mkdir(this.appFolder, { recursive: true });
+    // A refused mark leaves that working folder as it is, so the project still opens.
+    if (this.worksInPlace) await markWorkingFolders(this.appFolder, "skip");
     await hydrateAppFolder(this.project, this.appFolder, !this.worksInPlace);
     await mkdir(runs, { recursive: true });
     const { target, close } = await this.sandbox(

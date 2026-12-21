@@ -9,6 +9,7 @@ import {
   realpath,
   rename,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -24,12 +25,17 @@ import { Router } from "../auth/router.ts";
 import { Forwarder } from "../credentials/forward.ts";
 import { migrate } from "../db/db.ts";
 import { Store, type ProjectRecord } from "../db/store.ts";
+import {
+  BOOKKEEPING_DIRECTORIES,
+  BOOKKEEPING_MARK,
+} from "@corbits-builder/schemas/app-files";
 import { acceptsAppFolder, projectRoot } from "./app-folder.ts";
-import { hydrateAppFolder } from "./inputs.ts";
+import { hydrateAppFolder, seed } from "./inputs.ts";
 import * as loginModule from "./login-environment.ts";
 import { readLoginEnvironment } from "./login-environment.ts";
 import { makeStubTarget } from "./session-mbt-harness.ts";
 import { Projects } from "./projects.ts";
+import { saveCommand } from "./session-files.ts";
 import { Session } from "./session.ts";
 
 const TEST_MODEL: Model = {
@@ -92,17 +98,27 @@ describe("a folder of the person's, before the coder's first run", () => {
         ".gitignore",
         ".DS_Store",
         ".scratch/a.png",
+        ".scratch/.gitignore",
         ".inputs/x.md",
+        ".inputs/.gitignore",
       ],
       false,
     ],
     ["a secret the app listing leaves out", [".env"], true],
     ["a file named like Builder's folder", [".scratch"], true],
+    [
+      "a folder named like Builder's, without its mark",
+      [".scratch/a.png"],
+      true,
+    ],
     ["the person's code", ["src/main.swift"], true],
   ])("holding %s holds an app: %p", async (_label, paths, holds) => {
     for (const path of paths) {
       await mkdir(join(folder, path, ".."), { recursive: true });
-      await writeFile(join(folder, path), "x");
+      await writeFile(
+        join(folder, path),
+        path.endsWith("/.gitignore") ? BOOKKEEPING_MARK : "x",
+      );
     }
     const project = {
       artifact: () => {
@@ -266,7 +282,9 @@ describe("a project whose folder is gone", () => {
           .status,
       ).toBe(202);
       expect(opened.at(-1)?.isClosed).toBe(false);
-      expect(await readdir(folder)).toEqual([]);
+      expect((await readdir(folder)).sort()).toEqual(
+        [...BOOKKEEPING_DIRECTORIES].sort(),
+      );
 
       expect((await call("", { method: "DELETE" })).status).toBe(200);
       expect(existsSync(projectRoot(dataDirectory, "proj-folder"))).toBe(false);
@@ -545,5 +563,107 @@ describe("the person's login environment", () => {
       username: "unknown",
     });
     expect(Object.keys(found).sort()).toEqual(["HOME", "LANG", "PATH"]);
+  });
+});
+
+describe("Builder's bookkeeping in a folder of the person's", () => {
+  let dataDirectory: string;
+  let folder: string;
+  let elsewhere: string;
+  let forwarder: Forwarder;
+  const spies: { mockRestore(): void }[] = [];
+
+  beforeEach(async () => {
+    dataDirectory = await mkdtemp(join(tmpdir(), "builder-marks-data-"));
+    folder = await realpath(await mkdtemp(join(tmpdir(), "builder-marks-")));
+    elsewhere = await realpath(
+      await mkdtemp(join(tmpdir(), "builder-marks-elsewhere-")),
+    );
+    forwarder = new Forwarder({ resolve: async () => undefined } as never);
+    spies.push(
+      spyOn(Session.prototype, "sandbox").mockResolvedValue({
+        target: makeStubTarget(),
+        close: async () => {},
+      }),
+    );
+  });
+
+  afterEach(async () => {
+    for (const spy of spies.splice(0)) spy.mockRestore();
+    forwarder.stop();
+    for (const path of [dataDirectory, folder, elsewhere])
+      await rm(path, { recursive: true, force: true });
+  });
+
+  const git = (...args: string[]) => {
+    const run = Bun.spawnSync(
+      [
+        "git",
+        "-c",
+        "user.name=Person",
+        "-c",
+        "user.email=person@example.com",
+        ...args,
+      ],
+      { cwd: folder },
+    );
+    if (run.exitCode !== 0) throw new Error(run.stderr.toString());
+    return run.stdout.toString();
+  };
+
+  test("stays out of git status once saved, and is never written through a link", async () => {
+    await migrate();
+    git("init", "-q");
+    await writeFile(join(folder, "index.html"), "<p>Hi</p>");
+    git("add", "-A");
+    git("commit", "-qm", "Start");
+    const session = await Session.open("proj-marks", {
+      dataDirectory,
+      model: TEST_MODEL,
+      access: TEST_ACCESS,
+      tenantId: "ws-marks",
+      forwarder,
+      coreDbPath: ":memory:",
+      appFolder: { path: () => folder, isolation: "sandbox" },
+    });
+    try {
+      await session.project.file({
+        kind: "problem_brief",
+        title: "Brief",
+        content: "# Brief",
+      });
+      await seed(session, folder, false, undefined, null, true);
+      expect(await readdir(join(folder, ".inputs"))).toContain("brief.md");
+      await rm(join(folder, ".scratch"), { recursive: true });
+      await mkdir(join(folder, ".scratch"));
+      await writeFile(join(folder, ".scratch", "shot.png"), "png");
+      await mkdir(join(folder, "out"));
+      await writeFile(join(folder, "out", "values.json"), "{}");
+      const cwd = session.coordinatorWorkspace;
+      await mkdir(cwd, { recursive: true });
+      await symlink(folder, join(cwd, "app"));
+      const save = () =>
+        saveCommand(
+          session,
+          {
+            operation: "save",
+            path: join(cwd, "app"),
+            values: join(cwd, "app", "out", "values.json"),
+          },
+          cwd,
+        );
+
+      expect((await save()).isError).toBeUndefined();
+      expect(git("status", "--porcelain")).toBe("");
+
+      await rm(join(folder, ".scratch"), { recursive: true });
+      await symlink(elsewhere, join(folder, ".scratch"));
+      const refused = await save();
+      expect(refused.isError).toBe(true);
+      expect(refused.content).toContain(join(folder, ".scratch"));
+      expect(await readdir(elsewhere)).toEqual([]);
+    } finally {
+      await session.close();
+    }
   });
 });

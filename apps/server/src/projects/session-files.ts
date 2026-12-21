@@ -5,10 +5,11 @@ import {
   open,
   realpath,
   rm,
+  rmdir,
   stat,
   writeFile,
 } from "node:fs/promises";
-import { basename, extname, join, relative, resolve } from "node:path";
+import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { actionSteps } from "@corbits-builder/plan";
 import type { Fact } from "@corbits-builder/plugin";
 import {
@@ -33,10 +34,19 @@ import {
   skippedPlanFacts,
   standingOf,
 } from "../plugins/facts.ts";
-import { appBundle, appFiles } from "@corbits-builder/isolation/preview-runner";
+import {
+  appBundle,
+  appFiles,
+  VALUES_FILE,
+} from "@corbits-builder/isolation/preview-runner";
 import type { ToolResult } from "@corbits-builder/isolation/tools";
 import { fileFolder } from "./files.ts";
-import { DESIGN_INPUTS, writeInputs } from "./inputs.ts";
+import {
+  DESIGN_INPUTS,
+  markWorkingFolders,
+  WorkingFolderRefused,
+  writeInputs,
+} from "./inputs.ts";
 import {
   FILE_KIND,
   type Artifact,
@@ -46,6 +56,7 @@ import {
 import {
   isErrnoCode,
   isLexicallyInside,
+  safeRemoveInside,
 } from "@corbits-builder/isolation/safe-files";
 import {
   AGENTS_FOLDER,
@@ -365,6 +376,7 @@ export async function fileAppFolder(
     writtenFor?: { step: string } | undefined;
   } = {},
 ): Promise<AppFolderFiling> {
+  if (session.worksInPlace) await markWorkingFolders(session.appFolder, "fail");
   const files = await appFiles(session.appFolder);
   if (!holdsApp(files.map(({ path }) => path))) return { outcome: "empty" };
   const app = session.project.artifact("app");
@@ -457,10 +469,16 @@ async function saveFolder(
   },
 ): Promise<Saved | string> {
   if ((await realpath(target)) === (await realpath(session.appFolder))) {
-    const filing = await fileAppFolder(session, {
-      title: given.title,
-      writtenFor: writtenFor(given.run),
-    });
+    let filing;
+    try {
+      filing = await fileAppFolder(session, {
+        title: given.title,
+        writtenFor: writtenFor(given.run),
+      });
+    } catch (cause) {
+      if (cause instanceof WorkingFolderRefused) return cause.message;
+      throw cause;
+    }
     if (filing.outcome === "empty")
       return "Nothing to save: the app folder is empty.";
     session.preview.bumpRevision();
@@ -649,7 +667,22 @@ async function saveValues(
     await session.project.record({ type: "values.saved", values: recorded });
   } else if (blocked.length > 0)
     return `${blocked.join(", ")} can only be recorded by a person's decision on screen.`;
+  if (session.worksInPlace) await dropValuesFile(session, realPath);
   return { saved, left, blocked };
+}
+
+// The values file is the one piece of Builder's bookkeeping outside its marked working folders, so
+// once read it leaves the person's folder, and out/ with it when nothing else is there.
+async function dropValuesFile(session: SessionContext, read: string) {
+  const folder = await realpath(session.appFolder);
+  if (read !== join(folder, VALUES_FILE)) return;
+  await safeRemoveInside(folder, VALUES_FILE);
+  try {
+    await rmdir(join(folder, dirname(VALUES_FILE)));
+  } catch (cause) {
+    if (!isErrnoCode(cause, "ENOTEMPTY") && !isErrnoCode(cause, "ENOENT"))
+      throw cause;
+  }
 }
 
 // A model writing JSON through the shell often sends a json value as its own JSON text.

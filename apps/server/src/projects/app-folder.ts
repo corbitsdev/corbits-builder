@@ -1,5 +1,7 @@
-import { realpathSync, statSync } from "node:fs";
+import { constants, realpathSync, statSync } from "node:fs";
+import { lstat, open } from "node:fs/promises";
 import { join } from "node:path";
+import { BOOKKEEPING_MARK } from "@corbits-builder/schemas/app-files";
 import { isSingleUserMode } from "../auth/local-session.ts";
 import { Refused } from "../auth/router.ts";
 import { ISOLATION_MODE } from "../db/environment.ts";
@@ -75,5 +77,29 @@ export function appFolderIfAvailable(
     if (cause instanceof Refused && cause.code === "app_folder_unavailable")
       return undefined;
     throw cause;
+  }
+}
+
+/**
+ * Whether `path` is one of Builder's own working folders: a real directory whose .gitignore is
+ * exactly Builder's mark. A link, or a folder the person ignores in their own way, is not.
+ */
+export async function isBuildersFolder(path: string): Promise<boolean> {
+  try {
+    if (!(await lstat(path)).isDirectory()) return false;
+    const handle = await open(
+      join(path, ".gitignore"),
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+    try {
+      return (
+        (await handle.stat()).isFile() &&
+        (await handle.readFile("utf8")) === BOOKKEEPING_MARK
+      );
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return false;
   }
 }

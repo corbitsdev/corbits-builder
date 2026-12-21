@@ -4,12 +4,13 @@ import { appFiles } from "@corbits-builder/isolation/preview-runner";
 import type { Concept, Filed, FiledVersion } from "@corbits-builder/plugin";
 import {
   BOOKKEEPING_DIRECTORIES,
+  BOOKKEEPING_MARK,
   bundleFiles,
   INPUTS_DIRECTORY,
 } from "@corbits-builder/schemas/app-files";
 import { AppBundle, MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
-import { namesGit } from "./app-folder.ts";
+import { isBuildersFolder, namesGit } from "./app-folder.ts";
 import { readFiled, unpackFolder } from "./files.ts";
 import { FILE_KIND, readRunBytes, type Project } from "./project.ts";
 import {
@@ -318,6 +319,10 @@ export async function seed(
   inputsModule: string | null,
   inApp: boolean,
 ) {
+  // Before, so a working folder replaced by a link is refused before stale inputs are removed from
+  // it; after, since that removal and the coder can both take a mark away.
+  const marks = inApp && session.worksInPlace;
+  if (marks) await markWorkingFolders(workspace, "fail");
   await writeInputs(
     session,
     workspace,
@@ -344,12 +349,41 @@ export async function seed(
       : undefined;
   const saved = option?.versions.at(-1)?.files;
   if (saved) await unpackFolder(session.core, saved, workspace, "out");
+  if (marks) await markWorkingFolders(workspace, "fail");
+}
+
+/** A working folder of Builder's that it would have to write through a link or over another file. */
+export class WorkingFolderRefused extends Error {}
+
+/**
+ * Makes Builder's working folders in a folder of the person's, each holding the mark, so git leaves
+ * them out of the person's status. Nothing is written through a link: a working folder or mark that
+ * is one fails the call, or with "skip" is left as it is.
+ */
+export async function markWorkingFolders(
+  folder: string,
+  refused: "fail" | "skip",
+): Promise<void> {
+  for (const name of BOOKKEEPING_DIRECTORIES) {
+    const mark = join(name, ".gitignore");
+    const held = await safeReadInside(folder, mark);
+    if (held && new TextDecoder().decode(held) === BOOKKEEPING_MARK) continue;
+    try {
+      await safeWriteInside(folder, mark, BOOKKEEPING_MARK);
+    } catch (cause) {
+      if (refused === "skip") continue;
+      throw new WorkingFolderRefused(
+        `Builder's working folder ${join(folder, name)} is a link or holds one, so nothing was written there. Remove it and try again.`,
+        { cause },
+      );
+    }
+  }
 }
 
 const SETUP_MS = 300_000;
 
-// What a folder of the person's may hold and still be empty: Builder's working folders, git's and
-// Finder's files.
+// What a folder of the person's may hold and still be empty, besides Builder's marked working
+// folders: git's and Finder's files.
 const NOT_THE_PERSONS: ReadonlySet<string> = new Set([
   ".git",
   ".gitignore",
@@ -367,11 +401,16 @@ async function holdsPersonsFiles(folder: string): Promise<boolean> {
     if (isErrnoCode(cause, "ENOENT")) return false;
     throw cause;
   }
-  return entries.some(
-    (entry) =>
-      !NOT_THE_PERSONS.has(entry.name) &&
-      !(BOOKKEEPING.has(entry.name) && entry.isDirectory()),
-  );
+  for (const entry of entries) {
+    if (NOT_THE_PERSONS.has(entry.name)) continue;
+    if (
+      BOOKKEEPING.has(entry.name) &&
+      (await isBuildersFolder(join(folder, entry.name)))
+    )
+      continue;
+    return true;
+  }
+  return false;
 }
 
 /**
