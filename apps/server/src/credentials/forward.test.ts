@@ -1,10 +1,24 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { rejects } from "node:assert/strict";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { connect, createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CredentialDeclaration } from "@corbits-builder/plugin";
-import { Forwarder, relayTo, sshProxyCommand } from "./forward.ts";
+import {
+  Forwarder,
+  relayTo,
+  sshProxyCommand,
+  writeSshConfig,
+} from "./forward.ts";
 
 describe("Forwarder", () => {
   let upstream: ReturnType<typeof Bun.serve>;
@@ -179,5 +193,44 @@ describe("SSH Unix socket relay", () => {
     expect(sshProxyCommand("/tmp/a'b/%h/r.sock")).toBe(
       "nc -U '/tmp/a'\\''b/%%h/r.sock'",
     );
+  });
+});
+
+describe("writeSshConfig", () => {
+  const relay = { entry: "Host server", knownHost: "server ssh-ed25519 AAAA" };
+
+  test("writes into a real .ssh folder", async () => {
+    const home = await mkdtemp(join(tmpdir(), "ssh-home-"));
+    try {
+      await writeSshConfig(home, [relay]);
+      expect(await readFile(join(home, ".ssh", "config"), "utf8")).toBe(
+        "Host server\n",
+      );
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
+  test("refuses a linked .ssh, config or known_hosts and writes nothing through it", async () => {
+    const root = await mkdtemp(join(tmpdir(), "ssh-links-"));
+    const elsewhere = join(root, "elsewhere");
+    try {
+      await mkdir(elsewhere);
+      await writeFile(join(elsewhere, "config"), "kept\n");
+      const linkedFolder = join(root, "folder");
+      await mkdir(linkedFolder);
+      await symlink(elsewhere, join(linkedFolder, ".ssh"));
+      await rejects(writeSshConfig(linkedFolder, [relay]));
+      for (const name of ["config", "known_hosts"]) {
+        const home = join(root, name);
+        await mkdir(join(home, ".ssh"), { recursive: true });
+        await symlink(join(elsewhere, name), join(home, ".ssh", name));
+        await rejects(writeSshConfig(home, [relay]));
+      }
+      expect((await readdir(elsewhere)).sort()).toEqual(["config"]);
+      expect(await readFile(join(elsewhere, "config"), "utf8")).toBe("kept\n");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

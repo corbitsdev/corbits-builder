@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
-import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { chmod, lstat, mkdir, open, rm } from "node:fs/promises";
 import { connect, createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import {
@@ -176,23 +177,41 @@ async function closeSsh(grant: Grant, name: string) {
   await new Promise<void>((resolve) => open.relay.close(() => resolve()));
   await rm(open.socket, { force: true });
   await rm(open.relaySocket, { force: true });
-  await writeSshConfig(grant);
+  await writeSshConfig(grant.home, [...grant.ssh.values()]);
 }
 
-async function writeSshConfig(grant: Grant) {
-  const folder = join(grant.home, ".ssh");
+// Opens for writing without following a link at the file itself.
+const WRITE_UNLINKED =
+  constants.O_WRONLY |
+  constants.O_CREAT |
+  constants.O_TRUNC |
+  constants.O_NOFOLLOW;
+
+/**
+ * Writes the SSH configuration into an agent's home. Sandboxed commands write that home too, so a
+ * linked `.ssh`, `config` or `known_hosts` there would make the host write wherever it points.
+ */
+export async function writeSshConfig(
+  home: string,
+  relays: readonly Pick<Ssh, "entry" | "knownHost">[],
+): Promise<void> {
+  const folder = join(home, ".ssh");
   await mkdir(folder, { recursive: true, mode: 0o700 });
-  const open = [...grant.ssh.values()];
-  await writeFile(
-    join(folder, "config"),
-    `${open.map(({ entry }) => entry).join("\n\n")}\n`,
-    { mode: 0o600 },
-  );
-  await writeFile(
-    join(folder, "known_hosts"),
-    `${open.map(({ knownHost }) => knownHost).join("\n")}\n`,
-    { mode: 0o600 },
-  );
+  if ((await lstat(folder)).isSymbolicLink())
+    throw new Error(
+      `${folder} is a link; SSH access writes only into a folder`,
+    );
+  for (const [name, text] of [
+    ["config", `${relays.map(({ entry }) => entry).join("\n\n")}\n`],
+    ["known_hosts", `${relays.map(({ knownHost }) => knownHost).join("\n")}\n`],
+  ] as const) {
+    const file = await open(join(folder, name), WRITE_UNLINKED, 0o600);
+    try {
+      await file.writeFile(text);
+    } finally {
+      await file.close();
+    }
+  }
 }
 
 // An ssh-agent holding only this key, on a socket the sandbox may reach. ssh-add reads the key from
@@ -657,7 +676,7 @@ export class Forwarder {
       entry,
       knownHost: `${name} ${hostKey}`,
     });
-    await writeSshConfig(grant);
+    await writeSshConfig(grant.home, [...grant.ssh.values()]);
     return {
       host: name,
       address: held.host,

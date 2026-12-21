@@ -12,6 +12,7 @@ import { rejects } from "node:assert/strict";
 import { existsSync } from "node:fs";
 import {
   chmod,
+  lstat,
   mkdir,
   mkdtemp,
   readdir,
@@ -415,5 +416,17 @@ describeSeatbelt("the sandbox runner under Seatbelt", () => {
     const { workspace } = target.paths;
     for (const name of [".vscode/f", "sub/.git/hooks/f", ".mcp.json"])
       expect(existsSync(join(workspace, name))).toBe(false);
+  }, 30_000);
+
+  test("a command cannot swap the agent's home for a link the host then writes through", async () => {
+    const target = await sandboxed();
+    const swap = await target.exec(
+      `mv "$HOME" "$PWD/h" && ln -s ${JSON.stringify(escaped)} "$HOME"`,
+    );
+    expect(swap.code).not.toBe(0);
+    expect((await lstat(target.paths.home)).isDirectory()).toBe(true);
+    const { output } = await target.exec("seq 1 6000");
+    expect(output).toContain("$TMPDIR/output-");
+    expect(await readdir(escaped)).toEqual([]);
   }, 30_000);
 });

@@ -121,6 +121,9 @@ const BUN_DIRECTORY = dirname(realpathSync(process.execPath));
 const SYSTEM_PATH = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
 // Bun's transpiler cache lives under HOME by default; "0" turns it off for the runner.
 const RUNNER_CACHE_VARIABLE = "BUN_RUNTIME_TRANSPILER_CACHE_PATH";
+// A folder in each agent's home that commands may not write. The sandbox runtime then also refuses
+// moving or replacing every folder above it, so the home the host writes into stays a real folder.
+const HOST_FOLDER = ".host";
 const DEFAULT_TIMEOUT_MS = 120_000;
 const DRAIN_MS = 500;
 const STOP_GRACE_MS = 5_000;
@@ -188,7 +191,8 @@ function signalGroup(pid: number, signal: NodeJS.Signals) {
 async function fitOutput(output: string, home: string): Promise<string> {
   if (output.length <= INLINE_OUTPUT_CHARS) return output;
   const name = `output-${crypto.randomUUID().slice(0, 8)}.log`;
-  await writeFile(join(home, name), output);
+  // Exclusive, so a link a command left at this name is refused rather than written through.
+  await writeFile(join(home, name), output, { flag: "wx" });
   return `${output.slice(0, INLINE_HEAD_CHARS)}\n[... ${String(output.length - INLINE_OUTPUT_CHARS)} more characters; the whole output is in $TMPDIR/${name} ...]\n${output.slice(-INLINE_TAIL_CHARS)}`;
 }
 
@@ -414,7 +418,13 @@ export function sandboxSettings(
     allowWrite: [workspace, home, ...writable, ...caches],
     // The runner's folders are named because the sandbox runtime allows writes under any HOME's
     // .npm/_logs and .claude/debug, the runner's included.
-    denyWrite: [...SHARED_TMP, bin, state, ...readable],
+    denyWrite: [
+      ...SHARED_TMP,
+      bin,
+      state,
+      join(home, HOST_FOLDER),
+      ...readable,
+    ],
   };
   const allowLocalPorts = options.allowLocalPorts ?? [];
   const offline = options.network === "none";
@@ -529,6 +539,7 @@ export async function createTarget(options: TargetOptions): Promise<Target> {
   for (const folder of [
     paths.workspace,
     paths.home,
+    join(paths.home, HOST_FOLDER),
     paths.state,
     socketDir,
     ...cacheFolders,
