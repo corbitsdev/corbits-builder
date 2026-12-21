@@ -147,3 +147,33 @@ test("symlinks, ENOTDIR, and oversized files are handled safely", async () => {
   expect(boundedMap).toContain("src/index.css");
   expect(boundedMap).not.toContain("--huge");
 });
+
+test("a folder of the person's maps its guides, its git and the native-tools probe, even when empty", async () => {
+  const ws = join(scratch, "persons");
+  await fs.mkdir(join(ws, ".inputs"), { recursive: true });
+  await fs.writeFile(join(ws, ".inputs/.gitignore"), "*\n");
+  const emptyMap = await requireMap(ws);
+  expect(emptyMap).toContain("## Native tools");
+  expect(emptyMap).toContain("rg --no-ignore");
+  expect(emptyMap).not.toContain("## Git");
+  expect(emptyMap).not.toContain("## Read first");
+
+  await fs.mkdir(join(ws, ".git"));
+  await Promise.all([
+    fs.writeFile(join(ws, "README.md"), "# App\n"),
+    fs.writeFile(join(ws, "CONTRIBUTING.md"), "Be kind.\n"),
+  ]);
+  const map = await requireMap(ws);
+  expect(map).toContain("## Git");
+  expect(map).toContain("HUSKY=0");
+  const guides = map.slice(map.indexOf("## Read first"), map.indexOf("## Git"));
+  expect(guides).toContain("- CONTRIBUTING.md");
+  expect(guides).toContain("- README.md");
+  expect(guides).not.toContain("AGENTS.md");
+
+  const managed = join(scratch, "managed-repo");
+  await fs.mkdir(join(managed, ".git"), { recursive: true });
+  const managedMap = await requireMap(managed);
+  expect(managedMap).toContain("## Git");
+  expect(managedMap).not.toContain("## Native tools");
+});

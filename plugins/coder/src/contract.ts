@@ -23,7 +23,7 @@ export const STARTERS = plugin.appStarters;
 // Live map generated into .inputs/workspace-map.md on every non-empty workspace warm, named in the
 // assignment so the coder opens it before scanning the workspace.
 const WORKSPACE_MAP =
-  ".inputs/workspace-map.md: the guides to read first, workspace files, package scripts and dependencies, and CSS :root and .dark tokens (when present)";
+  ".inputs/workspace-map.md: the guides to read first, how to treat git, workspace files, package scripts and dependencies, and CSS :root and .dark tokens (when present)";
 
 export const WORKSPACE_MAP_BULLET = `- ${WORKSPACE_MAP}`;
 

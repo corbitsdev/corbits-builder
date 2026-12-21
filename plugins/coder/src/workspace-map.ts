@@ -3,6 +3,7 @@ import { lstat, open, opendir, realpath } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { defineWorkspaceInputs } from "@corbits-builder/plugin";
 import {
+  BOOKKEEPING_DIRECTORIES,
   EXCLUDED_DIRECTORIES,
   excludedFile,
 } from "@corbits-builder/schemas/app-files";
@@ -23,6 +24,25 @@ const MAP = "workspace-map.md";
 const DESIGN_STYLES = ".builder/tokens.css";
 const SCHEMES = [":root", ".dark"];
 const GUIDES = ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "README.md"];
+// Builder marks its working folders only in a folder of the person's, so the mark tells the coder
+// it works there.
+const WORKING_FOLDER_MARK = join(".inputs", ".gitignore");
+
+const GIT_SECTION = [
+  "## Git",
+  "",
+  "This folder is a git repository. Read its history, status and diffs as you need, but commits, branches and staging are the person's, and they may edit files while you work. Never change `.git`. If an install fails while writing under `.git`, as a hooks installer such as husky does, run it again with that step turned off (for husky, `HUSKY=0`); never work around the refusal.",
+];
+const WORKING_FOLDERS_SECTION = [
+  "## Builder's working folders",
+  "",
+  `${BOOKKEEPING_DIRECTORIES.map((name) => `\`${name}\``).join(", ")} are Builder's. Each one is ignored by git, so search them with \`rg --no-ignore\`.`,
+];
+const NATIVE_TOOLS_SECTION = [
+  "## Native tools",
+  "",
+  "If Xcode, Swift packages or simulators fail, run `xcrun simctl list devices`. If that fails with 'CoreSimulatorService connection became invalid', this project is sandboxed. Stop and say so in your report: the person can delete this project (the folder stays; this conversation and its saved versions do not) and make it again unsandboxed.",
+];
 
 const StringRecord = type({ "[string]": "string" });
 const PackageManifest = type({
@@ -43,6 +63,7 @@ type TokenSource = {
   path: string;
   schemes: ReadonlyMap<string, ReadonlyMap<string, string>>;
 };
+type Setting = { guides: string[]; git: boolean; personsFolder: boolean };
 
 // Keeps untrusted names and commands on one line without altering single-line whitespace.
 function singleLine(text: string): string {
@@ -177,16 +198,39 @@ async function listWorkspaceFiles(workspaceReal: string): Promise<FileList> {
   return { files: files.sort(), truncated };
 }
 
-function settingSections(list: FileList): string[][] {
-  const sections: string[][] = [];
+async function present(path: string): Promise<boolean> {
+  try {
+    await lstat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function settingOf(
+  workspaceReal: string,
+  list: FileList,
+): Promise<Setting> {
+  const [git, personsFolder] = await Promise.all([
+    present(join(workspaceReal, ".git")),
+    present(join(workspaceReal, WORKING_FOLDER_MARK)),
+  ]);
   const guides = GUIDES.filter((name) => list.files.includes(name));
-  if (guides.length > 0)
+  return { guides, git, personsFolder };
+}
+
+function settingSections(setting: Setting): string[][] {
+  const sections: string[][] = [];
+  if (setting.guides.length > 0)
     sections.push([
       "## Read first",
       "",
       "The guides to this code. Read them before you change it.",
-      ...guides.map((name) => `- ${name}`),
+      ...setting.guides.map((name) => `- ${name}`),
     ]);
+  if (setting.git) sections.push(GIT_SECTION);
+  if (setting.personsFolder)
+    sections.push(WORKING_FOLDERS_SECTION, NATIVE_TOOLS_SECTION);
   return sections;
 }
 
@@ -281,18 +325,18 @@ export default defineWorkspaceInputs(
     ]);
     const packages = rawPackages.filter((pkg) => pkg !== undefined);
     const tokenSources = rawTokenSources.filter((src) => src !== undefined);
+    const sections = settingSections(await settingOf(workspaceReal, list));
     if (
       !list.truncated &&
-      list.files.length + packages.length + tokenSources.length === 0
+      list.files.length +
+        sections.length +
+        packages.length +
+        tokenSources.length ===
+        0
     )
       return {};
     return {
-      [MAP]: formatWorkspaceMap(
-        list,
-        settingSections(list),
-        packages,
-        tokenSources,
-      ),
+      [MAP]: formatWorkspaceMap(list, sections, packages, tokenSources),
     };
   },
 );
