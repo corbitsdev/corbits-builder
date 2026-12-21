@@ -44,9 +44,10 @@ export type ProjectRecord = {
   versionOf?: { projectId: string; title: string };
   /**
    * A folder of the person's that the project works in, in place of an app folder Builder owns, and
-   * whether its coder runs sandboxed. Only project creation writes it.
+   * how its coder runs its commands: sandboxed unless it says otherwise. Creation sets the folder
+   * for good; the person can change the mode.
    */
-  appFolder?: { path: string; isolation: "sandbox" | "none" };
+  appFolder?: { path: string; isolation?: "sandbox" | "none" };
   createdAt: string;
   updatedAt: string;
 };

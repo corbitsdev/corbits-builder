@@ -4,11 +4,11 @@ import { ProfileId } from "./models.ts";
 
 export const ProjectId = type(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/);
 export const text = type("string > 0").atMostLength(2000);
-// How a folder project's coder runs its commands: in the sandbox, or as the person.
+// How the coder of a folder project runs its commands: in the sandbox, or as the person.
 export const AppFolderIsolation = type("'sandbox' | 'none'");
 export type AppFolderIsolation = typeof AppFolderIsolation.infer;
 // A folder on the server's machine that a new project works in, in place of an app folder Builder
-// owns. The person chooses how its coder runs, sandboxed unless they say otherwise.
+// owns, and the mode its coder starts in, the person's default without one.
 export const AppFolderChoice = type({
   "+": "reject",
   path: "string > 0",
@@ -37,6 +37,13 @@ export const ProjectMutation = type.or(
     idempotencyKey: ProjectId,
     command: "'rename_project'",
     payload: { "+": "reject", title: text },
+  },
+  {
+    "+": "reject",
+    mutationId: ProjectId,
+    idempotencyKey: ProjectId,
+    command: "'set_isolation'",
+    payload: { "+": "reject", isolation: AppFolderIsolation },
   },
   {
     "+": "reject",

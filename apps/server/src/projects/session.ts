@@ -797,7 +797,7 @@ export class Session implements SessionContext {
 
   /**
    * A workspace, home and tool socket for one agent, sandboxed so it reaches only its own folder.
-   * In a project the person chose to run unsandboxed, the target working in its folder runs as the
+   * While the person has the project's sandbox off, the target working in their folder runs as the
    * person instead (`isolationOf`).
    */
   async sandbox(
@@ -888,15 +888,15 @@ export class Session implements SessionContext {
   }
 
   /**
-   * How a target's commands run. Only the target working in the person's folder, in a project they
-   * chose to run unsandboxed, runs without the sandbox; an offline one keeps it, since nothing else
-   * could hold it offline.
+   * How a target's commands run, by the project's mode as the target is made. Only the target
+   * working in the person's folder ever runs without the sandbox; an offline one keeps it, since
+   * nothing else could hold it offline.
    */
   isolationOf(
     workspace: string,
     reach: Pick<TargetOptions, "network">,
   ): "sandbox" | "none" {
-    return this.options.appFolder?.isolation === "none" &&
+    return this.options.appFolder?.isolation() === "none" &&
       workspace === this.appFolder &&
       reach.network !== "none"
       ? "none"

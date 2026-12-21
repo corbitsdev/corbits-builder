@@ -42,6 +42,10 @@ export function acceptsAppFolder(
   );
 }
 
+/** How a project's coder runs its commands: sandboxed unless the person chose otherwise for it. */
+export const isolationOf = ({ appFolder }: Pick<ProjectRecord, "appFolder">) =>
+  appFolder?.isolation ?? "sandbox";
+
 // A folder renamed or replaced by a link since it was chosen is no longer the one the person chose.
 function isChosenFolder(path: string): boolean {
   try {

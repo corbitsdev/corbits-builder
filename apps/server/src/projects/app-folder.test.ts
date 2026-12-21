@@ -201,7 +201,7 @@ describe("a project whose folder is gone", () => {
       status: "active",
       shippedAt: null,
       profile: "test",
-      appFolder: { path: folder, isolation: "sandbox" },
+      appFolder: { path: folder },
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
     };
@@ -340,7 +340,9 @@ describe("the targets of a project", () => {
       tenantId: "ws-reach",
       forwarder,
       coreDbPath: ":memory:",
-      ...(isolation ? { appFolder: { path: () => folder, isolation } } : {}),
+      ...(isolation
+        ? { appFolder: { path: () => folder, isolation: () => isolation } }
+        : {}),
     });
     sessions.push(session);
     return session;
@@ -451,6 +453,115 @@ describe("the targets of a project", () => {
       ]);
     },
   );
+});
+
+describe("a folder project's sandbox mode", () => {
+  let dataDirectory: string;
+  let folder: string;
+  let forwarder: Forwarder;
+  let projects: Projects;
+  let session: Session;
+  let made: TargetOptions[];
+  let switchTo: (isolation: "sandbox" | "none") => Promise<void>;
+  const spies: { mockRestore(): void }[] = [];
+  const platform = process.platform;
+
+  beforeEach(async () => {
+    dataDirectory = await mkdtemp(join(tmpdir(), "builder-mode-data-"));
+    folder = await realpath(await mkdtemp(join(tmpdir(), "builder-mode-")));
+    forwarder = new Forwarder({ resolve: async () => undefined } as never);
+    made = [];
+    Object.defineProperty(process, "platform", { value: "darwin" });
+    let opened: Session | undefined;
+    const open = Session.open.bind(Session);
+    spies.push(
+      spyOn(localSession, "isSingleUserMode").mockReturnValue(true),
+      spyOn(targetsModule, "resolveTargetFactory").mockReturnValue(
+        async (options) => {
+          made.push(options);
+          return makeStubTarget();
+        },
+      ),
+      spyOn(loginModule, "loginEnvironment").mockResolvedValue({
+        HOME: "/Users/person",
+        PATH: "/usr/bin",
+      }),
+      spyOn(authModule, "personOf").mockReturnValue({
+        id: "u1",
+        name: "U",
+        email: "u@e",
+      }),
+      spyOn(authModule, "mayChange").mockReturnValue(true),
+      spyOn(authModule, "requireWorkspaceChange").mockImplementation(() => {}),
+      spyOn(Session, "open").mockImplementation(async (id, options) => {
+        opened = await open(id, options);
+        return opened;
+      }),
+    );
+    await migrate();
+    const store = await Store.open();
+    store.save = async () => {};
+    store.state.projects = [
+      {
+        projectId: "proj-mode",
+        tenantId: "ws-mode",
+        title: "Mode",
+        status: "active",
+        shippedAt: null,
+        profile: "test",
+        appFolder: { path: folder },
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    ];
+    projects = new Projects(store, SETTINGS as never, dataDirectory, forwarder);
+    const router = new Router(store);
+    projects.mount(router);
+    const base = "http://localhost/api/tenants/ws-mode/projects/proj-mode";
+    switchTo = async (isolation) => {
+      const response = await router.fetch(
+        new Request(`${base}/mutations`, {
+          method: "POST",
+          body: JSON.stringify({
+            mutationId: crypto.randomUUID(),
+            command: "set_isolation",
+            payload: { isolation },
+          }),
+        }),
+      );
+      expect(response.status).toBe(200);
+    };
+    await router.fetch(new Request(`${base}/plan`));
+    if (!opened) throw new Error("no session opened");
+    session = opened;
+  });
+
+  afterEach(async () => {
+    await projects.stop();
+    for (const spy of spies.splice(0)) spy.mockRestore();
+    Object.defineProperty(process, "platform", { value: platform });
+    forwarder.stop();
+    await rm(dataDirectory, { recursive: true, force: true });
+    await rm(folder, { recursive: true, force: true });
+  });
+
+  test("is sandboxed until the person switches it, which reaches the next target made", async () => {
+    const mode = async () => {
+      const { close } = await session.sandbox(
+        join(dataDirectory, "runs", "r"),
+        [],
+        session.appFolder,
+      );
+      await close();
+      return made.at(-1)?.isolation ?? "sandbox";
+    };
+    const modes = [await mode()];
+    for (const isolation of ["none", "sandbox", "none"] as const) {
+      await switchTo(isolation);
+      modes.push(await mode());
+    }
+    expect(modes).toEqual(["sandbox", "none", "sandbox", "none"]);
+  });
 });
 
 describe("the person's login environment", () => {
@@ -626,7 +737,7 @@ describe("Builder's bookkeeping in a folder of the person's", () => {
       tenantId: "ws-marks",
       forwarder,
       coreDbPath: ":memory:",
-      appFolder: { path: () => folder, isolation: "sandbox" },
+      appFolder: { path: () => folder, isolation: () => "sandbox" },
     });
     try {
       await session.project.file({
@@ -744,7 +855,7 @@ describe("the app a folder project hands over", () => {
       status: "active",
       shippedAt: null,
       profile: "test",
-      appFolder: { path: folder, isolation: "sandbox" },
+      appFolder: { path: folder },
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
     });
@@ -942,6 +1053,7 @@ describe("the app a folder project hands over", () => {
 
 describe("making a project in a folder", () => {
   let root: string;
+  let defaultIsolation: "sandbox" | "none";
   let dataDirectory: string;
   let forwarder: Forwarder;
   let store: Store;
@@ -956,6 +1068,7 @@ describe("making a project in a folder", () => {
     await mkdir(join(root, "own"), { recursive: true });
     await mkdir(join(root, "elsewhere"));
     await mkdir(dataDirectory);
+    defaultIsolation = "sandbox";
     forwarder = new Forwarder({ resolve: async () => undefined } as never);
     Object.defineProperty(process, "platform", { value: "darwin" });
     spies.push(
@@ -982,7 +1095,11 @@ describe("making a project in a folder", () => {
     store = await Store.open();
     store.save = async () => {};
     store.state.projects = [];
-    projects = new Projects(store, SETTINGS as never, dataDirectory, forwarder);
+    const settings = {
+      ...SETTINGS,
+      appFolders: () => ({ isolation: defaultIsolation }),
+    } as never;
+    projects = new Projects(store, settings, dataDirectory, forwarder);
     router = new Router(store);
     projects.mount(router);
   });
@@ -998,7 +1115,11 @@ describe("making a project in a folder", () => {
 
   let made = 0;
   const mutate = async (
-    command: "create_project" | "rename_project" | "version_project",
+    command:
+      | "create_project"
+      | "rename_project"
+      | "set_isolation"
+      | "version_project",
     payload: object,
     projectId = `proj-made-${String(++made)}`,
   ) => {
@@ -1021,11 +1142,8 @@ describe("making a project in a folder", () => {
       body: (await response.json()) as { code?: string },
     };
   };
-  const create = (path: string, isolation?: "sandbox" | "none") =>
-    mutate("create_project", {
-      title: "Folder",
-      appFolder: { path, ...(isolation ? { isolation } : {}) },
-    });
+  const create = (path: string) =>
+    mutate("create_project", { title: "Folder", appFolder: { path } });
   const recordOf = (projectId: string) =>
     store.state.projects.find((record) => record.projectId === projectId);
   const workingIn = (path: string, status: "active" | "archived") =>
@@ -1036,7 +1154,7 @@ describe("making a project in a folder", () => {
       status,
       shippedAt: null,
       profile: "test",
-      appFolder: { path, isolation: "sandbox" },
+      appFolder: { path },
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
     });
@@ -1172,11 +1290,11 @@ describe("making a project in a folder", () => {
   test("takes a folder, files the app it holds, and says where it works", async () => {
     await place(join(root, "own", "index.html"), "<p>Hi</p>");
     await mkdir(join(root, "own", ".git"));
-    const answer = await create(join(root, "own"), "none");
+    const answer = await create(join(root, "own"));
     expect(answer.status).toBe(200);
     expect(recordOf(answer.projectId)?.appFolder).toEqual({
       path: join(root, "own"),
-      isolation: "none",
+      isolation: "sandbox",
     });
     const view = await router.fetch(
       new Request(
@@ -1186,7 +1304,7 @@ describe("making a project in a folder", () => {
     expect(await view.json()).toMatchObject({
       appFolder: {
         path: join(root, "own"),
-        isolation: "none",
+        isolation: "sandbox",
         available: true,
         git: true,
       },
@@ -1205,11 +1323,48 @@ describe("making a project in a folder", () => {
     await place(join(root, "own", "README.md"), "# Mine");
     const answer = await create(join(root, "own"));
     expect(answer.status).toBe(200);
-    expect(recordOf(answer.projectId)?.appFolder?.isolation).toBe("sandbox");
     expect(await readdir(join(root, "own", ".inputs"))).toEqual([".gitignore"]);
     expect(await Bun.file(join(root, "own", "README.md")).text()).toBe(
       "# Mine",
     );
+  });
+
+  test.each([
+    ["none", undefined, "none"],
+    ["none", "sandbox", "sandbox"],
+    ["sandbox", "none", "none"],
+  ] as const)(
+    "with %s as the default and %p chosen, starts a new project in %s",
+    async (saved, isolation, started) => {
+      defaultIsolation = saved;
+      const path = join(root, "own");
+      const { projectId } = await mutate("create_project", {
+        title: "Mode",
+        appFolder: { path, ...(isolation ? { isolation } : {}) },
+      });
+      expect(recordOf(projectId)?.appFolder).toEqual({
+        path,
+        isolation: started,
+      });
+    },
+  );
+
+  test("switches a mode only in a folder project, on a server that takes folders", async () => {
+    const { projectId } = await create(join(root, "own"));
+    const stored = await mutate("create_project", { title: "Stored" });
+    const switched = (id: string) =>
+      mutate("set_isolation", { isolation: "none" }, id);
+    expect((await switched(projectId)).status).toBe(200);
+    expect(recordOf(projectId)?.appFolder?.isolation).toBe("none");
+    expect(await switched(stored.projectId)).toMatchObject({
+      status: 409,
+      body: { code: "app_folder_missing" },
+    });
+    spies.push(spyOn(localSession, "isSingleUserMode").mockReturnValue(false));
+    expect(await switched(projectId)).toMatchObject({
+      status: 409,
+      body: { code: "unsupported_server" },
+    });
   });
 
   test("gives a folder to only one of two projects made at once", async () => {
@@ -1230,7 +1385,7 @@ describe("making a project in a folder", () => {
     });
     expect(version.status).toBe(200);
     expect(recordOf(version.projectId)?.appFolder).toBeUndefined();
-    const appFolder = { path: join(root, "elsewhere"), isolation: "none" };
+    const appFolder = { path: join(root, "elsewhere") };
     for (const [command, payload] of [
       ["rename_project", { title: "Renamed", appFolder }],
       [
@@ -1244,6 +1399,9 @@ describe("making a project in a folder", () => {
         body: { code: "invalid_mutation" },
       });
     }
-    expect(recordOf(projectId)?.appFolder?.isolation).toBe("sandbox");
+    expect(recordOf(projectId)?.appFolder).toEqual({
+      path: join(root, "own"),
+      isolation: "sandbox",
+    });
   });
 });

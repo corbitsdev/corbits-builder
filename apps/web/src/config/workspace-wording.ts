@@ -339,8 +339,6 @@ export const workspaceWording = {
   },
   folderProject: {
     working: (path: string) => `Working in ${path}.`,
-    unsandboxed:
-      "Unsandboxed: the coder's commands run as your user, with access to everything you can access on this Mac.",
     noGit:
       "No git here. Builder keeps saved versions you can download, but it won't put one back into this folder. Run git init there if you want your own undo.",
     missing: (path: string) =>

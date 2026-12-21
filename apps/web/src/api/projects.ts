@@ -77,8 +77,8 @@ function mutateProject(
 /**
  * Creates the project with one `create_project` mutation. The server deploys and
  * attaches the coordinator, then mails it `problemStatement` as the first chat
- * message, before this returns. With `appFolder`, the project works in that folder on the
- * server's machine, run as the person chose.
+ * message, before this returns. `appFolder` says which folder on the server's machine the project
+ * works in, and how its coder runs.
  */
 export async function createProject(payload: {
   title?: string;

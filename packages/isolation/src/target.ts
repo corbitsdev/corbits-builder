@@ -58,7 +58,7 @@ export type TargetOptions = {
   cacheDir?: string;
   /**
    * "none" runs commands without the sandbox, as the server's user: on machines without the
-   * sandbox's tools, and for an agent whose project the person chose to run unsandboxed.
+   * sandbox's tools, and for an agent the person lets run as themselves.
    */
   isolation?: "sandbox" | "none";
   /**

@@ -7,6 +7,7 @@ import type { AppSnapshotState } from "@corbits-builder/schemas/artifact";
 import { deliveredText } from "@corbits-builder/schemas/conversation";
 import type { PlanView } from "@corbits-builder/schemas/plan";
 import {
+  type AppFolderIsolation,
   ProjectId,
   ProjectMutation,
   type ProjectView,
@@ -53,9 +54,11 @@ import {
 } from "./project-routes-helpers.ts";
 import { CATALOG } from "../plugins/catalog.ts";
 import {
+  acceptsAppFolder,
   admitAppFolder,
   appFolderIfAvailable,
   appFolderOf,
+  isolationOf,
   projectRoot,
 } from "./app-folder.ts";
 import { cardsFromLog, effectiveApprovalGates, planFor } from "./plan.ts";
@@ -93,6 +96,15 @@ function isReadOnlyFallbackCause(cause: unknown): boolean {
       cause.code === "model_provider_missing" ||
       cause.code === "app_folder_unavailable")
   );
+}
+
+function requireAppFolders(): void {
+  if (!acceptsAppFolder())
+    throw new Refused(
+      409,
+      "unsupported_server",
+      "This server doesn't take folders.",
+    );
 }
 
 /** The projects of every workspace, each an open session while anyone looks at it. */
@@ -219,7 +231,7 @@ export class Projects {
             ? {
                 appFolder: {
                   path: () => appFolderOf(this.dataDirectory, record),
-                  isolation: record.appFolder.isolation,
+                  isolation: () => isolationOf(record),
                 },
               }
             : {}),
@@ -281,6 +293,23 @@ export class Projects {
       if (isReadOnlyFallbackCause(cause)) return undefined;
       throw cause;
     }
+  }
+
+  /** Sets how a folder project's coder runs, from the next one started. */
+  private async setIsolation(
+    record: ProjectRecord,
+    isolation: AppFolderIsolation,
+  ): Promise<void> {
+    requireAppFolders();
+    if (record.appFolder === undefined)
+      throw new Refused(
+        409,
+        "app_folder_missing",
+        "This project doesn't work in a folder.",
+      );
+    record.appFolder.isolation = isolation;
+    record.updatedAt = new Date().toISOString();
+    await this.store.save();
   }
 
   private async tryOpenSession(
@@ -430,7 +459,7 @@ export class Projects {
         ? {
             appFolder: {
               path: folder.path,
-              isolation: folder.isolation,
+              isolation: isolationOf(record),
               available,
               git: available && existsSync(join(folder.path, ".git")),
             },
@@ -577,6 +606,17 @@ export class Projects {
     const body = MutateProjectBody(raw);
     if (body instanceof type.errors)
       return refuse(400, "invalid_mutation", body.summary);
+    if (body.command === "set_isolation") {
+      await this.setIsolation(
+        this.record(tenantId, validProjectId),
+        body.payload.isolation,
+      );
+      return json({
+        ok: true,
+        mutationId: body.mutationId,
+        projectId: validProjectId,
+      });
+    }
     const now = new Date().toISOString();
     const person = personOf(this.store, request);
     if (body.command === "rename_project") {
@@ -640,7 +680,9 @@ export class Projects {
               ? admission
               : created({
                   path: admission.path,
-                  isolation: chosen.isolation ?? "sandbox",
+                  isolation:
+                    chosen.isolation ??
+                    this.settings.appFolders(tenantId, person?.id).isolation,
                 });
           })
         : created();

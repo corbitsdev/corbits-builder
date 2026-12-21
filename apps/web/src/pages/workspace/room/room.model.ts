@@ -432,7 +432,6 @@ function assembleRoomView(args: {
           ? undefined
           : {
               path: props.appFolder.path,
-              isolation: props.appFolder.isolation,
               git: props.appFolder.git,
             },
     },

@@ -135,26 +135,14 @@ export const NewProject: Story = {
   },
 };
 
-/** A new project working in a folder of the person's, sandboxed, in a git repository. */
+/** A new project working in a folder of the person's, in a git repository. */
 export const NewFolderProject: Story = {
   args: {
     ...NewProject.args,
     conversation: {
       thread: { turns: [] },
       empty: "new",
-      folder: { path: "/Users/ada/src/shop", isolation: "sandbox", git: true },
-    },
-  },
-};
-
-/** A new project working in a folder of the person's, unsandboxed. */
-export const NewUnsandboxedFolderProject: Story = {
-  args: {
-    ...NewProject.args,
-    conversation: {
-      thread: { turns: [] },
-      empty: "new",
-      folder: { path: "/Users/ada/src/Shop", isolation: "none", git: true },
+      folder: { path: "/Users/ada/src/shop", git: true },
     },
   },
 };
@@ -166,7 +154,7 @@ export const NewFolderProjectWithoutGit: Story = {
     conversation: {
       thread: { turns: [] },
       empty: "new",
-      folder: { path: "/Users/ada/src/shop", isolation: "sandbox", git: false },
+      folder: { path: "/Users/ada/src/shop", git: false },
     },
   },
 };
