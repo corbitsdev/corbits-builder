@@ -453,3 +453,78 @@ describeSeatbelt("the sandbox runner under Seatbelt", () => {
     }
   }, 30_000);
 });
+
+describeSeatbelt("a readable path inside the workspace under Seatbelt", () => {
+  let root: string;
+  let workspace: string;
+  let gitPath: string;
+  const git = (...args: string[]) => {
+    const result = Bun.spawnSync(
+      ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
+      { cwd: workspace },
+    );
+    if (result.exitCode !== 0)
+      throw new Error(`git ${args.join(" ")}: ${result.stderr.toString()}`);
+    return result.stdout.toString().trim();
+  };
+  const target = () =>
+    createTarget(optionsIn(root, { commands: [], readable: [gitPath] }));
+
+  beforeEach(async () => {
+    root = await realpath(await mkdtemp(join(tmpdir(), "readable-git-")));
+    workspace = join(root, "workspace");
+    gitPath = join(workspace, ".git");
+    await mkdir(workspace);
+  });
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  test("a repository's .git reads, and refuses every change", async () => {
+    await writeFile(join(workspace, "a.txt"), "one\n");
+    git("init", "-q", "-b", "main");
+    git("add", "a.txt");
+    git("commit", "-q", "-m", "one");
+    const head = git("rev-parse", "HEAD");
+    const sandboxed = await target();
+    await writeFile(join(workspace, "a.txt"), "two\n");
+
+    for (const read of ["git status", "git log --oneline", "git diff"])
+      expect((await sandboxed.exec(read)).code).toBe(0);
+    for (const change of [
+      "git add a.txt",
+      "git -c user.name=t -c user.email=t@example.com commit -qam two",
+      "git checkout -q -b other",
+      "rm -rf .git",
+      "mv .git moved",
+    ])
+      expect((await sandboxed.exec(change)).code).not.toBe(0);
+
+    expect((await lstat(gitPath)).isDirectory()).toBe(true);
+    expect(git("rev-parse", "HEAD")).toBe(head);
+    expect(git("branch", "--format=%(refname:short)")).toBe("main");
+    expect(git("status", "--porcelain")).toBe("M a.txt");
+  }, 60_000);
+
+  test("a linked worktree's .git file reads, and cannot be rewritten, removed or moved", async () => {
+    const link = "gitdir: /nonexistent/worktrees/w\n";
+    await writeFile(gitPath, link);
+    const sandboxed = await target();
+
+    const read = await sandboxed.exec("cat .git");
+    expect(read.code).toBe(0);
+    expect(read.output).toContain("gitdir:");
+    for (const change of ["echo x > .git", "rm -f .git", "mv .git moved"])
+      expect((await sandboxed.exec(change)).code).not.toBe(0);
+
+    expect(await Bun.file(gitPath).text()).toBe(link);
+  }, 30_000);
+
+  test("without a .git, none can be made", async () => {
+    const sandboxed = await target();
+    for (const change of ["git init -q", "mkdir .git"])
+      expect((await sandboxed.exec(change)).code).not.toBe(0);
+    expect(existsSync(gitPath)).toBe(false);
+  }, 30_000);
+});
