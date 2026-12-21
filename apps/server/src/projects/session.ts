@@ -467,6 +467,7 @@ export class Session implements SessionContext {
       root: project.root,
       values: () => project.data.values,
       denyRead: projectDenyRead(options.dataDirectory, project.root),
+      ...(options.appFolder ? { readable: [join(appFolder, ".git")] } : {}),
       cacheDir: this.cacheDir,
       // Bind previews to HOST only when LIVE_APP_PORTS is set (Docker published loopback range),
       // so non-Docker HOST=0.0.0.0 servers never expose unfinished apps on the network.
@@ -800,6 +801,7 @@ export class Session implements SessionContext {
   ): Promise<{ target: Target; close: () => Promise<void> }> {
     const resolveTools = typeof tools === "function" ? tools : () => tools;
     const create = resolveTargetFactory(ISOLATION_MODE);
+    const readable = this.readableIn(workspace, reach);
     const paths = {
       workspace,
       home: join(root, "home"),
@@ -823,6 +825,7 @@ export class Session implements SessionContext {
           ),
           cacheDir: this.cacheDir,
           ...reach,
+          ...(readable ? { readable } : {}),
         },
         ISOLATION_MODE === "docker",
       );
@@ -848,6 +851,7 @@ export class Session implements SessionContext {
         ),
         cacheDir: this.cacheDir,
         ...reach,
+        ...(readable ? { readable } : {}),
       });
     } catch (cause) {
       await host.stop();
@@ -861,6 +865,27 @@ export class Session implements SessionContext {
         await rm(dirname(paths.socket), { recursive: true, force: true });
       },
     };
+  }
+
+  /**
+   * What a sandbox may read but not change. One that reaches the person's folder also gets the
+   * folder's .git, whether or not it exists, so no sandboxed command commits, rewrites history or
+   * makes a repository there.
+   */
+  private readableIn(
+    workspace: string,
+    reach: Pick<TargetOptions, "readable" | "writable">,
+  ): readonly string[] | undefined {
+    if (!this.worksInPlace) return reach.readable;
+    const appFolder = this.appFolder;
+    const reached = [
+      workspace,
+      ...(reach.readable ?? []),
+      ...(reach.writable ?? []),
+    ].includes(appFolder);
+    return reached
+      ? [...(reach.readable ?? []), join(appFolder, ".git")]
+      : reach.readable;
   }
 
   private ensureTurnAbort(): void {

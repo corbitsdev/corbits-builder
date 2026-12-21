@@ -60,6 +60,8 @@ export type PreviewOptions = {
   blockedPorts?: readonly number[];
   /** Additional host folders the preview sandbox may not read. */
   denyRead?: readonly string[];
+  /** Host folders the preview may read but never change, such as a repository's .git in its folder. */
+  readable?: readonly string[];
   /** Per-project package cache root, never shared across projects. */
   cacheDir?: string;
   /** Optional custom target factory; defaults to the local sandbox target. */
@@ -460,6 +462,7 @@ export class Preview {
         commands: [],
         token: crypto.randomUUID(),
         denyRead: this.options.denyRead ?? [dirname(this.options.root)],
+        ...(this.options.readable ? { readable: this.options.readable } : {}),
         allowLocalBinding: true,
         ...(this.options.cacheDir ? { cacheDir: this.options.cacheDir } : {}),
       });

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { rejects } from "node:assert/strict";
 import { existsSync } from "node:fs";
 import {
   mkdir,
@@ -13,12 +14,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as aiModule from "@corbits-builder/ai";
 import type { Model } from "@corbits-builder/ai";
+import * as targetModule from "@corbits-builder/isolation/target";
+import type { TargetOptions } from "@corbits-builder/isolation/target";
+import * as targetsModule from "@corbits-builder/isolation/targets";
 import * as authModule from "../auth/auth.ts";
 import * as localSession from "../auth/local-session.ts";
 import { Router } from "../auth/router.ts";
 import { Forwarder } from "../credentials/forward.ts";
 import { migrate } from "../db/db.ts";
 import { Store, type ProjectRecord } from "../db/store.ts";
+import type { SessionOptions } from "./shared.ts";
 import { acceptsAppFolder, projectRoot } from "./app-folder.ts";
 import { hydrateAppFolder } from "./inputs.ts";
 import { makeStubTarget } from "./session-mbt-harness.ts";
@@ -267,5 +272,101 @@ describe("a project whose folder is gone", () => {
     } finally {
       await projects.stop();
     }
+  });
+});
+
+describe("what a sandbox reads but never changes", () => {
+  let dataDirectory: string;
+  let folder: string;
+  let forwarder: Forwarder;
+  let made: TargetOptions[];
+  const spies: { mockRestore(): void }[] = [];
+  const sessions: Session[] = [];
+
+  beforeEach(async () => {
+    dataDirectory = await mkdtemp(join(tmpdir(), "builder-reach-data-"));
+    folder = await realpath(await mkdtemp(join(tmpdir(), "builder-reach-")));
+    forwarder = new Forwarder({ resolve: async () => undefined } as never);
+    made = [];
+    spies.push(
+      spyOn(targetsModule, "resolveTargetFactory").mockReturnValue(
+        async (options) => {
+          made.push(options);
+          return makeStubTarget();
+        },
+      ),
+    );
+  });
+
+  afterEach(async () => {
+    for (const session of sessions.splice(0)) await session.close();
+    for (const spy of spies.splice(0)) spy.mockRestore();
+    forwarder.stop();
+    await rm(dataDirectory, { recursive: true, force: true });
+    await rm(folder, { recursive: true, force: true });
+  });
+
+  const openIn = async (
+    appFolder: SessionOptions["appFolder"],
+  ): Promise<Session> => {
+    const session = await Session.open("proj-reach", {
+      dataDirectory,
+      model: TEST_MODEL,
+      access: TEST_ACCESS,
+      tenantId: "ws-reach",
+      forwarder,
+      coreDbPath: ":memory:",
+      ...(appFolder ? { appFolder } : {}),
+    });
+    sessions.push(session);
+    return session;
+  };
+
+  const readableOf = async (
+    session: Session,
+    workspace: "app" | "own",
+  ): Promise<readonly string[]> => {
+    const { close } = await session.sandbox(
+      join(dataDirectory, "runs", "r"),
+      [],
+      workspace === "app" ? session.appFolder : undefined,
+    );
+    await close();
+    return made.at(-1)?.readable ?? [];
+  };
+
+  test.each([
+    ["a folder of the person's", true],
+    ["a folder Builder owns", false],
+  ])("in %s", async (_label, inPlace) => {
+    const session = await openIn(inPlace ? { path: () => folder } : undefined);
+    const git = join(session.appFolder, ".git");
+    const coordinator = made.at(-1)?.readable ?? [];
+    expect(coordinator.includes(git)).toBe(inPlace);
+    expect(coordinator).toContain(session.appFolder);
+    expect((await readableOf(session, "app")).includes(git)).toBe(inPlace);
+    expect(await readableOf(session, "own")).not.toContain(git);
+  });
+
+  test("the preview of a folder of the person's reads its .git and never changes it", async () => {
+    const session = await openIn({ path: () => folder });
+    await writeFile(join(folder, "index.html"), "<p>Hi</p>");
+    await session.project.record({
+      type: "values.saved",
+      values: { "stack.run": { command: "true", port: "PORT" } },
+    });
+    const previewed: TargetOptions[] = [];
+    spies.push(
+      spyOn(targetModule, "createTarget").mockImplementation(
+        async (options) => {
+          previewed.push(options);
+          throw new Error("no preview here");
+        },
+      ),
+    );
+    await rejects(session.preview.keepAlive(), /no preview here/);
+    expect(previewed.map((options) => options.readable)).toEqual([
+      [join(folder, ".git")],
+    ]);
   });
 });
