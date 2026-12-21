@@ -178,10 +178,21 @@ describe("createSandboxIsolation", () => {
   test("builds backend-specific argv for Seatbelt, Docker, Apple Container, and SmolVM", () => {
     const seatbeltArgv = buildRunnerArgv(
       {},
-      { mode: "seatbelt", sandboxSettingsPath: "/tmp/sandbox.json" },
+      {
+        mode: "seatbelt",
+        sandboxSettingsPath: "/tmp/state/sandbox.json",
+        cwd: "/tmp/workspace",
+      },
     );
-    expect(seatbeltArgv[2]).toEndWith("sandbox-run.ts");
-    expect(seatbeltArgv[3]).toBe("/tmp/sandbox.json");
+    const runner = seatbeltArgv.findIndex((arg) =>
+      arg.endsWith("sandbox-run.ts"),
+    );
+    expect(seatbeltArgv.slice(1, runner)).toEqual([
+      "--no-env-file",
+      "--config=/tmp/state/bunfig.toml",
+    ]);
+    expect(seatbeltArgv[runner + 1]).toBe("/tmp/state/sandbox.json");
+    expect(seatbeltArgv[runner + 3]).toBe("/tmp/workspace");
 
     const dockerArgv = buildRunnerArgv(
       { image: "oven/bun:1-alpine", env: { FOO: "bar" } },

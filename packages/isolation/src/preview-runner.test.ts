@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { networkInterfaces, tmpdir } from "node:os";
@@ -6,7 +6,12 @@ import { join } from "node:path";
 import { LiveApp } from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
 import { Preview } from "./preview-runner.ts";
-import { createTarget, type TargetFactory } from "./target.ts";
+import {
+  checkSandboxRunner,
+  createTarget,
+  type TargetFactory,
+  type TargetOptions,
+} from "./target.ts";
 
 type RunningPreview = LiveApp & { url: string };
 
@@ -714,4 +719,51 @@ describe("Preview", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+});
+
+const describeSeatbelt =
+  process.platform === "darwin" ? describe : describe.skip;
+
+describeSeatbelt("the preview's sandbox runner", () => {
+  test("reads nothing a command may write and takes no port variable", async () => {
+    const { root, folder } = await createPreviewFixture();
+    let options: TargetOptions | undefined;
+    const preview = new Preview({
+      folder,
+      root,
+      values: () => ({
+        "stack.run": {
+          command: "sleep 30",
+          port: "BUN_OPTIONS",
+          extraPorts: ["PORT"],
+        },
+      }),
+      createTarget: (given) => {
+        options = given;
+        return createTarget(given);
+      },
+    });
+    const spawn = spyOn(Bun, "spawn");
+    try {
+      await preview.keepAlive();
+      assert(options);
+      await checkSandboxRunner(options);
+      const launches = spawn.mock.calls.filter(([argv]) =>
+        Array.isArray(argv)
+          ? argv.some((arg) => arg.endsWith("sandbox-run.ts"))
+          : false,
+      );
+      expect(launches).toHaveLength(1);
+      expect(Object.keys(launches[0]?.[1]?.env ?? {}).sort()).toEqual([
+        "BUN_RUNTIME_TRANSPILER_CACHE_PATH",
+        "HOME",
+        "PATH",
+        "TMPDIR",
+      ]);
+    } finally {
+      spawn.mockRestore();
+      await preview.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 30_000);
 });

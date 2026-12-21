@@ -9,13 +9,19 @@ import type {
   SidecarSpec,
 } from "@corbits-experimental/core-protocol";
 import { encodeInlineTools, SANDBOX_RUNNER_PATH } from "./sandbox-runner.ts";
+import {
+  prepareSandboxRunner,
+  sandboxCommand,
+  sandboxRunner,
+  type RunnerFiles,
+  type RunnerLaunch,
+} from "./target.ts";
 import { isContainerIsolation, type IsolationMode } from "./targets/index.ts";
 import { DEFAULT_IMAGE } from "./targets/shared.ts";
 
 export { SANDBOX_RUNNER_PATH, runSandboxRunner } from "./sandbox-runner.ts";
 export type { Tool } from "@corbits-experimental/core-adapter-kit";
 
-const SEATBELT_WRAPPER = join(import.meta.dir, "sandbox-run.ts");
 const DEFAULT_HELLO_TIMEOUT_MS = 15_000;
 const DEFAULT_STOP_GRACE_MS = 5_000;
 
@@ -23,6 +29,7 @@ export type SandboxLauncher = (spec: SidecarSpec) => SidecarProcess;
 
 export interface SpawnSandboxOptions {
   cwd?: string;
+  /** The runner's whole environment; defaults to PATH and NO_COLOR alone. */
   env?: Record<string, string>;
 }
 
@@ -31,7 +38,10 @@ export interface SandboxIsolationOptions {
   launch?: SandboxLauncher;
   /** Sandbox backend used by the default launcher. Defaults to "subprocess". */
   mode?: IsolationMode | "subprocess";
-  /** Seatbelt sandbox settings JSON file path when mode is "seatbelt". */
+  /**
+   * Seatbelt sandbox settings JSON file path when mode is "seatbelt". Its folder must be one
+   * sandboxed commands cannot write: the runner starts there and keeps its HOME and TMPDIR there.
+   */
   sandboxSettingsPath?: string;
   /** Container image override when mode is "docker", "apple-container", or "smolvm". */
   containerImage?: string;
@@ -39,7 +49,7 @@ export interface SandboxIsolationOptions {
   containerRuntime?: string;
   /** Extra CLI flags passed before the image when launching a container runner. */
   containerExtraArgs?: readonly string[];
-  /** Working directory for spawned runner processes. */
+  /** Working directory for spawned runner processes; under Seatbelt, the folder commands start in. */
   cwd?: string;
   /** Path to a module exporting `tools` (or default `Tool[]`) loaded by the runner. */
   toolModule?: string;
@@ -85,10 +95,9 @@ export function spawnSandboxProcess(
   argv: readonly string[],
   options: SpawnSandboxOptions = {},
 ): SidecarProcess {
-  const extraEnv = readEnvMap(options);
   const child = Bun.spawn([...argv], {
     cwd: options.cwd,
-    env: minimalRunnerEnv(extraEnv),
+    env: readEnvMap(options) ?? minimalRunnerEnv(),
     stdin: "pipe",
     stdout: "pipe",
     stderr: "pipe",
@@ -109,23 +118,61 @@ export function spawnSandboxProcess(
   };
 }
 
+function toolArgsOf(options: SandboxIsolationOptions): string[] {
+  if (options.toolModule) return ["--tools-module", options.toolModule];
+  if (options.tools && options.tools.length > 0)
+    return ["--tools-inline", encodeInlineTools(options.tools)];
+  return [];
+}
+
+function baseCommandOf(
+  spec: SidecarSpec,
+  options: SandboxIsolationOptions,
+): string[] {
+  const runnerPath = options.runnerPath ?? SANDBOX_RUNNER_PATH;
+  return spec.command && spec.command.length > 0
+    ? [...spec.command]
+    : [process.execPath, "--no-env-file", runnerPath, ...toolArgsOf(options)];
+}
+
+const seatbeltRunnerFiles = (settingsPath: string): RunnerFiles => ({
+  settings: settingsPath,
+  config: join(dirname(settingsPath), "bunfig.toml"),
+  state: dirname(settingsPath),
+});
+
+/** How the Seatbelt runner starts, or undefined under any other backend. */
+function seatbeltLaunch(
+  spec: SidecarSpec,
+  options: SandboxIsolationOptions,
+): { files: RunnerFiles; launch: RunnerLaunch } | undefined {
+  const mode = options.mode ?? "subprocess";
+  if (mode !== "seatbelt" && !(mode === "auto" && options.sandboxSettingsPath))
+    return undefined;
+  if (!options.sandboxSettingsPath) {
+    throw new Error("Seatbelt isolation mode requires sandboxSettingsPath");
+  }
+  if (!options.cwd) {
+    throw new Error("Seatbelt isolation mode requires cwd");
+  }
+  const command = sandboxCommand(
+    baseCommandOf(spec, options).map(shellQuote).join(" "),
+    [],
+    minimalRunnerEnv(readEnvMap(spec)),
+    options.cwd,
+  );
+  const files = seatbeltRunnerFiles(options.sandboxSettingsPath);
+  return { files, launch: sandboxRunner(files, command, options.cwd) };
+}
+
 /** Builds the command argv for launching the sandboxed runner under the selected backend. */
 export function buildRunnerArgv(
   spec: SidecarSpec,
   options: SandboxIsolationOptions = {},
 ): string[] {
   const runnerPath = options.runnerPath ?? SANDBOX_RUNNER_PATH;
-  const toolArgs: string[] = [];
-  if (options.toolModule) {
-    toolArgs.push("--tools-module", options.toolModule);
-  } else if (options.tools && options.tools.length > 0) {
-    toolArgs.push("--tools-inline", encodeInlineTools(options.tools));
-  }
-
-  const baseCommand =
-    spec.command && spec.command.length > 0
-      ? [...spec.command]
-      : [process.execPath, "--no-env-file", runnerPath, ...toolArgs];
+  const toolArgs = toolArgsOf(options);
+  const baseCommand = baseCommandOf(spec, options);
 
   const mode = options.mode ?? "subprocess";
   if (mode === "subprocess") {
@@ -192,21 +239,7 @@ export function buildRunnerArgv(
     ];
   }
 
-  if (mode === "seatbelt" || (mode === "auto" && options.sandboxSettingsPath)) {
-    if (!options.sandboxSettingsPath) {
-      throw new Error("Seatbelt isolation mode requires sandboxSettingsPath");
-    }
-    const wrappedCommand = baseCommand.map(shellQuote).join(" ");
-    return [
-      process.execPath,
-      "--no-env-file",
-      SEATBELT_WRAPPER,
-      options.sandboxSettingsPath,
-      wrappedCommand,
-    ];
-  }
-
-  return baseCommand;
+  return seatbeltLaunch(spec, options)?.launch.argv ?? baseCommand;
 }
 
 /**
@@ -219,11 +252,20 @@ export function createSandboxIsolation(
 ): Isolation & AsyncDisposable {
   const launch: SandboxLauncher =
     options.launch ??
-    ((spec) =>
-      spawnSandboxProcess(buildRunnerArgv(spec, options), {
-        cwd: options.cwd,
-        env: readEnvMap(spec),
-      }));
+    ((spec) => {
+      const seatbelt = seatbeltLaunch(spec, options);
+      if (!seatbelt)
+        return spawnSandboxProcess(buildRunnerArgv(spec, options), {
+          cwd: options.cwd,
+          env: minimalRunnerEnv(readEnvMap(spec)),
+        });
+      // The caller's variables reach the runner's command inside the sandbox, never the runner.
+      prepareSandboxRunner(seatbelt.files);
+      return spawnSandboxProcess(seatbelt.launch.argv, {
+        cwd: seatbelt.launch.cwd,
+        env: seatbelt.launch.environment,
+      });
+    });
 
   return createIsolationFromLauncher({
     launch,

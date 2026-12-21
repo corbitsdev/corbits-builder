@@ -147,9 +147,9 @@ export function injectAllowedLocalPorts(
 }
 
 if (import.meta.main) {
-  const [settingsPath, command] = process.argv.slice(2);
-  if (!settingsPath || command === undefined)
-    throw new Error("usage: sandbox-run <settings.json> <command>");
+  const [settingsPath, command, workspace] = process.argv.slice(2);
+  if (!settingsPath || command === undefined || !workspace)
+    throw new Error("usage: sandbox-run <settings.json> <command> <workspace>");
 
   const rawSettings: unknown = JSON.parse(await Bun.file(settingsPath).text());
   const { config, allowLocalPorts } = parseSandboxSettings(rawSettings);
@@ -159,6 +159,10 @@ if (import.meta.main) {
   await SandboxManager.initialize(config, ({ host }) =>
     Promise.resolve(isAllowedSandboxHost(host)),
   );
+  // The runtime anchors its protected-file denies (.git/hooks, .vscode, .mcp.json and the rest) at
+  // the working folder when it builds the profile. The runner starts in a host-only folder so that
+  // nothing it loads comes from the workspace, and moves there only now that everything is loaded.
+  process.chdir(workspace);
   const baseWrapped = await SandboxManager.wrapWithSandbox(command, "/bin/sh");
   const wrapped =
     process.platform === "darwin"
