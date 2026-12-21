@@ -61,6 +61,7 @@ import {
   type Cards,
 } from "./plan.ts";
 import { managedAppFolder, projectRoot } from "./app-folder.ts";
+import { loginEnvironment } from "./login-environment.ts";
 import { buildProjectMap, writeProjectMap } from "./project-map.ts";
 import {
   Project,
@@ -789,7 +790,11 @@ export class Session implements SessionContext {
     return this.currentModel;
   }
 
-  /** A workspace, home and tool socket for one agent, sandboxed so it reaches only its own folder. */
+  /**
+   * A workspace, home and tool socket for one agent, sandboxed so it reaches only its own folder.
+   * In a project the person chose to run unsandboxed, the target working in its folder runs as the
+   * person instead (`isolationOf`).
+   */
   async sandbox(
     root: string,
     tools: readonly HostTool[] | (() => readonly HostTool[]),
@@ -802,6 +807,16 @@ export class Session implements SessionContext {
     const resolveTools = typeof tools === "function" ? tools : () => tools;
     const create = resolveTargetFactory(ISOLATION_MODE);
     const readable = this.readableIn(workspace, reach);
+    const isolation = this.isolationOf(workspace, reach);
+    // Every sandboxed target and the preview can write the project's package cache, and an install
+    // runs what it finds there, so a command run as the person uses the person's own caches.
+    const runs =
+      isolation === "none"
+        ? {
+            isolation,
+            loginEnvironment: await loginEnvironment(),
+          }
+        : { cacheDir: this.cacheDir };
     const paths = {
       workspace,
       home: join(root, "home"),
@@ -823,7 +838,7 @@ export class Session implements SessionContext {
             this.options.dataDirectory,
             this.project.root,
           ),
-          cacheDir: this.cacheDir,
+          ...runs,
           ...reach,
           ...(readable ? { readable } : {}),
         },
@@ -849,7 +864,7 @@ export class Session implements SessionContext {
           this.options.dataDirectory,
           this.project.root,
         ),
-        cacheDir: this.cacheDir,
+        ...runs,
         ...reach,
         ...(readable ? { readable } : {}),
       });
@@ -865,6 +880,22 @@ export class Session implements SessionContext {
         await rm(dirname(paths.socket), { recursive: true, force: true });
       },
     };
+  }
+
+  /**
+   * How a target's commands run. Only the target working in the person's folder, in a project they
+   * chose to run unsandboxed, runs without the sandbox; an offline one keeps it, since nothing else
+   * could hold it offline.
+   */
+  isolationOf(
+    workspace: string,
+    reach: Pick<TargetOptions, "network">,
+  ): "sandbox" | "none" {
+    return this.options.appFolder?.isolation === "none" &&
+      workspace === this.appFolder &&
+      reach.network !== "none"
+      ? "none"
+      : "sandbox";
   }
 
   /**

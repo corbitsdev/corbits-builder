@@ -29,9 +29,9 @@ export type SessionOptions = {
   core?: Core;
   /**
    * A folder of the person's that the project works in. `path` names it each time it is read, and
-   * throws `app_folder_unavailable` once it is gone.
+   * throws `app_folder_unavailable` once it is gone. `isolation` is how its coder runs.
    */
-  appFolder?: { path: () => string };
+  appFolder?: { path: () => string; isolation: "sandbox" | "none" };
 };
 
 export type Live = {

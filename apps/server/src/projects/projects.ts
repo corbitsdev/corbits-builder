@@ -209,6 +209,7 @@ export class Projects {
             ? {
                 appFolder: {
                   path: () => appFolderOf(this.dataDirectory, record),
+                  isolation: record.appFolder.isolation,
                 },
               }
             : {}),

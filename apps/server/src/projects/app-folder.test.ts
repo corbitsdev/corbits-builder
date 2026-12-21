@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { rejects } from "node:assert/strict";
 import { existsSync } from "node:fs";
 import {
+  chmod,
   mkdir,
   mkdtemp,
   readdir,
@@ -23,9 +24,10 @@ import { Router } from "../auth/router.ts";
 import { Forwarder } from "../credentials/forward.ts";
 import { migrate } from "../db/db.ts";
 import { Store, type ProjectRecord } from "../db/store.ts";
-import type { SessionOptions } from "./shared.ts";
 import { acceptsAppFolder, projectRoot } from "./app-folder.ts";
 import { hydrateAppFolder } from "./inputs.ts";
+import * as loginModule from "./login-environment.ts";
+import { readLoginEnvironment } from "./login-environment.ts";
 import { makeStubTarget } from "./session-mbt-harness.ts";
 import { Projects } from "./projects.ts";
 import { Session } from "./session.ts";
@@ -181,7 +183,7 @@ describe("a project whose folder is gone", () => {
       status: "active",
       shippedAt: null,
       profile: "test",
-      appFolder: { path: folder },
+      appFolder: { path: folder, isolation: "sandbox" },
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
     };
@@ -275,13 +277,14 @@ describe("a project whose folder is gone", () => {
   });
 });
 
-describe("what a sandbox reads but never changes", () => {
+describe("the targets of a project", () => {
   let dataDirectory: string;
   let folder: string;
   let forwarder: Forwarder;
   let made: TargetOptions[];
   const spies: { mockRestore(): void }[] = [];
   const sessions: Session[] = [];
+  const person = { HOME: "/Users/person", PATH: "/usr/bin" };
 
   beforeEach(async () => {
     dataDirectory = await mkdtemp(join(tmpdir(), "builder-reach-data-"));
@@ -295,6 +298,7 @@ describe("what a sandbox reads but never changes", () => {
           return makeStubTarget();
         },
       ),
+      spyOn(loginModule, "loginEnvironment").mockResolvedValue(person),
     );
   });
 
@@ -307,7 +311,7 @@ describe("what a sandbox reads but never changes", () => {
   });
 
   const openIn = async (
-    appFolder: SessionOptions["appFolder"],
+    isolation: "sandbox" | "none" | undefined,
   ): Promise<Session> => {
     const session = await Session.open("proj-reach", {
       dataDirectory,
@@ -316,57 +320,230 @@ describe("what a sandbox reads but never changes", () => {
       tenantId: "ws-reach",
       forwarder,
       coreDbPath: ":memory:",
-      ...(appFolder ? { appFolder } : {}),
+      ...(isolation ? { appFolder: { path: () => folder, isolation } } : {}),
     });
     sessions.push(session);
     return session;
   };
 
-  const readableOf = async (
+  const targetOf = async (
     session: Session,
-    workspace: "app" | "own",
-  ): Promise<readonly string[]> => {
+    app: "works in" | "reads" | "neither",
+    offline = false,
+  ): Promise<TargetOptions | undefined> => {
     const { close } = await session.sandbox(
       join(dataDirectory, "runs", "r"),
       [],
-      workspace === "app" ? session.appFolder : undefined,
+      app === "works in" ? session.appFolder : undefined,
+      {
+        ...(app === "reads" ? { readable: [session.appFolder] } : {}),
+        ...(offline ? { network: "none" as const } : {}),
+      },
     );
     await close();
-    return made.at(-1)?.readable ?? [];
+    return made.at(-1);
   };
 
   test.each([
-    ["a folder of the person's", true],
-    ["a folder Builder owns", false],
-  ])("in %s", async (_label, inPlace) => {
-    const session = await openIn(inPlace ? { path: () => folder } : undefined);
-    const git = join(session.appFolder, ".git");
-    const coordinator = made.at(-1)?.readable ?? [];
-    expect(coordinator.includes(git)).toBe(inPlace);
-    expect(coordinator).toContain(session.appFolder);
-    expect((await readableOf(session, "app")).includes(git)).toBe(inPlace);
-    expect(await readableOf(session, "own")).not.toContain(git);
+    ["a folder of the person's", "sandbox", true],
+    ["a folder Builder owns", undefined, false],
+  ] as const)(
+    "in %s, .git is read-only wherever the app is reached",
+    async (_label, isolation, inPlace) => {
+      const session = await openIn(isolation);
+      const git = join(session.appFolder, ".git");
+      const coordinator = made.at(-1)?.readable ?? [];
+      expect(coordinator.includes(git)).toBe(inPlace);
+      expect(coordinator).toContain(session.appFolder);
+      for (const app of ["works in", "reads"] as const)
+        expect(
+          (await targetOf(session, app))?.readable?.includes(git) ?? false,
+        ).toBe(inPlace);
+      expect(
+        (await targetOf(session, "neither"))?.readable ?? [],
+      ).not.toContain(git);
+    },
+  );
+
+  const MODES = [undefined, "sandbox", "none"] as const;
+  const REACHES = ["works in", "reads", "neither"] as const;
+  test.each(
+    MODES.flatMap((mode) =>
+      REACHES.flatMap((app) =>
+        [false, true].map(
+          (offline) => [mode ?? "no folder", app, offline] as const,
+        ),
+      ),
+    ),
+  )(
+    "a project with %s: a target that %s the app, offline %p",
+    async (mode, app, offline) => {
+      const session = await openIn(mode === "no folder" ? undefined : mode);
+      const options = await targetOf(session, app, offline);
+      const unsandboxed = mode === "none" && app === "works in" && !offline;
+      expect({
+        isolation: options?.isolation ?? "sandbox",
+        loginEnvironment: options?.loginEnvironment,
+        cacheDir: options?.cacheDir !== undefined,
+      }).toEqual(
+        unsandboxed
+          ? { isolation: "none", loginEnvironment: person, cacheDir: false }
+          : {
+              isolation: "sandbox",
+              loginEnvironment: undefined,
+              cacheDir: true,
+            },
+      );
+    },
+  );
+
+  test.each(["sandbox", "none"] as const)(
+    "the preview of a %s folder project reads its .git and stays sandboxed",
+    async (isolation) => {
+      const session = await openIn(isolation);
+      await writeFile(join(folder, "index.html"), "<p>Hi</p>");
+      await session.project.record({
+        type: "values.saved",
+        values: { "stack.run": { command: "true", port: "PORT" } },
+      });
+      const previewed: TargetOptions[] = [];
+      spies.push(
+        spyOn(targetModule, "createTarget").mockImplementation(
+          async (options) => {
+            previewed.push(options);
+            throw new Error("no preview here");
+          },
+        ),
+      );
+      await rejects(session.preview.keepAlive(), /no preview here/);
+      expect(
+        previewed.map(({ readable, isolation, loginEnvironment }) => ({
+          readable,
+          isolation,
+          loginEnvironment,
+        })),
+      ).toEqual([
+        {
+          readable: [join(folder, ".git")],
+          isolation: undefined,
+          loginEnvironment: undefined,
+        },
+      ]);
+    },
+  );
+});
+
+describe("the person's login environment", () => {
+  let root: string;
+  let home: string;
+
+  beforeEach(async () => {
+    root = await realpath(await mkdtemp(join(tmpdir(), "builder-login-")));
+    home = join(root, "home");
+    await mkdir(home);
   });
 
-  test("the preview of a folder of the person's reads its .git and never changes it", async () => {
-    const session = await openIn({ path: () => folder });
-    await writeFile(join(folder, "index.html"), "<p>Hi</p>");
-    await session.project.record({
-      type: "values.saved",
-      values: { "stack.run": { command: "true", port: "PORT" } },
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const shellScript = async (body: string) => {
+    const path = join(root, "shell");
+    await writeFile(path, `#!/bin/sh\n${body}\n`);
+    await chmod(path, 0o755);
+    return path;
+  };
+
+  const RC = [
+    "echo 'Welcome back!'",
+    "echo 'PATH=/printed/by/rc'",
+    "export PATH=/login/bin:$PATH",
+    "export LANG=fr_FR.UTF-8",
+  ].join("\n");
+  const SHELLS = [
+    ["bash", ".bash_profile"],
+    ["zsh", ".zshrc"],
+  ].filter(([name]) => Bun.which(name ?? "") !== null);
+
+  test.each(SHELLS)(
+    "%s keeps what its rc files export, whatever they print",
+    async (name, rc) => {
+      await writeFile(join(home, rc ?? ""), RC);
+      const found = await readLoginEnvironment({
+        shell: Bun.which(name ?? "") ?? "",
+        home,
+        username: "person",
+      });
+      expect(found.PATH.split(":")[0]).toBe("/login/bin");
+      expect(found).toMatchObject({
+        HOME: home,
+        USER: "person",
+        LOGNAME: "person",
+        LANG: "fr_FR.UTF-8",
+      });
+    },
+  );
+
+  test.each([
+    ["hangs", "sleep 30"],
+    ["refuses -ilc", "exit 1"],
+  ])(
+    "a shell that %s leaves every variable to its fallback",
+    async (_label, body) => {
+      const startedAt = Date.now();
+      expect(
+        await readLoginEnvironment({
+          shell: await shellScript(body),
+          home,
+          username: "person",
+          timeoutMs: 200,
+        }),
+      ).toEqual({
+        HOME: home,
+        PATH: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+        USER: "person",
+        LOGNAME: "person",
+        LANG: "en_US.UTF-8",
+      });
+      expect(Date.now() - startedAt).toBeLessThan(5_000);
+    },
+  );
+
+  const LOGIN = {
+    HOME: "/login/home",
+    PATH: "/login/bin",
+    USER: "login",
+    LOGNAME: "login",
+    LANG: "fr_FR.UTF-8",
+  };
+  test.each([
+    ["HOME", undefined],
+    ["PATH", "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"],
+    ["USER", "person"],
+    ["LOGNAME", "person"],
+    ["LANG", "en_US.UTF-8"],
+  ] as const)(
+    "without %s from the shell, only that one falls back",
+    async (missing, fallback) => {
+      const exports = Object.entries(LOGIN)
+        .map(([name, value]) => `export ${name}=${value}`)
+        .join("\n");
+      const shell = await shellScript(
+        `${exports}\nunset ${missing}\nexec /bin/sh -c "$2"`,
+      );
+      expect(
+        await readLoginEnvironment({ shell, home, username: "person" }),
+      ).toEqual({ ...LOGIN, [missing]: fallback ?? home });
+    },
+  );
+
+  test("an unknown username is never given as the person's", async () => {
+    const shell = await shellScript('unset USER LOGNAME\nexec /bin/sh -c "$2"');
+    const found = await readLoginEnvironment({
+      shell,
+      home,
+      username: "unknown",
     });
-    const previewed: TargetOptions[] = [];
-    spies.push(
-      spyOn(targetModule, "createTarget").mockImplementation(
-        async (options) => {
-          previewed.push(options);
-          throw new Error("no preview here");
-        },
-      ),
-    );
-    await rejects(session.preview.keepAlive(), /no preview here/);
-    expect(previewed.map((options) => options.readable)).toEqual([
-      [join(folder, ".git")],
-    ]);
+    expect(Object.keys(found).sort()).toEqual(["HOME", "LANG", "PATH"]);
   });
 });
