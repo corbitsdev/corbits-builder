@@ -29,7 +29,7 @@ export type FilesystemPolicy = Readonly<{
 export type TargetPaths = {
   /** The only folder commands may change, and where they start. */
   workspace: string;
-  /** HOME and TMPDIR inside the target. */
+  /** The agent's own folder for state: TMPDIR inside the target, and HOME unless the target has a login environment. */
   home: string;
   /** The plugin executables, readable but never writable from inside. */
   bin: string;
@@ -56,8 +56,18 @@ export type TargetOptions = {
    * writable cache (`<cacheDir>/bun` and `<cacheDir>/npm`) shared only by targets in that project.
    */
   cacheDir?: string;
-  /** "none" runs commands unsandboxed, for tests on machines without the sandbox's tools. */
+  /**
+   * "none" runs commands without the sandbox, as the server's user: on machines without the
+   * sandbox's tools, and for an agent whose project the person chose to run unsandboxed.
+   */
   isolation?: "sandbox" | "none";
+  /**
+   * The person's variables from their login shell, for commands run without the sandbox. Their
+   * HOME replaces the agent's home, and their PATH sits between the target's commands and bun.
+   */
+  loginEnvironment?: Readonly<
+    { HOME: string; PATH: string } & Record<string, string>
+  >;
   /** Optional host URL for container/microVM targets that call the host over HTTP instead of a Unix socket. */
   hostUrl?: string;
   /** Optional ephemeral host HTTP port from serveTargetHttp, combined with the target's bridge hostname. */
@@ -562,6 +572,7 @@ export async function createTarget(options: TargetOptions): Promise<Target> {
     runnerFiles.settings,
     JSON.stringify(sandboxSettings(options, BUN_DIRECTORY, proxied)),
   );
+  const login = sandboxed ? undefined : options.loginEnvironment;
   if (sandboxed) prepareSandboxRunner(runnerFiles);
 
   // Seatbelt cannot move folders, so the model sees host paths; Builder's text names them relative
@@ -578,18 +589,25 @@ export async function createTarget(options: TargetOptions): Promise<Target> {
       if (!into.has(form)) into.set(form, name);
   };
   await register(inWorkspace, paths.workspace, "");
-  await register(inHome, paths.home, "~");
+  // The model reads ~ as the command's HOME. TMPDIR stays the agent's home either way, where long
+  // output is filed under the name the model is given.
+  await register(inHome, login?.HOME ?? paths.home, "~");
 
   const environment = (extra: Record<string, string> = {}) => ({
-    PATH: [
-      paths.bin,
-      join(paths.home, ".local", "bin"),
-      join(paths.home, ".bun", "bin"),
-      join(paths.home, ".cargo", "bin"),
-      BUN_DIRECTORY,
-      ...SYSTEM_PATH,
-    ].join(":"),
-    HOME: paths.home,
+    ...login,
+    // Bun comes last, so the builder command runs for a person who has none installed.
+    PATH: (login
+      ? [paths.bin, login.PATH, BUN_DIRECTORY]
+      : [
+          paths.bin,
+          join(paths.home, ".local", "bin"),
+          join(paths.home, ".bun", "bin"),
+          join(paths.home, ".cargo", "bin"),
+          BUN_DIRECTORY,
+          ...SYSTEM_PATH,
+        ]
+    ).join(":"),
+    HOME: login?.HOME ?? paths.home,
     TMPDIR: paths.home,
     // The shell keeps PWD as the path walked, through links, which the builder command sends.
     PWD: paths.workspace,

@@ -21,6 +21,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { serveTarget } from "./host.ts";
 import { parseSandboxSettings } from "./sandbox-run.ts";
 import {
   checkSandboxRunner,
@@ -97,6 +98,58 @@ describe("command timeout", () => {
     expect(await target.exec("sleep 10", { timeoutMs: 100 })).toMatchObject({
       timedOut: true,
     });
+  });
+});
+
+describe("a target run as the person", () => {
+  let root: string;
+
+  beforeEach(async () => {
+    root = await realpath(await mkdtemp(join(tmpdir(), "target-login-")));
+  });
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  test("takes their HOME and PATH, keeps its own TMPDIR and commands, and nothing of the server's", async () => {
+    const home = join(root, "person");
+    await mkdir(home);
+    const options = optionsIn(root, {
+      isolation: "none",
+      loginEnvironment: { HOME: home, PATH: "/usr/bin:/bin", LANG: "C" },
+    });
+    const host = await serveTarget(
+      options.paths.socket,
+      options.token,
+      () => [{ name: "hello", description: "", run: async () => "hi" }],
+      (text) => text,
+    );
+    process.env["SERVER_ONLY"] = "secret";
+    try {
+      const target = await createTarget(options);
+      const { code, output } = await target.exec(
+        'printf "%s|%s|%s|%s|%s|" "$HOME" "$PATH" "$TMPDIR" "$LANG" "${SERVER_ONLY-unset}"; builder hello',
+      );
+      expect(code).toBe(0);
+      const [given, path, tmp, lang, server, said] = output.split("|");
+      expect([given, tmp, lang, server]).toEqual([
+        home,
+        options.paths.home,
+        "C",
+        "unset",
+      ]);
+      expect(target.modelText(`${home}/.ssh`)).toBe("~/.ssh");
+      expect(path?.split(":").slice(0, 3)).toEqual([
+        options.paths.bin,
+        "/usr/bin",
+        "/bin",
+      ]);
+      expect(said?.trim()).toBe("hi");
+    } finally {
+      delete process.env["SERVER_ONLY"];
+      await host.stop();
+    }
   });
 });
 
