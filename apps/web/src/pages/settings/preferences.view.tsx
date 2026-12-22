@@ -1,7 +1,13 @@
 import { Switch } from "@corbits/react-ui";
 import { InfoTooltip } from "@corbits-builder/plugin-ui/tooltip";
+import {
+  DEFAULT_NOTIFICATIONS,
+  type NotificationKind,
+  type NotificationPlace,
+  type NotificationPreferences,
+} from "@corbits-builder/schemas/notifications";
 import type { QuestionsPreference } from "@corbits-builder/schemas/settings";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useId, type ReactNode } from "react";
 import { wording } from "../../config.ts";
 import styles from "./preferences.module.css";
 import {
@@ -48,6 +54,13 @@ const QUESTIONS: readonly QuestionsPreference[] = [
   "every_decision",
   "essentials",
   "decide_for_me",
+];
+
+const NOTIFICATION_KINDS: readonly NotificationKind[] = [
+  "decision",
+  "answer",
+  "failed",
+  "step",
 ];
 
 const SAVE_TONES: Record<Exclude<PreferencesSaveState, "idle">, Tone> = {
@@ -280,11 +293,85 @@ function CheckInPreferencesGroup({
   );
 }
 
+function toggled<T>(values: readonly T[], value: T, on: boolean): T[] {
+  return on ? [...values, value] : values.filter((entry) => entry !== value);
+}
+
+function SwitchRow({
+  label,
+  hint,
+  checked,
+  onChange,
+}: {
+  label: string;
+  hint?: string | undefined;
+  checked: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  const id = useId();
+  return (
+    <SettingsRow label={label} hint={hint} htmlFor={id}>
+      <Switch
+        id={id}
+        label={label}
+        checked={checked}
+        onCheckedChange={onChange}
+      />
+    </SettingsRow>
+  );
+}
+
+function NotificationPreferencesGroup({
+  notifications,
+  desktop,
+  onChange,
+}: {
+  notifications: NotificationPreferences;
+  desktop: boolean;
+  onChange: (next: NotificationPreferences) => void;
+}) {
+  const { what, where, when } = notifications;
+  const words = text.notifications;
+  const places: readonly NotificationPlace[] = [
+    "builder",
+    desktop ? "computer" : "browser",
+  ];
+  const change = (patch: Partial<NotificationPreferences>) =>
+    onChange({ ...notifications, ...patch });
+  return (
+    <SettingsGroup title={words.title} lead={words.lead}>
+      {NOTIFICATION_KINDS.map((kind) => (
+        <SwitchRow
+          key={kind}
+          label={words.what[kind]}
+          checked={what.includes(kind)}
+          onChange={(on) => change({ what: toggled(what, kind, on) })}
+        />
+      ))}
+      {places.map((place) => (
+        <SwitchRow
+          key={place}
+          label={words.where[place]}
+          hint={place === "browser" ? words.browserHint : undefined}
+          checked={where.includes(place)}
+          onChange={(on) => change({ where: toggled(where, place, on) })}
+        />
+      ))}
+      <SwitchRow
+        label={words.away}
+        checked={when === "away"}
+        onChange={(on) => change({ when: on ? "away" : "always" })}
+      />
+    </SettingsGroup>
+  );
+}
+
 export function BuilderPreferencesView({
   preferences,
   fault,
   saveState,
   saveError,
+  desktop,
   onRetryRead,
   onChangePersonality,
   onChangeVerbosity,
@@ -292,6 +379,7 @@ export function BuilderPreferencesView({
   onChangeQuestions,
   onToggleAskBeforeDesign,
   onToggleAskBeforeBuild,
+  onChangeNotifications,
 }: BuilderPreferencesViewProps) {
   if (preferences === null && fault !== null) {
     return (
@@ -332,6 +420,11 @@ export function BuilderPreferencesView({
         onChangeQuestions={onChangeQuestions}
         onToggleAskBeforeDesign={onToggleAskBeforeDesign}
         onToggleAskBeforeBuild={onToggleAskBeforeBuild}
+      />
+      <NotificationPreferencesGroup
+        notifications={preferences.notifications ?? DEFAULT_NOTIFICATIONS}
+        desktop={desktop}
+        onChange={onChangeNotifications}
       />
     </>
   );

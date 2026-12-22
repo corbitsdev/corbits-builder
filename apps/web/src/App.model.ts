@@ -18,6 +18,7 @@ import { humanFault, responseCode } from "./lib/human-fault.ts";
 import { afterClosingTab, useProjectTabs } from "./lib/project-tabs.ts";
 import { projectInUrl, writeProjectUrl } from "./lib/routes.ts";
 import { useSidebar, useSidebarShortcut } from "./lib/sidebar-setting.ts";
+import { useNotifications } from "./lib/use-notifications.ts";
 import { useFeedbackDialog } from "./components/feedback-dialog/feedback-dialog.model.ts";
 import type { Feedback } from "./components/feedback-dialog/feedback-dialog.types.ts";
 import { useDesktopCommand } from "./lib/desktop-bridge.ts";
@@ -299,6 +300,7 @@ function assembleShellScreen(
   sidebar: ReturnType<typeof useSidebar>,
   projectTabs: ReturnType<typeof useProjectTabs>,
   feedback: Feedback,
+  states: ReturnType<typeof useNotifications>,
 ): AppScreen {
   const { nav, authState, providersRead, projectsRead } = data;
   const { projects, providers, selected, offline, refreshVoid } = data;
@@ -386,7 +388,10 @@ function assembleShellScreen(
         feedback,
       }),
       header: {
-        tabs: projectTabs.tabs,
+        tabs: projectTabs.tabs.map((tab) => ({
+          ...tab,
+          state: states.get(tab.id),
+        })),
         selectedTab,
         startingTab: data.starting?.title ?? null,
         sidebarToggle: hasSidebar(nav.view, data.starting !== null)
@@ -419,6 +424,15 @@ export function useApp(): AppScreen {
         : undefined,
     projects: data.projectsRead.data?.projects ?? null,
   });
+  // The list of projects is read from the open workspace, so once it is here there is one to follow.
+  const states = useNotifications(
+    data.authState.auth === "signed-in" && data.projectsRead.data !== undefined,
+    data.nav.view === "project" ? data.selected : null,
+    (projectId) => {
+      data.setSelected(projectId);
+      data.nav.navigate("project", projectId);
+    },
+  );
   const early = resolveEarlyScreen({
     auth: data.authState.auth,
     setAuth: data.authState.setAuth,
@@ -445,5 +459,5 @@ export function useApp(): AppScreen {
     data.nav.openSettings(data.selected, "preferences");
   });
   if (early !== null) return early;
-  return assembleShellScreen(data, sidebar, projectTabs, feedback);
+  return assembleShellScreen(data, sidebar, projectTabs, feedback, states);
 }

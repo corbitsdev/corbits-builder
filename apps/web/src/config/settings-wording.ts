@@ -423,6 +423,23 @@ export const settingsWording = {
         on: `${productName} asks for approval before starting a build.`,
         off: `${productName} starts building without asking first.`,
       },
+      notifications: {
+        title: "Notifications",
+        lead: "Choose what you hear about, where, and when.",
+        what: {
+          decision: "A decision that is needed",
+          answer: "An answer that arrived",
+          failed: `${productName} stopped on an error`,
+          step: "A step that completed",
+        },
+        where: {
+          builder: `In ${productName}, on the project's tab`,
+          computer: "This computer",
+          browser: "This browser",
+        },
+        browserHint: `Your browser must allow notifications from ${productName}.`,
+        away: "Only when I am away",
+      },
     },
     plugins: {
       loading: "Reading plugin settings…",

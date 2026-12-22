@@ -134,6 +134,32 @@
   display: block;
 }
 
+/* A mark stands straight after the title, so it reads as this tab's and not the next one's, and
+   clear of the tab's own buttons, so it stays put when they show. */
+.trigger:has(.mark) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The text color, as the plan marks a step that waits on the person. */
+.mark {
+  flex: none;
+  width: var(--icon-size-code);
+  height: var(--icon-size-code);
+  color: var(--wb-foreground);
+}
+
+/* A stop on an error is red; its icon differs too, so the color is never the only sign. */
+.mark[data-mark="error"] {
+  color: var(--wb-destructive);
+}
+
+/* Nothing waits on the person, so the mark is as quiet as the tab's other icons. */
+.mark:is([data-mark="working"], [data-mark="done"]) {
+  color: var(--wb-muted-foreground);
+}
+
 /* The tab's own buttons, its close and the selected tab's actions, one rule so they cannot drift. */
 .tabButton {
   display: grid;

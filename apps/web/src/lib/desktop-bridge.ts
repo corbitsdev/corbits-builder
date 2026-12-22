@@ -15,6 +15,8 @@ type DesktopBridge = {
     set: (icon: AppIcon) => Promise<void>;
   };
   onCommand: (listener: (command: DesktopCommand) => void) => () => void;
+  followWorkspace: (tenantId: string | undefined) => void;
+  onOpenProject: (listener: (projectId: string) => void) => () => void;
 };
 
 declare global {

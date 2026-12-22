@@ -1,8 +1,20 @@
 import type { KeyboardEvent, MouseEvent } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
-import { House, PanelLeft, Settings, X } from "lucide-react";
+import {
+  CheckCircle2,
+  CircleAlert,
+  CircleHelp,
+  FileCheck,
+  House,
+  LoaderCircle,
+  PanelLeft,
+  Settings,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { Button } from "@corbits/react-ui";
 import { Tooltip } from "@corbits-builder/plugin-ui/tooltip";
+import type { ProjectState } from "@corbits-builder/schemas/notifications";
 import { wording } from "../../config.ts";
 import { SIDEBAR_ID, SIDEBAR_SHORTCUT } from "../../lib/sidebar-setting.ts";
 import styles from "./shell-header.module.css";
@@ -12,6 +24,15 @@ export type { ProjectTab, ShellHeaderViewProps } from "./shell-header.types.ts";
 
 // No project id has a colon, so the starting tab's value is never a project's.
 const STARTING = ":starting";
+
+/** A document to approve is a page, so its outline differs from a question. */
+const STATE_ICONS: Record<ProjectState, LucideIcon> = {
+  question: CircleHelp,
+  approval: FileCheck,
+  error: CircleAlert,
+  working: LoaderCircle,
+  done: CheckCircle2,
+};
 
 /**
  * The row over every page: home, the sidebar's toggle, a tab for each open project, and Settings.
@@ -152,6 +173,11 @@ function TabItem({
   const closeOnMiddle = (event: MouseEvent) => {
     if (event.button === 1) onClose?.();
   };
+  const StateIcon = tab.state && STATE_ICONS[tab.state];
+  const name =
+    tab.state === undefined
+      ? undefined
+      : wording.shell.tabState[tab.state](tab.title);
   return (
     <div
       className={styles.tab}
@@ -162,7 +188,8 @@ function TabItem({
       <Tabs.Trigger
         value={tab.id}
         className={styles.trigger}
-        title={tab.title}
+        title={name ?? tab.title}
+        aria-label={name}
         // There is no panel for it to name.
         aria-controls={undefined}
         onKeyDown={closeOnKey}
@@ -170,6 +197,14 @@ function TabItem({
         <span className={styles.label} data-overflow="fade">
           {tab.title}
         </span>
+        {/* Hidden from screen readers: the tab's name says it. */}
+        {StateIcon === undefined ? null : (
+          <StateIcon
+            className={styles.mark}
+            data-mark={tab.state}
+            aria-hidden="true"
+          />
+        )}
       </Tabs.Trigger>
       {/* A tablist holds only tabs, so the close is for the pointer alone; the keyboard closes a
           tab with Delete. */}

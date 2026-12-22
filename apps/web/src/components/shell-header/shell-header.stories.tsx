@@ -50,6 +50,31 @@ export const OpenProjects: Story = {
 
 export const OpenProjectsDark: Story = { globals: { mode: "dark" } };
 
+/** Each state has its own icon after the title, and the tab's name says it. */
+export const ProjectStates: Story = {
+  args: {
+    tabs: [
+      { id: "walks", title: "Dog walking bookings" },
+      { id: "bakery", title: "Bakery orders", state: "question" },
+      {
+        id: "rota",
+        title: "Café staff rota with holiday cover and the weekend shifts",
+        state: "approval",
+      },
+      { id: "plants", title: "Plant swap sign-ups", state: "error" },
+      { id: "books", title: "Book club", state: "working" },
+      { id: "garden", title: "Garden planner", state: "done" },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByRole("tab", {
+        name: wording.shell.tabState.question("Bakery orders"),
+      }),
+    ).toBeVisible();
+  },
+};
+
 /** In the desktop app the header is the title bar, and its start is the traffic lights'. */
 export const Desktop: Story = { globals: { shell: "desktop" } };
 

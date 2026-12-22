@@ -1,3 +1,4 @@
+import { DEFAULT_NOTIFICATIONS } from "@corbits-builder/schemas/notifications";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { fn } from "storybook/test";
@@ -14,6 +15,7 @@ const defaultPreferences: BuilderPreferencesValue = {
   questions: "every_decision",
   askBeforeDesign: true,
   askBeforeBuild: true,
+  notifications: DEFAULT_NOTIFICATIONS,
 };
 
 function Host(args: BuilderPreferencesViewProps) {
@@ -53,6 +55,10 @@ function Host(args: BuilderPreferencesViewProps) {
         patch({ askBeforeBuild: value });
         args.onToggleAskBeforeBuild(value);
       }}
+      onChangeNotifications={(next) => {
+        patch({ notifications: next });
+        args.onChangeNotifications(next);
+      }}
     />
   );
 }
@@ -65,6 +71,7 @@ const meta = {
     fault: null,
     saveState: "idle",
     saveError: null,
+    desktop: false,
     onRetryRead: fn(),
     onChangePersonality: fn(),
     onChangeVerbosity: fn(),
@@ -72,6 +79,7 @@ const meta = {
     onChangeQuestions: fn(),
     onToggleAskBeforeDesign: fn(),
     onToggleAskBeforeBuild: fn(),
+    onChangeNotifications: fn(),
   },
   render: (args) => <Host {...args} />,
 } satisfies Meta<typeof BuilderPreferencesView>;
@@ -90,7 +98,13 @@ export const DirectTechnicalHandsOff: Story = {
       questions: "decide_for_me",
       askBeforeDesign: false,
       askBeforeBuild: false,
+      notifications: {
+        what: ["decision", "answer", "failed", "step"],
+        where: ["computer"],
+        when: "always",
+      },
     },
+    desktop: true,
     saveState: "saved",
   },
 };

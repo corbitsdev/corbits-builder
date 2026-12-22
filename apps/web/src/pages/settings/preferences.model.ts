@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { NotificationPreferences } from "@corbits-builder/schemas/notifications";
 import {
   DEFAULT_QUESTIONS,
   QuestionsPreference,
@@ -11,6 +12,7 @@ import {
   serverCredentials,
   serverOrigin,
 } from "../../api/transport.ts";
+import { desktopBridge } from "../../lib/desktop-bridge.ts";
 import { humanFault } from "../../lib/human-fault.ts";
 import type {
   BuilderPreferencesValue,
@@ -36,6 +38,7 @@ const BuilderPreferencesSchema = type({
   "questions?": QuestionsPreference,
   "askBeforeDesign?": "boolean",
   "askBeforeBuild?": "boolean",
+  "notifications?": NotificationPreferences,
 });
 
 const PreferencesFieldSchema = type({
@@ -257,6 +260,17 @@ export function useBuilderPreferences(): BuilderPreferencesViewProps {
     enqueue(current, { ...current.value, ...patch });
   };
 
+  const onChangeNotifications = (notifications: NotificationPreferences) => {
+    update({ notifications });
+    // The browser allows the ask only from a click, and every change is one. Safari on iPhone has no Notification.
+    if (
+      notifications.where.includes("browser") &&
+      "Notification" in window &&
+      Notification.permission === "default"
+    )
+      void Notification.requestPermission();
+  };
+
   return {
     preferences: query.data?.value ?? null,
     fault:
@@ -268,6 +282,7 @@ export function useBuilderPreferences(): BuilderPreferencesViewProps {
           ),
     saveState,
     saveError,
+    desktop: desktopBridge !== undefined,
     onRetryRead: () => void query.refetch(),
     onChangePersonality: (personality) => update({ personality }),
     onChangeVerbosity: (verbosity) => update({ verbosity }),
@@ -275,5 +290,6 @@ export function useBuilderPreferences(): BuilderPreferencesViewProps {
     onChangeQuestions: (questions) => update({ questions }),
     onToggleAskBeforeDesign: (askBeforeDesign) => update({ askBeforeDesign }),
     onToggleAskBeforeBuild: (askBeforeBuild) => update({ askBeforeBuild }),
+    onChangeNotifications,
   };
 }

@@ -1,3 +1,4 @@
+import type { NotificationPreferences } from "@corbits-builder/schemas/notifications";
 import type { QuestionsPreference } from "@corbits-builder/schemas/settings";
 
 export type BuilderPersonality = "warm" | "direct" | "playful" | "formal";
@@ -13,6 +14,8 @@ export type BuilderPreferencesValue = {
   questions: QuestionsPreference;
   askBeforeDesign: boolean;
   askBeforeBuild: boolean;
+  /** Not saved until the person changes one, so an older Builder still reads what was saved. */
+  notifications?: NotificationPreferences;
 };
 
 export type PreferencesSaveState = "idle" | "saving" | "saved" | "failed";
@@ -22,6 +25,8 @@ export type BuilderPreferencesViewProps = {
   fault: string | null;
   saveState: PreferencesSaveState;
   saveError: string | null;
+  /** The page runs inside the desktop app. */
+  desktop: boolean;
   onRetryRead: () => void;
   onChangePersonality: (value: BuilderPersonality) => void;
   onChangeVerbosity: (value: BuilderVerbosity) => void;
@@ -29,4 +34,5 @@ export type BuilderPreferencesViewProps = {
   onChangeQuestions: (value: QuestionsPreference) => void;
   onToggleAskBeforeDesign: (value: boolean) => void;
   onToggleAskBeforeBuild: (value: boolean) => void;
+  onChangeNotifications: (next: NotificationPreferences) => void;
 };

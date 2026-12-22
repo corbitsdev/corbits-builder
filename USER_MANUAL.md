@@ -90,6 +90,7 @@ Open **Settings -> Preferences** to set defaults for new projects. What you say 
 - **Conversation**: control question frequency (**Every decision** by default, **Only essentials**, or **Decide for me**), reply length (**Concise** or **Detailed**), language (**Plain** or **Technical**), and the next-step status line.
 - **Reviews and approvals**: choose whether you approve each document or let Builder proceed automatically, whether open questions must be answered first, and whether reviews raise real problems only or polish as well.
 - **Building the app**: control whether new packages install freely or require approval, and whether sandbox internet access allows any host or npm registry only.
+- **Notifications**: choose what you hear about (a decision that is needed, an answer that arrived, an error, a completed step), where (on the project's tab, this browser, or this computer in the desktop app), and whether only when you are away.
 - **Appearance and account**: switch between **Light**, **System**, and **Dark** themes, or sign out.
 
 ## 6. Start a project
