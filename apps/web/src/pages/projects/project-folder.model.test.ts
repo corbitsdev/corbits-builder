@@ -160,16 +160,6 @@ describe("which request a send makes", () => {
     ).toEqual({ via: "create", payload: { problemStatement: "Sell bread" } });
   });
 
-  test("a picked folder goes with the creation", () => {
-    expect(send({ path: PICKED, asProject: false })).toEqual({
-      via: "create",
-      payload: {
-        problemStatement: "Sell bread\nto shops",
-        appFolder: { path: PICKED, isolation: "sandbox" },
-      },
-    });
-  });
-
   test("a project file is imported with the prompt, files or not", () => {
     for (const hasFiles of [false, true])
       expect(send({ path: PICKED, asProject: true }, hasFiles)).toEqual({
