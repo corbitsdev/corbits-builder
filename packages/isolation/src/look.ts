@@ -15,7 +15,7 @@ import { homedir } from "node:os";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import { type } from "arktype";
 import { unwrapHostname } from "./private-ip.ts";
-import { isErrnoCode } from "./safe-files.ts";
+import { atInside, isErrnoCode } from "./safe-files.ts";
 import type { Target } from "./target.ts";
 import type { HostTool, ToolResult } from "./tools.ts";
 
@@ -536,21 +536,24 @@ async function runBatch(
   return { failure: started ? failure : BROWSER_DOWN, error };
 }
 
-/** Replaces `saved` in one step, so a failed or canceled save leaves the earlier picture whole. */
+/** Replaces `saved`, a path inside `root`, in one step, so a failed or canceled save leaves the earlier picture whole. */
 export async function publishScreenshot(
   shot: string,
+  root: string,
   saved: string,
   signal?: AbortSignal,
 ): Promise<void> {
-  const staged = join(dirname(saved), `.look-${crypto.randomUUID()}.tmp`);
-  try {
-    await copyFile(shot, staged, constants.COPYFILE_EXCL);
-    signal?.throwIfAborted();
-    await rename(staged, saved);
-  } catch (cause) {
-    await Promise.allSettled([rm(staged, { force: true })]);
-    throw cause;
-  }
+  await atInside(root, saved, true, async (at) => {
+    const staged = join(dirname(at), `.look-${crypto.randomUUID()}.tmp`);
+    try {
+      await copyFile(shot, staged, constants.COPYFILE_EXCL);
+      signal?.throwIfAborted();
+      await rename(staged, at);
+    } catch (cause) {
+      await Promise.allSettled([rm(staged, { force: true })]);
+      throw cause;
+    }
+  });
 }
 
 function formatLookResult(
@@ -643,7 +646,12 @@ async function look(
       // The steps may have run for minutes, long enough to swap a checked folder for a link.
       const output = await resolveLookOutput(currentTarget, out, cwd);
       if (!output.ok) return { content: output.error, isError: true };
-      await publishScreenshot(shotPath(index), output.saved, signal);
+      await publishScreenshot(
+        shotPath(index),
+        output.root,
+        output.real,
+        signal,
+      );
     }
     const telemetry =
       evaluated.code === 0 ? parseTelemetry(evaluated.out) : undefined;
@@ -666,7 +674,10 @@ async function resolveLookOutput(
   currentTarget: Target,
   rawOut: string | undefined,
   cwd: string,
-): Promise<{ ok: true; saved: string } | { ok: false; error: string }> {
+): Promise<
+  | { ok: true; saved: string; root: string; real: string }
+  | { ok: false; error: string }
+> {
   const out = rawOut?.trim() ? rawOut : DEFAULT_OUT;
   if (out.startsWith("-"))
     return { ok: false, error: "The output path must not start with '-'." };
@@ -676,8 +687,8 @@ async function resolveLookOutput(
   // The screenshot is written as the host, so a link the model made must not lead it out of the workspace.
   const root = await realpath(currentTarget.paths.workspace);
   let folder = "";
+  let dir = dirname(saved);
   try {
-    let dir = dirname(saved);
     while (dirname(dir) !== dir && !lstatSync(dir, { throwIfNoEntry: false }))
       dir = dirname(dir);
     folder = await realpath(dir);
@@ -691,8 +702,7 @@ async function resolveLookOutput(
   ) {
     return { ok: false, error: `${out} is not a file in your own workspace.` };
   }
-  await mkdir(dirname(saved), { recursive: true });
-  return { ok: true, saved };
+  return { ok: true, saved, root, real: join(folder, relative(dir, saved)) };
 }
 
 /** `target` is read at call time: a command list is made before the target it serves. */

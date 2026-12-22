@@ -20,7 +20,7 @@ import {
   type Target,
   type TargetOptions,
 } from "../target.ts";
-import { isErrnoCode } from "../safe-files.ts";
+import { atInside, isErrnoCode } from "../safe-files.ts";
 
 export const CONTAINER_WORKSPACE = "/workspace";
 export const CONTAINER_BIN = "/builder-bin";
@@ -473,27 +473,21 @@ export async function buildContainerTarget(
     paths,
     containerId: hooks.containerId,
     async link(name, host) {
-      const at = join(paths.workspace, name);
       const realHost = (await resolveExistingRealpath(host)) ?? host;
-      await mkdir(dirname(at), { recursive: true });
       const mount = findMountForHost(mounts, realHost);
-      if (isInside(realWorkspace, realHost)) {
-        const to = relative(dirname(at), realHost);
-        if ((await linkTarget(at)) !== to) {
-          await rm(at, { recursive: true, force: true });
-          await symlink(to, at);
-        }
-      } else if (mount) {
-        const containerTarget = containerPathForMount(mount, realHost);
-        if ((await linkTarget(at)) !== containerTarget) {
-          await rm(at, { recursive: true, force: true });
-          await symlink(containerTarget, at);
-        }
-        inWorkspace.set(containerTarget, name);
-      } else {
-        await rm(at, { recursive: true, force: true });
-        await cp(realHost, at, { recursive: true });
+      let to: string | undefined;
+      if (isInside(realWorkspace, realHost))
+        to = relative(dirname(join(paths.workspace, name)), realHost);
+      else if (mount) {
+        to = containerPathForMount(mount, realHost);
+        inWorkspace.set(to, name);
       }
+      await atInside(paths.workspace, name, true, async (at) => {
+        if (to !== undefined && (await linkTarget(at)) === to) return;
+        await rm(at, { recursive: true, force: true });
+        if (to === undefined) await cp(realHost, at, { recursive: true });
+        else await symlink(to, at);
+      });
       linkedHosts.set(name, realHost);
       await register(inWorkspace, host, name);
     },

@@ -17,7 +17,7 @@ import {
   resolve,
 } from "node:path";
 import type { Subprocess } from "bun";
-import { isErrnoCode } from "./safe-files.ts";
+import { atInside, isErrnoCode } from "./safe-files.ts";
 
 export type FilesystemPolicy = Readonly<{
   denyRead: readonly string[];
@@ -642,14 +642,13 @@ export async function createTarget(options: TargetOptions): Promise<Target> {
   return {
     paths,
     async link(name, host) {
-      const at = join(paths.workspace, name);
       // Relative, so listing the link shows no host path.
-      const to = relative(dirname(at), host);
-      await mkdir(dirname(at), { recursive: true });
-      if ((await linkTarget(at)) !== to) {
+      const to = relative(dirname(join(paths.workspace, name)), host);
+      await atInside(paths.workspace, name, true, async (at) => {
+        if ((await linkTarget(at)) === to) return;
         await rm(at, { force: true });
         await symlink(to, at);
-      }
+      });
       await register(inWorkspace, host, name);
     },
     hostPath(path, from) {

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { rejects } from "node:assert/strict";
 import * as fsPromises from "node:fs/promises";
 import {
@@ -9,14 +9,17 @@ import {
   rename,
   rm,
   symlink,
+  writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { publishScreenshot } from "./look.ts";
 import {
   safeReadInside,
   safeRemoveInside,
   safeWriteInside,
 } from "./safe-files.ts";
+import { createTarget } from "./target.ts";
 
 const testOnMac = process.platform === "darwin" ? test : test.skip;
 
@@ -41,6 +44,62 @@ async function swap(name: string) {
   await rename(join(workspace, name), join(base, "moved"));
   await symlink(outside, join(workspace, name));
 }
+
+describe("a folder swapped after the host reached it", () => {
+  test("does not lead a screenshot outside", async () => {
+    const shot = join(base, "shot.png");
+    await writeFile(shot, "new");
+    await mkdir(join(workspace, "shots"));
+    const { copyFile } = fsPromises;
+    const copied = spyOn(fsPromises, "copyFile");
+    copied.mockImplementation(async (...args) => {
+      await swap("shots");
+      return copyFile(...args);
+    });
+    try {
+      await publishScreenshot(
+        shot,
+        workspace,
+        join(workspace, "shots", "a.png"),
+      );
+    } finally {
+      copied.mockRestore();
+    }
+    expect(await readdir(outside)).toEqual([]);
+    expect(await readdir(join(base, "moved"))).toEqual(["a.png"]);
+  });
+
+  test("does not lead a target's link outside", async () => {
+    const target = await createTarget({
+      paths: {
+        workspace,
+        home: join(base, "home"),
+        bin: join(base, "bin"),
+        state: join(base, "state"),
+        socket: join(base, "sock", "s.sock"),
+      },
+      commands: [],
+      token: "test-token",
+      isolation: "none",
+    });
+    const host = join(base, "run");
+    await mkdir(host);
+    await mkdir(join(workspace, "agents"));
+    const { symlink: link } = fsPromises;
+    const linked = spyOn(fsPromises, "symlink");
+    linked.mockImplementationOnce(async (...args) => {
+      await swap("agents");
+      await link(...args);
+    });
+    try {
+      await target.link("agents/one", host);
+    } finally {
+      linked.mockRestore();
+    }
+    expect(await readdir(outside)).toEqual([]);
+    expect(await readdir(join(base, "moved"))).toEqual(["one"]);
+  });
+});
 
 testOnMac(
   "a volume without identity paths is reached by ordinary ones, and links are still refused",
