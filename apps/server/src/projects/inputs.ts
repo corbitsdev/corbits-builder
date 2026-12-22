@@ -65,15 +65,19 @@ function inputFile(document: {
 
 function startHere(
   documents: readonly { kind: InputKind; version: number }[],
-  design?: number,
+  design?: { title: string; version: number; hasFormFactors: boolean },
 ) {
   const lines = documents.map(
     ({ kind, version }) =>
       `- ${inputPath(kind)}: ${INPUTS[kind].use} (version ${version})`,
   );
-  if (design !== undefined)
+  if (design?.hasFormFactors)
     lines.push(
-      `- .builder/DESIGN.md and the mockup .builder/index.html: the approved design: its tokens (exact CSS in .builder/tokens.css), screens, states and flows (version ${design})`,
+      `- .builder/DESIGN.md: the approved design "${design.title}" version ${design.version}: its tokens (exact CSS in .builder/tokens.css), and the screens, states and flows of each form factor. Build from the mockups listed below alone, each at all of its listed sizes, on the stack agreed with the person: their HTML is only a preview. .builder/index.html is only an overview of them, so where a skill names it, use the listed page`,
+    );
+  else if (design !== undefined)
+    lines.push(
+      `- .builder/DESIGN.md and the mockup .builder/index.html: the approved design: its tokens (exact CSS in .builder/tokens.css), screens, states and flows (version ${design.version})`,
     );
   return `Start here, read-only in your workspace:\n${lines.join("\n")}\n\n`;
 }
@@ -166,9 +170,19 @@ export function filed(session: SessionContext): Filed {
         const version = latest.get(kind);
         return version ? [{ kind, version: version.version }] : [];
       });
-      const designVersion = design ? latest.get("design")?.version : undefined;
-      if (staged.length === 0 && designVersion === undefined) return undefined;
-      return startHere(staged, designVersion);
+      const chosen = design ? latest.get("design") : undefined;
+      if (staged.length === 0 && chosen === undefined) return undefined;
+      const artifact =
+        chosen && need(session.project.artifact(chosen.artifactId));
+      return startHere(
+        staged,
+        artifact && {
+          title: artifact.title,
+          version: chosen.version,
+          hasFormFactors:
+            artifact.versions.at(-1)?.files?.formFactors !== undefined,
+        },
+      );
     },
   };
 }

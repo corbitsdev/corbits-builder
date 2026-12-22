@@ -8,6 +8,7 @@ import {
   notNeededWhileOf,
   DirectorActionBuilder,
   DirectorPlugin,
+  formFactorsIn,
   IntentActionBuilder,
   SurfaceActionBuilder,
   Workspace,
@@ -16,6 +17,7 @@ import {
   type CredentialDeclaration,
   type Director,
   type Fact,
+  type FormFactor,
   type HttpCredentialDeclaration,
   type Intent,
   type SignIn,
@@ -738,4 +740,24 @@ export async function loadAssets(manifests: readonly Manifested[]) {
     }
   }
   return { starters, packages, appStarters, skills };
+}
+
+/** The form factors the installed plugins bring, by name. */
+export type BuiltInFormFactors = Readonly<Record<string, FormFactor>>;
+
+/** Reads the form factors the first time they are asked for; undefined when no plugin brings any. */
+export function builtInFormFactors(manifests: readonly Manifested[]) {
+  const folders = manifests.flatMap(({ found, builder }) => {
+    const folder = builder.design?.formFactors;
+    return folder === undefined ? [] : [{ found, folder }];
+  });
+  if (folders.length === 0) return undefined;
+  const read = async (): Promise<BuiltInFormFactors> => {
+    const files: Record<string, string> = {};
+    for (const { found, folder } of folders)
+      Object.assign(files, await found.files(join("assets", folder)));
+    return formFactorsIn(files);
+  };
+  let once: Promise<BuiltInFormFactors> | undefined;
+  return () => (once ??= read());
 }

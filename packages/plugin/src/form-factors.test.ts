@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
   FORM_FACTOR,
   formFactorsIn,
+  heldAndLacking,
   projectFormFactors,
   WRITTEN_FORM_FACTORS,
 } from "./form-factors.ts";
@@ -32,4 +33,8 @@ test.each([
     [WRITTEN_FORM_FACTORS]: { [entry.is]: own },
   };
   expect(projectFormFactors(saved, BUILT_IN)).toContain(why);
+});
+
+test("a project that saved no form factor holds and lacks none, whatever its design", () => {
+  expect(heldAndLacking({}, BUILT_IN, {})).toBeUndefined();
 });

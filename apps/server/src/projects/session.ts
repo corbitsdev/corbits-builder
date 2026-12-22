@@ -60,6 +60,7 @@ import {
   planFor,
   type Cards,
 } from "./plan.ts";
+import { heldAndLackingOf } from "./design-form-factors.ts";
 import { buildProjectMap, writeProjectMap } from "./project-map.ts";
 import {
   Project,
@@ -865,6 +866,7 @@ export class Session implements SessionContext {
       ...(pending ? { pendingArtifactId: pending.artifactId } : {}),
       openQuestions: this.project.openQuestions(),
       preview: await this.preview.state(),
+      formFactors: await heldAndLackingOf(this),
     });
     await writeProjectMap(this.coordinatorWorkspace, map.markdown);
     const mapPrefix =
