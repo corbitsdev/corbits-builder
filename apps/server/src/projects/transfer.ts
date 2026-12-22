@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   APP_VERSION_HEADER,
   bundleFiles,
+  PROJECT_FILE,
 } from "@corbits-builder/schemas/app-files";
 import {
   AppBundle,
@@ -15,6 +16,7 @@ import {
   EXPORT_SECTIONS,
   ExportSection,
   exportSection,
+  MAX_PROJECT_FILE_BYTES,
   ProjectExport,
   ProjectImportReceipt,
 } from "@corbits-builder/schemas/project";
@@ -52,8 +54,6 @@ type AttachedMaterial = {
 };
 
 const APPROVAL_PACKAGE_KIND = "approval_package";
-// Exported projects can embed base64 materials alongside documents, exceeding the default 1 MiB JSON cap.
-const MAX_IMPORT_JSON_BYTES = 128 * 1024 * 1024;
 const PackageManifest = type("string.json.parse").to(
   ApprovalPackageManifest.onDeepUndeclaredKey("ignore"),
 );
@@ -218,7 +218,7 @@ export async function projectArchive(
     : [];
   const files = new Map<string, string | Uint8Array<ArrayBuffer>>([
     [
-      "project.json",
+      PROJECT_FILE,
       JSON.stringify(
         await projectFile(read, record, data, materials, sections, appVersion),
         null,
@@ -549,7 +549,7 @@ async function importProjectResponse(
       "json_content_type_required",
       "Send the project file as JSON.",
     );
-  const body = await readJsonBody(request, MAX_IMPORT_JSON_BYTES);
+  const body = await readJsonBody(request, MAX_PROJECT_FILE_BYTES);
   const read = readProjectImport(body);
   if (read instanceof type.errors)
     return refuse(400, "invalid_project_import", read.summary);

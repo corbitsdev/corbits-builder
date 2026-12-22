@@ -96,6 +96,9 @@ export const BOOKKEEPING_DIRECTORIES = [
   SKILLS_DIRECTORY,
 ] as const;
 
+// A project as one file: an export has it at its root.
+export const PROJECT_FILE = "project.json";
+
 // The directories that are no part of the app: installs and builds are rebuilt by setup and
 // check-app, and the rest are git's and Builder's.
 export const EXCLUDED_DIRECTORIES: ReadonlySet<string> = new Set([

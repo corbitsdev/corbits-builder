@@ -197,6 +197,8 @@ export const ProjectExport = type({
   "materials?": ProjectExportMaterial.array(),
 });
 export type ProjectExport = typeof ProjectExport.infer;
+// Files embedded in a project file can take it far past the default limit of a JSON body.
+export const MAX_PROJECT_FILE_BYTES = 128 * 1024 * 1024;
 // A project zip's parts: the planning documents and materials, the design with its options and
 // mockups, and the built app.
 export const ExportSection = type("'planning' | 'design' | 'build'");

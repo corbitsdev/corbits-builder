@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import {
+  IMPORTED_PROJECT_LEAD,
   BUILDER_NOTE_LEAD,
   type PromptQuestion,
 } from "@corbits-builder/schemas/conversation";
 import { fn } from "storybook/test";
-import { IMPORTED_PROJECT_LEAD } from "../../../config.ts";
 import { RoomThread } from "./transcript.tsx";
 import type { TranscriptTurn } from "./visible-chat.ts";
 

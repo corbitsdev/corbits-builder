@@ -4,6 +4,7 @@ import { AppBundle, DesignBundle } from "./artifact.ts";
 import { ProjectExport } from "./project.ts";
 import {
   EXCLUDED_DIRECTORIES,
+  PROJECT_FILE,
   addBundleFile,
   bundleContent,
   excludedFile,
@@ -73,7 +74,6 @@ const TEXT_KINDS = Object.keys(TEXT_PATHS) as TextKind[];
 // Where a directory may keep the design bundle: an unpacked export's design/ or a coder
 // workspace's .builder/. Drafts keep it under design/.
 const DESIGN_DIRECTORIES = ["design", ".builder"];
-const PROJECT_FILE = "project.json";
 // An unpacked Builder export keeps the app's source under build/, beside its project.json.
 const EXPORT_APP_DIRECTORY = "build";
 const TITLE_MAX = 512;

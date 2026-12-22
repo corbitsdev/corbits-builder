@@ -19,9 +19,11 @@ import {
   listProjectArtifacts,
   readableFailure,
 } from "./artifacts.ts";
+import { PROJECT_FILE } from "@corbits-builder/schemas/app-files";
 import {
   type ExportSection,
   exportSection,
+  MAX_PROJECT_FILE_BYTES,
   ProjectExport,
   ProjectImportReceipt,
   type ProjectLifecycleReceipt,
@@ -288,8 +290,6 @@ const invalidImport = (cause?: unknown) =>
 const startsWithZipSignature = (bytes: Uint8Array) =>
   bytes[0] === 0x50 && bytes[1] === 0x4b;
 
-const MAX_IMPORT_JSON_BYTES = 128 * 1024 * 1024;
-
 type ZipEntryInternals = JSZip.JSZipObject & {
   _data?: { uncompressedSize?: unknown };
   internalStream?: (type: "uint8array") => JSZip.JSZipStreamHelper<Uint8Array>;
@@ -356,10 +356,10 @@ function readBoundedEntryText(
 
 async function projectJsonOf(archive: Uint8Array): Promise<string> {
   try {
-    const entry = (await JSZip.loadAsync(archive)).file("project.json");
+    const entry = (await JSZip.loadAsync(archive)).file(PROJECT_FILE);
     if (entry === null || entry.dir) throw invalidImport();
     // JSZip inflates lazily, so stream under a byte cap to stop zip bombs before decoding.
-    return await readBoundedEntryText(entry, MAX_IMPORT_JSON_BYTES);
+    return await readBoundedEntryText(entry, MAX_PROJECT_FILE_BYTES);
   } catch (cause) {
     // JSZip rejects only an archive it cannot read.
     if (cause instanceof ApiFailure) throw cause;
@@ -369,7 +369,7 @@ async function projectJsonOf(archive: Uint8Array): Promise<string> {
 
 /** The project.json text of an export's zip, or the file itself when it is that JSON. */
 async function importText(file: Blob): Promise<string> {
-  if (file.size > MAX_IMPORT_JSON_BYTES) throw invalidImport();
+  if (file.size > MAX_PROJECT_FILE_BYTES) throw invalidImport();
   const bytes = new Uint8Array(await file.arrayBuffer());
   return startsWithZipSignature(bytes)
     ? projectJsonOf(bytes)
