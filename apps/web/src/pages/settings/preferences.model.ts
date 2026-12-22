@@ -21,6 +21,7 @@ import type {
 } from "./preferences.types.ts";
 
 const PREFERENCES_QUERY_KEY = ["builderPreferences", "field"] as const;
+const ON_QUIT_QUERY_KEY = ["desktop", "onQuit"] as const;
 
 const DEFAULT_PREFERENCES: BuilderPreferencesValue = {
   personality: "warm",
@@ -243,7 +244,30 @@ function usePreferencesQueue() {
   return { queryClient, saveState, saveError, enqueue };
 }
 
+/** What Cmd+Q does in the desktop app, once its main process has said; null where it has no such choice. */
+function useKeepRunning(): BuilderPreferencesViewProps["keepRunning"] {
+  const queryClient = useQueryClient();
+  const bridge = desktopBridge?.onQuit;
+  const query = useQuery({
+    queryKey: ON_QUIT_QUERY_KEY,
+    queryFn: async () => (await bridge?.get()) ?? null,
+    enabled: bridge !== undefined,
+    meta: { persist: false },
+  });
+  const choice = query.data ?? null;
+  if (bridge === undefined || choice === null) return null;
+  return {
+    on: choice === "keep",
+    onChange: (on) => {
+      const next = on ? "keep" : "quit";
+      queryClient.setQueryData(ON_QUIT_QUERY_KEY, next);
+      void bridge.set(next);
+    },
+  };
+}
+
 export function useBuilderPreferences(): BuilderPreferencesViewProps {
+  const keepRunning = useKeepRunning();
   const { queryClient, saveState, saveError, enqueue } = usePreferencesQueue();
 
   const query = useQuery({
@@ -283,6 +307,7 @@ export function useBuilderPreferences(): BuilderPreferencesViewProps {
     saveState,
     saveError,
     desktop: desktopBridge !== undefined,
+    keepRunning,
     onRetryRead: () => void query.refetch(),
     onChangePersonality: (personality) => update({ personality }),
     onChangeVerbosity: (verbosity) => update({ verbosity }),

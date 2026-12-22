@@ -71,7 +71,7 @@ export function installNotifications(app: {
       return;
     }
     tray.setContextMenu(Menu.buildFromTemplate(menu));
-    tray.setToolTip(trayTitle(latest));
+    tray.setToolTip(trayTitle(count));
   };
   drawTray();
   // "Open Builder" is in the menu only while every window is closed.

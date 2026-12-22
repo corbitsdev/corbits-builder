@@ -80,8 +80,7 @@ export function trayCount(feed: NotificationFeed | undefined): number {
     .length;
 }
 
-/** The words shown when the pointer rests on the tray's icon. */
-export function trayTitle(feed: NotificationFeed | undefined): string {
-  const count = trayCount(feed);
+/** The words shown when the pointer rests on the tray's icon, for that count. */
+export function trayTitle(count: number): string {
   return count === 0 ? "Builder" : `Builder ● ${count}`;
 }

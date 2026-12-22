@@ -118,9 +118,11 @@ test("each item does what it says", () => {
 });
 
 test("the count is of the projects that need the person, of those they hear about", () => {
-  expect(trayTitle(undefined)).toBe("Builder");
+  expect(trayCount(undefined)).toBe(0);
   expect(trayCount(feed("working", "done"))).toBe(0);
-  expect(trayTitle(feed("approval", "error", "working"))).toBe("Builder ● 2");
+  expect(trayCount(feed("approval", "error", "working"))).toBe(2);
+  expect(trayTitle(0)).toBe("Builder");
+  expect(trayTitle(2)).toBe("Builder ● 2");
   const muted = feed("approval", "error");
   muted.preferences = { ...DEFAULT_NOTIFICATIONS, what: ["failed"] };
   expect(trayCount(muted)).toBe(1);

@@ -29,8 +29,10 @@ import {
 import { bunExecutable, interfaceOverride } from "./environment.ts";
 import { allowsPermission, isAppURL, opensExternally } from "./navigation.ts";
 import { installNotifications } from "./notifications.ts";
+import { cmdQ, isOnQuit, ON_QUIT_CHANNEL, type OnQuit } from "./on-quit.ts";
+import { readOnQuit, writeOnQuit } from "./on-quit-file.ts";
 import { startSidecar, type Sidecar } from "./sidecar.ts";
-import { appWindows, focusedAppWindow } from "./tray-panel.ts";
+import { appWindows } from "./tray-panel.ts";
 import { WINDOW_RADIUS_SWITCH, windowCornerRadius } from "./window-corner.ts";
 
 // Unpackaged, dist/main.js sits in apps/desktop and the server runs from the repository's source
@@ -60,6 +62,9 @@ let sidecar: Sidecar | undefined;
 let origin: string | undefined;
 let quitting = false;
 let appIcon: AppIcon = DEFAULT_APP_ICON;
+let onQuit: OnQuit = "ask";
+/** The window the person last used, which a tray's menu acts on while another app is in front. */
+let lastUsed: BrowserWindow | undefined;
 
 function log(line: string): void {
   process.stdout.write(`${line}\n`);
@@ -149,15 +154,20 @@ function openNewWindow(): void {
   if (origin !== undefined) openWindow(origin);
 }
 
-/** Brings the window in front forward. None when every window is closed. */
+app.on("browser-window-focus", (_event, window) => {
+  // Not the tray's panel: its commands are for one of Builder's own windows.
+  if (appWindows().includes(window)) lastUsed = window;
+});
+
+/** Brings the last used window forward, or else any open one. None when every window is closed. */
 function frontWindow(): BrowserWindow | undefined {
-  const window = focusedAppWindow() ?? appWindows()[0];
+  const window = lastUsed?.isDestroyed() === false ? lastUsed : appWindows()[0];
   if (window?.isMinimized()) window.restore();
   window?.show();
   return window;
 }
 
-/** Shows a project in the window in front, or in a new one when every window is closed. */
+/** Shows a project in the last used window, or in a new one when every window is closed. */
 function openProject(projectId: string): void {
   const window = frontWindow();
   if (window) window.webContents.send(OPEN_PROJECT_CHANNEL, projectId);
@@ -165,26 +175,20 @@ function openProject(projectId: string): void {
     openWindow(`${origin}/project/${encodeURIComponent(projectId)}`);
 }
 
-/** Shows Settings the same way. */
-function openSettings(): void {
+/** Asks the last used window to run a command, or opens a new one at the path when every window is closed. */
+function sendCommand(command: DesktopCommand, path: string): void {
   const window = frontWindow();
-  if (window)
-    window.webContents.send(
-      COMMAND_CHANNEL,
-      "openPreferences" satisfies DesktopCommand,
-    );
-  else if (origin !== undefined) openWindow(`${origin}/?view=settings`);
+  if (window) window.webContents.send(COMMAND_CHANNEL, command);
+  else if (origin !== undefined) openWindow(`${origin}${path}`);
 }
 
-/** Starts a project the same way: a window opens where one starts. */
+function openSettings(): void {
+  sendCommand("openPreferences", "/?view=settings&tab=preferences");
+}
+
+/** Shows the New project page, which is also what a new window opens on. */
 function newProject(): void {
-  const window = frontWindow();
-  if (window)
-    window.webContents.send(
-      COMMAND_CHANNEL,
-      "newProject" satisfies DesktopCommand,
-    );
-  else openNewWindow();
+  sendCommand("newProject", "");
 }
 
 async function launch(): Promise<void> {
@@ -252,10 +256,47 @@ async function serverStopped(detail: string): Promise<void> {
   else app.quit();
 }
 
-/** Asks the window in front, or else any open window, to run a command. */
-function sendCommand(command: DesktopCommand): void {
-  const target = focusedAppWindow() ?? appWindows()[0];
-  target?.webContents.send(COMMAND_CHANNEL, command);
+async function chooseOnQuit(choice: OnQuit): Promise<void> {
+  onQuit = choice;
+  // The app's menu names what Cmd+Q does.
+  installMenu();
+  try {
+    await writeOnQuit(app.getPath("userData"), choice);
+  } catch (cause) {
+    // The choice still holds until the app quits.
+    log(`The choice for Cmd+Q could not be kept: ${String(cause)}`);
+  }
+}
+
+ipcMain.handle(ON_QUIT_CHANNEL.get, () => onQuit);
+ipcMain.handle(ON_QUIT_CHANNEL.set, async (_event, choice: unknown) => {
+  if (!isOnQuit(choice))
+    throw new Error(`Cmd+Q has no choice named ${String(choice)}.`);
+  await chooseOnQuit(choice);
+});
+
+/**
+ * Cmd+Q on macOS. Builder asks once whether it stays in the menu bar, where its projects go on
+ * working and it can still tell the person they are needed, then does what was chosen.
+ */
+async function quitOrKeep(): Promise<void> {
+  const does = () => cmdQ(onQuit, appWindows().length);
+  if (does() === "ask") {
+    const { response } = await dialog.showMessageBox({
+      type: "question",
+      message: "Keep Builder running in the menu bar?",
+      detail:
+        "Your projects go on working, and Builder tells you when one needs you. You can change this in Settings.",
+      buttons: ["Keep Running", "Quit", "Cancel"],
+      // Return quits, as Cmd+Q did before there was a choice.
+      defaultId: 1,
+      cancelId: 2,
+    });
+    if (response === 2) return;
+    await chooseOnQuit(response === 0 ? "keep" : "quit");
+  }
+  if (does() === "quit") app.quit();
+  else for (const window of appWindows()) window.close();
 }
 
 function installMenu(): void {
@@ -263,7 +304,7 @@ function installMenu(): void {
   const settings: MenuItemConstructorOptions = {
     label: "Settings…",
     accelerator: "CmdOrCtrl+,",
-    click: () => sendCommand("openPreferences"),
+    click: openSettings,
   };
   const appMenu: MenuItemConstructorOptions = {
     role: "appMenu",
@@ -278,16 +319,15 @@ function installMenu(): void {
       { role: "hideOthers" },
       { role: "unhide" },
       { type: "separator" },
-      // Cmd+Q leaves Builder in the menu bar, where its projects go on working and can still
-      // tell the person they are needed. Quit ends it.
+      // The item says what Cmd+Q does; once it only closes the windows, Quit stands beside it.
       {
-        label: "Close to Menu Bar",
+        label: onQuit === "keep" ? "Close to Menu Bar" : "Quit Builder",
         accelerator: "Cmd+Q",
-        click: () => {
-          for (const window of appWindows()) window.close();
-        },
+        click: () => void quitOrKeep(),
       },
-      { label: "Quit Builder", click: () => app.quit() },
+      ...(onQuit === "keep"
+        ? [{ label: "Quit Builder", click: () => app.quit() }]
+        : []),
     ],
   };
   const template: MenuItemConstructorOptions[] = [
@@ -408,6 +448,7 @@ if (app.requestSingleInstanceLock()) {
   // Not a top-level await: Electron emits ready only once the ESM entry has finished evaluating.
   app.on("ready", () => {
     appIcon = readAppIcon();
+    onQuit = readOnQuit(app.getPath("userData"));
     showAppIcon();
     nativeTheme.on("updated", showAppIcon);
     installPermissions();

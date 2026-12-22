@@ -1,5 +1,9 @@
 import { assert, choice, g, generated, host, test } from "@anomaly/tear/mbt";
-import { trayMenu, trayTitle } from "../../apps/desktop/src/tray-menu.ts";
+import {
+  trayCount,
+  trayMenu,
+  trayTitle,
+} from "../../apps/desktop/src/tray-menu.ts";
 import { needingYou, tabStates } from "../../apps/web/src/lib/tab-states.ts";
 import {
   DEFAULT_NOTIFICATIONS,
@@ -83,7 +87,7 @@ const places = host({
   observe: ({ feed, showing, heard }) => ({
     feed: structuredClone(feed),
     menu: trayMenu(feed, false, actions).flatMap(({ id }) => id ?? []),
-    title: trayTitle(feed),
+    title: trayTitle(trayCount(feed)),
     tabs: [...tabStates(feed)],
     needing: needingYou(feed),
     showing: [...showing.values()],
