@@ -122,9 +122,11 @@ const SYSTEM_PATH = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
 // Bun's transpiler cache lives under HOME by default; "0" turns it off for the runner.
 const RUNNER_CACHE_VARIABLE = "BUN_RUNTIME_TRANSPILER_CACHE_PATH";
 const VALUE_CARRIER = "BUILDER_SANDBOX_VALUE_";
-// A folder in each agent's home that commands may not write. The sandbox runtime then also refuses
-// moving or replacing every folder above it, so the home the host writes into stays a real folder.
-const HOST_FOLDER = ".host";
+// A folder commands may read but not write, in each folder they may write and the host uses too. The
+// sandbox runtime then also refuses moving or replacing every folder above it, so an agent's home or
+// the project's package cache stays the folder it was. The workspace needs none: the runtime denies
+// names of its own there, which hold it the same way.
+export const HOST_FOLDER = ".host";
 const DEFAULT_TIMEOUT_MS = 120_000;
 const DRAIN_MS = 500;
 const STOP_GRACE_MS = 5_000;
@@ -400,39 +402,44 @@ export async function checkSandboxRunner(
     );
 }
 
+/** The folders outside the workspace that commands may write. */
+const writableRoots = ({ paths, writable = [], cacheDir }: TargetOptions) => [
+  paths.home,
+  ...writable,
+  ...(cacheDir ? [cacheDir] : []),
+];
+
 export function sandboxSettings(
   options: TargetOptions,
   bunDirectory: string,
   proxied: readonly number[],
 ) {
-  const { workspace, home, bin, state, socket } = options.paths;
+  const { workspace, bin, state, socket } = options.paths;
   // Isolate each target to its own socket directory so sibling targets cannot reach each other's sockets.
   const socketDir = dirname(socket);
   const readable = options.readable ?? [];
   const writable = options.writable ?? [];
+  const roots = writableRoots(options);
   const denyRead = [...new Set([...SHARED_TMP, ...(options.denyRead ?? [])])];
-  const caches = options.cacheDir ? [options.cacheDir] : [];
   const filesystem: FilesystemPolicy = {
     denyRead,
     allowRead: [
       workspace,
-      home,
+      ...roots,
       bin,
       socketDir,
       bunDirectory,
       dirname(SHIM),
       ...readable,
-      ...writable,
-      ...caches,
     ],
-    allowWrite: [workspace, home, ...writable, ...caches],
+    allowWrite: [workspace, ...roots],
     // The runner's folders are named because the sandbox runtime allows writes under any HOME's
     // .npm/_logs and .claude/debug, the runner's included.
     denyWrite: [
       ...SHARED_TMP,
       bin,
       state,
-      join(home, HOST_FOLDER),
+      ...roots.map((root) => join(root, HOST_FOLDER)),
       ...readable,
     ],
   };
@@ -545,16 +552,11 @@ export async function createTarget(options: TargetOptions): Promise<Target> {
   const sandboxed = options.isolation !== "none";
   if (sandboxed) await checkSandboxRunner(options);
   const socketDir = dirname(paths.socket);
-  const cacheFolders = options.cacheDir
-    ? [join(options.cacheDir, "bun"), join(options.cacheDir, "npm")]
-    : [];
   for (const folder of [
     paths.workspace,
-    paths.home,
-    join(paths.home, HOST_FOLDER),
+    ...writableRoots(options).map((root) => join(root, HOST_FOLDER)),
     paths.state,
     socketDir,
-    ...cacheFolders,
   ])
     await mkdir(folder, { recursive: true });
   await chmod(socketDir, 0o700);

@@ -26,6 +26,7 @@ import { parseSandboxSettings } from "./sandbox-run.ts";
 import {
   checkSandboxRunner,
   createTarget,
+  HOST_FOLDER,
   hostLoopbackPorts,
   prepareSandboxRunner,
   sandboxCommand,
@@ -449,6 +450,39 @@ describeSeatbelt("the sandbox runner under Seatbelt", () => {
     expect((await lstat(target.paths.home)).isDirectory()).toBe(true);
     const { output } = await target.exec("seq 1 6000");
     expect(output).toContain("$TMPDIR/output-");
+    expect(await readdir(escaped)).toEqual([]);
+  }, 30_000);
+
+  test("a command reads what the host keeps in the agent's home and cannot change it", async () => {
+    const target = await sandboxed();
+    const kept = join(target.paths.home, HOST_FOLDER, "ssh", "config");
+    await mkdir(dirname(kept), { recursive: true });
+    await writeFile(kept, "kept");
+    const { output } = await target.exec(
+      `cd "$HOME/${HOST_FOLDER}"; { echo x > ssh/config; rm -rf ssh; mv ssh "$HOME/s"; } 2>/dev/null; cat ssh/config`,
+    );
+    expect(output).toBe("kept");
+  }, 30_000);
+
+  test("a command cannot swap its workspace, the package cache or a writable folder for a link", async () => {
+    const cacheDir = join(root, "cache");
+    const shared = join(root, "shared");
+    const options = optionsIn(root, {
+      commands: [],
+      cacheDir,
+      writable: [shared],
+    });
+    const target = await createTarget(options);
+    for (const folder of [target.paths.workspace, cacheDir, shared]) {
+      const at = JSON.stringify(folder);
+      const swap = await target.exec(
+        `echo x > ${at}/kept && mv ${at} "$HOME/moved" && ln -s ${JSON.stringify(escaped)} ${at}`,
+      );
+      expect(swap.code).not.toBe(0);
+      expect((await lstat(folder)).isDirectory()).toBe(true);
+      expect(existsSync(join(folder, "kept"))).toBe(true);
+    }
+    await createTarget(options);
     expect(await readdir(escaped)).toEqual([]);
   }, 30_000);
 });
