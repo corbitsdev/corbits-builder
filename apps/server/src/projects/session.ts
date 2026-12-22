@@ -257,9 +257,6 @@ async function approveShownArtifact(
     title: artifact.title,
     content: read.content,
     ...(read.version.files ? { files: read.version.files } : {}),
-    ...(read.version.formFactors
-      ? { formFactors: read.version.formFactors }
-      : {}),
   });
   await project.approve(design.artifactId, design.version, "screen");
 }

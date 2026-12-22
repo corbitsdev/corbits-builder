@@ -24,8 +24,6 @@ export type FiledVersion = {
   artifactId: string;
   version: number;
   sha256: string;
-  // The form factors a design has screens for; none when it is a web page.
-  formFactors?: readonly DesignFormFactor[];
 };
 
 /** The project as it stands when a run's assignment is written. */

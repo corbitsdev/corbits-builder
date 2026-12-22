@@ -12,6 +12,8 @@ type ParsedPin = {
   readonly x: number;
   readonly y: number;
   readonly text: string;
+  // The form factor it was made on, by the name it had then.
+  readonly on?: DesignFormFactor[];
 };
 
 type ParsedFeedback = {
@@ -21,7 +23,7 @@ type ParsedFeedback = {
 
 const PIN = String.raw`\.shots\/\S+\.png`;
 const PIN_SPLIT = new RegExp(
-  String.raw`\n(?=${PIN} \(\d+%, \d+%\)${COMMENT_PLACE}: )`,
+  String.raw`\n(?=${PIN} \(\d+%, \d+%\)(?: on .+?)?: )`,
 );
 const PIN_LINE = new RegExp(
   String.raw`^(${PIN}) \((\d+)%, (\d+)%\)${COMMENT_PLACE}: ([\s\S]*)$`,
@@ -83,7 +85,7 @@ export function parseFeedback(message: string): ParsedFeedback {
     const part = parts[index];
     const match = part === undefined ? null : PIN_LINE.exec(part);
     if (match === null) return { pins: [], words: message };
-    const [, target, rawX, rawY, rawBody] = match;
+    const [, target, rawX, rawY, label, key, rawBody] = match;
     if (
       target === undefined ||
       rawX === undefined ||
@@ -102,7 +104,13 @@ export function parseFeedback(message: string): ParsedFeedback {
         body = body.slice(0, cut.index);
       }
     }
-    pins.push({ target, x, y, text: body.replace(/\n  /g, "\n").trim() });
+    pins.push({
+      target,
+      x,
+      y,
+      text: body.replace(/\n  /g, "\n").trim(),
+      ...(label && key ? { on: [{ key, label, sizes: [] }] } : {}),
+    });
   }
   return { pins, words };
 }

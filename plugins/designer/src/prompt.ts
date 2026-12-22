@@ -10,7 +10,7 @@ import {
 export const THEMES_GUIDE = looksSkill(plugin.design, designThemeDocs());
 export const CREATE_THEME_GUIDE = createThemeSkill();
 
-const WEB_APP = webAppRules();
+const WEB_RULES = webAppRules();
 
 /**
  * The designer's instructions around the rules of what it designs for: the first layout rule sits
@@ -50,7 +50,11 @@ Reply in a few plain sentences with no headings or lists: the screens you made, 
 // With no form factor saved, or the web app alone, the rules are the web app form factor's. With any
 // other saved, the designer gets formFactors, and reads each one's rules from its inputs.
 export default {
-  default: instructions(WEB_APP.layout, "bun .inputs/links.ts", WEB_APP.check),
+  default: instructions(
+    WEB_RULES.layout,
+    "bun .inputs/links.ts",
+    WEB_RULES.check,
+  ),
   formFactors: instructions(
     [
       "- Design each screen for its form factor in .inputs/form-factor/. The preview draws the device.",

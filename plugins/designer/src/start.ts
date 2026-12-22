@@ -7,15 +7,18 @@ import {
   StartRefusal,
   WRITTEN_FORM_FACTORS,
 } from "@corbits-builder/plugin";
-import { DesignConcept } from "@corbits-builder/schemas/artifact";
+import {
+  DesignConcept,
+  isDesignFolder,
+} from "@corbits-builder/schemas/artifact";
 import { readTokenSet } from "@corbits-builder/schemas/theme-tokens";
 import plugin from "../plugin.ts";
 import { conceptAssignment, DESIGNER_INPUTS, fullTheme } from "./contract.ts";
 import {
   BUILT_IN,
-  droppedNote,
   formFactorPass,
   formFactorValues,
+  projectIsFor,
 } from "./form-factors.ts";
 import { lookAnswers } from "./look-answers.ts";
 import { FormFactorsGiven } from "./mockup/definition.ts";
@@ -67,6 +70,9 @@ const Input = type({
   "screens?": "string[]",
   "formFactors?": FormFactorsGiven,
 });
+
+const NO_FORM_FACTORS =
+  "Give formFactors: the kinds of screen the project is for, web-app, watch-app, phone-app-ios, phone-app-android, or phone-app for both, or a name of its own for a screen none of these fits, such as menu-bar-panel. Ask the person when it is unclear. It tells the designer what kind of screen to design for, so a phone app is not drawn as a web page.";
 
 /**
  * What a designer cannot start without, each with the ways to supply it: a theme for the concept,
@@ -126,11 +132,16 @@ export default defineStarter(
       FORM_FACTOR,
       WRITTEN_FORM_FACTORS,
     ]);
-    const given = formFactorValues(input.formFactors, stored);
+    const { facts, artifacts } = await project.state();
+    const designed = artifacts?.some(({ kind }) => isDesignFolder(kind));
+    const given = formFactorValues(
+      input.formFactors,
+      stored,
+      designed === true,
+    );
     if (typeof given === "string")
       throw new StartRefusal(`No designer was started: ${given}`);
-    const values = { ...stored, ...given };
-    const { facts, artifacts } = await project.state();
+    const values = { ...stored, ...given.save };
     const [concept] = input.concepts;
     if (concept === undefined)
       throw new StartRefusal("No designer was started.");
@@ -145,6 +156,8 @@ export default defineStarter(
       values,
       chosen !== undefined,
     );
+    if (designed === false && !values[FORM_FACTOR])
+      missing.push(NO_FORM_FACTORS);
     if (missing.length > 0)
       throw new StartRefusal(
         `No designer was started. ${missing.join("\n\n")}`,
@@ -194,7 +207,7 @@ export default defineStarter(
         conceptAssignment(item, input, chosen, pass?.assignment),
       // A call that gives none leaves the project's saved ones as they are.
       keep: () => ({
-        ...(input.formFactors?.length ? { values: given } : {}),
+        ...(input.formFactors?.length ? { values: given.save } : {}),
         ...(values[FORM_FACTOR]
           ? { formFactors: pass?.formFactors ?? [] }
           : {}),
@@ -208,7 +221,7 @@ export default defineStarter(
       runs: [
         {
           runId: outcome.runId,
-          concept: `${pass?.said ?? outcome.concept}${droppedNote(stored, values)}`,
+          concept: `${pass?.said ?? outcome.concept}${projectIsFor(formFactors, given.adds)}`,
         },
       ],
       notStarted: [],

@@ -10,12 +10,23 @@ One JSON object:
 
 - `is`: its own name.
 - `label`: the name a person reads, at most 60 characters.
-- `rules`: Markdown, at most 4,000 characters.
+- `rules`: Markdown, at most 4,000 characters. They never allow the menu bar, the desktop, a window's title bar or its buttons to be drawn, not even as context.
 - `sizes`: one to six of `{ "name", "width", "height" }`, the default first, each side 64 to 4096 CSS pixels.
 - `platforms`, optional: extra rules by platform, `{ "<platform>": "<Markdown>" }`, each at most 2,000 characters.
 - `basedOn`, optional: one of Builder's form factors.
 
 Names, of sizes and platforms too, are lowercase words joined by hyphens.
+
+## Written whole
+
+```json
+{
+  "is": "menu-bar-panel",
+  "label": "Menu bar panel",
+  "rules": "# Menu bar panel\n\nA panel that drops from the app's icon in the menu bar. Traits: pointer fine, hover hover.\n\n## Layout\n\n- One column. A sidebar, tabs across the top or a table never fits.\n\n## The system draws\n\n- The menu bar, the icon, and the panel's arrow and shadow. Leave them out.",
+  "sizes": [{ "name": "panel", "width": 360, "height": 480 }]
+}
+```
 
 ## Based on one of Builder's
 
@@ -33,17 +44,6 @@ Name the built-in in `basedOn` and give only what differs. The rest comes from t
 }
 ```
 
-## Written whole
-
-```json
-{
-  "is": "menu-bar-panel",
-  "label": "Menu bar panel",
-  "rules": "# Menu bar panel\n\nA panel that drops from the app's icon in the menu bar. Traits: pointer fine, hover hover.\n\n## Layout\n\n- One column. A sidebar, tabs across the top or a table never fits.\n\n## The system draws\n\n- The menu bar, the icon, and the panel's arrow and shadow. Leave them out.",
-  "sizes": [{ "name": "panel", "width": 360, "height": 480 }]
-}
-```
-
 ## What makes a good one
 
 - It is named for the kind of screen, not the product: `menu-bar-panel`. A window and its menu bar panel are two form factors.
@@ -58,7 +58,7 @@ Name the built-in in `basedOn` and give only what differs. The rest comes from t
 
 ## Save it
 
-Start designer mockup again with the object in `formFactors`: `[{ "is": "menu-bar-panel", ... }]`. When the project is for others too, name them beside it: `["phone-app-ios", { "is": "menu-bar-panel", ... }]`. Builder checks it, and a refusal says what to fix. For one platform alone, add `platform`. Once it is saved, its name is enough: `iphone-17-pro-ios`.
+Start designer mockup again with the object in `formFactors`: `[{ "is": "menu-bar-panel", "label": "Menu bar panel", "rules": "A panel that drops from its icon in the menu bar. Never draw the menu bar, the desktop, a title bar or window buttons.", "sizes": [{ "name": "panel", "width": 360, "height": 480 }] }]`. It is added to the others the project is for. Builder checks it, and a refusal says what to fix. When it has `platforms`, add `platform` to name one alone; when it has none, leave `platform` out. Once it is saved, its name is enough: `iphone-17-pro-ios`.
 
 ## Common sizes
 

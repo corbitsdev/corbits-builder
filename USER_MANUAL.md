@@ -127,6 +127,7 @@ Open **Project** to browse documents, mockups, and the live app:
 
 - **Documents**: read versioned Markdown documents, compare versions, or highlight passages to leave inline comments.
 - **Design mockups**: preview desktop and phone layouts, switch light/dark themes, and pin tagged comments before approving.
+- **Designs for other screens**: a design can be for a phone app, a watch app or another kind of screen, such as a menu bar panel, and you review its screens under each one.
 
 ### Live app preview
 

@@ -4,7 +4,10 @@ import type {
   InFlightRun,
   UserManual,
 } from "@corbits-builder/schemas/artifact";
-import { MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
+import {
+  isDesignFolder,
+  MATERIAL_KIND,
+} from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
 import { json, readJsonBody, refuse, type Router } from "../auth/router.ts";
 import {
@@ -14,6 +17,7 @@ import {
   type FiledFolder,
 } from "./files.ts";
 import type { Core } from "../core/runtime.ts";
+import type { VersionFiles } from "./project-types.ts";
 import {
   artifactReader,
   findArtifact,
@@ -38,8 +42,19 @@ const ApprovalBody = type({
   "sha256?": "string > 0",
 });
 
-function isDesignFolder(kind: string) {
-  return kind === "design" || kind === "design_option";
+// Where a version's folder is served, with its pictures: of a design for form factors, only theirs.
+function served(files: VersionFiles, title: string, shots: string[] = []) {
+  const { formFactors } = files;
+  const listed = formFactors
+    ? shots.filter((path) =>
+        formFactors.some(({ key }) => path.startsWith(`.shots/${key}__`)),
+      )
+    : shots;
+  return {
+    ...filesAddress(files, title),
+    ...(listed.length > 0 ? { shots: listed } : {}),
+    ...(formFactors ? { formFactors } : {}),
+  };
 }
 
 /** The project's filed work as the web app lists it. */
@@ -70,15 +85,7 @@ async function artifactList(data: ProjectData) {
         ...(artifact.approvedAt ? { approvedAt: artifact.approvedAt } : {}),
         ...(latest.writtenFor ? { writtenFor: latest.writtenFor } : {}),
         ...(latest.files
-          ? {
-              files: {
-                ...filesAddress(latest.files, artifact.title),
-                ...(shots ? { shots } : {}),
-                ...(latest.formFactors
-                  ? { formFactors: latest.formFactors }
-                  : {}),
-              },
-            }
+          ? { files: served(latest.files, artifact.title, shots) }
           : {}),
         ...(Array.isArray(latest.openQuestions) &&
         latest.openQuestions.length > 0
@@ -185,17 +192,7 @@ export function mountArtifactRoutes(
         sha256: read.version.sha256,
         filedAt: read.version.filedAt,
         content: read.content,
-        ...(filed
-          ? {
-              files: {
-                ...filesAddress(filed, artifact.title),
-                ...(shots ? { shots } : {}),
-                ...(read.version.formFactors
-                  ? { formFactors: read.version.formFactors }
-                  : {}),
-              },
-            }
-          : {}),
+        ...(filed ? { files: served(filed, artifact.title, shots) } : {}),
         ...(pictures === undefined ? {} : { pictures }),
         ...(Array.isArray(read.version.openQuestions)
           ? { openQuestions: read.version.openQuestions }

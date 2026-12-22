@@ -408,9 +408,10 @@ describe("designer review screen", () => {
     expect(message).toBe(
       `${watchPause} (42%, 19%) on Watch app (198x242, form-factors/watch-app/): Darker header`,
     );
+    // It keeps that name after the project renames or drops the form factor.
     const settled = renderReview({
       answer: { ...CHANGES, option: "opt-1", message },
-      formFactors,
+      formFactors: formFactors.slice(0, 1),
     });
     expect(wordsIn(settled)).toEqual([
       "Watch app — Today — Paused",

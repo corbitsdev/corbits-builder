@@ -10,17 +10,28 @@ import {
 // each a folder of its rules, sizes, platforms and starting files; a project can write its own. The
 // project saves the ones it is designed for, and its design has screens for each, in a folder of its own.
 
-/** The form factors the project is designed for, as a list of { is, platform? }. */
+// No manifest declares these two values: discover would then list them for every project, and only
+// the designer's start writes them.
+/** The form factors the project is designed for: { is, platform } for each platform of one that has any, or { is }. */
 export const FORM_FACTOR = "design.form-factor";
 /** The form factors written for this project, by name. */
 export const WRITTEN_FORM_FACTORS = "design.written-form-factors";
 
-/** The form factor whose product is a web page. Any other names a product that is not one. */
+/** The form factor whose screens, when it is a design's only one, are one web page at its root. */
 export const WEB_APP = "web-app";
 
-const Saved = type({ "+": "reject", is: Name, "platform?": Name })
+export const SavedFormFactors = type({
+  "+": "reject",
+  is: Name,
+  "platform?": Name,
+})
   .array()
   .atLeastLength(1);
+export type FormFactorEntry = { is: string; platform?: string | undefined };
+
+/** The key of a saved form factor, which names its folder in the design. */
+export const formFactorKey = ({ is, platform }: FormFactorEntry) =>
+  platform === undefined ? is : `${is}-${platform}`;
 
 // A form factor as a project writes it: whole, or based on one a plugin brings, whose rules,
 // platforms, sizes and starting files it takes, giving only what differs.
@@ -179,9 +190,8 @@ export function writtenFormFactors(
 }
 
 /**
- * The project's form factors, none when it saved none: one for each saved entry, or one for each of its
- * platforms when the entry names none. Or why the saved values are not usable, with what to save
- * instead.
+ * The project's form factors, one for each saved entry and none when it saved none. Or why the saved
+ * values are not usable, with what to save instead.
  */
 export function projectFormFactors(
   values: Readonly<Record<string, unknown>>,
@@ -191,40 +201,38 @@ export function projectFormFactors(
   const own = writtenFormFactors(values[WRITTEN_FORM_FACTORS], builtIn);
   if (typeof own === "string") return own;
   const known = { ...builtIn, ...own };
-  const saved = Saved(values[FORM_FACTOR]);
+  const saved = SavedFormFactors(values[FORM_FACTOR]);
   if (saved instanceof type.errors)
     return `The form factors are not a usable list: ${saved.summary}. The form factors are ${formFactorsText(known)}.`;
-  const formFactors = new Map<string, ProjectFormFactor>();
+  const formFactors: ProjectFormFactor[] = [];
   for (const { is, platform } of saved) {
     const factor = known[is];
     if (factor === undefined)
       return `${is} is not a form factor. The form factors are ${formFactorsText(known)}.`;
     const platforms = Object.keys(factor.platforms);
-    if (platform !== undefined && !platforms.includes(platform))
-      return platforms.length === 0
-        ? `${is} has no platforms, so leave platform out: { "is": "${is}" }.`
-        : `${platform} is not a platform of ${is}. Its platforms are ${platforms.join(", ")}; leave platform out for all of them.`;
-    const each = platform !== undefined ? [platform] : platforms;
-    for (const name of each.length === 0 ? [undefined] : each) {
-      const key = name === undefined ? is : `${is}-${name}`;
-      const platformRules = name === undefined ? "" : factor.platforms[name];
-      formFactors.set(key, {
-        key,
-        label:
-          name === undefined
-            ? factor.label
-            : `${factor.label}, ${titleOf(platformRules ?? "", name)}`,
-        sizes: factor.sizes,
-        rules: {
-          "FORM-FACTOR.md": factor.rules,
-          "sizes.json": `${JSON.stringify(factor.sizes, null, 2)}\n`,
-          ...(platformRules ? { "PLATFORM.md": platformRules } : {}),
-        },
-        start: factor.start,
-      });
-    }
+    if (
+      platform === undefined
+        ? platforms.length > 0
+        : !platforms.includes(platform)
+    )
+      return `The project cannot be for ${is} ${platform === undefined ? "without a platform" : `on ${platform}`}: ${is} has ${platforms.length === 0 ? "no platforms, so give it without a platform" : `the platforms ${platforms.join(", ")}. Correct it`}, or when the project already has it, drop it: ${JSON.stringify({ is, platform, drop: true })}.`;
+    const platformRules = factor.platforms[platform ?? ""];
+    formFactors.push({
+      key: formFactorKey({ is, platform }),
+      label:
+        platform === undefined
+          ? factor.label
+          : `${factor.label}, ${titleOf(platformRules ?? "", platform)}`,
+      sizes: factor.sizes,
+      rules: {
+        "FORM-FACTOR.md": factor.rules,
+        "sizes.json": `${JSON.stringify(factor.sizes, null, 2)}\n`,
+        ...(platformRules ? { "PLATFORM.md": platformRules } : {}),
+      },
+      start: factor.start,
+    });
   }
-  return [...formFactors.values()];
+  return formFactors;
 }
 
 /**
@@ -251,7 +259,8 @@ export function heldAndLacking(
   design: { formFactors?: readonly DesignFormFactor[] } | undefined,
 ): HeldAndLacking | undefined {
   const formFactors = projectFormFactors(values, builtIn);
-  if (typeof formFactors === "string") return undefined;
+  if (typeof formFactors === "string" || formFactors.length === 0)
+    return undefined;
   // A version that names no form factors, such as every one filed before Builder had them, is one web
   // page at the design's root.
   const designed: HeldAndLacking["held"] =

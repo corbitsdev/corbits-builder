@@ -519,7 +519,7 @@ async function saveAsFolder(
     content: string;
     run: RunRecord | undefined;
   },
-): Promise<Saved> {
+): Promise<Saved | string> {
   const prior =
     given.previous ??
     (given.kind === FILE_KIND
@@ -534,6 +534,7 @@ async function saveAsFolder(
   const ready = isDesign
     ? await readyDesign(session, folder, given.title, given.run, last)
     : undefined;
+  if (typeof ready === "string") return ready;
   const files = await fileFolder(
     session.core,
     session.project.id,
@@ -545,8 +546,7 @@ async function saveAsFolder(
       kind: given.kind,
       title: given.title,
       content: given.content,
-      files,
-      ...(ready ? { formFactors: ready.holds } : {}),
+      files: ready ? { ...files, formFactors: ready.holds } : files,
       ...(given.previous ? { artifactId: given.previous.artifactId } : {}),
     },
     writtenFor(given.run),

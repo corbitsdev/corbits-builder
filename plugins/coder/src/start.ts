@@ -4,7 +4,6 @@ import {
   formFactorText,
   starterValues,
   StartRefusal,
-  WEB_APP,
   defineStarter,
   taskMessage,
   type HeldAndLacking,
@@ -33,39 +32,24 @@ const CoderStartInput = type({
   "[string]": "unknown",
 });
 
-// What a form factor that is no web page means for the build. It rules out no stack.
-function productNote(products: readonly string[], firstBuild: boolean) {
-  if (products.length === 0) return "";
-  const names = products.map((name) => `"${name}"`).join(" and ");
-  const starter = firstBuild
-    ? " The web-app starter makes a web page, and no starter is required: start from the web-app starter only when the person wants this built as a web page."
-    : "";
-  return `Not a web page: ${names}. The mockup is HTML only to show the screens.${starter}\n\n`;
-}
-
 /**
  * A coder's opening: startHere names the filed documents and the design in the host's own words,
  * with a line for each form factor the approved design holds; note says which form factors await
- * their design, and which of those to build are no web pages.
+ * their design. A design that holds none of the project's form factors is not one to follow.
  */
-function openingOf(
-  filed: Filed,
-  formFactors: HeldAndLacking | undefined,
-  firstBuild: boolean,
-) {
-  const startHere = filed.startHere(CODER_INPUTS, true);
+function openingOf(filed: Filed, formFactors: HeldAndLacking | undefined) {
+  const startHere = filed.startHere(
+    CODER_INPUTS,
+    formFactors?.held.length !== 0,
+  );
   if (formFactors === undefined) return { startHere, note: "" };
   const { held, lacking } = formFactors;
   const waiting = lacking.map(formFactorText).join("; ");
-  const products = (held.length === 0 ? lacking : held)
-    .filter(({ key }) => key !== WEB_APP)
-    .map(({ label }) => label);
-  const note = productNote(products, firstBuild);
   const design = filed.versions.get("design");
   if (startHere === undefined || design === undefined || held.length === 0)
     return {
       startHere,
-      note: `The project is for ${waiting} and has no approved design for it.\n\n${note}`,
+      note: `The project is for ${waiting} and has no approved design for it.${design ? " The design in .builder/ is not for it." : ""}\n\n`,
     };
   const approved = `design "${filed.document(design).title}" version ${String(design.version)}`;
   const lines = held.map(
@@ -76,8 +60,8 @@ function openingOf(
     startHere: `${[startHere.trimEnd(), ...lines].join("\n")}\n\n`,
     note:
       lacking.length === 0
-        ? note
-        : `${note}Do not build what the project is also for but has no approved design yet: ${waiting}. Build only what the approved ${approved} has screens for.\n\n`,
+        ? ""
+        : `Do not build what the project is also for but has no approved design yet: ${waiting}.\n\n`,
   };
 }
 
@@ -137,11 +121,7 @@ export default defineStarter(
       // The filed documents a coder works from and the chosen design; with none, the note that the
       // instruction is the whole assignment.
       assignment: (filed) => {
-        const { startHere, note } = openingOf(
-          filed,
-          formFactors,
-          app === "new",
-        );
+        const { startHere, note } = openingOf(filed, formFactors);
         return (
           withWorkspaceMap(startHere, hasWorkspaceMap) +
           note +

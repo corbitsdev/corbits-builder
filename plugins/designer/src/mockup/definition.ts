@@ -6,7 +6,13 @@ import { conceptsAbout } from "../default-looks.ts";
 
 // Each form factor by name, or whole when the project writes its own.
 export const FormFactorsGiven = type("string > 0")
-  .or({ is: "string > 0", "platform?": "string", "[string]": "unknown" })
+  .or({
+    is: "string > 0",
+    "platform?": "string",
+    "drop?": "true",
+    "platforms?": "Record<string, string>",
+    "[string]": "unknown",
+  })
   .array();
 export type FormFactorsGiven = typeof FormFactorsGiven.infer;
 
@@ -65,7 +71,7 @@ export default defineDirector({
       },
       formFactors: {
         about:
-          "Always the kinds of screen the project is for: web-app, watch-app, phone-app-ios, phone-app-android, or phone-app for both. The list is saved and replaces the last one, so to add one give all of them. Ask the person when it is unclear. For a screen none of these fits, such as a menu bar panel, a TV, a kiosk or a folding phone, give its own name and the reply says how to write it.",
+          'Always the kinds of screen the project is for: web-app, watch-app, phone-app-ios, phone-app-android, or phone-app for both. They are added to those the project has, and saved; to drop one, give { "is": "watch-app", "drop": true }. Ask the person when it is unclear. For a screen none of these fits, such as a menu bar panel, a TV, a kiosk or a folding phone, give its own name and the reply says how to write it.',
       },
     },
   },

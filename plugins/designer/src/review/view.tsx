@@ -197,7 +197,6 @@ function ReviewSettled({
   if (pins.length === 0)
     return <ScreenSettledLine>{words || text.sendChanges}</ScreenSettledLine>;
   const base = reviewedFolderUrl(design, answer.version, answer.option);
-  const formFactors = design?.files?.formFactors;
   return (
     <>
       <ul className={styles.pinned}>
@@ -216,7 +215,7 @@ function ReviewSettled({
                     // so the dot marks the spot whatever the screenshot's shape.
                     style={pinStyle}
                     data={{
-                      name: nameOf(pin.target, formFactors),
+                      name: nameOf(pin.target, pin.on),
                       mediaType: "image/png",
                       url: base + pin.target,
                     }}
@@ -227,9 +226,7 @@ function ReviewSettled({
                 </Attachments>
               )}
               <div className={styles.pinBody}>
-                <p className={styles.pinScreen}>
-                  {nameOf(pin.target, formFactors)}
-                </p>
+                <p className={styles.pinScreen}>{nameOf(pin.target, pin.on)}</p>
                 <p className={styles.pinText}>{pin.text}</p>
               </div>
             </li>
@@ -459,10 +456,7 @@ function Gallery({
           shots={shots.filter((shot) => factorOfShot([factor], shot))}
         />
       ))}
-      <Screens
-        {...pictures}
-        shots={shots.filter((shot) => !factorOfShot(formFactors, shot))}
-      />
+      {formFactors === undefined && <Screens {...pictures} />}
     </div>
   );
 }

@@ -6,11 +6,7 @@ import type {
   PlanViewChild,
   PlanViewStep,
 } from "@corbits-builder/schemas/plan";
-import {
-  type HeldAndLacking,
-  formFactorText,
-  WEB_APP,
-} from "@corbits-builder/plugin";
+import { type HeldAndLacking, formFactorText } from "@corbits-builder/plugin";
 import { inputPath, isInputKind } from "./inputs.ts";
 import type { Artifact, ProjectData, RunRecord } from "./project-types.ts";
 import type { Question } from "./project.ts";
@@ -210,12 +206,9 @@ function renderFormFactors({ data, formFactors }: ProjectMapInput): string[] {
   const design = data.artifacts.find(({ kind }) => kind === "design");
   const version = design?.versions.at(-1);
   const { held, lacking } = formFactors;
-  const notWeb = [...held, ...lacking]
-    .filter(({ key }) => key !== WEB_APP)
-    .map(({ label }) => label);
   return [
     "## Form Factors",
-    "The surfaces of one product. Builder gives the coder the version, sizes and folder of each approved one, and tells it not to build the others.",
+    "What this project is designed for. A new kind of screen is designed and approved before it is built: start a design that names it. A design's HTML only previews it; the build uses the stack agreed with the person.",
     ...held.map(
       (factor) =>
         `- ${formFactorText(factor)}: approved in design "${clipChars(design?.title ?? "", 48)}" v${String(version?.version ?? 0)}`,
@@ -223,11 +216,6 @@ function renderFormFactors({ data, formFactors }: ProjectMapInput): string[] {
     ...lacking.map(
       (factor) => `- ${formFactorText(factor)}: no approved design yet`,
     ),
-    ...(notWeb.length === 0
-      ? []
-      : [
-          `Not a web page: ${notWeb.join(" and ")}. The design is HTML only to show the screens, and no starter is required.`,
-        ]),
   ];
 }
 

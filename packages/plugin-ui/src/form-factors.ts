@@ -36,5 +36,5 @@ export function commentPlace(
     : ` on ${factor.label} (${String(size.width)}x${String(size.height)}, form-factors/${factor.key}/)`;
 }
 
-/** Matches what commentPlace writes, or nothing. */
-export const COMMENT_PLACE = String.raw`(?: on .+? \(\d+x\d+, form-factors\/\S+\/\))?`;
+/** Matches what commentPlace writes, giving the form factor's label and key, or nothing. */
+export const COMMENT_PLACE = String.raw`(?: on (.+?) \(\d+x\d+, form-factors\/(\S+)\/\))?`;

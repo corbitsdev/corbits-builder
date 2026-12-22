@@ -1,13 +1,16 @@
+import { type } from "arktype";
 import {
   FORM_FACTOR,
+  formFactorKey,
   formFactorsIn,
   formFactorsText,
   formFactorText,
-  projectFormFactors,
+  SavedFormFactors,
   sizesText,
   WEB_APP,
   WRITTEN_FORM_FACTORS,
   writtenFormFactors,
+  type FormFactorEntry,
   type ProjectFormFactor,
 } from "@corbits-builder/plugin";
 import type { FormFactorsGiven } from "./mockup/definition.ts";
@@ -21,49 +24,84 @@ export const BUILT_IN = formFactorsIn(FILES);
 // How to write a form factor of the project's own, for a call that names one Builder lacks.
 const CREATE_ONE = FILES["create-form-factor/SKILL.md"] ?? "";
 
+const byKey = (entries: readonly FormFactorEntry[]) =>
+  new Map(entries.map((entry) => [formFactorKey(entry), entry]));
+
 /**
- * The project values a mockup's formFactors save, or why they save nothing. An entry with more than
- * a name and a platform is one the project writes, kept with the others it wrote.
+ * The project values a mockup's formFactors save, or why they save nothing: the ones it is for already
+ * with those added and the dropped ones gone. An entry with more than a name and a platform is one the
+ * project writes, kept with the others it wrote. adds holds the keys of those the call adds.
  */
 export function formFactorValues(
   given: FormFactorsGiven | undefined,
   values: Readonly<Record<string, unknown>>,
-): Readonly<Record<string, unknown>> | string {
-  if (given === undefined || given.length === 0) return {};
-  const wrote = Object.fromEntries(
-    given.flatMap((entry) => {
-      if (typeof entry === "string") return [];
-      const { is, platform: _on, ...own } = entry;
-      return Object.keys(own).length === 0 ? [] : [[is, own]];
-    }),
+  designed: boolean,
+): { save: Record<string, unknown>; adds: ReadonlySet<string> } | string {
+  const adds = new Set<string>();
+  if (given === undefined || given.length === 0) return { save: {}, adds };
+  const entries = given.map((entry) =>
+    typeof entry === "string" ? { is: entry } : entry,
   );
-  const written = { ...Object(values[WRITTEN_FORM_FACTORS]), ...wrote };
+  const wrote = entries.flatMap(({ is, platform: _on, drop: _drop, ...own }) =>
+    Object.keys(own).length === 0 ? [] : [{ is, own }],
+  );
+  // One written again keeps the platforms it had.
+  const written: Record<string, { platforms?: Record<string, string> }> = {
+    ...Object(values[WRITTEN_FORM_FACTORS]),
+  };
+  for (const { is, own } of wrote) {
+    const platforms = { ...written[is]?.platforms, ...own.platforms };
+    written[is] =
+      Object.keys(platforms).length > 0 ? { ...own, platforms } : own;
+  }
   const own = writtenFormFactors(written, BUILT_IN);
   if (typeof own === "string") return own;
   const known = { ...BUILT_IN, ...own };
-  const byName = new Map(
-    Object.entries(known).flatMap(([is, { platforms }]) => [
-      [is, { is }] as const,
-      ...Object.keys(platforms).map(
-        (platform) => [`${is}-${platform}`, { is, platform }] as const,
-      ),
-    ]),
-  );
-  const list = given.map((entry) => {
-    if (typeof entry === "string") return byName.get(entry) ?? { is: entry };
-    const { is, platform } = entry;
-    return platform === undefined ? { is } : { is, platform };
-  });
-  const unknown = list.find(({ is }) => !Object.hasOwn(known, is));
-  if (unknown !== undefined)
-    return `${unknown.is} is not a form factor. The form factors are ${formFactorsText(known)}. When none fits, write it as below.\n\n${CREATE_ONE}`;
-  return {
-    [FORM_FACTOR]: list,
-    ...(Object.keys(wrote).length === 0
-      ? {}
-      : { [WRITTEN_FORM_FACTORS]: written }),
+  const onEach = (is: string): FormFactorEntry[] => {
+    const platforms = Object.keys(known[is]?.platforms ?? {});
+    return platforms.length === 0
+      ? [{ is }]
+      : platforms.map((platform) => ({ is, platform }));
   };
+  const exact = byKey(Object.keys(known).flatMap(onEach));
+  const unknown = entries.flatMap((entry) =>
+    exact.has(formFactorKey(entry)) || Object.hasOwn(known, entry.is)
+      ? []
+      : `${entry.is} is not a form factor.`,
+  );
+  if (unknown.length > 0)
+    return `${[...new Set(unknown)].join(" ")} The form factors are ${formFactorsText(known)}. When none fits, write it as below.\n\n${CREATE_ONE}`;
+  const saved = SavedFormFactors(values[FORM_FACTOR]);
+  // A project with a design and nothing saved is for the web, as every one was.
+  const web = designed ? [{ is: WEB_APP }] : [];
+  const list = byKey(saved instanceof type.errors ? web : saved);
+  for (const { is, platform, drop } of entries) {
+    const key = formFactorKey({ is, platform });
+    const named = exact.get(key);
+    if (drop && list.delete(key)) continue;
+    // A name without a platform stands for every one it has.
+    const each =
+      named !== undefined
+        ? [named]
+        : platform === undefined
+          ? onEach(is)
+          : [{ is, platform }];
+    for (const [at, one] of byKey(each))
+      if (drop) list.delete(at);
+      else {
+        list.set(at, one);
+        adds.add(at);
+      }
+  }
+  const save = {
+    [FORM_FACTOR]: [...list.values()],
+    ...(wrote.length === 0 ? {} : { [WRITTEN_FORM_FACTORS]: written }),
+  };
+  return { save, adds };
 }
+
+// The page's script hides a screen with this attribute, which a screen's own display would undo.
+const HIDDEN = "[hidden] {\n  display: none !important;\n}\n";
 
 // The page of a form factor with no starting files of its own: the kit page's script, which shows
 // #/name and #/name/state and opens dialogs and toasts, around one empty screen.
@@ -113,7 +151,7 @@ export function formFactorInputs(
       files[`form-factor/${key}/${path}`] = text;
     const own: Files =
       Object.keys(start).length === 0
-        ? { "index.html": barePage(kit("index.html")), "styles.css": "" }
+        ? { "index.html": barePage(kit("index.html")), "styles.css": HIDDEN }
         : start;
     for (const [path, text] of Object.entries(own)) {
       if (path === "tokens.css" || path === "DESIGN.md") continue;
@@ -159,7 +197,7 @@ If out/ is empty, copy .inputs/start/ into it. If out/ holds a design but lacks 
 - DESIGN.md: a short template to fill in last, with each form factor's screens, states and flows under its name.
 - index.html in a form factor's folder: one <section data-screen="name"> per screen, holding a <div data-state="populated">, its other states, then its dialogs and toasts. The page's script, which stays, shows #/name and #/name/state; a button's data-open or data-toast names the id of the dialog or toast it opens, and data-close closes its dialog. It links the shared look as ../../tokens.css.
 - styles.css beside it: that form factor's own rules.
-- .shots/: the pictures the person reviews, one of each route of each form factor, taken once the design is finished with the commands above (split into batches if needed). First move the old pictures of every form factor you change out of out/, so none stays.
+- .shots/: the pictures the person reviews, one of each route of each form factor, taken once the design is finished with the commands above (split into batches if needed). First move the old pictures of every form factor you change out of out/, so none stays. Then save #/name as out/.shots/<key>__name.png and #/name/state as out/.shots/<key>__name/state.png, a state's picture in the folder of its screen, where <key> is the name of the form factor's folder.
 Builder writes out/index.html itself.
 bun .inputs/links.ts with a form factor's page lists every #/ link, data-open and data-toast whose screen, state, dialog or toast is missing, and every screen after the first that no #/ link outside it opens.`;
 }
@@ -167,19 +205,21 @@ bun .inputs/links.ts with a form factor's page lists every #/ link, data-open an
 const idea = (formFactors: readonly ProjectFormFactor[]) =>
   `This design is an idea the person compares side by side with others to pick a direction, so it is one static screen for each form factor (${names(formFactors)}): the one a person sees first there, as the only <section data-screen> in its index.html, with its populated state alone and no dialogs or toasts. Nothing needs to work, so its buttons and links may open nothing. bun .inputs/links.ts with a form factor's page and --idea checks that it is one screen.`;
 
-/** What the coordinator is told when its list leaves out form factors that were saved. */
-export function droppedNote(
-  before: Readonly<Record<string, unknown>>,
-  now: Readonly<Record<string, unknown>>,
+/**
+ * What the coordinator is told at each start: all the project is for, and, when the call adds some,
+ * how to drop the others.
+ */
+export function projectIsFor(
+  formFactors: readonly ProjectFormFactor[],
+  adds: ReadonlySet<string>,
 ) {
-  const [was, is] = [before, now].map((values) => {
-    const saved = projectFormFactors(values, BUILT_IN);
-    return typeof saved === "string" ? [] : saved.map(({ label }) => label);
-  });
-  const dropped = was?.filter((label) => !is?.includes(label)) ?? [];
-  return dropped.length === 0
-    ? ""
-    : `. The project is no longer for ${dropped.join(" or ")}: if that was not meant, call again with every form factor it is for`;
+  if (formFactors.length === 0) return "";
+  const list = (each: readonly ProjectFormFactor[]) =>
+    each.map(({ label }) => label).join("; ");
+  const all = `. The project is for: ${list(formFactors)}`;
+  const kept = formFactors.filter(({ key }) => adds.size > 0 && !adds.has(key));
+  if (kept.length === 0) return all;
+  return `${all}. Kept from before: ${list(kept)}. The whole list is saved: if the person no longer wants one, stop this designer and start again with only its drop in formFactors: ${kept.map(({ key }) => `{ "is": "${key}", "drop": true }`).join(" or ")}`;
 }
 
 /**

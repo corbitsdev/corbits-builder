@@ -5,7 +5,7 @@ An app on a wrist, read in a glance of a few seconds and used with one finger. T
 ## Layout
 
 - Each screen answers one question or offers one action. Lead with the one figure or line that matters.
-- One column, 8px from the edges, scrolling down only. Keep the most important content in the first 242px.
+- One column, 8px from the edges, scrolling down only. Keep the most important content visible without scrolling.
 - The corners of the screen are round, so keep text and controls out of them.
 - Make every tap target at least 44px high and as wide as the screen, with at most two side by side.
 - Set the main figure at 32px or larger, body text at 16px or larger, and nothing below 12px.

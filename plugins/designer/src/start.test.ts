@@ -165,7 +165,12 @@ function projectWith(
 }
 
 const start = (input: Record<string, unknown>, project: StarterProject) =>
-  starter.run({ workflow: "designer" }, input, project, "");
+  starter.run(
+    { workflow: "designer" },
+    { formFactors: ["web-app"], ...input },
+    project,
+    "",
+  );
 
 async function refusal(promise: Promise<unknown>) {
   try {

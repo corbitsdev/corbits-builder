@@ -73,7 +73,7 @@ function startHere(
   );
   if (design?.hasFormFactors)
     lines.push(
-      `- .builder/DESIGN.md: the approved design "${design.title}" version ${design.version}: its tokens (exact CSS in .builder/tokens.css), and the screens, states and flows of each form factor. Each one's mockup is its own page in .builder/form-factors/, to build at its sizes, not from phone to desktop`,
+      `- .builder/DESIGN.md: the approved design "${design.title}" version ${design.version}: its tokens (exact CSS in .builder/tokens.css), and the screens, states and flows of each form factor. Build from the mockups listed below alone, each at all of its listed sizes, on the stack agreed with the person: their HTML is only a preview. .builder/index.html is only an overview of them, so where a skill names it, use the listed page`,
     );
   else if (design !== undefined)
     lines.push(
@@ -135,7 +135,6 @@ export function filed(session: SessionContext): Filed {
             artifactId: item.artifactId,
             version: item.version,
             sha256: item.sha256,
-            ...(item.formFactors ? { formFactors: item.formFactors } : {}),
           },
         ] as const,
     ),
@@ -173,12 +172,15 @@ export function filed(session: SessionContext): Filed {
       });
       const chosen = design ? latest.get("design") : undefined;
       if (staged.length === 0 && chosen === undefined) return undefined;
+      const artifact =
+        chosen && need(session.project.artifact(chosen.artifactId));
       return startHere(
         staged,
-        chosen && {
-          title: need(session.project.artifact(chosen.artifactId)).title,
+        artifact && {
+          title: artifact.title,
           version: chosen.version,
-          hasFormFactors: chosen.formFactors !== undefined,
+          hasFormFactors:
+            artifact.versions.at(-1)?.files?.formFactors !== undefined,
         },
       );
     },
@@ -366,7 +368,7 @@ export async function seed(
   const out = await safeMkdirInside(workspace, "out");
   const carried = await carriedDesign(
     session.core,
-    last,
+    last.files,
     formFactors,
     join(workspace, ".inputs", "start"),
   );

@@ -1,9 +1,13 @@
 import { join } from "node:path";
-import { FORM_FACTOR, heldAndLacking, WEB_APP } from "@corbits-builder/plugin";
+import { heldAndLacking, sizesText, WEB_APP } from "@corbits-builder/plugin";
 import type { DesignFormFactor } from "@corbits-builder/schemas/artifact";
 import type { Core } from "../core/runtime.ts";
 import { readFiled } from "./files.ts";
-import type { ArtifactVersion, RunRecord } from "./project-types.ts";
+import type {
+  ArtifactVersion,
+  RunRecord,
+  VersionFiles,
+} from "./project-types.ts";
 import { safeWriteInside, type SessionContext } from "./shared.ts";
 
 // A design for form factors is one ordinary design whose screens sit in a folder for each form
@@ -15,10 +19,11 @@ type Files = Record<string, Uint8Array>;
 /** The project's form factors set against its design; undefined when it saved none. */
 export async function heldAndLackingOf(session: SessionContext) {
   const { values } = session.project.data;
-  if ((values[FORM_FACTOR] ?? null) === null) return undefined;
   const known = await session.catalog.builtInFormFactors?.();
-  const design = session.listed().find(({ kind }) => kind === "design");
-  return known && heldAndLacking(values, known, design);
+  const design = session.project.data.artifacts
+    .find(({ kind }) => kind === "design")
+    ?.versions.at(-1);
+  return known && heldAndLacking(values, known, design && (design.files ?? {}));
 }
 
 const pageOf = (key: string) => `form-factors/${key}/index.html`;
@@ -92,10 +97,11 @@ async function webPageFrom(files: Files, start: string): Promise<Files> {
 // What a filed design holds of these form factors, each in its folder, beside the look they share.
 async function filesHeld(
   core: Core,
-  { files, formFactors: held }: ArtifactVersion,
+  files: VersionFiles,
   formFactors: readonly DesignFormFactor[],
 ): Promise<Files> {
-  const filed: Files = files ? await readFiled(core, files) : {};
+  const filed: Files = await readFiled(core, files);
+  const held = files.formFactors;
   const keys = held?.map(({ key }) => key) ?? [WEB_APP];
   const wanted = formFactors.filter(({ key }) => keys.includes(key));
   return Object.fromEntries(
@@ -116,22 +122,24 @@ async function filesHeld(
  */
 export async function carriedDesign(
   core: Core,
-  version: ArtifactVersion,
+  files: VersionFiles,
   formFactors: readonly DesignFormFactor[],
   start: string,
 ): Promise<Files | undefined> {
-  if (formFactors.length > 0) return filesHeld(core, version, formFactors);
-  if (!version.files || !version.formFactors) return undefined;
-  return webPageFrom(await readFiled(core, version.files), start);
+  if (formFactors.length > 0) return filesHeld(core, files, formFactors);
+  if (!files.formFactors) return undefined;
+  return webPageFrom(await readFiled(core, files), start);
 }
 
-// The page the design opens on: every form factor in a plain box of its first size.
+// The page the design opens on: every form factor in a plain box of its first size. It names each with
+// all its sizes, so a design for other sizes is another version of the folder, as of the design.
 function overviewPage(title: string, formFactors: readonly DesignFormFactor[]) {
   const boxes = formFactors
-    .map(({ key, label, sizes: [size] }) => {
+    .map(({ key, label, sizes }) => {
+      const [size] = sizes;
       const width = String(size?.width ?? 0);
       const height = String(size?.height ?? 0);
-      return `<section><h2>${Bun.escapeHTML(label)} <small>${width}x${height}</small></h2><iframe title="${Bun.escapeHTML(label)}" src="${pageOf(key)}" width="${width}" height="${height}"></iframe></section>`;
+      return `<section><h2>${Bun.escapeHTML(label)} <small>${sizesText(sizes)}</small></h2><iframe title="${Bun.escapeHTML(label)}" src="${pageOf(key)}" width="${width}" height="${height}"></iframe></section>`;
     })
     .join("\n");
   return `<!doctype html>
@@ -153,10 +161,17 @@ ${boxes}
 `;
 }
 
+async function pageIn(folder: string, at: string) {
+  const page = Bun.file(join(folder, at));
+  return (await page.exists()) ? (await page.text()).trim() : undefined;
+}
+
 /**
- * Readies a design's folder to be filed for the form factors its designer was started for, or with
- * no designer those it already held, and says what it holds of each. A page left as Builder handed it
- * out is no design. Undefined when there are no form factors.
+ * Readies a design's folder to be filed and says what it holds of each form factor: one whose page has
+ * something of its own, not one with no page or the page Builder handed out. They are the ones its
+ * designer was started for. An agent started for none, such as one that finishes a stopped designer's
+ * work, takes the last designer's, and a folder of no run those the design already held. Undefined for
+ * one web page, and why there is nothing to file when no page was designed.
  */
 export async function readyDesign(
   session: SessionContext,
@@ -164,17 +179,37 @@ export async function readyDesign(
   title: string,
   run: RunRecord | undefined,
   prior: ArtifactVersion | undefined,
-): Promise<{ says: string; holds: DesignFormFactor[] } | undefined> {
-  const formFactors = run?.formFactors ?? prior?.formFactors ?? [];
+): Promise<{ says: string; holds: DesignFormFactor[] } | string | undefined> {
+  const designer = run?.formFactors
+    ? run
+    : session.project.data.runs.findLast((each) => each.formFactors);
+  const held = prior?.files?.formFactors;
+  const formFactors = run
+    ? (designer?.formFactors ?? held)
+    : (held ?? designer?.formFactors);
+  if (formFactors === undefined) return undefined;
+  // None is the web app alone, whose page is the design's root.
+  const paths = formFactors.map(({ key }) => pageOf(key));
+  if (paths.length === 0) paths.push("index.html");
+  const pagesIn = (from: string) =>
+    Promise.all(paths.map((at) => pageIn(from, at)));
+  const pages = await pagesIn(folder);
+  // Another agent's design with none of these pages is one web page, as in a project with none saved.
+  const known = run?.formFactors ?? held;
+  if (known === undefined && pages.every((page) => page === undefined))
+    return undefined;
+  const handed = designer
+    ? await pagesIn(join(session.workspaceOf(designer), ".inputs", "start"))
+    : [];
+  const designed = pages.map((page, i) => Boolean(page) && page !== handed[i]);
+  if (!designed.includes(true))
+    return `Nothing to save: this design has no screens yet. Design them in ${paths.join(" or ")}, then save it again.`;
   if (formFactors.length === 0) return undefined;
   const files = await filesIn(folder);
-  const handed = run?.formFactors
-    ? await filesIn(join(session.workspaceOf(run), ".inputs", "start"))
+  const before = prior?.files
+    ? await filesHeld(session.core, prior.files, formFactors)
     : {};
-  const before = prior ? await filesHeld(session.core, prior, formFactors) : {};
-  const holds = formFactors.filter(
-    ({ key }) => !Bun.deepEquals(files[pageOf(key)], handed[pageOf(key)]),
-  );
+  const holds = formFactors.filter((_, i) => designed[i]);
   const lines = formFactors.map((factor) => {
     const { key, label } = factor;
     const name = `${label} (${key})`;

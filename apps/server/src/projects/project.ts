@@ -5,7 +5,6 @@ import {
   APP_KIND,
   isDocumentKind,
   MATERIAL_KIND,
-  type DesignFormFactor,
 } from "@corbits-builder/schemas/artifact";
 import {
   AskedQuestion,
@@ -44,6 +43,7 @@ import {
   type Question,
   type RunRecord,
   type Stamped,
+  type VersionFiles,
 } from "./project-types.ts";
 
 type RunLifecycleChange = Extract<
@@ -776,8 +776,7 @@ export class Project {
       title: string;
       content: string;
       artifactId?: string;
-      files?: { id: string; version: number };
-      formFactors?: DesignFormFactor[];
+      files?: VersionFiles;
       openQuestions?: unknown;
       approaches?: unknown;
     },
@@ -803,7 +802,7 @@ export class Project {
         artifact?.artifactId ?? `a-${crypto.randomUUID().slice(0, 12)}`;
       const hash = sha256(
         entry.files
-          ? `${entry.files.id}:${String(entry.files.version)}:${entry.content}${entry.formFactors ? JSON.stringify(entry.formFactors) : ""}`
+          ? `${entry.files.id}:${String(entry.files.version)}:${entry.content}`
           : entry.content,
       );
       const last = artifact?.versions.at(-1);
@@ -842,7 +841,6 @@ export class Project {
             ? { approaches: entry.approaches }
             : {}),
           ...(entry.files ? { files: entry.files } : {}),
-          ...(entry.formFactors ? { formFactors: entry.formFactors } : {}),
           blob: bytes(raw, mediaType),
         },
       });
