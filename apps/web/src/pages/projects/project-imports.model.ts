@@ -70,7 +70,8 @@ function useRepositoryImport(params: {
     body: ProjectImport,
     withApprovals: boolean,
   ) => Promise<void>;
-}): Pick<ProjectsViewProps, "onPickFolder" | "onImportFolderFiles"> & {
+}): {
+  folderImport: ProjectsViewProps["folderImport"];
   review: ImportReview | null;
 } {
   const { setActivity, clearFileImport, importFile } = params;
@@ -114,20 +115,22 @@ function useRepositoryImport(params: {
   };
 
   return {
-    onPickFolder: canPickDirectory()
-      ? () =>
-          void (async () => {
-            const folder = await pickDirectory();
-            if (!folder) return;
-            clearFileImport();
-            await loadFolder(folder, new Set(), new Map());
-          })()
-      : null,
-    onImportFolderFiles: (files: readonly File[]) => {
-      const folder = listedDirectory(files);
-      if (!folder) return;
-      clearFileImport();
-      void loadFolder(folder, new Set(), new Map());
+    folderImport: {
+      onPick: canPickDirectory()
+        ? () =>
+            void (async () => {
+              const folder = await pickDirectory();
+              if (!folder) return;
+              clearFileImport();
+              await loadFolder(folder, new Set(), new Map());
+            })()
+        : null,
+      onFiles: (files: readonly File[]) => {
+        const folder = listedDirectory(files);
+        if (!folder) return;
+        clearFileImport();
+        void loadFolder(folder, new Set(), new Map());
+      },
     },
     review:
       pendingRepository === null
@@ -237,8 +240,7 @@ export function useProjectImports(params: {
 
   return {
     onImportFile: (file: File) => void chooseImport(file),
-    onPickFolder: repo.onPickFolder,
-    onImportFolderFiles: repo.onImportFolderFiles,
+    folderImport: repo.folderImport,
     importReview: approvals ?? repo.review,
   };
 }

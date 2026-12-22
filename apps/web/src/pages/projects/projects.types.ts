@@ -79,17 +79,20 @@ export type ProjectsViewProps = {
   recent: readonly LibraryProject[];
   /** A recent card's cover has come near the screen, so it is read now. */
   onCoverNear: (projectId: string) => void;
-  /** Opens the Projects page; absent when the recent cards already show every project. */
-  onOpenLibrary: (() => void) | undefined;
+  /** Opens the Projects page, which also holds the archived projects the recent cards leave out. */
+  onOpenLibrary: () => void;
   onOpenProject: (projectId: string) => void;
   /** A recent card's options menu, opened by the trigger given. */
   menu: (projectId: string, trigger: ReactElement) => ReactNode;
   /** The room placeholder shown while a new project is starting. */
   renderStarting: (props: StartingRoomProps) => ReactNode;
   onImportFile: (file: File) => void;
-  /** Opens the browser's own folder picker; null where it has none, and the page lists a folder's files instead. */
-  onPickFolder: (() => void) | null;
-  onImportFolderFiles: (files: readonly File[]) => void;
+  /** Importing a copy of a folder. */
+  folderImport: {
+    /** Opens the browser's own folder picker; null where it has none, and the page lists a folder's files instead. */
+    onPick: (() => void) | null;
+    onFiles: (files: readonly File[]) => void;
+  };
   /** A chosen import, read and waiting on the person's go-ahead. */
   importReview: ImportReview | null;
 };

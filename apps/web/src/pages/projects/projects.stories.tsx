@@ -126,7 +126,7 @@ const meta = {
     onProfileChange: fn(),
     recent: recentProjects,
     onCoverNear: fn(),
-    onOpenLibrary: fn() as ProjectsViewProps["onOpenLibrary"],
+    onOpenLibrary: fn(),
     onOpenProject: fn(),
     menu: (_projectId, trigger) => trigger,
     renderStarting: ({ title, status }) => (
@@ -135,8 +135,7 @@ const meta = {
       </div>
     ),
     onImportFile: fn(),
-    onPickFolder: fn(),
-    onImportFolderFiles: fn(),
+    folderImport: { onPick: fn(), onFiles: fn() },
     importReview: null,
   },
   render: (args) => <Host {...args} />,
@@ -150,7 +149,6 @@ export const WithRecentProjects: Story = {};
 export const EmptyNoRecentProjects: Story = {
   args: {
     recent: [],
-    onOpenLibrary: undefined,
   },
 };
 
@@ -158,7 +156,6 @@ export const WithDraftIdea: Story = {
   args: {
     idea: "Build a neighborhood tool library where members reserve drills, ladders, and saws for the weekend.",
     recent: recentProjects.slice(0, 2),
-    onOpenLibrary: undefined,
   },
 };
 
@@ -184,6 +181,5 @@ export const WithStagedAttachments: Story = {
       onRemove: fn(),
     },
     recent: recentProjects.slice(0, 2),
-    onOpenLibrary: undefined,
   },
 };

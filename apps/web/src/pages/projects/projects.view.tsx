@@ -1,5 +1,4 @@
-import { useRef } from "react";
-import { FileArchive, FolderOpen } from "lucide-react";
+import { useRef, type ReactNode } from "react";
 import {
   AttachmentDropZone,
   PromptInput,
@@ -7,14 +6,9 @@ import {
   PromptInputSubmit,
   PromptInputTextarea,
   PromptInputToolbar,
-  ShimmerText,
 } from "@corbits/react-ui";
 import { wording } from "../../config.ts";
-import {
-  Button,
-  EntryHeading,
-  uiIconClass,
-} from "../../components/primitives.tsx";
+import { Button, EntryHeading } from "../../components/primitives.tsx";
 import { pastedFiles } from "../../components/composer/pasted-files.ts";
 import { Dictated } from "../../components/dictation/dictation.jsx";
 import { Composer } from "../../components/composer/composer.tsx";
@@ -33,19 +27,13 @@ function ImportActions({
   activity,
   busy,
   onImportFile,
-  onPickFolder,
-  onImportFolderFiles,
-}: Pick<
-  ProjectsViewProps,
-  "activity" | "onImportFile" | "onPickFolder" | "onImportFolderFiles"
-> & { busy: boolean }) {
+  folderImport,
+}: Pick<ProjectsViewProps, "activity" | "onImportFile" | "folderImport"> & {
+  busy: boolean;
+}) {
   const importInput = useRef<HTMLInputElement>(null);
-  const folderInput = useRef<HTMLInputElement>(null);
   return (
-    <div className={styles.actions}>
-      {activity === "starting" ? (
-        <ShimmerText role="status">{wording.newProject.starting}</ShimmerText>
-      ) : null}
+    <>
       <Button
         variant="outline"
         size="sm"
@@ -54,9 +42,6 @@ function ImportActions({
         title={wording.importProject.source}
         onClick={() => importInput.current?.click()}
       >
-        {activity === "importing" ? null : (
-          <FileArchive aria-hidden="true" className={uiIconClass} />
-        )}
         {wording.importProject.action}
       </Button>
       <input
@@ -71,14 +56,26 @@ function ImportActions({
           if (file) onImportFile(file);
         }}
       />
+      <FolderImportAction {...folderImport} busy={busy} />
+    </>
+  );
+}
+
+function FolderImportAction({
+  busy,
+  onPick,
+  onFiles,
+}: ProjectsViewProps["folderImport"] & { busy: boolean }) {
+  const folderInput = useRef<HTMLInputElement>(null);
+  return (
+    <>
       <Button
         variant="outline"
         size="sm"
         disabled={busy}
         title={wording.importProject.folderSource}
-        onClick={onPickFolder ?? (() => folderInput.current?.click())}
+        onClick={onPick ?? (() => folderInput.current?.click())}
       >
-        <FolderOpen aria-hidden="true" className={uiIconClass} />
         {wording.importProject.folderAction}
       </Button>
       <input
@@ -92,10 +89,10 @@ function ImportActions({
           if (event.target.files === null) return;
           const listed = [...event.target.files];
           event.target.value = "";
-          onImportFolderFiles(listed);
+          onFiles(listed);
         }}
       />
-    </div>
+    </>
   );
 }
 
@@ -105,22 +102,29 @@ function RecentProjectsSection({
   onOpenProject,
   onCoverNear,
   menu,
+  imports,
 }: Pick<
   ProjectsViewProps,
   "recent" | "onOpenLibrary" | "onOpenProject" | "onCoverNear" | "menu"
->) {
-  if (recent.length === 0) return null;
+> & {
+  /** The ways to bring a project in, which sit with the way to the rest of them. */
+  imports: ReactNode;
+}) {
+  // With no project yet there is no row to head, so the imports stand alone under the prompt.
+  if (recent.length === 0)
+    return <div className={styles.actions}>{imports}</div>;
   return (
     <section className={styles.recent} aria-labelledby="recent-title">
       <div className={styles.recentHead}>
         <h2 id="recent-title" className={styles.recentTitle}>
           {wording.shell.recentProjects}
         </h2>
-        {onOpenLibrary === undefined ? null : (
+        <div className={styles.recentActions}>
+          {imports}
           <Button variant="outline" size="sm" onClick={onOpenLibrary}>
             {wording.shell.allProjects}
           </Button>
-        )}
+        </div>
       </div>
       <ProjectCards
         className={styles.recentCards}
@@ -271,19 +275,20 @@ export function ProjectsView(props: ProjectsViewProps) {
           profile={profile}
           onProfileChange={onProfileChange}
         />
-        <ImportActions
-          activity={activity}
-          busy={busy}
-          onImportFile={props.onImportFile}
-          onPickFolder={props.onPickFolder}
-          onImportFolderFiles={props.onImportFolderFiles}
-        />
         <RecentProjectsSection
           recent={props.recent}
           onOpenLibrary={props.onOpenLibrary}
           onOpenProject={props.onOpenProject}
           onCoverNear={props.onCoverNear}
           menu={props.menu}
+          imports={
+            <ImportActions
+              activity={activity}
+              busy={busy}
+              onImportFile={props.onImportFile}
+              folderImport={props.folderImport}
+            />
+          }
         />
       </section>
       {importReview === null ? null : (

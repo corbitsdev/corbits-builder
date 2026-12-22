@@ -343,8 +343,7 @@ export function useProjects(props: ProjectsProps): ProjectsModelResult {
         libraryProject(project, covers[index]!),
       ),
       onCoverNear: onNear,
-      onOpenLibrary:
-        props.projects.length > recent.length ? props.onOpenLibrary : undefined,
+      onOpenLibrary: props.onOpenLibrary,
       onOpenProject: (projectId) => props.onOpen(projectId),
       ...imports,
     },
