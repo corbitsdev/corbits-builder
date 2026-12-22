@@ -97,9 +97,7 @@ test("excluded directories, secrets, and malformed manifests are filtered while 
     fs.writeFile(join(ws, "client/package.json"), "{bad json"),
     fs.writeFile(join(ws, "server/package.json"), '{"scripts": 123}'),
   ]);
-  const lines = (
-    await requireMap(ws, { ...MANAGED, worksInPlace: true })
-  ).split("\n");
+  const lines = (await requireMap(ws)).split("\n");
   for (const kept of [
     ".env.example",
     '- run: node "my  app.js"',
@@ -127,9 +125,6 @@ test("excluded directories, secrets, and malformed manifests are filtered while 
     "### server/package.json",
   ])
     expect(lines).not.toContain(dropped);
-  expect((await requireMap(ws)).split("\n")).toContain(
-    "builder-documents/design/tokens.css",
-  );
 });
 
 test("symlinks, ENOTDIR, and oversized files are handled safely", async () => {

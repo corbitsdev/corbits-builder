@@ -286,33 +286,6 @@ describe("readRepository language-agnostic and notes-only folders", () => {
     ).toEqual(["cmd/serve/serve.go", "go.mod", "main.go"]);
   });
 
-  test("only a folder project's builder-documents are no part of its app", async () => {
-    const files = {
-      "main.go": "package main\n",
-      "builder-documents/invoice.go": "package documents\n",
-    };
-    const importedFrom = async (directory: Record<string, string>) => {
-      const { file } = await readRepository(memory(directory), {
-        name: "invoices",
-      });
-      const app = file.documents.find((document) => document.kind === "app")!;
-      return Object.keys(AppBundle.assert(JSON.parse(app.content)).files);
-    };
-    expect(await importedFrom(files)).toEqual(Object.keys(files).toSorted());
-    const project = {
-      format: "corbits-builder.project",
-      version: 1,
-      title: "Invoices",
-      documents: [],
-    };
-    expect(
-      await importedFrom({
-        ...files,
-        "builder-documents/project.json": JSON.stringify(project),
-      }),
-    ).toEqual(["main.go"]);
-  });
-
   test("a directory holding only Builder's documents has no app", async () => {
     const { report } = await readRepository(
       memory({

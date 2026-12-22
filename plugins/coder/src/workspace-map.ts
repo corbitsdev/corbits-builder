@@ -146,10 +146,7 @@ async function readInside(
 }
 
 // Breadth-first bounded walk so sibling top-level folders stay visible when truncated.
-async function listWorkspaceFiles(
-  workspaceReal: string,
-  worksInPlace: boolean,
-): Promise<FileList> {
+async function listWorkspaceFiles(workspaceReal: string): Promise<FileList> {
   const files: string[] = [];
   let truncated = false;
   let visitedDirs = 0;
@@ -184,7 +181,6 @@ async function listWorkspaceFiles(
         if (entry.isSymbolicLink()) continue;
         let relPath = entry.name;
         if (relDir !== "") relPath = `${relDir}/${entry.name}`;
-        if (worksInPlace && entry.name === DOCUMENTS_DIRECTORY) continue;
         if (entry.isDirectory() && !EXCLUDED_DIRECTORIES.has(entry.name))
           dirs.push(relPath);
         else if (entry.isFile() && !excludedFile(entry.name))
@@ -295,7 +291,7 @@ export default defineWorkspaceInputs(
     } catch {
       return {};
     }
-    const list = await listWorkspaceFiles(workspaceReal, seed.worksInPlace);
+    const list = await listWorkspaceFiles(workspaceReal);
     const packagePaths = list.files
       .filter(
         (path) => path === "package.json" || path.endsWith("/package.json"),
