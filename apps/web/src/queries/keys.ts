@@ -69,6 +69,8 @@ export const keys = {
   modelLogin: (loginId: string) => ["modelLogin", loginId] as const,
   /** The person's versioned model choice field ({ value, version }). */
   modelChoiceField: ["modelChoice", "field"] as const,
+  /** What the server offers, such as collaborators. */
+  serverFeatures: ["serverFeatures"] as const,
   /** The workspace's roles, open invitations, and the caller's own membership. */
   collaborators: ["collaborators"] as const,
   /** The workspace's plugin settings, with what each installed plugin declares. */
