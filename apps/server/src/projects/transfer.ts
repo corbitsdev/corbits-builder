@@ -359,8 +359,9 @@ const withoutMark = (name: string) =>
 /**
  * Writes a folder project's documents into the folder it works in, laid out as its export lays them
  * out with the attached files apart, and removes whatever else is there. Files already as they
- * should be are left alone. Nothing changes while the folder's builder-documents is not Builder's,
- * and nothing is written or removed through a link.
+ * should be are left alone. Design options stay out, since the project file leaves them out and an
+ * import could not bring them back. Fails without changing anything while the folder's
+ * builder-documents is not Builder's, and nothing is written or removed through a link.
  */
 async function fileDocuments(
   core: Core,
@@ -374,7 +375,10 @@ async function fileDocuments(
     ...(await projectArchive(
       core,
       record,
-      data,
+      {
+        ...data,
+        artifacts: data.artifacts.filter((artifact) => !isOption(artifact)),
+      },
       ["planning", "design"],
       undefined,
       "apart",
@@ -439,7 +443,10 @@ const documentsSignature = (record: ProjectRecord, data: ProjectData) =>
   JSON.stringify([
     record.title,
     data.artifacts
-      .filter(({ kind }) => exportSection(kind) !== "build")
+      .filter(
+        (artifact) =>
+          exportSection(artifact.kind) !== "build" && !isOption(artifact),
+      )
       .map(({ artifactId, title, versions, approvedVersion }) => [
         artifactId,
         title,

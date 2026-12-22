@@ -1933,6 +1933,38 @@ describe("making a project in a folder", () => {
     await until(written("approaches"));
   });
 
+  test("keeps design options and repository files out of builder-documents", async () => {
+    const own = join(root, "own");
+    const documents = join(own, DOCUMENTS_DIRECTORY);
+    const sessions = openedSessions();
+    await create(own);
+    const session = sessions[0];
+    if (!session) throw new Error("The project did not open.");
+    await session.project.file({
+      kind: "design_option",
+      title: "Bold",
+      content: "# Bold",
+    });
+    await session.project.file({
+      kind: "approval_package",
+      title: "Deck",
+      content: "",
+      files: await filesModule.fileContents(session.core, session.project.id, {
+        "index.html": "<h1>Slides</h1>",
+        ".git/config": "[core]",
+        "x/.GIT/config": "[core]",
+      }),
+    });
+    const kept = [
+      "attachments/.gitignore",
+      "planning/approval_package/index.html",
+      "project.json",
+    ];
+    await until(async () =>
+      Bun.deepEquals(Object.keys(await textsIn(documents)).sort(), kept),
+    );
+  });
+
   test("writes nothing through a builder-documents that became a link", async () => {
     const own = join(root, "own");
     const documents = join(own, DOCUMENTS_DIRECTORY);
