@@ -32,7 +32,7 @@ Names, of sizes and platforms too, are lowercase words joined by hyphens.
 
 Only for the same kind of screen as the built-in, such as a folding phone on `phone-app`. A desktop window, a panel or a widget is not a web app: write it whole.
 
-Name the built-in in `basedOn` and give only what differs. The rest comes from the built-in: label, rules, platforms, sizes and starting files. Your `rules` are added after the built-in's and win where they differ, a platform you give replaces the built-in's of that name, and your `sizes` replace all of its sizes.
+Name the built-in in `basedOn` and give only what differs. The rest comes from the built-in: label, rules, platforms, sizes and starting files. Your `rules` are added after the built-in's and win where they differ, a platform you give replaces the built-in's of that name, and your `sizes` replace all of its sizes. The preview draws the built-in's device around it, for one based on `web-app` at sizes named `desktop` or `phone`. Any other stands in a plain box.
 
 ```json
 {

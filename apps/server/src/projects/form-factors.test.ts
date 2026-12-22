@@ -573,6 +573,11 @@ test("a kind of screen Builder lacks is refused with how to write it, then used 
     ...screens("menu-bar-panel"),
     ...screens("iphone-17-pro-ios"),
   });
+  // The preview draws the device of the one it is based on, so the design records it.
+  expect(await project.served()).toMatchObject([
+    { key: "menu-bar-panel" },
+    { key: "iphone-17-pro-ios", basedOn: "phone-app" },
+  ]);
   await project.approve();
   await project.mockup(["menu-bar-panel", "iphone-17-pro-ios"]);
   expect(project.told()).toContain("panel 360x480");
