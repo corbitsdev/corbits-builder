@@ -5,6 +5,7 @@ import type {
   RunStatus,
 } from "@corbits-builder/schemas/artifact";
 import type {
+  AppFolderIsolation,
   ReadyPlanOffer,
   Removes,
   SurfaceStatus,
@@ -280,9 +281,13 @@ export function bindIntents<const Intents extends Record<string, AnyIntent>>(
 // The files a plugin makes from its agent's workspace each time the workspace opens.
 type WorkspaceInputs = (
   workspace: string,
-  seed?: {
+  seed: {
     values: Readonly<Record<string, unknown>>;
     concept?: { label: string } | undefined;
+    /** Whether the workspace is the person's own folder, where Builder also keeps its working folders and the project's documents. */
+    worksInPlace: boolean;
+    /** How the agent's commands run there: "none" is Unrestricted, where nothing enforces what they may write. */
+    isolation: AppFolderIsolation;
   },
 ) => Promise<Record<string, string>>;
 

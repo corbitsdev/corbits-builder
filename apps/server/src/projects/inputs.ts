@@ -323,8 +323,8 @@ export async function seed(
 ) {
   // Before, so a working folder replaced by a link is refused before stale inputs are removed from
   // it; after, since that removal and the coder can both take a mark away.
-  const marks = inApp && session.worksInPlace;
-  if (marks) await markWorkingFolders(workspace, "fail");
+  const worksInPlace = inApp && session.worksInPlace;
+  if (worksInPlace) await markWorkingFolders(workspace, "fail");
   await writeInputs(
     session,
     workspace,
@@ -338,7 +338,14 @@ export async function seed(
     const made = InputsModule.assert(rawModule);
     const result: unknown = await Reflect.apply(made.default, undefined, [
       workspace,
-      { values: session.project.data.values, ...(concept ? { concept } : {}) },
+      {
+        values: session.project.data.values,
+        ...(concept ? { concept } : {}),
+        worksInPlace,
+        isolation:
+          (inApp ? session.options.appFolder?.isolation() : undefined) ??
+          "sandbox",
+      },
     ]);
     await writeBundle(workspace, StringRecord.assert(result), ".inputs");
   }
@@ -351,7 +358,7 @@ export async function seed(
       : undefined;
   const saved = option?.versions.at(-1)?.files;
   if (saved) await unpackFolder(session.core, saved, workspace, "out");
-  if (marks) await markWorkingFolders(workspace, "fail");
+  if (worksInPlace) await markWorkingFolders(workspace, "fail");
 }
 
 /** A working folder of Builder's that it would have to write through a link or over another file. */

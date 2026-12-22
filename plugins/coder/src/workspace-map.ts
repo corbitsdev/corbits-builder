@@ -25,24 +25,27 @@ const MAP = "workspace-map.md";
 const DESIGN_STYLES = ".builder/tokens.css";
 const SCHEMES = [":root", ".dark"];
 const GUIDES = ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "README.md"];
-// Builder marks its working folders only in a folder of the person's, so the mark tells the coder
-// it works there.
-const WORKING_FOLDER_MARK = join(".inputs", ".gitignore");
 
-const GIT_SECTION = [
+type Setting = Parameters<Parameters<typeof defineWorkspaceInputs>[0]>[1];
+
+const gitSection = (sandboxed: boolean) => [
   "## Git",
   "",
-  "This folder is a git repository. Read its history, status and diffs as you need, but commits, branches and staging are the person's, and they may edit files while you work. Never change `.git`. If an install fails while writing under `.git`, as a hooks installer such as husky does, run it again with that step turned off (for husky, `HUSKY=0`); never work around the refusal.",
+  `This folder is a git repository. Read its history, status and diffs as you need, but commits, branches and staging are the person's, and they may edit files while you work. ${
+    sandboxed
+      ? "`.git` cannot be changed, so an install step that writes there fails. Never work around the refusal: run the install again with that step turned off"
+      : "Never change `.git`. Turn off an install step that writes there"
+  }, such as a hooks installer (for husky, \`HUSKY=0\`).`,
 ];
-const BUILDERS_FOLDERS_SECTION = [
+const foldersSection = (sandboxed: boolean) => [
   "## Builder's folders",
   "",
-  `${BOOKKEEPING_DIRECTORIES.map((name) => `\`${name}\``).join(", ")} are Builder's. Each one is ignored by git, so search them with \`rg --no-ignore\`. \`${DOCUMENTS_DIRECTORY}\` holds the project's documents, which Builder writes and git tracks; it cannot be changed.`,
+  `${BOOKKEEPING_DIRECTORIES.map((name) => `\`${name}\``).join(", ")} are Builder's. Each one is ignored by git, so search them with \`rg --no-ignore\`. \`${DOCUMENTS_DIRECTORY}\` holds the project's documents, which Builder writes and git tracks; ${sandboxed ? "it cannot be changed" : "never change it"}.`,
 ];
 const NATIVE_TOOLS_SECTION = [
   "## Native tools",
   "",
-  "If Xcode, Swift packages or simulators fail, run `xcrun simctl list devices`. If that fails with 'CoreSimulatorService connection became invalid', commands here run sandboxed. Stop and say so in your report: the person can switch this project to Unrestricted under the prompt box, then ask again.",
+  "This project is Sandboxed. Xcode, Swift Package Manager and simulators need it set to Unrestricted, which only the person can do. If the work needs them, stop and say so in your report.",
 ];
 
 const StringRecord = type({ "[string]": "string" });
@@ -64,7 +67,6 @@ type TokenSource = {
   path: string;
   schemes: ReadonlyMap<string, ReadonlyMap<string, string>>;
 };
-type Setting = { guides: string[]; git: boolean; personsFolder: boolean };
 
 // Keeps untrusted names and commands on one line without altering single-line whitespace.
 function singleLine(text: string): string {
@@ -208,30 +210,27 @@ async function present(path: string): Promise<boolean> {
   }
 }
 
-async function settingOf(
+async function settingSections(
   workspaceReal: string,
   list: FileList,
-): Promise<Setting> {
-  const [git, personsFolder] = await Promise.all([
-    present(join(workspaceReal, ".git")),
-    present(join(workspaceReal, WORKING_FOLDER_MARK)),
-  ]);
-  const guides = GUIDES.filter((name) => list.files.includes(name));
-  return { guides, git, personsFolder };
-}
-
-function settingSections(setting: Setting): string[][] {
+  { worksInPlace, isolation }: Setting,
+): Promise<string[][]> {
   const sections: string[][] = [];
-  if (setting.guides.length > 0)
+  const sandboxed = isolation === "sandbox";
+  const guides = GUIDES.filter((name) => list.files.includes(name));
+  if (guides.length > 0)
     sections.push([
       "## Read first",
       "",
       "The guides to this code. Read them before you change it.",
-      ...setting.guides.map((name) => `- ${name}`),
+      ...guides.map((name) => `- ${name}`),
     ]);
-  if (setting.git) sections.push(GIT_SECTION);
-  if (setting.personsFolder)
-    sections.push(BUILDERS_FOLDERS_SECTION, NATIVE_TOOLS_SECTION);
+  if (worksInPlace) {
+    if (await present(join(workspaceReal, ".git")))
+      sections.push(gitSection(sandboxed));
+    sections.push(foldersSection(sandboxed));
+    if (sandboxed) sections.push(NATIVE_TOOLS_SECTION);
+  }
   return sections;
 }
 
@@ -285,7 +284,7 @@ function shallowFirst(a: string, b: string): number {
 }
 
 export default defineWorkspaceInputs(
-  async (workspace): Promise<Record<string, string>> => {
+  async (workspace, seed): Promise<Record<string, string>> => {
     let workspaceReal: string;
     try {
       workspaceReal = await realpath(workspace);
@@ -326,7 +325,7 @@ export default defineWorkspaceInputs(
     ]);
     const packages = rawPackages.filter((pkg) => pkg !== undefined);
     const tokenSources = rawTokenSources.filter((src) => src !== undefined);
-    const sections = settingSections(await settingOf(workspaceReal, list));
+    const sections = await settingSections(workspaceReal, list, seed);
     if (
       !list.truncated &&
       list.files.length +

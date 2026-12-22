@@ -17,8 +17,15 @@ const folder = (name: keyof typeof STARTERS) =>
 const scratch = await fs.mkdtemp(join(tmpdir(), "coder-workspace-map-"));
 afterAll(() => fs.rm(scratch, { recursive: true, force: true }));
 
-async function requireMap(dir: string): Promise<string> {
-  const map = (await inputs(dir))["workspace-map.md"];
+type Setting = Parameters<typeof inputs>[1];
+const MANAGED: Setting = {
+  values: {},
+  worksInPlace: false,
+  isolation: "sandbox",
+};
+
+async function requireMap(dir: string, setting = MANAGED): Promise<string> {
+  const map = (await inputs(dir, setting))["workspace-map.md"];
   if (map === undefined) throw new Error("expected workspace-map.md");
   return map;
 }
@@ -43,8 +50,8 @@ test("starters map files, package scripts, and dependencies, while empty or miss
 
   const empty = join(scratch, "empty");
   await fs.mkdir(empty);
-  expect(await inputs(empty)).toEqual({});
-  expect(await inputs(join(scratch, "missing"))).toEqual({});
+  expect(await inputs(empty, MANAGED)).toEqual({});
+  expect(await inputs(join(scratch, "missing"), MANAGED)).toEqual({});
 });
 
 test("excluded directories, secrets, and malformed manifests are filtered while tokens and escaped scripts are included", async () => {
@@ -141,7 +148,7 @@ test("symlinks, ENOTDIR, and oversized files are handled safely", async () => {
     ),
     fs.symlink(join(outside, "package.json"), join(linkWs, "package.json")),
   ]);
-  expect(await inputs(linkWs)).toEqual({});
+  expect(await inputs(linkWs, MANAGED)).toEqual({});
 
   const boundedWs = join(root, "bounded");
   await fs.mkdir(join(boundedWs, "src"), { recursive: true });
@@ -155,14 +162,14 @@ test("symlinks, ENOTDIR, and oversized files are handled safely", async () => {
   expect(boundedMap).not.toContain("--huge");
 });
 
-test("a folder of the person's maps its guides, its git and the native-tools probe, even when empty", async () => {
+test("a folder of the person's maps its guides, and its git and Builder's folders as its mode enforces them", async () => {
   const ws = join(scratch, "persons");
-  await fs.mkdir(join(ws, ".inputs"), { recursive: true });
-  await fs.writeFile(join(ws, ".inputs/.gitignore"), "*\n");
-  const emptyMap = await requireMap(ws);
-  expect(emptyMap).toContain("## Native tools");
-  expect(emptyMap).toContain("rg --no-ignore");
-  expect(emptyMap).toContain("`builder-documents`");
+  await fs.mkdir(ws);
+  const sandboxed: Setting = { ...MANAGED, worksInPlace: true };
+  const unrestricted: Setting = { ...sandboxed, isolation: "none" };
+
+  const emptyMap = await requireMap(ws, sandboxed);
+  expect(emptyMap).toContain("## Builder's folders");
   expect(emptyMap).not.toContain("## Git");
   expect(emptyMap).not.toContain("## Read first");
 
@@ -171,17 +178,18 @@ test("a folder of the person's maps its guides, its git and the native-tools pro
     fs.writeFile(join(ws, "README.md"), "# App\n"),
     fs.writeFile(join(ws, "CONTRIBUTING.md"), "Be kind.\n"),
   ]);
-  const map = await requireMap(ws);
-  expect(map).toContain("## Git");
-  expect(map).toContain("HUSKY=0");
+  const map = await requireMap(ws, sandboxed);
   const guides = map.slice(map.indexOf("## Read first"), map.indexOf("## Git"));
   expect(guides).toContain("- CONTRIBUTING.md");
   expect(guides).toContain("- README.md");
   expect(guides).not.toContain("AGENTS.md");
+  expect(map).toContain("`.git` cannot be changed");
+  expect(map).toContain("git tracks; it cannot be changed");
+  expect(map).toContain("## Native tools");
 
-  const managed = join(scratch, "managed-repo");
-  await fs.mkdir(join(managed, ".git"), { recursive: true });
-  const managedMap = await requireMap(managed);
-  expect(managedMap).toContain("## Git");
-  expect(managedMap).not.toContain("## Native tools");
+  const open = await requireMap(ws, unrestricted);
+  expect(open).toContain("Never change `.git`");
+  expect(open).toContain("git tracks; never change it");
+  expect(open).not.toContain("cannot be changed");
+  expect(open).not.toContain("## Native tools");
 });
