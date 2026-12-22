@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 import { contextBridge, ipcRenderer } from "electron";
 import { APP_ICON_CHANNEL } from "./app-icon.ts";
+import { ON_QUIT_CHANNEL } from "./on-quit.ts";
 import {
   COMMAND_CHANNEL,
   FOLLOW_WORKSPACE_CHANNEL,
@@ -39,7 +40,15 @@ contextBridge.exposeInMainWorld("builderDesktop", {
     set: (icon: string): Promise<unknown> =>
       ipcRenderer.invoke(APP_ICON_CHANNEL.set, icon),
   },
-  /** Calls the listener with each command the app's menu sends; returns how to stop. */
+  // Cmd+Q is the Mac's key for quitting, so only there is there a choice of what it does.
+  ...(process.platform === "darwin" && {
+    onQuit: {
+      get: (): Promise<unknown> => ipcRenderer.invoke(ON_QUIT_CHANNEL.get),
+      set: (choice: string): Promise<unknown> =>
+        ipcRenderer.invoke(ON_QUIT_CHANNEL.set, choice),
+    },
+  }),
+  /** Calls the listener with each command the app's menus send; returns how to stop. */
   onCommand: (listener: (command: unknown) => void): (() => void) => {
     const forward = (_event: unknown, command: unknown) => listener(command);
     ipcRenderer.on(COMMAND_CHANNEL, forward);

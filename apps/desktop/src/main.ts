@@ -29,6 +29,8 @@ import {
 import { bunExecutable, interfaceOverride } from "./environment.ts";
 import { allowsPermission, isAppURL, opensExternally } from "./navigation.ts";
 import { installNotifications } from "./notifications.ts";
+import { isOnQuit, ON_QUIT_CHANNEL, type OnQuit } from "./on-quit.ts";
+import { readOnQuit, writeOnQuit } from "./on-quit-file.ts";
 import { startSidecar, type Sidecar } from "./sidecar.ts";
 import { WINDOW_RADIUS_SWITCH, windowCornerRadius } from "./window-corner.ts";
 
@@ -59,6 +61,7 @@ let sidecar: Sidecar | undefined;
 let origin: string | undefined;
 let quitting = false;
 let appIcon: AppIcon = DEFAULT_APP_ICON;
+let onQuit: OnQuit = "ask";
 
 function log(line: string): void {
   process.stdout.write(`${line}\n`);
@@ -262,6 +265,55 @@ function sendCommand(command: DesktopCommand): void {
   target?.webContents.send(COMMAND_CHANNEL, command);
 }
 
+async function chooseOnQuit(choice: OnQuit): Promise<void> {
+  onQuit = choice;
+  // The app's menu names what Cmd+Q does.
+  installMenu();
+  try {
+    await writeOnQuit(app.getPath("userData"), choice);
+  } catch (cause) {
+    // The choice still holds until the app quits.
+    log(`The choice for Cmd+Q could not be kept: ${String(cause)}`);
+  }
+}
+
+ipcMain.handle(ON_QUIT_CHANNEL.get, () => onQuit);
+ipcMain.handle(ON_QUIT_CHANNEL.set, async (_event, choice: unknown) => {
+  if (!isOnQuit(choice))
+    throw new Error(`Cmd+Q has no choice named ${String(choice)}.`);
+  await chooseOnQuit(choice);
+});
+
+/**
+ * Cmd+Q on macOS. Builder asks once whether it stays in the menu bar, where its projects go on
+ * working and it can still tell the person they are needed, then does what was chosen.
+ */
+async function quitOrKeep(): Promise<void> {
+  // With no window left there is nothing to close: the person means to quit.
+  if (BrowserWindow.getAllWindows().length === 0) {
+    app.quit();
+    return;
+  }
+  if (onQuit === "ask") {
+    const { response } = await dialog.showMessageBox({
+      type: "question",
+      message: "Keep Builder running in the menu bar?",
+      detail:
+        "Your projects go on working, and Builder tells you when one needs you. You can change this in Settings.",
+      buttons: ["Keep Running", "Quit", "Cancel"],
+      defaultId: 0,
+      cancelId: 2,
+    });
+    if (response === 2) return;
+    await chooseOnQuit(response === 0 ? "keep" : "quit");
+  }
+  if (onQuit === "quit") {
+    app.quit();
+    return;
+  }
+  for (const window of BrowserWindow.getAllWindows()) window.close();
+}
+
 function installMenu(): void {
   const mac = process.platform === "darwin";
   const settings: MenuItemConstructorOptions = {
@@ -282,16 +334,23 @@ function installMenu(): void {
       { role: "hideOthers" },
       { role: "unhide" },
       { type: "separator" },
-      // Cmd+Q leaves Builder in the menu bar, where its projects go on working and can still
-      // tell the person they are needed. Quit ends it.
-      {
-        label: "Close to Menu Bar",
-        accelerator: "Cmd+Q",
-        click: () => {
-          for (const window of BrowserWindow.getAllWindows()) window.close();
-        },
-      },
-      { label: "Quit Builder", click: () => app.quit() },
+      // The item says what Cmd+Q does; once it only closes the windows, Quit stands beside it.
+      ...(onQuit === "keep"
+        ? [
+            {
+              label: "Close to Menu Bar",
+              accelerator: "Cmd+Q",
+              click: () => void quitOrKeep(),
+            },
+            { label: "Quit Builder", click: () => app.quit() },
+          ]
+        : [
+            {
+              label: "Quit Builder",
+              accelerator: "Cmd+Q",
+              click: () => void quitOrKeep(),
+            },
+          ]),
     ],
   };
   const template: MenuItemConstructorOptions[] = [
@@ -412,6 +471,7 @@ if (app.requestSingleInstanceLock()) {
   // Not a top-level await: Electron emits ready only once the ESM entry has finished evaluating.
   app.on("ready", () => {
     appIcon = readAppIcon();
+    onQuit = readOnQuit(app.getPath("userData"));
     showAppIcon();
     nativeTheme.on("updated", showAppIcon);
     installPermissions();

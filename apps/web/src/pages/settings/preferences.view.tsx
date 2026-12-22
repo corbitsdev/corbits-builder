@@ -324,10 +324,12 @@ function SwitchRow({
 function NotificationPreferencesGroup({
   notifications,
   desktop,
+  keepRunning,
   onChange,
 }: {
   notifications: NotificationPreferences;
   desktop: boolean;
+  keepRunning: BuilderPreferencesViewProps["keepRunning"];
   onChange: (next: NotificationPreferences) => void;
 }) {
   const { what, where, when } = notifications;
@@ -362,6 +364,15 @@ function NotificationPreferencesGroup({
         checked={when === "away"}
         onChange={(on) => change({ when: on ? "away" : "always" })}
       />
+      {/* With the notifications: an app that quit cannot tell the person anything. */}
+      {keepRunning === null ? null : (
+        <SwitchRow
+          label={words.keepRunning}
+          hint={words.keepRunningHint}
+          checked={keepRunning.on}
+          onChange={keepRunning.onChange}
+        />
+      )}
     </SettingsGroup>
   );
 }
@@ -372,6 +383,7 @@ export function BuilderPreferencesView({
   saveState,
   saveError,
   desktop,
+  keepRunning,
   onRetryRead,
   onChangePersonality,
   onChangeVerbosity,
@@ -424,6 +436,7 @@ export function BuilderPreferencesView({
       <NotificationPreferencesGroup
         notifications={preferences.notifications ?? DEFAULT_NOTIFICATIONS}
         desktop={desktop}
+        keepRunning={keepRunning}
         onChange={onChangeNotifications}
       />
     </>

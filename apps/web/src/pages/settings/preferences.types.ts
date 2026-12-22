@@ -27,6 +27,8 @@ export type BuilderPreferencesViewProps = {
   saveError: string | null;
   /** The page runs inside the desktop app. */
   desktop: boolean;
+  /** Whether Cmd+Q leaves the desktop app in the menu bar; null where the app has no such choice. */
+  keepRunning: { on: boolean; onChange: (on: boolean) => void } | null;
   onRetryRead: () => void;
   onChangePersonality: (value: BuilderPersonality) => void;
   onChangeVerbosity: (value: BuilderVerbosity) => void;

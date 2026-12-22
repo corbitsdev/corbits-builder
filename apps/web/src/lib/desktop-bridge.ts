@@ -14,6 +14,11 @@ type DesktopBridge = {
     get: () => Promise<AppIcon>;
     set: (icon: AppIcon) => Promise<void>;
   };
+  /** What Cmd+Q does; only the macOS app has it. "ask" until the person has chosen. */
+  onQuit?: {
+    get: () => Promise<"ask" | "keep" | "quit">;
+    set: (choice: "keep" | "quit") => Promise<void>;
+  };
   onCommand: (listener: (command: DesktopCommand) => void) => () => void;
   followWorkspace: (tenantId: string | undefined) => void;
   onOpenProject: (listener: (projectId: string) => void) => () => void;
@@ -29,7 +34,7 @@ declare global {
 export const desktopBridge: DesktopBridge | undefined =
   typeof window === "undefined" ? undefined : window.builderDesktop;
 
-/** Runs `run` each time the desktop app's menu sends `command`; in a browser, never. */
+/** Runs `run` each time one of the desktop app's menus sends `command`; in a browser, never. */
 export function useDesktopCommand(command: DesktopCommand, run: () => void) {
   const onCommand = useEffectEvent(run);
   useEffect(

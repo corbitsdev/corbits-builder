@@ -72,6 +72,7 @@ const meta = {
     saveState: "idle",
     saveError: null,
     desktop: false,
+    keepRunning: null,
     onRetryRead: fn(),
     onChangePersonality: fn(),
     onChangeVerbosity: fn(),
@@ -105,6 +106,7 @@ export const DirectTechnicalHandsOff: Story = {
       },
     },
     desktop: true,
+    keepRunning: { on: true, onChange: fn() },
     saveState: "saved",
   },
 };

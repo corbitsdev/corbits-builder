@@ -53,9 +53,10 @@ process checks the name and keeps it in `app-icon.json` in the app's user data f
 The app follows the notification feed of the workspace the page has open, with the window's session.
 It lists every project in the feed in the tray (the menu bar on macOS); Settings → Preferences →
 Notifications decides which ones its count includes and which system notifications show. The tray's
-menu also opens Builder while every window is closed, starts a project, opens Settings and quits.
-On macOS Cmd+Q closes the windows and leaves Builder in the menu bar; Quit Builder, in the app's menu
-or the tray's, ends it.
+menu also opens Builder while every window is closed, shows the New project page, opens Settings and
+quits.
+On macOS the first Cmd+Q asks whether Builder stays in the menu bar or quits, and keeps the answer;
+Settings → Preferences changes it. Quit Builder in the tray's menu always ends it.
 
 ## Next step: packaging
 
