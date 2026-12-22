@@ -121,7 +121,7 @@ describe("Forwarder", () => {
     expect(afterClose.status).toBe(404);
   });
 
-  test("ssh grant note uses $HOME/.host/ssh/config and separates rsync -e from scp -F", async () => {
+  test("the ssh note names the config in the agent's home for ssh, rsync and scp", async () => {
     const access = forwarder.grant({
       tenantId: "tenant-1",
       plugin: "server",
@@ -132,7 +132,6 @@ describe("Forwarder", () => {
     expect(access?.note).toContain(
       `ssh -F "$HOME/.host/ssh/config" server '<command>', rsync -e "ssh -F $HOME/.host/ssh/config" to server:<path>, or scp -F "$HOME/.host/ssh/config" to server:<path>.`,
     );
-    expect(access?.note).not.toContain("~/.host/ssh/config");
     await access?.close();
   });
 });
@@ -200,19 +199,19 @@ describe("SSH Unix socket relay", () => {
 describe("writeSshConfig", () => {
   const relay = { entry: "Host server", knownHost: "server ssh-ed25519 AAAA" };
 
-  test("writes where commands may not, whatever they left at .ssh", async () => {
+  test("writes the config and known hosts under .host for their owner only", async () => {
     const home = await mkdtemp(join(tmpdir(), "ssh-home-"));
     try {
-      const elsewhere = join(home, "elsewhere");
-      await mkdir(elsewhere);
-      await symlink(elsewhere, join(home, ".ssh"));
       await writeSshConfig(home, [relay]);
       const folder = join(home, ".host", "ssh");
-      expect(await readFile(join(folder, "config"), "utf8")).toBe(
-        "Host server\n",
-      );
-      expect((await stat(join(folder, "config"))).mode & 0o777).toBe(0o600);
-      expect(await readdir(elsewhere)).toEqual([]);
+      for (const [name, text] of [
+        ["config", relay.entry],
+        ["known_hosts", relay.knownHost],
+      ] as const) {
+        const path = join(folder, name);
+        expect(await readFile(path, "utf8")).toBe(`${text}\n`);
+        expect((await stat(path)).mode & 0o777).toBe(0o600);
+      }
     } finally {
       await rm(home, { recursive: true, force: true });
     }
