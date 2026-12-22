@@ -373,17 +373,15 @@ export class Projects {
       record.projectId,
     );
     const data = projectDataFromModuleState(state);
-    const person = request && personOf(this.store, request);
+    const userId = request
+      ? personOf(this.store, request)?.id
+      : (record.createdBy ??
+        this.store.state.workspaces.find(
+          (workspace) => workspace.id === record.tenantId,
+        )?.ownerId);
     const prefs = this.settings
       .pluginAccess(record.tenantId)
-      .preferences(
-        request
-          ? person?.id
-          : (record.createdBy ??
-              this.store.state.workspaces.find(
-                (workspace) => workspace.id === record.tenantId,
-              )?.ownerId),
-      );
+      .preferences(userId);
     const planSteps = planFor(
       CATALOG,
       data,

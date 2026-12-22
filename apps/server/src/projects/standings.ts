@@ -28,7 +28,7 @@ type Followed = {
   /** Something was heard since the last look. */
   stale: boolean;
   /** The plan steps already done, to tell a step that completes from one that had. */
-  steps: Set<string>;
+  steps: Map<string, string>;
   /** How often the person had pressed Stop when it was last seen working. */
   stops?: number;
   stands?: Stands;
@@ -110,7 +110,7 @@ export class Standings {
         this.changed();
       }),
       stale: true,
-      steps: new Set(doneSteps(session.planSteps()).keys()),
+      steps: doneSteps(session.planSteps()),
     };
     this.followed.set(record.projectId, project);
     this.changed();
@@ -173,10 +173,7 @@ export class Standings {
     return () => this.listeners.delete(listener);
   }
 
-  /**
-   * Reads where the unopened projects of the asked workspaces stand: each once, since nothing
-   * changes a project without a session, and one at a time, since a read holds the project's whole log.
-   */
+  /** One at a time, since a read holds the project's whole log. */
   private pickUp(): void {
     for (const record of this.records()) {
       const { projectId, tenantId, status } = record;
@@ -212,7 +209,7 @@ export class Standings {
     const { session, stands: was } = project;
     const steps = doneSteps(session.planSteps());
     const completed = [...steps].findLast(([id]) => !project.steps.has(id));
-    project.steps = new Set(steps.keys());
+    project.steps = steps;
     const now = sessionStanding(session, streamStatusPayload(session));
     if (now?.state === "working") {
       if (!session.isStopping) project.stops = session.stopEpoch;

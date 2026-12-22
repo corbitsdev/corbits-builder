@@ -36,11 +36,9 @@ export class Notifications {
     store.subscribe(() => standings.reread());
   }
 
-  /** Everything that person's places need. */
   feed(tenantId: string, userId: string): NotificationFeed {
     return {
       projects: this.standings.of(tenantId),
-      // What Builder does until the person chooses.
       preferences:
         this.settings.preferencesFor(tenantId, userId).notifications ??
         DEFAULT_NOTIFICATIONS,
@@ -48,7 +46,6 @@ export class Notifications {
     };
   }
 
-  /** Whether that person reported looking at Builder within the last minute. */
   private here(tenantId: string, userId: string): boolean {
     const at = this.lastHere.get(personKey(tenantId, userId));
     return at !== undefined && Date.now() - at < HERE_MS;
