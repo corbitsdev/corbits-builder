@@ -1,4 +1,3 @@
-import type { AppFolderIsolation } from "@corbits-builder/schemas/project";
 import {
   Banner,
   BannerAction,
@@ -6,7 +5,7 @@ import {
   Fault,
   QuietState,
 } from "../../components/primitives.tsx";
-import { wording } from "../../config.ts";
+import { SANDBOX_MODES, wording } from "../../config.ts";
 import type { ProjectPreferencesViewProps } from "./project-preferences.types.ts";
 import {
   SettingsRow,
@@ -16,8 +15,6 @@ import {
 import { SettingsGroup } from "./settings-section.tsx";
 
 const text = wording.settings.projectPreferences;
-
-const MODES: readonly AppFolderIsolation[] = ["sandbox", "none"];
 
 export function ProjectPreferencesView({
   settings,
@@ -59,7 +56,7 @@ export function ProjectPreferencesView({
               disabled={saving}
               onClick={onChooseRoot}
             >
-              {text.chooseRoot}
+              {wording.projectFolder.chooseFolder}
             </Button>
           )}
         </SettingsRowValue>
@@ -69,7 +66,7 @@ export function ProjectPreferencesView({
         id="settings-pref-sandbox"
         name={text.sandbox}
         hint={text.sandboxHints[settings.isolation]}
-        values={MODES}
+        values={SANDBOX_MODES}
         options={text.sandboxModes}
         value={settings.isolation}
         disabled={saving}

@@ -9,8 +9,7 @@ import {
 import { Checkbox } from "@corbits/react-ui";
 import { Menu, MenuItem, MenuTrigger } from "@corbits/react-ui/ui/menu";
 import { INFO_DELAY, InfoTooltip } from "@corbits-builder/plugin-ui/tooltip";
-import type { AppFolderIsolation } from "@corbits-builder/schemas/project";
-import { wording } from "../../config.ts";
+import { SANDBOX_MODES, wording } from "../../config.ts";
 import {
   Fault,
   InlineNote,
@@ -117,8 +116,6 @@ function FolderControl({
   );
 }
 
-const MODES: readonly AppFolderIsolation[] = ["sandbox", "none"];
-
 function SandboxControl({
   isolation,
   onChange,
@@ -150,7 +147,7 @@ function SandboxControl({
           </MenuTooltip>
         </MenuTrigger>
         <MenuPanel align="start">
-          {MODES.map((mode) => (
+          {SANDBOX_MODES.map((mode) => (
             <MenuItem
               key={mode}
               onSelect={() => {

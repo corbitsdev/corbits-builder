@@ -1,3 +1,5 @@
+import type { AppFolderIsolation } from "@corbits-builder/schemas/project";
+
 export const productName = "Builder";
 
 export const megabytes = (bytes: number) =>
@@ -28,3 +30,6 @@ export const sandboxModes = {
   unrestrictedWarning:
     "Running in this mode will expose the contents of your entire computer to Builder and allow it to run commands as you.",
 } as const;
+
+/** The modes in the order every menu lists them. */
+export const SANDBOX_MODES: readonly AppFolderIsolation[] = ["sandbox", "none"];

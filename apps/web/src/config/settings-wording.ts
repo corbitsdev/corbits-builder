@@ -351,7 +351,6 @@ export const settingsWording = {
         "Your project settings changed elsewhere. Showing the latest saved values.",
       root: "Projects folder",
       rootHint: `${productName} makes each new project's folder in it.`,
-      chooseRoot: "Choose folder…",
       sandbox: "Sandbox",
       sandboxHints: {
         sandbox: "The default for new projects.",
