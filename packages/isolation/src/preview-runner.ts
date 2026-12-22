@@ -3,15 +3,13 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import {
   addBundleFile,
-  BUILDER_DIRECTORY,
+  BOOKKEEPING_DIRECTORIES,
   bundleContent,
   DOCUMENTS_DIRECTORY,
   EXCLUDED_DIRECTORIES,
   excludedFile,
   gitignoreRules,
   type GitignoreFile,
-  INPUTS_DIRECTORY,
-  SKILLS_DIRECTORY,
 } from "@corbits-builder/schemas/app-files";
 import type { LiveApp } from "@corbits-builder/schemas/artifact";
 import { AppRun } from "@corbits-builder/schemas/installed-workflows";
@@ -86,9 +84,7 @@ const STARTUP_TIMEOUT_MS = 45_000;
 const LOG_DRAIN_MS = 200;
 const LOG_LINES = 40;
 const BUILDER_FOLDERS: ReadonlySet<string> = new Set([
-  INPUTS_DIRECTORY,
-  SKILLS_DIRECTORY,
-  BUILDER_DIRECTORY,
+  ...BOOKKEEPING_DIRECTORIES,
   DOCUMENTS_DIRECTORY,
 ]);
 const COOKIE_PREFIX_START = "__cb_";
@@ -183,11 +179,7 @@ export async function appFiles(
     for (const entry of entries) {
       const path = join(directory, entry.name);
       if (entry.isDirectory()) {
-        if (
-          !EXCLUDED_DIRECTORIES.has(entry.name) &&
-          entry.name !== DOCUMENTS_DIRECTORY &&
-          !leftOut(path, true)
-        )
+        if (!EXCLUDED_DIRECTORIES.has(entry.name) && !leftOut(path, true))
           subdirs.push(path);
       } else if (
         entry.isFile() &&

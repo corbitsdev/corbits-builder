@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
-import { DOCUMENTS_DIRECTORY } from "@corbits-builder/schemas/app-files";
+import {
+  DOCUMENTS_DIRECTORY,
+  SCRATCH_DIRECTORY,
+} from "@corbits-builder/schemas/app-files";
 import { LiveApp } from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
 import { appFiles, Preview } from "./preview-runner.ts";
@@ -172,7 +175,7 @@ const testSeatbelt = process.platform === "darwin" ? test : test.skip;
 
 describe("Preview", () => {
   testSeatbelt(
-    "keeps Builder's documents out of the app and unchanged by its command",
+    "keeps Builder's folders out of the app and unchanged by its command",
     async () => {
       const { root, folder } = await createPreviewFixture();
       const documents = join(folder, DOCUMENTS_DIRECTORY);
@@ -198,8 +201,10 @@ describe("Preview", () => {
         expect(await Bun.file(join(documents, "brief.md")).text()).toBe(
           "# Brief",
         );
-        const served = await fetch(`${url}/${DOCUMENTS_DIRECTORY}/brief.md`);
-        expect(served.status).toBe(404);
+        for (const directory of [DOCUMENTS_DIRECTORY, SCRATCH_DIRECTORY]) {
+          const served = await fetch(`${url}/${directory}/brief.md`);
+          expect(served.status).toBe(404);
+        }
         expect((await appFiles(folder)).map(({ path }) => path).sort()).toEqual(
           ["index.txt", "written"],
         );

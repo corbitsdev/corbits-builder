@@ -131,6 +131,7 @@ export const EXCLUDED_DIRECTORIES: ReadonlySet<string> = new Set([
   "dist",
   ".git",
   ...BOOKKEEPING_DIRECTORIES,
+  DOCUMENTS_DIRECTORY,
 ]);
 
 const NON_APP_DOCS: ReadonlySet<string> = new Set([

@@ -39,11 +39,6 @@ const BUILDERS_FOLDERS_SECTION = [
   "",
   `${BOOKKEEPING_DIRECTORIES.map((name) => `\`${name}\``).join(", ")} are Builder's. Each one is ignored by git, so search them with \`rg --no-ignore\`. \`${DOCUMENTS_DIRECTORY}\` holds the project's documents, which Builder writes and git tracks; it cannot be changed.`,
 ];
-const NOT_LISTED: ReadonlySet<string> = new Set([
-  ...EXCLUDED_DIRECTORIES,
-  ...BOOKKEEPING_DIRECTORIES,
-  DOCUMENTS_DIRECTORY,
-]);
 const NATIVE_TOOLS_SECTION = [
   "## Native tools",
   "",
@@ -184,7 +179,7 @@ async function listWorkspaceFiles(workspaceReal: string): Promise<FileList> {
         if (entry.isSymbolicLink()) continue;
         let relPath = entry.name;
         if (relDir !== "") relPath = `${relDir}/${entry.name}`;
-        if (entry.isDirectory() && !NOT_LISTED.has(entry.name))
+        if (entry.isDirectory() && !EXCLUDED_DIRECTORIES.has(entry.name))
           dirs.push(relPath);
         else if (entry.isFile() && !excludedFile(entry.name))
           found.push(relPath);
