@@ -90,10 +90,6 @@ const PROJECT_PREFIX = "/api/tenants/:tenantId/projects/:projectId";
 const MutateProjectBody = ProjectMutation.merge({
   "idempotencyKey?": ProjectId,
 });
-type CreateProject = Extract<
-  ProjectMutation,
-  { command: "create_project" }
->["payload"];
 const PluginActionBody = type({ "input?": "unknown" });
 
 function validateProjectId(projectId: string): string {
@@ -249,13 +245,16 @@ export class Projects {
           ...(ownerId !== undefined ? { userId: ownerId } : {}),
           forwarder: this.forwarder,
           core: this.core(),
-          naming: {
-            title: () => (record.unnamed ? undefined : record.title),
-            name: async (title) => {
-              this.retitle(record, title);
-              await this.store.save();
-            },
-          },
+          projectName: () =>
+            record.unnamed
+              ? {
+                  state: "unnamed",
+                  set: async (title) => {
+                    this.retitle(record, title);
+                    await this.store.save();
+                  },
+                }
+              : { state: "named", title: record.title },
           ...(record.appFolder
             ? {
                 appFolder: {
@@ -708,9 +707,16 @@ export class Projects {
         body.command === "version_project"
           ? this.record(tenantId, body.payload.sourceProjectId)
           : undefined;
+      const prompt = (asked?.nameFrom ?? asked?.problemStatement)?.trim();
       const name =
         body.payload.title ??
-        (await this.nameFor(tenantId, profile, person?.id, asked));
+        (await this.nameFor(
+          tenantId,
+          profile,
+          person?.id,
+          chosen?.path,
+          prompt,
+        ));
       // The same request may have come twice and been named meanwhile.
       refuseExisting();
       const title = name ?? UNNAMED_PROJECT;
@@ -745,7 +751,7 @@ export class Projects {
           return admitAppFolder(chosen.path, records, this.dataDirectory);
         const made = await makeAppFolder(
           this.settings.appFolders(tenantId, person?.id).root,
-          name ?? asked?.nameFrom ?? asked?.problemStatement ?? title,
+          name ?? prompt ?? title,
           records,
           this.dataDirectory,
         );
@@ -813,11 +819,10 @@ export class Projects {
     tenantId: string,
     profile: string,
     userId: string | undefined,
-    asked: CreateProject | undefined,
+    path: string | undefined,
+    prompt: string | undefined,
   ): Promise<string | undefined> {
-    const path = asked?.appFolder?.path;
     if (path !== undefined) return humanize(basename(path));
-    const prompt = (asked?.nameFrom ?? asked?.problemStatement)?.trim();
     if (!prompt)
       throw new Refused(400, "invalid_mutation", "A project needs a title.");
     return nameProject(

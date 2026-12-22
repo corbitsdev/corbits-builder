@@ -201,6 +201,7 @@ export async function openTestSession(options: {
 
   try {
     const session = await Session.open(options.projectId, {
+      projectName: () => ({ state: "named", title: "Test" }),
       dataDirectory: options.dataDirectory,
       ...(options.core ? { core: options.core } : { coreDbPath: ":memory:" }),
       tenantId: "ws-session-test",

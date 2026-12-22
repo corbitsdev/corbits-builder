@@ -71,7 +71,7 @@ import {
   protectedIn,
 } from "./app-folder.ts";
 import { loginEnvironment } from "./login-environment.ts";
-import { buildProjectMap, writeProjectMap } from "./project-map.ts";
+import { buildProjectMap, titleLine, writeProjectMap } from "./project-map.ts";
 import {
   Project,
   unhandled,
@@ -951,19 +951,19 @@ export class Session implements SessionContext {
       planSteps,
       this.facts().approvalGates,
     );
-    const { naming } = this.options;
+    const name = this.options.projectName();
     const map = buildProjectMap({
       data: this.project.data,
-      ...(naming ? { naming } : {}),
+      name,
       planSteps,
       ...(pending ? { pendingArtifactId: pending.artifactId } : {}),
       openQuestions: this.project.openQuestions(),
       preview: await this.preview.state(),
     });
     await writeProjectMap(this.coordinatorWorkspace, map.markdown);
-    const untitled = naming !== undefined && naming.title() === undefined;
-    const mapPrefix =
-      untitled || map.hash !== this.lastSentMapHash ? `${map.compact}\n\n` : "";
+    if (map.hash !== this.lastSentMapHash)
+      return { mapPrefix: `${map.compact}\n\n`, hash: map.hash };
+    const mapPrefix = name.state === "unnamed" ? `${titleLine(name)}\n\n` : "";
     return { mapPrefix, hash: map.hash };
   }
 

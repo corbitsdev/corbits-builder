@@ -10,8 +10,8 @@ const SetTitleCall = type({ "+": "reject", title: "string" });
 
 /** The command that names a project, offered only while it has no name. */
 export function titleTools(session: SessionContext): HostTool[] {
-  const { naming } = session.options;
-  if (!naming || naming.title() !== undefined) return [];
+  const { projectName } = session.options;
+  if (projectName().state === "named") return [];
   return [
     {
       name: "set_title",
@@ -33,9 +33,10 @@ export function titleTools(session: SessionContext): HostTool[] {
         if (title === undefined)
           return refused("Give one line of at most 40 characters.");
         // The person may have renamed the project since the command was offered.
-        if (naming.title() !== undefined)
+        const current = projectName();
+        if (current.state === "named")
           return refused("The project already has a name.");
-        await naming.name(title);
+        await current.set(title);
         return {
           content: `The project is now called ${title}.`,
           data: { title },

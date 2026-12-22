@@ -7,7 +7,7 @@ import type {
 import { inputPath, isInputKind, materialPath } from "./inputs.ts";
 import type { Artifact, ProjectData, RunRecord } from "./project-types.ts";
 import type { Question } from "./project.ts";
-import type { ProjectNaming } from "./shared.ts";
+import type { ProjectName } from "./shared.ts";
 import { safeWriteInside } from "@corbits-builder/isolation/safe-files";
 
 export const FULL_MAP_MAX_BYTES = 12_288;
@@ -17,7 +17,7 @@ const COMPACT_FOOTER =
 
 export type ProjectMapInput = {
   data: ProjectData;
-  naming?: Pick<ProjectNaming, "title">;
+  name: ProjectName;
   planSteps?: readonly PlanViewStep[];
   pendingArtifactId?: string;
   openQuestions?: readonly Question[];
@@ -101,15 +101,11 @@ function artifactPath(artifact: Artifact): string {
     : `.inputs/${artifact.kind}.md`;
 }
 
-function renderTitle(naming: ProjectMapInput["naming"]): string[] {
-  if (!naming) return [];
-  const title = naming.title();
-  return [
-    title === undefined
-      ? `Title: none yet. Set it with builder set-title "<two to four words>" once it is clear what the person wants.`
-      : `Title: ${title}`,
-  ];
-}
+/** The project's title for the coordinator: quoted, short and on one line, as a person may write any. */
+export const titleLine = (name: ProjectName) =>
+  name.state === "named"
+    ? `Title: ${JSON.stringify(clipChars(name.title.replace(/\s+/gu, " "), 72))}`
+    : 'Title: none yet. Set it with builder set-title "<two to four words>" once it is clear what the person wants.';
 
 function renderOpenCards(
   questions: readonly Question[],
@@ -289,7 +285,7 @@ export function buildProjectMap(input: ProjectMapInput): ProjectMap {
   const render = (compact: boolean) =>
     [
       [header],
-      renderTitle(input.naming),
+      [titleLine(input.name)],
       renderOpenCards(questions, compact ? 350 : 1_024),
       renderPlan(input.data, input.planSteps, compact),
       renderRules(input.data, compact),

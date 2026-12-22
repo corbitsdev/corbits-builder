@@ -48,7 +48,6 @@ import { saveCommand } from "./session-files.ts";
 import { CATALOG } from "../plugins/catalog.ts";
 import { coordinatorTools } from "../coordinator/commands.ts";
 import { spawn } from "./agents.ts";
-import { buildProjectMap } from "./project-map.ts";
 import type { Heard } from "./project-types.ts";
 import { isAppWorkflow, Session } from "./session.ts";
 
@@ -298,6 +297,7 @@ describe("what the commands of a project can change", () => {
 
   const openIn = async (isolation: "sandbox" | "none"): Promise<Session> => {
     const session = await Session.open("proj-reach", {
+      projectName: () => ({ state: "named", title: "Test" }),
       dataDirectory: join(root, "data"),
       model: TEST_MODEL,
       access: TEST_ACCESS,
@@ -841,6 +841,7 @@ describe("Builder's bookkeeping in a folder of the person's", () => {
     git("add", "-A");
     git("commit", "-qm", "Start");
     const session = await Session.open("proj-marks", {
+      projectName: () => ({ state: "named", title: "Test" }),
       dataDirectory,
       model: TEST_MODEL,
       access: TEST_ACCESS,
@@ -905,6 +906,7 @@ describe("Builder's bookkeeping in a folder of the person's", () => {
   test("takes in a saved document and an attached file without making a repository of them", async () => {
     await migrate();
     const session = await Session.open("proj-no-git", {
+      projectName: () => ({ state: "named", title: "Test" }),
       dataDirectory,
       model: TEST_MODEL,
       access: TEST_ACCESS,
@@ -2347,12 +2349,19 @@ describe("making a project in a folder", () => {
     });
     const offered = setTitle(0);
     const call = { cwd: root, signal: new AbortController().signal };
-    const told = () => {
-      const naming = sessions[0]?.options.naming;
-      const data = sessions[0]?.project.data;
-      return data && naming && buildProjectMap({ data, naming }).compact;
+    const session = sessions[0];
+    if (!session) throw new Error("The project did not open.");
+    const message = spyOn(session.project, "message").mockResolvedValue({
+      seq: 1,
+      at: "",
+    });
+    spies.push(message);
+    const told = async () => {
+      await session.tell("Go on");
+      return message.mock.lastCall?.[1];
     };
-    expect(told()).toContain("Title: none yet.");
+    expect(await told()).toContain("\nTitle: none yet.");
+    expect(await told()).toStartWith("Title: none yet.");
     const heard: Heard[] = [];
     sessions[0]?.project.subscribe((event) => heard.push(event));
     expect(await offered?.run({ title: "Run Club" }, call)).toMatchObject({
@@ -2365,7 +2374,8 @@ describe("making a project in a folder", () => {
       },
     });
     expect(setTitle(0)).toBeUndefined();
-    expect(told()).toContain("Title: Run Club\n");
+    expect(await told()).toContain('\nTitle: "Run Club"\n');
+    expect(await told()).toBe("");
     await Bun.sleep(0);
     expect(heard).toContainEqual({ run: { type: "project.changed" } });
 
@@ -2374,6 +2384,8 @@ describe("making a project in a folder", () => {
       isError: true,
     });
     expect(recordOf(projectId)?.title).toBe("New Project");
+    await mutate("rename_project", { title: "Runs\n## Rules" }, projectId);
+    expect(await told()).toContain('\nTitle: "Runs ## Rules"\n');
     await createNew("Named");
     expect(setTitle(1)).toBeUndefined();
   });

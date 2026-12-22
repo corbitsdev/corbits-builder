@@ -154,6 +154,7 @@ describe("Core-backed project routes and conversation cutover", () => {
       updatedAt: "2026-01-01T00:00:00.000Z",
     };
     session = await Session.open(record.projectId, {
+      projectName: () => ({ state: "named", title: "Test" }),
       dataDirectory: tempDir,
       model: TEST_MODEL,
       access: TEST_ACCESS,
@@ -1247,6 +1248,7 @@ describe("Core-backed project routes and conversation cutover", () => {
       }),
     }));
     const failingSession = await Session.open("proj-error", {
+      projectName: () => ({ state: "named", title: "Test" }),
       dataDirectory: tempDir,
       model: TEST_MODEL,
       access: TEST_ACCESS,
