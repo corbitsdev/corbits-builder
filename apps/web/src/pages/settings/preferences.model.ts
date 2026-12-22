@@ -21,6 +21,7 @@ import type {
 } from "./preferences.types.ts";
 
 const PREFERENCES_QUERY_KEY = ["builderPreferences", "field"] as const;
+const ON_QUIT_QUERY_KEY = ["desktop", "onQuit"] as const;
 
 const DEFAULT_PREFERENCES: BuilderPreferencesValue = {
   personality: "warm",
@@ -242,8 +243,6 @@ function usePreferencesQueue() {
 
   return { queryClient, saveState, saveError, enqueue };
 }
-
-const ON_QUIT_QUERY_KEY = ["desktop", "onQuit"] as const;
 
 /** What Cmd+Q does in the desktop app, once its main process has said; null where it has no such choice. */
 function useKeepRunning(): BuilderPreferencesViewProps["keepRunning"] {

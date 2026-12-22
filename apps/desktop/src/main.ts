@@ -62,6 +62,8 @@ let origin: string | undefined;
 let quitting = false;
 let appIcon: AppIcon = DEFAULT_APP_ICON;
 let onQuit: OnQuit = "ask";
+/** The window the person last used, which a tray's menu acts on while another app is in front. */
+let lastUsed: BrowserWindow | undefined;
 
 function log(line: string): void {
   process.stdout.write(`${line}\n`);
@@ -151,13 +153,11 @@ function openNewWindow(): void {
   if (origin !== undefined) openWindow(origin);
 }
 
-/** The window the person last used, which a tray's menu acts on while another app is in front. */
-let lastUsed: BrowserWindow | undefined;
 app.on("browser-window-focus", (_event, window) => {
   lastUsed = window;
 });
 
-/** Brings that window forward. None when every window is closed. */
+/** Brings the last used window forward, or else any open one. None when every window is closed. */
 function frontWindow(): BrowserWindow | undefined {
   const window =
     lastUsed?.isDestroyed() === false
@@ -176,27 +176,20 @@ function openProject(projectId: string): void {
     openWindow(`${origin}/project/${encodeURIComponent(projectId)}`);
 }
 
-/** Shows Settings the same way. */
-function openSettings(): void {
+/** Asks that window to run a command, or opens a new one at the path when every window is closed. */
+function sendCommand(command: DesktopCommand, path: string): void {
   const window = frontWindow();
-  if (window)
-    window.webContents.send(
-      COMMAND_CHANNEL,
-      "openPreferences" satisfies DesktopCommand,
-    );
-  else if (origin !== undefined)
-    openWindow(`${origin}/?view=settings&tab=preferences`);
+  if (window) window.webContents.send(COMMAND_CHANNEL, command);
+  else if (origin !== undefined) openWindow(`${origin}${path}`);
 }
 
-/** Shows the New project page the same way; a new window opens on it. */
+function openSettings(): void {
+  sendCommand("openPreferences", "/?view=settings&tab=preferences");
+}
+
+/** Shows the New project page, which is also what a new window opens on. */
 function newProject(): void {
-  const window = frontWindow();
-  if (window)
-    window.webContents.send(
-      COMMAND_CHANNEL,
-      "newProject" satisfies DesktopCommand,
-    );
-  else openNewWindow();
+  sendCommand("newProject", "");
 }
 
 async function launch(): Promise<void> {
@@ -337,22 +330,14 @@ function installMenu(): void {
       { role: "unhide" },
       { type: "separator" },
       // The item says what Cmd+Q does; once it only closes the windows, Quit stands beside it.
+      {
+        label: onQuit === "keep" ? "Close to Menu Bar" : "Quit Builder",
+        accelerator: "Cmd+Q",
+        click: () => void quitOrKeep(),
+      },
       ...(onQuit === "keep"
-        ? [
-            {
-              label: "Close to Menu Bar",
-              accelerator: "Cmd+Q",
-              click: () => void quitOrKeep(),
-            },
-            { label: "Quit Builder", click: () => app.quit() },
-          ]
-        : [
-            {
-              label: "Quit Builder",
-              accelerator: "Cmd+Q",
-              click: () => void quitOrKeep(),
-            },
-          ]),
+        ? [{ label: "Quit Builder", click: () => app.quit() }]
+        : []),
     ],
   };
   const template: MenuItemConstructorOptions[] = [
