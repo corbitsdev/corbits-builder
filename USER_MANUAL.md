@@ -90,7 +90,7 @@ Open **Settings -> Preferences** to set defaults for new projects. What you say 
 - **Conversation**: control question frequency (**Every decision** by default, **Only essentials**, or **Decide for me**), reply length (**Concise** or **Detailed**), language (**Plain** or **Technical**), and the next-step status line.
 - **Reviews and approvals**: choose whether you approve each document or let Builder proceed automatically, whether open questions must be answered first, and whether reviews raise real problems only or polish as well.
 - **Building the app**: control whether new packages install freely or require approval, and whether sandbox internet access allows any host or npm registry only.
-- **Projects** (desktop app on a Mac): choose the **Projects folder** and the default **Sandbox** mode for new projects. See [Project folders](#project-folders).
+- **Projects** (single-user server on a Mac): choose the default **Sandbox** mode for new projects and, in the desktop app, the **Projects folder**. See [Project folders](#project-folders).
 - **Appearance and account**: switch between **Light**, **System**, and **Dark** themes, or sign out.
 
 ## 6. Start a project
@@ -102,11 +102,11 @@ Open **New project** from the sidebar:
 3. Choose a model profile if you want to override your default.
 4. Press Enter or click **Send** to start the project.
 
-You can also choose **Import project** (an export zip or `project.json`) on the home screen. In a browser or on a remote server, **Import a folder** is there too.
+You can also choose **Import project** (an export zip or `project.json`) on the home screen. **Import a folder** is there too, except in the desktop app when [projects have folders](#project-folders).
 
 ### Project folders
 
-In the desktop app on a Mac, every new project works in a folder. Pick one with the folder control under the prompt box to edit it in place, or leave it and Builder makes a new one under `~/Builder`, named from the first line of your prompt, and runs `git init` in it (this needs Apple's command line tools). You can change `~/Builder` in **Settings -> Preferences -> Projects folder**. If a folder you pick already holds an app, it becomes the project's first saved version.
+When the server runs on a Mac in single-user mode with the default `seatbelt` sandbox, every new project works in a folder on that Mac. The desktop app runs such a server; a browser signed in to one gets folders too. Builder makes a new folder under `~/Builder`, named from the first line of your prompt, and runs `git init` in it (this needs Apple's command line tools). In the desktop app you can edit a folder you already have in place instead: pick it with the folder control under the prompt box, or drop it on the page. The desktop app can also change `~/Builder`, in **Settings -> Preferences -> Projects folder**. If a folder you pick already holds an app, it becomes the project's first saved version.
 
 In the folder:
 
@@ -137,7 +137,7 @@ Also in a folder project:
 - If the folder is moved or deleted, the project opens read-only and says where it looked. Move the folder back and choose **Try again**.
 - Deleting or archiving a project leaves its folder. Renaming a project does not move its folder.
 
-In a browser or on a remote server, projects have no folder, and **Import a folder** copies one into a new project instead.
+On any other server, projects have no folder. There, and in any browser, **Import a folder** copies one into a new project.
 
 Builder refuses your home folder or a folder that contains it, a folder that holds or sits inside Builder's own data, a folder inside or around another project's folder, and a folder whose `.builder`, `.inputs`, `.scratch`, `.skills` or `builder-documents` folder Builder did not make.
 

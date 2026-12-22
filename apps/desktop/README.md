@@ -50,8 +50,11 @@ process checks the name and keeps it in `app-icon.json` in the app's user data f
 
 ## Folder picker
 
-**Work in a folder** on the home screen asks the main process, through the same bridge, to show the
-system's folder dialog. The page gets back the path the person chose and nothing else.
+The page learns where a folder is through the same bridge, in two ways. `folder.pick` asks the main
+process to show the system's folder dialog, for the folder control under the prompt box and the
+**Projects folder** setting, and returns the path the person chose. `folder.pathOf` returns the path
+of a folder the person dropped on the page; the preload reads it from the dropped file, so the page
+can't name a path itself.
 
 ## Next step: packaging
 
