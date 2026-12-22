@@ -5,6 +5,7 @@ import {
   addBundleFile,
   BOOKKEEPING_DIRECTORIES,
   bundleContent,
+  DOCUMENTS_DIRECTORY,
   EXCLUDED_DIRECTORIES,
   excludedFile,
   gitignoreRules,
@@ -683,8 +684,11 @@ export class Preview {
     }
     // Builder's folders hold agent inputs, skills and documents outside the app's public files.
     if (
-      parts.some((part) => BUILDER_FOLDERS.has(part)) ||
-      (this.options.gitignore === true && inDocuments(parts.slice(1).join("/")))
+      parts.some(
+        (part) =>
+          BUILDER_FOLDERS.has(part) ||
+          (this.options.gitignore === true && part === DOCUMENTS_DIRECTORY),
+      )
     )
       return new Response("Not found", { status: 404 });
     const upstream = this.upstream();
