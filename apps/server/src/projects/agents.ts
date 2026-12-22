@@ -267,10 +267,9 @@ export async function spawn(
     await seed(
       session,
       workspace,
-      agent.designs,
+      agent,
       spec.concept,
-      agent.inputs,
-      agent.inApp,
+      kept?.formFactors ?? [],
     );
     const assignment = [
       await spec.assignment(given),

@@ -11,8 +11,13 @@ import {
   holdsApp,
   INPUTS_DIRECTORY,
 } from "@corbits-builder/schemas/app-files";
-import { AppBundle, MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
+import {
+  AppBundle,
+  type DesignFormFactor,
+  MATERIAL_KIND,
+} from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
+import { carriedDesign } from "./design-form-factors.ts";
 import { documentsIn, isBuildersFolder, namesGit } from "./app-folder.ts";
 import { readFiled, unpackFolder } from "./files.ts";
 import { FILE_KIND, readRunBytes, type Project } from "./project.ts";
@@ -309,6 +314,8 @@ export async function writeInputs(
   }
 }
 
+type AgentSetUp = { designs: boolean; inputs: string | null; inApp: boolean };
+
 /**
  * Puts what an agent works from into its workspace: every saved file in .inputs, the skill packs
  * its action lists, what its plugin's inputs module makes, and for a designer whose concept is
@@ -317,10 +324,9 @@ export async function writeInputs(
 export async function seed(
   session: SessionContext,
   workspace: string,
-  designs: boolean,
+  { designs, inputs, inApp }: AgentSetUp,
   concept: Concept | undefined,
-  inputsModule: string | null,
-  inApp: boolean,
+  formFactors: readonly DesignFormFactor[],
 ) {
   // Before, so a working folder replaced by a link is refused before stale inputs are removed from
   // it; after, since that removal and the coder can both take a mark away.
@@ -332,9 +338,9 @@ export async function seed(
     inApp ? APP_DESIGN : DESIGN_INPUTS,
     inApp,
   );
-  if (inputsModule) {
+  if (inputs) {
     const rawModule: unknown = await import(
-      join(import.meta.dir, "..", "..", "..", "..", "plugins", inputsModule)
+      join(import.meta.dir, "..", "..", "..", "..", "plugins", inputs)
     );
     const made = InputsModule.assert(rawModule);
     const result: unknown = await Reflect.apply(made.default, undefined, [
@@ -357,8 +363,25 @@ export async function seed(
             each.kind === "design_option" && each.title === concept.label,
         )
       : undefined;
-  const saved = option?.versions.at(-1)?.files;
-  if (saved) await unpackFolder(session.core, saved, workspace, "out");
+  const last = option?.versions.at(-1);
+  if (last?.files) {
+    const carried = await carriedDesign(
+      session.core,
+      last.files,
+      formFactors,
+      join(workspace, ".inputs", "start"),
+    );
+    if (carried === undefined)
+      await unpackFolder(session.core, last.files, workspace, "out");
+    else
+      await writeBundle(
+        workspace,
+        Object.fromEntries(
+          Object.entries(carried).filter(([path]) => !namesGit(path)),
+        ),
+        "out",
+      );
+  }
   if (worksInPlace) await markWorkingFolders(workspace, "fail");
 }
 

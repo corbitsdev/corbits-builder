@@ -856,7 +856,13 @@ describe("Builder's bookkeeping in a folder of the person's", () => {
         title: "Brief",
         content: "# Brief",
       });
-      await seed(session, folder, false, undefined, null, true);
+      await seed(
+        session,
+        folder,
+        { designs: false, inputs: null, inApp: true },
+        undefined,
+        [],
+      );
       expect(await readdir(join(folder, ".inputs"))).toContain("brief.md");
       await rm(join(folder, ".scratch"), { recursive: true });
       await mkdir(join(folder, ".scratch"));
@@ -934,7 +940,13 @@ describe("Builder's bookkeeping in a folder of the person's", () => {
         { title: ".git", bytes: Buffer.from("gitdir: ../repository") },
         async () => {},
       );
-      await seed(session, folder, false, undefined, null, true);
+      await seed(
+        session,
+        folder,
+        { designs: false, inputs: null, inApp: true },
+        undefined,
+        [],
+      );
       const inputs = join(folder, ".inputs");
       expect(
         (await readdir(join(inputs, "saved"), { recursive: true })).sort(),
