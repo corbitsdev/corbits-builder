@@ -50,6 +50,7 @@ import {
   skillsFound,
   skillsText,
 } from "./skills.ts";
+import { titleTools } from "./title-command.ts";
 
 const PropertiesSchema = type
   .Record("string", "unknown")
@@ -562,6 +563,7 @@ export function coordinatorTools(session: SessionContext): HostTool[] {
     ...discoveryTools(session),
     ...projectTools(session),
     ...conversationTools(session),
+    ...titleTools(session),
     ...searchTools(session.model, {
       fallbackEnabled: isSearchFallbackEnabled(session),
     }),

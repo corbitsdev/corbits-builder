@@ -249,6 +249,13 @@ export class Projects {
           ...(ownerId !== undefined ? { userId: ownerId } : {}),
           forwarder: this.forwarder,
           core: this.core(),
+          naming: {
+            unnamed: () => record.unnamed === true,
+            name: async (title) => {
+              this.retitle(record, title);
+              await this.store.save();
+            },
+          },
           ...(record.appFolder
             ? {
                 appFolder: {

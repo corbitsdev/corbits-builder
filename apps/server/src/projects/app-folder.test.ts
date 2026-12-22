@@ -46,7 +46,9 @@ import { WORDING } from "./wording.ts";
 import { mountTransfer } from "./transfer.ts";
 import { saveCommand } from "./session-files.ts";
 import { CATALOG } from "../plugins/catalog.ts";
+import { coordinatorTools } from "../coordinator/commands.ts";
 import { spawn } from "./agents.ts";
+import type { Heard } from "./project-types.ts";
 import { isAppWorkflow, Session } from "./session.ts";
 
 const TEST_MODEL: Model = {
@@ -2328,6 +2330,41 @@ describe("making a project in a folder", () => {
       expect(tell).toHaveBeenCalledTimes(field === "nameFrom" ? 0 : 1);
     },
   );
+
+  test("the coordinator can name a New Project once, and never one that has a name", async () => {
+    answering(undefined);
+    const sessions = openedSessions();
+    const setTitle = (index: number) => {
+      const session = sessions[index];
+      return (
+        session &&
+        coordinatorTools(session).find((tool) => tool.name === "set_title")
+      );
+    };
+    const { projectId } = await mutate("create_project", { nameFrom: "Go" });
+    const offered = setTitle(0);
+    const call = { cwd: root, signal: new AbortController().signal };
+    const heard: Heard[] = [];
+    sessions[0]?.project.subscribe((event) => heard.push(event));
+    expect(await offered?.run({ title: "Run Club" }, call)).toMatchObject({
+      data: { title: "Run Club" },
+    });
+    expect(recordOf(projectId)).toMatchObject({
+      title: "Run Club",
+      appFolder: { path: join(projectsFolder, "new-project") },
+    });
+    expect(setTitle(0)).toBeUndefined();
+    await Bun.sleep(0);
+    expect(heard).toContainEqual({ run: { type: "project.changed" } });
+
+    await mutate("rename_project", { title: "New Project" }, projectId);
+    expect(await offered?.run({ title: "Other" }, call)).toMatchObject({
+      isError: true,
+    });
+    expect(recordOf(projectId)?.title).toBe("New Project");
+    await createNew("Named");
+    expect(setTitle(1)).toBeUndefined();
+  });
 
   test("a folder of the person's names its project, and a title that is given stays", async () => {
     const answer = answering("Run Club");
