@@ -271,7 +271,16 @@ function installMenu(): void {
       { role: "hideOthers" },
       { role: "unhide" },
       { type: "separator" },
-      { role: "quit" },
+      // Cmd+Q leaves Builder in the menu bar, where its projects go on working and can still
+      // tell the person they are needed. Quit ends it.
+      {
+        label: "Close to Menu Bar",
+        accelerator: "Cmd+Q",
+        click: () => {
+          for (const window of BrowserWindow.getAllWindows()) window.close();
+        },
+      },
+      { label: "Quit Builder", click: () => app.quit() },
     ],
   };
   const template: MenuItemConstructorOptions[] = [

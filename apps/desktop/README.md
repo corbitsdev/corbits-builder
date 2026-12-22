@@ -54,6 +54,8 @@ The app follows the notification feed of the workspace the page has open, with t
 It lists every project in the feed in the tray (the menu bar on macOS); Settings → Preferences →
 Notifications decides which ones its count includes and which system notifications show. The tray's
 menu also opens Builder while every window is closed, starts a project, opens Settings and quits.
+On macOS Cmd+Q closes the windows and leaves Builder in the menu bar; Quit Builder, in the app's menu
+or the tray's, ends it.
 
 ## Next step: packaging
 
