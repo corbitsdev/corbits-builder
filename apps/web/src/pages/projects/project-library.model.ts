@@ -6,7 +6,7 @@ import {
 } from "../../lib/library-view-setting.ts";
 import type { ProjectSummary } from "../../api/types.ts";
 import type { NoticeAction } from "../../lib/notice.ts";
-import { useCoverPages } from "./project-cover.model.ts";
+import { useProjectCovers } from "./project-cover.model.ts";
 import type { ProjectMenuHost } from "../project-menu.model.ts";
 import type { LibraryFilter, LibraryProject } from "./project-cards.tsx";
 import type { ProjectLibraryViewProps } from "./project-library.types.ts";
@@ -33,17 +33,17 @@ type PendingFocus = {
   target: { index: number };
 };
 
-/** A project as its card shows it, with the cover page read for it so far. */
+/** A project as its card shows it, with the cover read for it so far. */
 export const libraryProject = (
   project: ProjectSummary,
-  mockup: LibraryProject["mockup"],
+  cover: LibraryProject["cover"],
 ): LibraryProject => ({
   id: project.id,
   title: project.title,
   stage: project.archivedAt ? "archived" : project.stage,
   lastActivityAt: project.lastActivityAt,
   lastActive: formatRelativeTime(project.lastActivityAt),
-  mockup,
+  cover,
 });
 
 function statusOf(
@@ -80,8 +80,8 @@ export function useProjectLibrary({
       ? sorted.filter((project) => project.archivedAt)
       : visible.filter((project) => project.stage === of);
   const shown = filter === null ? visible : matching(filter);
-  // A list's small swatch shows the pattern only.
-  const covers = useCoverPages(
+  // A list's small swatch has no room for a page.
+  const { covers, onNear } = useProjectCovers(
     shown.map((project) => project.id),
     layout === "grid",
   );
@@ -110,13 +110,13 @@ export function useProjectLibrary({
         archived: matching("archived").length,
       },
       projects: shown.map((project, index) =>
-        libraryProject(project, covers.pages[index]!),
+        libraryProject(project, covers[index]!),
       ),
       layout,
       onLayoutChange: writeLibraryView,
       onOpen,
       onNewProject,
-      onCoverNear: covers.onNear,
+      onCoverNear: onNear,
       focusAfterChange,
     },
     menuOf: (projectId) => {

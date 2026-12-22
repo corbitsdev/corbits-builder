@@ -24,7 +24,7 @@ import { useNewProjectProfiles } from "./new-project-profiles.model.ts";
 import { useProjectImports } from "./project-imports.model.ts";
 import type { AddProviderDialogProps } from "../model-catalog.ts";
 import type { ProjectsViewProps } from "./projects.types.ts";
-import { useCoverPages } from "./project-cover.model.ts";
+import { useProjectCovers } from "./project-cover.model.ts";
 import { libraryProject } from "./project-library.model.ts";
 import type { ProjectMenuHost } from "../project-menu.model.ts";
 import type { NoticeAction } from "../../lib/notice.ts";
@@ -296,7 +296,7 @@ export function useProjects(props: ProjectsProps): ProjectsModelResult {
   const [picked, setPicked] = useState<string>();
   const profile = picked ?? profiles.preferred;
   const recent = recentProjects(props.projects);
-  const covers = useCoverPages(
+  const { covers, onNear } = useProjectCovers(
     recent.map((project) => project.id),
     true,
   );
@@ -340,9 +340,9 @@ export function useProjects(props: ProjectsProps): ProjectsModelResult {
       profile,
       onProfileChange: setPicked,
       recent: recent.map((project, index) =>
-        libraryProject(project, covers.pages[index]!),
+        libraryProject(project, covers[index]!),
       ),
-      onCoverNear: covers.onNear,
+      onCoverNear: onNear,
       onOpenLibrary:
         props.projects.length > recent.length ? props.onOpenLibrary : undefined,
       onOpenProject: (projectId) => props.onOpen(projectId),

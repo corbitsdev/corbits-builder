@@ -1,19 +1,13 @@
+/* The ground every cover starts from: the page's own surface, which a card's stands clear of in light
+   and dark, so a page standing on it reads as paper, and a tile still being read is only a quiet
+   surface. */
 .cover {
-  --cover-1: color-mix(in oklab, var(--cover-a) 65%, var(--wb-card));
-  --cover-2: color-mix(in oklab, var(--cover-b) 45%, var(--wb-card));
-  display: block;
-  aspect-ratio: 16 / 7;
-  background: linear-gradient(
-    var(--cover-angle),
-    var(--cover-1),
-    var(--cover-2)
-  );
-}
-
-/* A cover that shows the mockup holds the frame's scaled-down still of its first page. */
-.cover[data-mockup] {
   position: relative;
+  display: block;
   overflow: hidden;
+  aspect-ratio: 16 / 7;
+  background: var(--surface-page);
+  container-type: inline-size;
 }
 
 /* Four times the cover's width, as a desktop lays the page out, scaled down to fit. A still
@@ -28,41 +22,61 @@
   pointer-events: none;
 }
 
-.cover[data-pattern="radial"] {
-  background: radial-gradient(
-    circle at var(--cover-x) var(--cover-y),
-    var(--cover-1),
-    var(--cover-2) 75%
-  );
+/* A page seen through a window: it stands in from the top and sides and is cut off square at the
+   foot, where its hairline keeps it from running into the card's own white below. */
+.sheet {
+  position: absolute;
+  inset: var(--space-5) 14% 0.5px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  overflow: hidden;
+  padding: var(--space-4);
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  background: var(--surface-overlay);
+  box-shadow:
+    0 0 0 0.5px var(--wb-border),
+    var(--wb-shadow);
 }
 
-.cover[data-pattern="stripes"] {
-  background: repeating-linear-gradient(
-    var(--cover-angle),
-    var(--cover-1) 0 14px,
-    var(--cover-2) 14px 28px
-  );
+.sheetTitle {
+  margin-bottom: var(--space-1);
+  font-size: var(--font-size-ui);
+  font-weight: 500;
+  line-height: var(--line-height-ui);
+  overflow-wrap: anywhere;
 }
 
-.cover[data-pattern="rings"] {
-  background: repeating-radial-gradient(
-    circle at var(--cover-x) var(--cover-y),
-    var(--cover-1) 0 12px,
-    var(--cover-2) 12px 24px
-  );
+/* 7% of the text color, as in the room skeleton, so it works in light and dark. */
+.sheetLine {
+  flex: none;
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--wb-foreground) 7%, transparent);
 }
 
-.cover[data-pattern="mesh"] {
-  background:
-    radial-gradient(
-      at var(--cover-x) var(--cover-y),
-      var(--cover-1),
-      transparent 60%
-    ),
-    radial-gradient(
-      at calc(100% - var(--cover-x)) calc(100% - var(--cover-y)),
-      var(--cover-2),
-      transparent 60%
-    ),
-    color-mix(in oklab, var(--cover-b) 15%, var(--wb-card));
+/* Uneven ends, as a paragraph's lines have. */
+.sheetLine:nth-child(3n) {
+  width: 92%;
+}
+
+.sheetLine:last-child {
+  width: 60%;
+}
+
+.monogram {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: color-mix(
+    in oklab,
+    var(--cover-tint) 14%,
+    var(--surface-overlay)
+  );
+  color: color-mix(in oklab, var(--cover-tint) 70%, var(--wb-foreground));
+  /* In step with the cover's width, and still a readable letter on a list's small swatch. */
+  font-size: max(var(--font-size-ui), 18cqi);
+  font-weight: 500;
+  line-height: 1;
 }

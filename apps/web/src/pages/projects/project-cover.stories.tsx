@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import type { CSSProperties } from "react";
 import { fn } from "storybook/test";
 import { ProjectCoverView } from "./project-cover.view.tsx";
 
@@ -22,20 +21,20 @@ const meta = {
   title: "Screens/Projects/Cover",
   component: ProjectCoverView,
   args: {
-    pattern: "linear",
-    style: {
-      "--cover-a": "var(--chart-1)",
-      "--cover-b": "var(--chart-4)",
-      "--cover-angle": "135deg",
-      "--cover-x": "30%",
-      "--cover-y": "40%",
-    } as CSSProperties,
-    mockup: null,
+    cover: { kind: "nothing" },
+    title: "Bakery orders",
+    tint: "var(--chart-2)",
     onNear: fn(),
   },
   decorators: [
     (Story) => (
-      <div style={{ width: 320 }}>
+      <div
+        style={{
+          width: 352,
+          padding: 16,
+          background: "var(--surface-overlay)",
+        }}
+      >
         <Story />
       </div>
     ),
@@ -45,13 +44,33 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Linear: Story = {};
-export const Radial: Story = { args: { pattern: "radial" } };
-export const Stripes: Story = { args: { pattern: "stripes" } };
-export const Rings: Story = { args: { pattern: "rings" } };
-export const Mesh: Story = { args: { pattern: "mesh" } };
-
 /** The first page of the project's design, as a still picture. */
 export const Mockup: Story = {
-  args: { mockup: { url: mockupUrl, download: mockupUrl } },
+  args: {
+    cover: { kind: "mockup", files: { url: mockupUrl, download: mockupUrl } },
+  },
 };
+
+export const DocumentPage: Story = {
+  args: { cover: { kind: "document", title: "Problem brief" } },
+};
+
+/** The sheet stands off its ground in the dark as it does in the light. */
+export const DocumentPageDark: Story = {
+  ...DocumentPage,
+  globals: { mode: "dark" },
+};
+
+/** A long title wraps as a heading does, and the text under it runs off the foot. */
+export const LongDocumentTitle: Story = {
+  args: {
+    cover: {
+      kind: "document",
+      title: "What the Saturday volunteers need from the ordering page",
+    },
+  },
+};
+
+export const Monogram: Story = {};
+
+export const StillReading: Story = { args: { cover: { kind: "reading" } } };

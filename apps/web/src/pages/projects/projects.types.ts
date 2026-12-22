@@ -60,7 +60,7 @@ export type ProjectsViewProps = {
   onProfileChange: (profile: string) => void;
   /** The projects last worked on, latest first, as their cards show them; empty, none are listed. */
   recent: readonly LibraryProject[];
-  /** A recent card's cover has come near the screen, so its mockup is read now. */
+  /** A recent card's cover has come near the screen, so it is read now. */
   onCoverNear: (projectId: string) => void;
   /** Opens the Projects page; absent when the recent cards already show every project. */
   onOpenLibrary: (() => void) | undefined;

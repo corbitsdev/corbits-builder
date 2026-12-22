@@ -6,15 +6,13 @@ import {
 } from "@tanstack/react-query";
 import type { ProjectConversation } from "@corbits-builder/schemas/conversation";
 import type { PlanView } from "@corbits-builder/schemas/plan";
-import {
-  listProjectArtifacts,
-  readProjectPlan,
-} from "../../../api/artifacts.ts";
+import { readProjectPlan } from "../../../api/artifacts.ts";
 import { mePrincipals } from "../../../api/auth.ts";
 import { readProjectConversation } from "../../../api/conversation.ts";
 import { getProject } from "../../../api/projects.ts";
 import type { ProjectArtifact } from "../../../api/types.ts";
 import { keys } from "../../../queries/keys.ts";
+import { projectArtifactsQuery } from "../../../queries/project-artifacts.ts";
 import { useModelCatalog } from "../../model-catalog.ts";
 import { needsModelSetup } from "../../model-setup.model.ts";
 import type { MenuProject } from "../../project-menu.model.ts";
@@ -107,12 +105,8 @@ export function useRoomGate({
   });
 
   const artifactsRead = useQuery({
-    queryKey: keys.artifacts.of(projectId),
+    ...projectArtifactsQuery(projectId),
     enabled: status !== undefined,
-    retry: false,
-    staleTime: 5_000,
-    refetchOnWindowFocus: true,
-    queryFn: ({ signal }) => listProjectArtifacts(projectId, signal),
   });
 
   const catalog = useModelCatalog();
