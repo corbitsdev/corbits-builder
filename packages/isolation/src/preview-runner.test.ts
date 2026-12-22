@@ -754,7 +754,11 @@ describeSeatbelt("the preview's sandbox runner", () => {
           : false,
       );
       expect(launches).toHaveLength(1);
-      expect(Object.keys(launches[0]?.[1]?.env ?? {}).sort()).toEqual([
+      expect(
+        Object.keys(launches[0]?.[1]?.env ?? {})
+          .filter((name) => !name.startsWith("BUILDER_SANDBOX_VALUE_"))
+          .sort(),
+      ).toEqual([
         "BUN_RUNTIME_TRANSPILER_CACHE_PATH",
         "HOME",
         "PATH",

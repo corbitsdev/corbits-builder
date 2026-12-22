@@ -41,6 +41,7 @@ const describeSandboxed =
     : describe.skip;
 const describeSeatbelt =
   process.platform === "darwin" ? describe : describe.skip;
+const isCarrier = (name: string) => /^BUILDER_SANDBOX_VALUE_\d+$/.test(name);
 const RUNNER_VARIABLES = [
   "BUN_RUNTIME_TRANSPILER_CACHE_PATH",
   "HOME",
@@ -387,11 +388,31 @@ describeSeatbelt("the sandbox runner under Seatbelt", () => {
       });
       expect(await child.exited).toBe(0);
       const [, launch] = spawn.mock.calls[0] ?? [];
-      expect(Object.keys(launch?.env ?? {}).sort()).toEqual(RUNNER_VARIABLES);
+      const names = Object.keys(launch?.env ?? {}).sort();
+      expect(names.filter((name) => !isCarrier(name))).toEqual(
+        RUNNER_VARIABLES,
+      );
     } finally {
       spawn.mockRestore();
     }
     expect(await readdir(escaped)).toEqual([]);
+  }, 30_000);
+
+  test("shows no variable's value on a command line, and no name but the command's own", async () => {
+    const target = await createTarget(optionsIn(root));
+    const spawn = spyOn(Bun, "spawn");
+    try {
+      const { output } = await target.exec(
+        'printf "%s|%s|" "$BUILDER_TOKEN" "$SECRET"; env | grep -c BUILDER_SANDBOX_VALUE_',
+        { env: { SECRET: "test-secret" } },
+      );
+      expect(output).toStartWith("test-token|test-secret|0\n");
+      const [argv] = spawn.mock.calls[0] ?? [];
+      for (const value of ["test-token", "test-secret"])
+        expect(JSON.stringify(argv)).not.toContain(value);
+    } finally {
+      spawn.mockRestore();
+    }
   }, 30_000);
 
   test("gives a command the target's environment, in the workspace", async () => {

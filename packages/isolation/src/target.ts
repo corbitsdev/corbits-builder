@@ -121,6 +121,7 @@ const BUN_DIRECTORY = dirname(realpathSync(process.execPath));
 const SYSTEM_PATH = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
 // Bun's transpiler cache lives under HOME by default; "0" turns it off for the runner.
 const RUNNER_CACHE_VARIABLE = "BUN_RUNTIME_TRANSPILER_CACHE_PATH";
+const VALUE_CARRIER = "BUILDER_SANDBOX_VALUE_";
 // A folder in each agent's home that commands may not write. The sandbox runtime then also refuses
 // moving or replacing every folder above it, so the home the host writes into stays a real folder.
 const HOST_FOLDER = ".host";
@@ -237,11 +238,14 @@ function proxiedPorts(options: TargetOptions): readonly number[] {
 
 const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
+const carrierOf = (index: number) => `${VALUE_CARRIER}${String(index)}`;
+
 /**
- * The command as the sandbox runs it. The runner's own environment holds nothing a command chose, so
- * the target's variables reach the command here, inside the sandbox, through a fresh shell that
- * starts in the workspace. A variable the shell keeps read-only, such as UID, is ignored there as
- * it would be in any shell's environment.
+ * The command as the sandbox runs it. No variable a caller named may reach the runner, and any local
+ * user may read a command line, so the runner's environment carries the values under neutral names
+ * (`sandboxRunner`). Here, inside the sandbox, each gets its own name, and a fresh shell runs the
+ * command in the workspace. A variable the shell keeps read-only, such as UID, is ignored as it
+ * would be in any shell's environment; plain `export` would end the shell on it.
  */
 export function sandboxCommand(
   command: string,
@@ -254,11 +258,12 @@ export function sandboxCommand(
     RUNNER_CACHE_VARIABLE,
     ...(proxied.length > 0 ? ["NO_PROXY", "no_proxy"] : []),
   ];
-  const assignments = Object.entries(environment).map(([name, value]) =>
-    shellQuote(`${name}=${value}`),
+  const assignments = Object.keys(environment).map(
+    (name, index) =>
+      `command export ${shellQuote(name)}="$${carrierOf(index)}" 2>/dev/null; unset ${carrierOf(index)}; `,
   );
   const shell = `cd ${shellQuote(workspace)} || exit 126; ${command}`;
-  return `unset ${unset.join(" ")}; exec /usr/bin/env ${assignments.join(" ")} /bin/sh -c ${shellQuote(shell)}`;
+  return `unset ${unset.join(" ")}; ${assignments.join("")}exec /bin/sh -c ${shellQuote(shell)}`;
 }
 
 /** The host-only files a sandbox runner reads before Seatbelt applies. */
@@ -278,7 +283,7 @@ export type RunnerLaunch = {
     HOME: string;
     TMPDIR: string;
     PATH: string;
-    [RUNNER_CACHE_VARIABLE]: string;
+    [carrier: string]: string;
   };
 };
 
@@ -293,13 +298,15 @@ export const targetRunnerFiles = (
 /**
  * How the host starts the sandbox runner. Bun and the sandbox runtime load code and configuration
  * from the working folder, HOME, TMPDIR, PATH and bun's own variables before Seatbelt applies, so
- * each of those names a host-only folder and no caller's variable reaches the runner. The runner
- * moves to `workspace` itself once everything is loaded.
+ * each of those names a host-only folder and no caller's variable reaches the runner under its own
+ * name: `carried` holds the values `sandboxCommand` names. The runner moves to `workspace` itself
+ * once everything is loaded.
  */
 export function sandboxRunner(
   files: RunnerFiles,
   command: string,
   workspace: string,
+  carried: Readonly<Record<string, string>> = {},
 ): RunnerLaunch {
   return {
     argv: [
@@ -317,6 +324,9 @@ export function sandboxRunner(
       TMPDIR: join(files.state, "tmp"),
       PATH: [BUN_DIRECTORY, ...SYSTEM_PATH].join(":"),
       [RUNNER_CACHE_VARIABLE]: "0",
+      ...Object.fromEntries(
+        Object.values(carried).map((value, index) => [carrierOf(index), value]),
+      ),
     },
   };
 }
@@ -606,18 +616,21 @@ export async function createTarget(options: TargetOptions): Promise<Target> {
       : {}),
     ...extra,
   });
-  const launch = (command: string, env?: Record<string, string>) =>
-    sandboxed
+  const launch = (command: string, env?: Record<string, string>) => {
+    const variables = environment(env);
+    return sandboxed
       ? sandboxRunner(
           runnerFiles,
-          sandboxCommand(command, proxied, environment(env), paths.workspace),
+          sandboxCommand(command, proxied, variables, paths.workspace),
           paths.workspace,
+          variables,
         )
       : {
           argv: ["/bin/sh", "-c", command],
           cwd: paths.workspace,
-          environment: environment(env),
+          environment: variables,
         };
+  };
   const start = (command: string, env?: Record<string, string>) => {
     const runner = launch(command, env);
     return Bun.spawn(runner.argv, {
