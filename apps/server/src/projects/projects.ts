@@ -1,4 +1,5 @@
 import { rm } from "node:fs/promises";
+import { basename } from "node:path";
 import type { Model } from "@corbits-builder/ai";
 import { holdsApp } from "@corbits-builder/schemas/app-files";
 import type { AppSnapshotState } from "@corbits-builder/schemas/artifact";
@@ -8,9 +9,11 @@ import {
   AppFolderInspect,
   ProjectId,
   ProjectMutation,
+  UNNAMED_PROJECT,
   type AppFolderIsolation,
   type ProjectView,
 } from "@corbits-builder/schemas/project";
+import { humanize } from "@corbits-builder/schemas/repository-import";
 import { type } from "arktype";
 import { mayChange, personOf, requireWorkspaceChange } from "../auth/auth.ts";
 import {
@@ -66,6 +69,7 @@ import {
   projectRoot,
   refuseFolder,
 } from "./app-folder.ts";
+import { nameProject } from "./project-name.ts";
 import { cardsFromLog, effectiveApprovalGates, planFor } from "./plan.ts";
 import {
   artifactReader,
@@ -86,6 +90,10 @@ const PROJECT_PREFIX = "/api/tenants/:tenantId/projects/:projectId";
 const MutateProjectBody = ProjectMutation.merge({
   "idempotencyKey?": ProjectId,
 });
+type CreateProject = Extract<
+  ProjectMutation,
+  { command: "create_project" }
+>["payload"];
 const PluginActionBody = type({ "input?": "unknown" });
 
 function validateProjectId(projectId: string): string {
@@ -667,10 +675,7 @@ export class Projects {
     const now = new Date().toISOString();
     const person = personOf(this.store, request);
     if (body.command === "rename_project") {
-      const record = this.record(tenantId, validProjectId);
-      record.title = body.payload.title;
-      record.updatedAt = now;
-      void this.filers.get(validProjectId)?.();
+      this.retitle(this.record(tenantId, validProjectId), body.payload.title);
     } else {
       const asked =
         body.command === "create_project" ? body.payload : undefined;
@@ -699,11 +704,18 @@ export class Projects {
         body.command === "version_project"
           ? this.record(tenantId, body.payload.sourceProjectId)
           : undefined;
+      const name =
+        body.payload.title ??
+        (await this.nameFor(tenantId, profile, person?.id, asked));
+      // The same request may have come twice and been named meanwhile.
+      refuseExisting();
+      const title = name ?? UNNAMED_PROJECT;
       const created = (appFolder?: ProjectRecord["appFolder"]) => {
         const record: ProjectRecord = {
           projectId: validProjectId,
           tenantId,
-          title: body.payload.title,
+          title,
+          ...(name === undefined ? { unnamed: true } : {}),
           status: "active",
           shippedAt: null,
           profile,
@@ -729,7 +741,7 @@ export class Projects {
           return admitAppFolder(chosen.path, records, this.dataDirectory);
         const made = await makeAppFolder(
           this.settings.appFolders(tenantId, person?.id).root,
-          body.payload.title,
+          title,
           records,
           this.dataDirectory,
         );
@@ -777,6 +789,31 @@ export class Projects {
       mutationId: body.mutationId,
       projectId: validProjectId,
     });
+  }
+
+  private retitle(record: ProjectRecord, title: string) {
+    record.title = title;
+    delete record.unnamed;
+    record.updatedAt = new Date().toISOString();
+    void this.filers.get(record.projectId)?.();
+  }
+
+  /** The name of a project created without a title, if one is found. */
+  private async nameFor(
+    tenantId: string,
+    profile: string,
+    userId: string | undefined,
+    asked: CreateProject | undefined,
+  ): Promise<string | undefined> {
+    const path = asked?.appFolder?.path;
+    if (path !== undefined) return humanize(basename(path));
+    const prompt = (asked?.nameFrom ?? asked?.problemStatement)?.trim();
+    if (!prompt)
+      throw new Refused(400, "invalid_mutation", "A project needs a title.");
+    return nameProject(
+      () => this.settings.modelFor(tenantId, profile, userId, "low"),
+      prompt,
+    );
   }
 
   /** Opens a project just recorded and sends its first message. One that fails leaves no record. */

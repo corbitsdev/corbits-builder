@@ -37,6 +37,8 @@ export type ProjectRecord = {
   projectId: string;
   tenantId: string;
   title: string;
+  /** The title only stands in for a name, which the project does not have yet. */
+  unnamed?: true;
   status: "active" | "archived";
   archivedAt?: string | null;
   shippedAt: string | null;

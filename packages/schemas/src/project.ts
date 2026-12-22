@@ -5,6 +5,10 @@ import { ProfileId } from "./models.ts";
 
 export const ProjectId = type(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/);
 export const text = type("string > 0").atMostLength(2000);
+/** What a project is called until it has a name. */
+export const UNNAMED_PROJECT = "New Project";
+/** How much of the opening idea a project is named from. */
+export const NAMED_FROM_LENGTH = 4000;
 // How the coder of a folder project runs its commands: in the sandbox, or as the person.
 export const AppFolderIsolation = type("'sandbox' | 'none'");
 export type AppFolderIsolation = typeof AppFolderIsolation.infer;
@@ -41,10 +45,12 @@ export const ProjectMutation = type.or(
     idempotencyKey: ProjectId,
     command: "'create_project'",
     // The model profile the project runs on; the creator's active one when absent. The opening
-    // idea is not stored: it becomes the coordinator's first message when present.
+    // idea is not stored: it becomes the coordinator's first message when present. Without a title the
+    // server names the project from it, or from nameFrom when the idea is sent later with files.
     payload: {
       "+": "reject",
-      title: text,
+      "title?": text,
+      "nameFrom?": "string > 0",
       "profile?": ProfileId,
       "problemStatement?": "string > 0",
       "appFolder?": AppFolderChoice,

@@ -56,6 +56,8 @@ const TEST_MODEL: Model = {
   key: "test-key",
 };
 
+const LOW_MODEL: Model = { ...TEST_MODEL, model: "low-model" };
+
 const TEST_ACCESS = {
   hasCredential: async () => true,
   credential: async () => undefined,
@@ -66,7 +68,8 @@ const TEST_ACCESS = {
 
 const SETTINGS = {
   profileFor: () => "test",
-  modelFor: async () => TEST_MODEL,
+  modelFor: async (...asked: unknown[]) =>
+    asked[3] === "low" ? LOW_MODEL : TEST_MODEL,
   pluginAccess: () => TEST_ACCESS,
   pluginSettings: () => ({}),
 };
@@ -2293,6 +2296,64 @@ describe("making a project in a folder", () => {
       200, 409,
     ]);
     expect(await readdir(projectsFolder)).toEqual(["twice"]);
+  });
+
+  const answering = (name: string | undefined) => {
+    const spy = spyOn(aiModule, "completeText").mockResolvedValue(name);
+    spies.push(spy);
+    return spy;
+  };
+
+  test.each([
+    ["the prompt", "problemStatement"],
+    ["a prompt that goes later with files", "nameFrom"],
+  ])(
+    "names a project and its folder from %s with the Low model",
+    async (_label, field) => {
+      const answer = answering('"Run Club"');
+      const tell = spyOn(Session.prototype, "tell");
+      spies.push(tell);
+      const prompt = "I want to build an app\nfor my running club";
+      const { status, projectId } = await mutate("create_project", {
+        [field]: prompt,
+      });
+      expect(status).toBe(200);
+      expect(recordOf(projectId)).toMatchObject({
+        title: "Run Club",
+        appFolder: { path: join(projectsFolder, "run-club") },
+      });
+      const [model, asked] = answer.mock.calls[0] ?? [];
+      expect(model).toBe(LOW_MODEL);
+      expect(asked?.text).toBe(prompt);
+      expect(tell).toHaveBeenCalledTimes(field === "nameFrom" ? 0 : 1);
+    },
+  );
+
+  test("a folder of the person's names its project, and a title that is given stays", async () => {
+    const answer = answering("Run Club");
+    const path = join(root, "habit-tracker");
+    await mkdir(path);
+    const opened = await mutate("create_project", {
+      problemStatement: "Add a dark mode",
+      appFolder: { path },
+    });
+    expect(recordOf(opened.projectId)?.title).toBe("Habit tracker");
+    const { projectId } = await createNew("Mine");
+    expect(recordOf(projectId)?.title).toBe("Mine");
+    expect(answer).not.toHaveBeenCalled();
+  });
+
+  test("two requests with one id make one project while it is being named", async () => {
+    answering("Run Club");
+    spies.push(spyOn(localSession, "isSingleUserMode").mockReturnValue(false));
+    const both = await Promise.all(
+      [1, 2].map(() =>
+        mutate("create_project", { nameFrom: "Go" }, "proj-named-twice"),
+      ),
+    );
+    expect(both.map(({ status }) => status).sort((a, b) => a - b)).toEqual([
+      200, 409,
+    ]);
   });
 
   test("keeps the app in the server's storage where folders are not taken", async () => {

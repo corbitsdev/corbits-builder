@@ -86,10 +86,7 @@ function buildProjectPage(args: ShellPageArgs): ShellPage {
     name: "project",
     props: {
       projectId: selected,
-      projectTitle:
-        openProjectSummary?.title ??
-        openingMessage?.trim() ??
-        wording.shell.untitledProject,
+      projectTitle: openProjectSummary?.title ?? wording.shell.untitledProject,
       ...(openProjectSummary === null
         ? {}
         : {
