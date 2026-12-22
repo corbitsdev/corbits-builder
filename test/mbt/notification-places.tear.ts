@@ -17,11 +17,12 @@ import {
 
 const STATES = ["question", "approval", "error", "working", "done"] as const;
 const PREFERENCES: NotificationFeed["preferences"][] = [
+  DEFAULT_NOTIFICATIONS,
   { ...DEFAULT_NOTIFICATIONS, where: [] },
-  { what: ["answer", "step"], where: ["builder"], when: "away" },
+  { what: ["answer", "step"], where: ["computer"], when: "away" },
   {
     what: ["decision", "answer", "failed", "step"],
-    where: ["builder"],
+    where: ["builder", "computer"],
     when: "always",
   },
 ];
@@ -52,6 +53,7 @@ const places = host({
       } as NotificationFeed,
       on: true,
       screen: place(
+        "computer",
         ({ id }) => {
           const shown = {};
           showing.set(shown, id);
@@ -78,7 +80,8 @@ const places = host({
     // Twice, as the same feed again must change nothing.
     for (const given of Array(2).fill(app.on ? feed : undefined))
       app.screen(given);
-    const ids = app.on ? notices(feed).map(({ id }) => id) : [];
+    const on = app.on && feed.preferences.where.includes("computer");
+    const ids = on ? notices(feed).map(({ id }) => id) : [];
     const aloud = !feed.here || feed.preferences.when === "always";
     app.heard = new Map(ids.map((id) => [id, heard.get(id) ?? aloud]));
     return { ok: true };

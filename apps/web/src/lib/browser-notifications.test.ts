@@ -14,7 +14,7 @@ const feed: NotificationFeed = {
       text: "Which color?",
     },
   ],
-  preferences: DEFAULT_NOTIFICATIONS,
+  preferences: { ...DEFAULT_NOTIFICATIONS, where: ["browser"] },
   here: false,
 };
 

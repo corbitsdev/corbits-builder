@@ -64,6 +64,7 @@ export function installNotifications(app: {
   });
 
   const sync = place(
+    "computer",
     ({ title, body, projectId }) => {
       const shown = new Notification({ title, body });
       shown.on("click", () => app.openProject(projectId));
@@ -91,11 +92,7 @@ export function installNotifications(app: {
         drawTray();
         // The server may not have heard yet that a window is being looked at.
         const here = feed.here || BrowserWindow.getFocusedWindow() !== null;
-        sync(
-          feed.preferences.where.includes("computer")
-            ? { ...feed, here }
-            : undefined,
-        );
+        sync({ ...feed, here });
       },
     });
   });

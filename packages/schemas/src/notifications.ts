@@ -15,7 +15,6 @@ export const ProjectStanding = type({
 });
 export type ProjectStanding = typeof ProjectStanding.infer;
 
-// What the person hears about, where, and when.
 export const NotificationKind = type(
   "'decision' | 'answer' | 'failed' | 'step'",
 );
@@ -83,7 +82,6 @@ export type Notice = {
   body: string;
 };
 
-// The desktop app and the browser both say these, so they live with the contract.
 const BODY: Record<ProjectState, (text: string) => string> = {
   // A question asked through a plugin's screen has no words of its own.
   question: (text) => text || "Has a question for you",
@@ -113,25 +111,27 @@ export function notices(feed: NotificationFeed): Notice[] {
 
 /**
  * Somewhere notices show: the system's notifications or the browser's.
- * Given the feed (or nothing, while the place is turned off), it takes away the notices that are
- * gone, then shows those that are new, so the same feed twice changes nothing and news of a project
- * replaces its earlier news. A notice that appears while the person is here, and asked to hear only
- * when away, counts as shown: it does not pop up later.
+ * Given the feed (or nothing, once signed out), it takes away the notices that are gone, then shows
+ * those that are new, so the same feed twice changes nothing and news of a project replaces its
+ * earlier news. A place the person turned off shows nothing and takes away what it showed. A notice
+ * that appears while the person is here, and asked to hear only when away, counts as shown: it does
+ * not pop up later.
  */
 export function place<Shown>(
+  name: NotificationPlace,
   show: (notice: Notice) => Shown,
   remove: (shown: Shown) => void,
 ): (feed: NotificationFeed | undefined) => void {
   const showing = new Map<string, { shown: Shown } | undefined>();
   return (feed) => {
-    const current = feed ? notices(feed) : [];
+    const current = feed?.preferences.where.includes(name) ? notices(feed) : [];
     const ids = new Set(current.map((notice) => notice.id));
     for (const [id, was] of showing) {
       if (ids.has(id)) continue;
       showing.delete(id);
       if (was) remove(was.shown);
     }
-    const quiet = feed?.here === true && feed.preferences.when === "away";
+    const quiet = feed?.here && feed.preferences.when === "away";
     for (const notice of current)
       if (!showing.has(notice.id))
         showing.set(notice.id, quiet ? undefined : { shown: show(notice) });

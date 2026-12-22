@@ -70,6 +70,7 @@ test("work under way is wanted once steps are on, and says something only when a
 function recorder() {
   const log: string[] = [];
   const sync = place(
+    "computer",
     (notice) => {
       log.push(`show ${notice.id}`);
       return notice.id;
@@ -86,12 +87,17 @@ test("a place shows what is new, removes what is gone, and ignores a repeat", ()
   sync(asks);
   expect(log).toEqual(["show a:question:Who can use it?"]);
   // News of the same project replaces its earlier news: the old goes before the new shows.
-  sync(feed([standing("a", "error", "The build failed")]));
-  // A place that is turned off shows nothing.
+  const failed = [standing("a", "error", "The build failed")];
+  sync(feed(failed));
+  // A place that is turned off shows nothing, and neither does one whose person signed out.
+  sync(feed(failed, { where: ["builder"] }));
+  sync(feed(failed));
   sync(undefined);
   expect(log).toEqual([
     "show a:question:Who can use it?",
     "remove a:question:Who can use it?",
+    "show a:error:The build failed",
+    "remove a:error:The build failed",
     "show a:error:The build failed",
     "remove a:error:The build failed",
   ]);
