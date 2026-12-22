@@ -33,6 +33,7 @@ import {
   sandboxCommand,
   sandboxRunner,
   sandboxSettings,
+  targetRunnerFiles,
   type TargetOptions,
 } from "./target.ts";
 
@@ -230,16 +231,13 @@ describeSandboxed("Linux loopback policy in the sandbox proxy", () => {
     const options = optionsIn(root, {
       hostPort: bridge.port,
       allowLocalPorts: [forwarder.port],
+      // As a session denies its data folder, which holds the target's own.
+      denyRead: [root],
       ...extra,
     });
     const proxied = hostLoopbackPorts(options);
     const bunDirectory = dirname(await realpath(process.execPath));
-    const state = options.paths.state;
-    const files = {
-      settings: join(state, "sandbox.json"),
-      config: join(state, "bunfig.toml"),
-      state,
-    };
+    const files = targetRunnerFiles(options.paths);
     prepareSandboxRunner(files);
     await writeFile(
       files.settings,
