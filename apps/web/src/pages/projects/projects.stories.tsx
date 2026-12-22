@@ -278,15 +278,7 @@ export const FolderRefusedByImport: Story = {
 export const FolderUnrestricted: Story = {
   args: inFolder({
     ...newFolder,
-    sandbox: { ...newFolder.sandbox, isolation: "none" },
-  }),
-};
-
-/** The saved default is not read yet, or could not be. */
-export const FolderSandboxDefaultUnknown: Story = {
-  args: inFolder({
-    ...newFolder,
-    sandbox: { ...newFolder.sandbox, isolation: null },
+    sandbox: { isolation: "none", onChange: fn(), sandboxedHint: null },
   }),
 };
 

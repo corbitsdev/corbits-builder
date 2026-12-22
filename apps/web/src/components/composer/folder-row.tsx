@@ -134,8 +134,7 @@ function SandboxControl({
   sandboxedHint,
   disabled = false,
 }: SandboxChoice & { disabled?: boolean }) {
-  const { labels, defaultMode, unrestrictedWarning, menu } = text.sandbox;
-  const shownMode = isolation === null ? defaultMode : labels[isolation];
+  const { labels, unrestrictedWarning, menu } = text.sandbox;
   const unrestricted = isolation === "none";
   const hints = { sandbox: sandboxedHint, none: unrestrictedWarning };
   return (
@@ -150,11 +149,11 @@ function SandboxControl({
             label={unrestricted ? unrestrictedWarning : null}
             delay={INFO_DELAY}
           >
-            <QuietButton aria-label={menu(shownMode)}>
+            <QuietButton aria-label={menu(labels[isolation])}>
               {unrestricted ? (
                 <TriangleAlert aria-hidden="true" className={uiIconClass} />
               ) : null}
-              {shownMode}
+              {labels[isolation]}
               <ChevronDown aria-hidden="true" className={uiIconClass} />
             </QuietButton>
           </MenuTooltip>
@@ -224,7 +223,9 @@ export function FolderRow({
             />
           )}
         </span>
-        <SandboxControl {...sandbox} disabled={disabled} />
+        {sandbox === null ? null : (
+          <SandboxControl {...sandbox} disabled={disabled} />
+        )}
         {asProject === null ? null : (
           <span className={styles.asProject}>
             <Checkbox

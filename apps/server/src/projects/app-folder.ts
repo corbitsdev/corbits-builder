@@ -32,6 +32,7 @@ import {
   MAX_PROJECT_FILE_BYTES,
   ProjectExport,
   type AppFolderInspection,
+  type AppFolderIsolation,
 } from "@corbits-builder/schemas/project";
 import { type } from "arktype";
 import { isSingleUserMode } from "../auth/local-session.ts";
@@ -510,12 +511,12 @@ export async function makeAppFolder(
 
 /**
  * What creation would find in the folder at `path`, or without one in the projects folder at `root`,
- * whose path is for showing. It answers a code and two flags and never what a folder holds, and
- * changes nothing.
+ * whose path is for showing, and the mode it would start in by default. It never answers what a folder
+ * holds, and changes nothing.
  */
 export async function inspectAppFolder(
   path: string | undefined,
-  root: string,
+  { root, isolation }: { root: string; isolation: AppFolderIsolation },
   records: readonly Pick<ProjectRecord, "appFolder">[],
   dataDirectory: string,
 ): Promise<AppFolderInspection> {
@@ -527,16 +528,22 @@ export async function inspectAppFolder(
       ...("refused" in checked ? { refused: checked.refused } : {}),
       git: false,
       project: false,
+      isolation,
     };
   }
   const checked = await checkAppFolder(path, records, dataDirectory);
   if ("refused" in checked)
-    return { path, ...checked, git: false, project: false };
+    return { path, ...checked, git: false, project: false, isolation };
   const git = await lstat(join(checked.path, ".git")).then(
     () => true,
     () => false,
   );
-  return { path: checked.path, git, project: checked.project !== undefined };
+  return {
+    path: checked.path,
+    git,
+    project: checked.project !== undefined,
+    isolation,
+  };
 }
 
 /**

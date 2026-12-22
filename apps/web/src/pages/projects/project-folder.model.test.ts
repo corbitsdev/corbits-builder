@@ -31,6 +31,7 @@ const reading = (
             path: picked ?? "~/Builder",
             git: true,
             project: false,
+            isolation: "sandbox",
             ...inspection,
           },
     asProject: true,
@@ -214,10 +215,10 @@ test("the saved default mode is shown and not taken for the person's choice", ()
     singleUser: true,
     appFolder: true,
   });
-  queryClient.setQueryData(keys.appFolders, {
-    value: { isolation: "none" },
-    version: 1,
-  });
+  queryClient.setQueryData<AppFolderInspection>(
+    keys.appFolderInspection(null),
+    { path: "~/Builder", git: false, project: false, isolation: "none" },
+  );
   let folder: ReturnType<typeof useProjectFolder> | undefined;
   function Probe() {
     folder = useProjectFolder({ busy: false, resumes: () => false });
@@ -230,6 +231,6 @@ test("the saved default mode is shown and not taken for the person's choice", ()
       createElement(Probe),
     ),
   );
-  expect(folder?.row?.sandbox.isolation).toBe("none");
+  expect(folder?.row?.sandbox?.isolation).toBe("none");
   expect(folder?.place.isolation).toBeUndefined();
 });

@@ -16,11 +16,7 @@ import {
 } from "../../components/composer/project-folder.ts";
 import { wording } from "../../config.ts";
 import { desktopBridge } from "../../lib/desktop-bridge.ts";
-import {
-  appFolderInspectionQuery,
-  defaultIsolation,
-  useAppFolders,
-} from "../../queries/app-folders.ts";
+import { appFolderInspectionQuery } from "../../queries/app-folders.ts";
 import { keys } from "../../queries/keys.ts";
 import { useServerFeatures } from "../../queries/server-features.ts";
 
@@ -178,14 +174,13 @@ export function useProjectFolder({
     ...appFolderInspectionQuery(picked),
     enabled: takesFolders,
   });
-  // The menu names the new folder while another is picked, so the projects folder is read apart.
+  // The menu names the new folder while another is picked, so the projects folder is read apart. A
+  // saved default refreshes this one, so the mode is read from it whichever folder is picked.
   const projectsFolder = useQuery({
     ...appFolderInspectionQuery(null),
     enabled: takesFolders,
   });
-  const appFolders = useAppFolders(takesFolders);
-  const savedIsolation =
-    appFolders.data === undefined ? null : defaultIsolation(appFolders.data);
+  const isolation = chosenIsolation ?? projectsFolder.data?.isolation;
 
   const choose = (path: string | null) => {
     // What was read of it before may no longer hold, and a pick is how the person asks again.
@@ -214,11 +209,10 @@ export function useProjectFolder({
   const row: ProjectFolderRow = {
     label: reading.label,
     path: picked,
-    sandbox: {
-      isolation: chosenIsolation ?? savedIsolation,
-      onChange: setChosenIsolation,
-      sandboxedHint: null,
-    },
+    sandbox:
+      isolation === undefined
+        ? null
+        : { isolation, onChange: setChosenIsolation, sandboxedHint: null },
     disabled: busy,
     choice:
       pick === undefined

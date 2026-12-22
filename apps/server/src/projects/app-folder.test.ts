@@ -2250,11 +2250,14 @@ describe("making a project in a folder", () => {
     ["none", "sandbox", "sandbox"],
     ["sandbox", "none", "none"],
   ] as const)(
-    "with %s as the default and %p chosen, starts a new project in %s",
+    "with %s as the default, which an inspection says, and %p chosen, starts a new project in %s",
     async (saved, isolation, started) => {
       defaultIsolation = saved;
       const chosen = isolation ? { isolation } : {};
       for (const folder of [{ path: join(root, "own") }, {}]) {
+        expect((await inspect(folder)).body).toMatchObject({
+          isolation: saved,
+        });
         const { projectId } = await mutate("create_project", {
           title: "Mode",
           appFolder: { ...folder, ...chosen },
@@ -2320,11 +2323,21 @@ describe("making a project in a folder", () => {
       const before = await contents();
       expect(await inspect({ path: join(root, "link") })).toEqual({
         status: 200,
-        body: { path: join(root, "own"), git, project },
+        body: {
+          path: join(root, "own"),
+          git,
+          project,
+          isolation: "sandbox",
+        },
       });
       expect(await inspect({})).toEqual({
         status: 200,
-        body: { path: "~/Builder", git: false, project: false },
+        body: {
+          path: "~/Builder",
+          git: false,
+          project: false,
+          isolation: "sandbox",
+        },
       });
       expect(await contents()).toEqual(before);
     }

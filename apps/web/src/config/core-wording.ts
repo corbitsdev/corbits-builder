@@ -350,8 +350,6 @@ export const coreWording = {
     sandbox: {
       ...sandboxModes,
       menu: (mode: string) => `Sandbox: ${mode}`,
-      /** The mode of a new project while the saved default is not known. */
-      defaultMode: "Default mode",
       stopsCoder: "Switching to Sandboxed stops a coder that is running.",
       changeFailed: "The sandbox mode could not be changed. Try again.",
     },

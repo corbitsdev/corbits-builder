@@ -841,7 +841,7 @@ export class Projects {
               this.settings.appFolders(
                 tenantId,
                 personOf(this.store, request)?.id,
-              ).root,
+              ),
               this.store.state.projects,
               this.dataDirectory,
             ),

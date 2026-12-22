@@ -21,8 +21,9 @@ export type AppFolderChoice = typeof AppFolderChoice.infer;
 export const AppFolderInspect = type({ "+": "reject", "path?": "string > 0" });
 export type AppFolderInspect = typeof AppFolderInspect.infer;
 // The folder, with the home folder written as ~ when it is the projects folder; why it is refused,
-// when it is, and the folder found in it that is not Builder's, when that is why; and whether it holds
-// a .git and a project file of Builder's.
+// when it is, and the folder found in it that is not Builder's, when that is why; whether it holds a
+// .git and a project file of Builder's; and the mode a project made now would run in unless the
+// person chooses another.
 export const AppFolderInspection = type({
   "+": "reject",
   path: "string > 0",
@@ -30,6 +31,7 @@ export const AppFolderInspection = type({
   "found?": "string > 0",
   git: "boolean",
   project: "boolean",
+  isolation: AppFolderIsolation,
 });
 export type AppFolderInspection = typeof AppFolderInspection.infer;
 export const ProjectMutation = type.or(
