@@ -11,8 +11,15 @@
   /* The app's muted words are matched to its own grounds; on the system's they need more ink. */
   --quiet-words: color-mix(
     in oklab,
-    var(--wb-foreground) 40%,
+    var(--wb-foreground) 60%,
     var(--wb-muted-foreground)
+  );
+  /* What can be pressed: a fill, as the system's own controls on glass have, not an outline. */
+  --surface-control: color-mix(in srgb, var(--wb-foreground) 10%, transparent);
+  --surface-control-hover: color-mix(
+    in srgb,
+    var(--wb-foreground) 17%,
+    transparent
   );
 
   display: flex;
@@ -88,6 +95,11 @@
   white-space: nowrap;
 }
 
+/* A project's name stands over what it says. */
+.words .title {
+  font-weight: 500;
+}
+
 .detail,
 .quiet {
   color: var(--quiet-words);
@@ -98,8 +110,10 @@
   padding: var(--space-3) var(--space-2);
 }
 
-/* A question answered here is read whole, not cut to a line. */
+/* A question answered here is read whole, not cut to a line, and it is what the person came to
+   read, so it is not quiet. */
 .detail[data-whole="true"] {
+  color: var(--wb-foreground);
   white-space: normal;
 }
 
@@ -117,16 +131,16 @@
   display: block;
   width: 100%;
   padding: var(--surface-step) var(--space-2);
-  border: 1px solid color-mix(in srgb, var(--wb-foreground) 22%, transparent);
+  border: 0;
   border-radius: var(--radius-control);
-  background: none;
+  background: var(--surface-control);
   color: var(--wb-foreground);
   text-align: start;
   cursor: var(--wb-control-cursor, default);
 }
 
 .option:hover:not(:disabled) {
-  background: var(--surface-highlight);
+  background: var(--surface-control-hover);
 }
 
 .option:focus-visible {
@@ -174,7 +188,7 @@
 
 /* A project that waits on the person: the one thing in the panel drawn as a button. */
 .act[data-needs="true"] {
-  border: 1px solid color-mix(in srgb, var(--wb-foreground) 28%, transparent);
+  background: var(--surface-control);
   color: var(--wb-foreground);
   font-weight: 500;
 }
