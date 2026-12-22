@@ -2,3 +2,9 @@
 export const COMMAND_CHANNEL = "app:command";
 
 export type DesktopCommand = "openPreferences";
+
+/** Which workspace the page has open, sent by the page so the app follows that workspace's feed. */
+export const FOLLOW_WORKSPACE_CHANNEL = "app:follow-workspace";
+
+/** The project the page should show, sent when the person picks it in the tray or a notification. */
+export const OPEN_PROJECT_CHANNEL = "app:open-project";

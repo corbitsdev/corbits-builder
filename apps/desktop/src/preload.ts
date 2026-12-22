@@ -1,7 +1,11 @@
 /// <reference lib="dom" />
 import { contextBridge, ipcRenderer } from "electron";
 import { APP_ICON_CHANNEL } from "./app-icon.ts";
-import { COMMAND_CHANNEL } from "./commands.ts";
+import {
+  COMMAND_CHANNEL,
+  FOLLOW_WORKSPACE_CHANNEL,
+  OPEN_PROJECT_CHANNEL,
+} from "./commands.ts";
 import { WINDOW_RADIUS_SWITCH } from "./window-corner.ts";
 
 // The window's corner radius, which main passes as an argument on macOS alone, where the window
@@ -41,6 +45,17 @@ contextBridge.exposeInMainWorld("builderDesktop", {
     ipcRenderer.on(COMMAND_CHANNEL, forward);
     return () => {
       ipcRenderer.removeListener(COMMAND_CHANNEL, forward);
+    };
+  },
+  /** Names the workspace the page has open, whose projects the tray and notifications tell of; none once signed out. */
+  followWorkspace: (tenantId: string | undefined): void =>
+    ipcRenderer.send(FOLLOW_WORKSPACE_CHANNEL, tenantId),
+  /** Calls the listener with each project picked in the tray or a notification; returns how to stop. */
+  onOpenProject: (listener: (projectId: string) => void): (() => void) => {
+    const forward = (_event: unknown, projectId: string) => listener(projectId);
+    ipcRenderer.on(OPEN_PROJECT_CHANNEL, forward);
+    return () => {
+      ipcRenderer.removeListener(OPEN_PROJECT_CHANNEL, forward);
     };
   },
 });

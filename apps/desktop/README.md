@@ -48,6 +48,12 @@ process checks the name and keeps it in `app-icon.json` in the app's user data f
 `assets/icons` holds a 512px PNG per icon and appearance, and each icon's Icon Composer source
 (`*.icon`) for packaging.
 
+## Tray and notifications
+
+The app follows the notification feed of the workspace the page has open, with the window's session.
+It lists every project in the feed in the tray (the menu bar on macOS); Settings → Preferences →
+Notifications decides which ones its count includes and which system notifications show.
+
 ## Next step: packaging
 
 `bun build --compile` can't ship the server: it starts `.ts` files at run time, and plugins read

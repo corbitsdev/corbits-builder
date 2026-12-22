@@ -21,9 +21,14 @@ import {
   isAppIcon,
   type AppIcon,
 } from "./app-icon.ts";
-import { COMMAND_CHANNEL, type DesktopCommand } from "./commands.ts";
+import {
+  COMMAND_CHANNEL,
+  OPEN_PROJECT_CHANNEL,
+  type DesktopCommand,
+} from "./commands.ts";
 import { bunExecutable, interfaceOverride } from "./environment.ts";
 import { allowsPermission, isAppURL, opensExternally } from "./navigation.ts";
+import { installNotifications } from "./notifications.ts";
 import { startSidecar, type Sidecar } from "./sidecar.ts";
 import { WINDOW_RADIUS_SWITCH, windowCornerRadius } from "./window-corner.ts";
 
@@ -141,6 +146,20 @@ function openWindow(url: string): void {
 
 function openNewWindow(): void {
   if (origin !== undefined) openWindow(origin);
+}
+
+/** Shows a project in the window in front, or in a new one when every window is closed. */
+function openProject(projectId: string): void {
+  const window =
+    BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+  if (window === undefined) {
+    if (origin !== undefined)
+      openWindow(`${origin}/project/${encodeURIComponent(projectId)}`);
+    return;
+  }
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.webContents.send(OPEN_PROJECT_CHANNEL, projectId);
 }
 
 async function launch(): Promise<void> {
@@ -363,6 +382,12 @@ if (app.requestSingleInstanceLock()) {
     nativeTheme.on("updated", showAppIcon);
     installPermissions();
     installMenu();
+    installNotifications({
+      origin: () => origin,
+      icon: appIconImage(),
+      openProject,
+      newProject: openNewWindow,
+    });
     void launch();
   });
 } else {
