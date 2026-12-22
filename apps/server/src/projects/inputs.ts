@@ -7,6 +7,7 @@ import {
 } from "@corbits-builder/schemas/app-files";
 import { AppBundle, MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
+import { namesGit } from "./app-folder.ts";
 import { readFiled, unpackFolder } from "./files.ts";
 import { FILE_KIND, readRunBytes, type Project } from "./project.ts";
 import {
@@ -80,6 +81,10 @@ const StringRecord = type.Record("string", "string");
 const documentPath = (kind: string) =>
   isInputKind(kind) ? inputPath(kind) : `.inputs/${kind}.md`;
 
+/** Where an attached file is, renamed when its own name would make a repository of the folder. */
+export const materialPath = (title: string) =>
+  `.inputs/files/${namesGit(title) ? `_${title}` : title}`;
+
 type CachedArtifact = { sha256: string; path: string };
 const writtenArtifacts = new Map<string, Map<string, CachedArtifact>>();
 const writtenFilesManifest = new Map<string, string>();
@@ -101,7 +106,7 @@ function artifactInputPath(
   if (artifact.kind === "design") return designAt;
   if (artifact.hasFiles) return `.inputs/saved/${artifact.artifactId}`;
   if (artifact.kind === "app") return ".inputs/app";
-  if (artifact.kind === MATERIAL_KIND) return `.inputs/files/${artifact.title}`;
+  if (artifact.kind === MATERIAL_KIND) return materialPath(artifact.title);
   return artifact.kind === FILE_KIND
     ? `.inputs/saved/${artifact.artifactId}.md`
     : documentPath(artifact.kind);
@@ -350,7 +355,7 @@ export async function hydrateAppFolder(
   for (const [path, data] of Object.entries(
     bundleFiles(AppBundle.assert(JSON.parse(read.content))),
   ))
-    await safeWriteInside(appFolder, path, data);
+    if (!namesGit(path)) await safeWriteInside(appFolder, path, data);
   return true;
 }
 

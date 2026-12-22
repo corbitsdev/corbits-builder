@@ -4,7 +4,7 @@ import type {
   PlanViewChild,
   PlanViewStep,
 } from "@corbits-builder/schemas/plan";
-import { inputPath, isInputKind } from "./inputs.ts";
+import { inputPath, isInputKind, materialPath } from "./inputs.ts";
 import type { Artifact, ProjectData, RunRecord } from "./project-types.ts";
 import type { Question } from "./project.ts";
 import { safeWriteInside } from "@corbits-builder/isolation/safe-files";
@@ -89,7 +89,7 @@ function questionLabel(question: Question): string {
 function artifactPath(artifact: Artifact): string {
   if (artifact.kind === "design") return ".inputs/design/";
   if (artifact.kind === "app") return "app/";
-  if (artifact.kind === "material") return `.inputs/files/${artifact.title}`;
+  if (artifact.kind === "material") return materialPath(artifact.title);
   if (artifact.versions.at(-1)?.files)
     return `.inputs/saved/${artifact.artifactId}/`;
   if (artifact.kind === "file")

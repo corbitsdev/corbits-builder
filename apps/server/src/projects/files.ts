@@ -18,6 +18,7 @@ import { BlobDescriptor, bytes } from "../core/attachment.ts";
 import { builderModule, type Core } from "../core/runtime.ts";
 import { drizzleDb, folderVersions } from "../db/db.ts";
 import { env, readEnv, readPort } from "../db/environment.ts";
+import { namesGit } from "./app-folder.ts";
 import { readProjectBytes, readRunBytes } from "./project.ts";
 import {
   isLexicallyInside,
@@ -340,7 +341,10 @@ export async function readFiled(
   );
 }
 
-/** Writes one version's files into the folder `at` below `root`, as an agent's workspace starts. */
+/**
+ * Writes one version's files into the folder `at` below `root`, as an agent's workspace starts. An
+ * imported document's .git is left out, since git in the workspace would take it for a repository.
+ */
 export async function unpackFolder(
   core: Core,
   filed: FiledFolder,
@@ -348,7 +352,12 @@ export async function unpackFolder(
   at: string,
   options?: { excludeShots?: boolean },
 ) {
-  await writeBundle(root, await readFiled(core, filed, options), at);
+  const files = Object.entries(await readFiled(core, filed, options));
+  await writeBundle(
+    root,
+    Object.fromEntries(files.filter(([path]) => !namesGit(path))),
+    at,
+  );
 }
 
 /**
