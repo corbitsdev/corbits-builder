@@ -397,6 +397,22 @@ export async function editFolder(
   }
 }
 
+/** Files these files, each by its path, as version 1 of a new output. */
+export async function fileContents(
+  core: Core,
+  projectId: string,
+  files: Readonly<Record<string, string | Uint8Array>>,
+): Promise<FiledFolder> {
+  const scratch = await mkdtemp(join(tmpdir(), "builder-files-"));
+  try {
+    for (const [path, data] of Object.entries(files))
+      await safeWriteInside(scratch, path, data);
+    return await fileFolder(core, projectId, scratch);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
+
 function filesError(cause: Error): Response {
   process.stderr.write(`Files server error: ${cause.stack ?? cause.message}\n`);
   return new Response("Internal server error.", {

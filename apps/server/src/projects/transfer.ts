@@ -1,6 +1,7 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  addBundleFile,
   APP_VERSION_HEADER,
   bundleFiles,
   PROJECT_FILE,
@@ -16,6 +17,7 @@ import {
   EXPORT_SECTIONS,
   ExportSection,
   exportSection,
+  isContainedPath,
   MAX_PROJECT_FILE_BYTES,
   ProjectExport,
   ProjectImportReceipt,
@@ -29,10 +31,11 @@ import type { Core } from "../core/runtime.ts";
 import { deleteProjectData } from "../db/db.ts";
 import type { ProjectRecord, Store } from "../db/store.ts";
 import type { Settings } from "../settings/settings.ts";
-import { projectRoot } from "./app-folder.ts";
-import { readFiled } from "./files.ts";
+import { namesGit, projectRoot } from "./app-folder.ts";
+import { fileContents, readFiled } from "./files.ts";
 import {
   artifactReader,
+  FILE_KIND,
   findArtifact,
   Project,
   readExistingProjectData,
@@ -40,6 +43,7 @@ import {
   type Artifact,
   type ArtifactReader,
   type ArtifactVersion,
+  type FiledArtifact,
   type ProjectData,
 } from "./project.ts";
 import { safeWriteInside } from "@corbits-builder/isolation/safe-files";
@@ -96,12 +100,6 @@ const inputsOf = (dataDirectory: string, projectId: string) =>
     "workspace",
     "inputs",
   );
-
-const isContained = (path: string) =>
-  path !== "" &&
-  !path.startsWith("/") &&
-  !path.includes("\\") &&
-  !path.split("/").includes("..");
 
 async function current(
   read: ArtifactReader,
@@ -162,49 +160,98 @@ export function materialContent(bytes: Uint8Array, mimeType: string): string {
   return `data:${mimeType || "application/octet-stream"};base64,${Buffer.from(bytes).toString("base64")}`;
 }
 
-/** The project as project.json: filed documents and materials in the chosen sections. */
-async function projectFile(
-  read: ArtifactReader,
+type ExportedDocument = {
+  artifact: Artifact;
+  section: ExportSection;
+  version: number;
+  content: string;
+  /** Its own files, by path, when that version was saved as a folder. */
+  files?: Record<string, Uint8Array<ArrayBuffer>>;
+};
+
+/** Every document in the chosen sections, at its current version, with its own files. */
+async function exportedDocuments(
+  core: Core,
   record: ProjectRecord,
   data: ProjectData,
-  attachedMaterials: readonly AttachedMaterial[],
-  sections: readonly ExportSection[] = EXPORT_SECTIONS,
+  sections: readonly ExportSection[],
   appVersion?: number,
-): Promise<ProjectExport> {
-  const documents = [];
+): Promise<ExportedDocument[]> {
+  const read = artifactReader(core, record.projectId);
+  const documents: ExportedDocument[] = [];
   for (const artifact of data.artifacts) {
-    // Design options are one round's candidates; the chosen one is the design.
-    if (artifact.kind === "design_option" || artifact.kind === MATERIAL_KIND)
-      continue;
     const section = exportSection(artifact.kind);
-    if (!sections.includes(section)) continue;
-    const saved = await current(
+    if (artifact.kind === MATERIAL_KIND || !sections.includes(section))
+      continue;
+    const { version, content } = await current(
       read,
       artifact,
       section === "build" ? appVersion : undefined,
     );
-    if (saved.content === "") continue;
+    const files =
+      version.files &&
+      Object.fromEntries(
+        Object.entries(
+          await readFiled(core, version.files, { excludeShots: true }),
+        ).filter(([path]) => isContainedPath(path)),
+      );
+    const hasFiles = files !== undefined && Object.keys(files).length > 0;
+    if (content === "" && !hasFiles) continue;
     documents.push({
-      kind: artifact.kind,
-      title: artifact.title,
-      content: saved.content,
-      approved: artifact.approvedVersion === saved.version.version,
+      artifact,
+      section,
+      version: version.version,
+      content,
+      ...(hasFiles ? { files } : {}),
     });
   }
-  const materials = attachedMaterials.map(({ name, bytes, mediaType }) => ({
-    title: name,
-    content: materialContent(bytes, mediaType),
-  }));
+  return documents;
+}
+
+// Design options are one round's candidates; the chosen one is the design.
+const isOption = ({ kind }: Pick<Artifact, "kind">) => kind === "design_option";
+
+function packedFiles(files: Readonly<Record<string, Uint8Array>>) {
+  const packed: Required<AppBundle> = { files: {}, binary: {} };
+  for (const [path, bytes] of Object.entries(files))
+    addBundleFile(packed, path, bytes);
+  return Object.keys(packed.binary).length > 0
+    ? packed
+    : { files: packed.files };
+}
+
+/** The project as project.json: its documents and the attached materials. */
+function projectFile(
+  record: ProjectRecord,
+  documents: readonly ExportedDocument[],
+  materials: readonly AttachedMaterial[],
+): ProjectExport {
   return ProjectExport.assert({
     format: "corbits-builder.project",
     version: 1,
     title: record.title,
-    documents,
-    materials,
+    documents: documents
+      .filter(({ artifact }) => !isOption(artifact))
+      .map(({ artifact, version, content, files }) => ({
+        kind: artifact.kind,
+        title: artifact.title,
+        content,
+        approved: artifact.approvedVersion === version,
+        filedAs: { artifactId: artifact.artifactId, version },
+        ...(files ? { files: packedFiles(files) } : {}),
+      })),
+    materials: materials.map(({ name, bytes, mediaType }) => ({
+      title: name,
+      content: materialContent(bytes, mediaType),
+    })),
   });
 }
 
-/** Project zip archive: project.json, then planning/, design/ and build/ as the sections ask. */
+/**
+ * Project zip archive: project.json, then planning/, design/ and build/ as the sections ask. A
+ * document saved as a folder has its files beside its text. The person's attached files are in
+ * planning/ and embedded in project.json.
+ */
 export async function projectArchive(
   core: Core,
   record: ProjectRecord,
@@ -212,18 +259,20 @@ export async function projectArchive(
   sections: readonly ExportSection[],
   appVersion: number | undefined,
 ): Promise<Map<string, string | Uint8Array<ArrayBuffer>>> {
-  const read = artifactReader(core, record.projectId);
   const materials = sections.includes("planning")
     ? await attached(core, record.projectId, data)
     : [];
+  const documents = await exportedDocuments(
+    core,
+    record,
+    data,
+    sections,
+    appVersion,
+  );
   const files = new Map<string, string | Uint8Array<ArrayBuffer>>([
     [
       PROJECT_FILE,
-      JSON.stringify(
-        await projectFile(read, record, data, materials, sections, appVersion),
-        null,
-        2,
-      ),
+      JSON.stringify(projectFile(record, documents, materials), null, 2),
     ],
   ]);
   const add = (
@@ -231,31 +280,31 @@ export async function projectArchive(
     bundle: Record<string, string | Uint8Array>,
   ) => {
     for (const [path, data] of Object.entries(bundle))
-      if (isContained(path))
+      if (isContainedPath(path) && !namesGit(path))
         files.set(
           `${directory}/${path}`,
           typeof data === "string" ? data : new Uint8Array(data),
         );
   };
   const options = new Set<string>();
-  for (const artifact of data.artifacts) {
-    const section = exportSection(artifact.kind);
-    if (!sections.includes(section) || artifact.kind === MATERIAL_KIND)
-      continue;
-    if (section === "build") {
-      const saved = await current(read, artifact, appVersion);
-      add("build", bundleFiles(AppBundle.assert(JSON.parse(saved.content))));
-      continue;
-    }
-    const saved = await current(read, artifact);
-    if (section === "planning")
-      files.set(`planning/${artifact.kind}.md`, saved.content);
+  const planned = new Map<string, number>();
+  for (const { artifact, section, content, files: own } of documents) {
+    if (section === "build")
+      add("build", bundleFiles(AppBundle.assert(JSON.parse(content))));
+    else if (section === "design")
+      add(
+        artifact.kind === "design"
+          ? "design"
+          : `design/options/${uniqueName(artifact.title, options)}`,
+        own ?? { "DESIGN.md": content },
+      );
     else {
-      const bundle: Record<string, string | Uint8Array> = saved.version.files
-        ? await readFiled(core, saved.version.files, { excludeShots: true })
-        : { "DESIGN.md": saved.content };
-      if (artifact.kind === "design") add("design", bundle);
-      else add(`design/options/${uniqueName(artifact.title, options)}`, bundle);
+      // Only plain files share a kind, so the later ones are numbered.
+      const count = (planned.get(artifact.kind) ?? 0) + 1;
+      planned.set(artifact.kind, count);
+      const path = `planning/${artifact.kind}${count === 1 ? "" : `-${String(count)}`}`;
+      if (content !== "") files.set(`${path}.md`, content);
+      if (own) add(path, own);
     }
   }
   for (const { name, bytes } of materials)
@@ -360,15 +409,67 @@ function uniqueName(title: string, taken: Set<string>) {
   return name;
 }
 
+const PACKAGE_MANIFEST = "manifest.json";
+
+/**
+ * A package's files with its manifest naming each document it was made from as this project files it.
+ * A version the exported project no longer held as current is not here to name, and stays as it was.
+ */
+function withFiledSources(
+  files: Record<string, string | Uint8Array>,
+  filed: ReadonlyMap<string, FiledArtifact>,
+): Record<string, string | Uint8Array> {
+  const manifest = PackageManifest(files[PACKAGE_MANIFEST]);
+  if (manifest instanceof type.errors) return files;
+  const sources = manifest.sources.map((source) => {
+    const here = filed.get(filedKey(source));
+    return here
+      ? {
+          ...source,
+          artifactId: here.artifactId,
+          version: here.version,
+          sha256: here.sha256,
+        }
+      : source;
+  });
+  return {
+    ...files,
+    [PACKAGE_MANIFEST]: JSON.stringify({ ...manifest, sources }, null, 1),
+  };
+}
+
+const filedKey = (filed: { artifactId: string; version: number }) =>
+  `${filed.artifactId}\0${String(filed.version)}`;
+
 /** Files an imported project's documents and materials into a project no session has opened yet. */
 async function fileImport(
+  core: Core,
   project: Project,
   inputs: string,
   file: ProjectExport,
 ) {
-  for (const { approved, ...document } of file.documents) {
-    const filed = await project.file(document);
-    if (approved) await project.approve(filed.artifactId, filed.version);
+  const filed = new Map<string, FiledArtifact>();
+  const isPackage = ({ files }: ProjectExport["documents"][number]) =>
+    files?.files[PACKAGE_MANIFEST] !== undefined;
+  // A package comes after the documents its manifest names.
+  for (const { approved, files, filedAs, ...document } of [
+    ...file.documents.filter((each) => !isPackage(each)),
+    ...file.documents.filter(isPackage),
+  ]) {
+    const kept = await project.file({
+      ...document,
+      ...(files
+        ? {
+            files: await fileContents(
+              core,
+              project.id,
+              withFiledSources(bundleFiles(files), filed),
+            ),
+          }
+        : {}),
+    });
+    if (filedAs) filed.set(filedKey(filedAs), kept);
+    if (approved) await project.approve(kept.artifactId, kept.version);
   }
   const names = new Set<string>();
   for (const { title, content } of file.materials ?? []) {
@@ -459,7 +560,7 @@ async function appArchiveResponse(
   const files = Object.entries(
     bundleFiles(AppBundle.assert(JSON.parse(read.content))),
   )
-    .filter(([path]) => isContained(path))
+    .filter(([path]) => isContainedPath(path))
     .map(([path, data]) => ({
       path: `${name}/${path}`,
       data: typeof data === "string" ? data : new Uint8Array(data),
@@ -553,7 +654,9 @@ async function importProjectResponse(
   const read = readProjectImport(body);
   if (read instanceof type.errors)
     return refuse(400, "invalid_project_import", read.summary);
-  const kinds = read.file.documents.map((document) => document.kind);
+  const kinds = read.file.documents
+    .map((document) => document.kind)
+    .filter((kind) => kind !== FILE_KIND);
   if (new Set(kinds).size !== kinds.length)
     return refuse(
       400,
@@ -594,6 +697,7 @@ async function importProjectResponse(
       principal,
     });
     const materials = await fileImport(
+      core,
       project,
       inputsOf(dataDirectory, projectId),
       read.file,
@@ -674,12 +778,10 @@ export function mountTransfer(
       ? await attached(core, record.projectId, data)
       : [];
     return json(
-      await projectFile(
-        artifactReader(core, record.projectId),
+      projectFile(
         record,
-        data,
+        await exportedDocuments(core, record, data, sections),
         materials,
-        sections,
       ),
     );
   });

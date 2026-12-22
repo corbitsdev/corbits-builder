@@ -140,7 +140,7 @@ When the coder builds a web app, the **Live Preview** tab runs it for you:
 
 Once your app is built, open the **Publish** tab to deploy to **Cloudflare**, **DigitalOcean**, or **Your own server**. Builder walks you through connecting credentials, confirming costs, publishing updates, and taking the app down cleanly.
 
-Use the project menu (**...**) to rename, export (documents, designs, and code as a zip), mark as shipped, archive, or delete a project.
+Use the project menu (**...**) to rename, export (documents, designs, decks with their files, and code as a zip), mark as shipped, archive, or delete a project.
 
 ## 9. Self-Hosting & Upgrading
 
