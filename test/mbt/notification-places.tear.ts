@@ -23,7 +23,7 @@ const PREFERENCES: NotificationFeed["preferences"][] = [
 ];
 
 type Action =
-  | ({ kind: "stand" } & Required<ProjectStanding>)
+  | ({ kind: "stand" } & Required<Omit<ProjectStanding, "choice">>)
   | { kind: "clear"; projectId: string }
   | { kind: "prefer"; preferences: NotificationFeed["preferences"] }
   | { kind: "here" | "switch" };

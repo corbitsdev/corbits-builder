@@ -12,6 +12,12 @@ export const ProjectStanding = type({
   state: ProjectState,
   // In a line: the question, the document, the error, or the plan step that just completed.
   "text?": "string",
+  // The open question, when it is one choice, so a place can take the answer where it shows it.
+  "choice?": {
+    questionId: "string > 0",
+    promptId: "string > 0",
+    options: type({ label: "string > 0", description: "string" }).array(),
+  },
 });
 export type ProjectStanding = typeof ProjectStanding.infer;
 

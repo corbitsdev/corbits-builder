@@ -30,6 +30,8 @@ const SECTIONS: {
  */
 export function TrayPanelView({
   projects,
+  sent,
+  onAnswer,
   onShow,
   onOpen,
   onNewProject,
@@ -49,7 +51,12 @@ export function TrayPanelView({
         </Command>
       </div>
       <div className={styles.list}>
-        <Projects projects={projects} onOpen={onOpen} />
+        <Projects
+          projects={projects}
+          sent={sent}
+          onAnswer={onAnswer}
+          onOpen={onOpen}
+        />
       </div>
       <div className={styles.commands}>
         <Command icon={Plus} onClick={onNewProject}>
@@ -88,8 +95,10 @@ function Command({
 
 function Projects({
   projects,
+  sent,
+  onAnswer,
   onOpen,
-}: Pick<TrayPanelViewProps, "projects" | "onOpen">) {
+}: Pick<TrayPanelViewProps, "projects" | "sent" | "onAnswer" | "onOpen">) {
   if (projects === null) return null;
   if (projects === "signedOut")
     return <p className={styles.quiet}>{wording.tray.signedOut}</p>;
@@ -104,6 +113,8 @@ function Projects({
           <Row
             key={project.projectId}
             project={project}
+            sent={project.choice ? sent[project.choice.questionId] : undefined}
+            onAnswer={(label) => onAnswer(project, label)}
             onOpen={() => onOpen(project.projectId)}
           />
         ))}
@@ -112,30 +123,77 @@ function Projects({
   });
 }
 
+// As the conversation's own question card reads a label an agent marked.
+const RECOMMENDED = /\s*\(recommended\)\s*$/i;
+
 function Row({
   project,
+  sent,
+  onAnswer,
   onOpen,
 }: {
   project: ProjectStanding;
+  sent: "sending" | "failed" | undefined;
+  onAnswer: (label: string) => void;
   onOpen: () => void;
 }) {
+  const { choice } = project;
   // Under "Done" the line would say Done again.
   const line = project.state === "done" ? undefined : said(project);
   return (
-    <button type="button" className={styles.row} onClick={onOpen}>
-      <span className={styles.icon}>
-        <ProjectMark state={project.state} />
-      </span>
-      <span className={styles.words}>
-        <span className={styles.title}>{project.title}</span>
-        {line === undefined ? null : (
-          <span className={styles.detail}>{line}</span>
-        )}
-      </span>
-      {/* Says what the click does; a project that waits on the person says it louder. */}
-      <span className={styles.act} data-needs={needsYou(project.state)}>
-        {wording.tray.act[project.state]}
-      </span>
-    </button>
+    <>
+      <button type="button" className={styles.row} onClick={onOpen}>
+        <span className={styles.icon}>
+          <ProjectMark state={project.state} />
+        </span>
+        <span className={styles.words}>
+          <span className={styles.title}>{project.title}</span>
+          {line === undefined ? null : (
+            // A question answered here is read whole.
+            <span className={styles.detail} data-whole={choice !== undefined}>
+              {line}
+            </span>
+          )}
+        </span>
+        {/* Says what the click does. A project that waits on the person says it louder, unless
+            its options below already do. */}
+        <span
+          className={styles.act}
+          data-needs={needsYou(project.state) && choice === undefined}
+        >
+          {choice === undefined
+            ? wording.tray.act[project.state]
+            : wording.tray.act.done}
+        </span>
+      </button>
+      {choice === undefined ? null : (
+        <div className={styles.options}>
+          {choice.options.map(({ label, description }) => (
+            <button
+              key={label}
+              type="button"
+              className={styles.option}
+              disabled={sent === "sending"}
+              onClick={() => onAnswer(label)}
+            >
+              <span className={styles.optionLabel}>
+                {label.replace(RECOMMENDED, "")}
+                {RECOMMENDED.test(label) ? (
+                  <span className={styles.tag}>{wording.tray.recommended}</span>
+                ) : null}
+              </span>
+              {description === "" ? null : (
+                <span className={styles.optionDetail}>{description}</span>
+              )}
+            </button>
+          ))}
+          {sent === undefined ? null : (
+            <p className={styles.sent} role="status">
+              {sent === "sending" ? wording.tray.sending : wording.tray.unsent}
+            </p>
+          )}
+        </div>
+      )}
+    </>
   );
 }

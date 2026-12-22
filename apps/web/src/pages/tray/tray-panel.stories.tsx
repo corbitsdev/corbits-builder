@@ -31,6 +31,8 @@ const meta = {
   ],
   args: {
     projects: [],
+    sent: {},
+    onAnswer: fn(),
     onShow: fn(),
     onOpen: fn(),
     onNewProject: fn(),
@@ -50,7 +52,27 @@ export const NeedsYou: Story = {
         projectId: "dog",
         title: LONG_TITLE,
         state: "question",
-        text: "Should the reminders for walks, meals and medicine go to everyone in the family, or only to you?",
+        text: "What kind of app would you like for tracking your dog's care?",
+        choice: {
+          questionId: "q1",
+          promptId: "kind",
+          options: [
+            {
+              label: "Web app (Recommended)",
+              description:
+                "Open it from a link on your phone or computer, with nothing to install.",
+            },
+            {
+              label: "Native phone app",
+              description:
+                "Install it on your phone. An app store usually requires a developer account.",
+            },
+            {
+              label: "Desktop app",
+              description: "Install it on your computer and use it there.",
+            },
+          ],
+        },
       },
       {
         projectId: "rota",
@@ -71,13 +93,18 @@ export const NeedsYou: Story = {
     // Picked by its place: Open Builder, then the waiting projects, whatever the feed's order.
     const [show, first] = canvas.getAllByRole("button");
     await expect(first).toHaveTextContent(LONG_TITLE);
-    await expect(first).toHaveTextContent("Answer");
     await userEvent.tab();
     await expect(show).toHaveFocus();
     await userEvent.tab();
     await expect(first).toHaveFocus();
     await userEvent.keyboard("{Enter}");
     await expect(args.onOpen).toHaveBeenCalledWith("dog");
+    // An option answers the question with its whole label, as the agent wrote it.
+    await userEvent.click(canvas.getByRole("button", { name: /^Web app/ }));
+    await expect(args.onAnswer).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: "dog" }),
+      "Web app (Recommended)",
+    );
   },
 };
 

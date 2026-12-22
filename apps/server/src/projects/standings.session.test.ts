@@ -130,6 +130,12 @@ test("a project that asked before a restart is in the feed after it, unopened", 
         title: "Shop",
         state: "question",
         text: "Which colour?",
+        // What a place needs to take the answer by itself, read back from the log as well.
+        choice: {
+          questionId: expect.any(String) as string,
+          promptId: "colour",
+          options: [{ label: "Red", description: "Warm" }],
+        },
       },
     ];
     try {

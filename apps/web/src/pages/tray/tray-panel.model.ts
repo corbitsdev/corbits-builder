@@ -4,6 +4,7 @@ import {
   getServerSession,
   workspaceTenantId,
 } from "../../api/auth.ts";
+import { answerQuestion } from "../../api/conversation.ts";
 import { followNotifications } from "../../api/notifications.ts";
 import { desktopBridge } from "../../lib/desktop-bridge.ts";
 import type { TrayPanelViewProps } from "./tray-panel.types.ts";
@@ -28,6 +29,7 @@ function fitWindow(panel: HTMLElement | null) {
 export function useTrayPanel(): TrayPanelViewProps {
   const [projects, setProjects] =
     useState<TrayPanelViewProps["projects"]>(null);
+  const [sent, setSent] = useState<TrayPanelViewProps["sent"]>({});
 
   useEffect(() => {
     let stopped = false;
@@ -79,6 +81,26 @@ export function useTrayPanel(): TrayPanelViewProps {
 
   return {
     projects,
+    sent,
+    onAnswer: ({ projectId, choice }, label) => {
+      if (choice === undefined) return;
+      const { questionId, promptId } = choice;
+      const mark = (state: "sending" | "failed") =>
+        setSent((was) => ({ ...was, [questionId]: state }));
+      const send = async () => {
+        // Stays "sending" once taken: the feed then moves the project on, and a next question
+        // has an id of its own.
+        mark("sending");
+        try {
+          await answerQuestion(projectId, questionId, {
+            answers: { [promptId]: [label] },
+          });
+        } catch {
+          mark("failed");
+        }
+      };
+      void send();
+    },
     onShow: () => tray?.show(),
     onOpen: (projectId) => tray?.open(projectId),
     onNewProject: () => tray?.newProject(),

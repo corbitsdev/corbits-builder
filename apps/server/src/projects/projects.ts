@@ -337,7 +337,9 @@ export class Projects {
         project: {
           data: snapshot.data,
           openQuestions: () =>
-            questions.filter((each) => each.status === "open"),
+            questions
+              .filter((each) => each.status === "open")
+              .map(({ questionId, asked }) => ({ id: questionId, asked })),
         },
         planSteps: () => snapshot.planSteps,
         facts: () => ({ approvalGates: snapshot.approvalGates }),

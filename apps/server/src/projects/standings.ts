@@ -15,9 +15,12 @@ import type { Session } from "./session.ts";
 const TEXT_LIMIT = 200;
 const SOON_MS = 50;
 
-type Stands = Pick<ProjectStanding, "state" | "text">;
+type Stands = Pick<ProjectStanding, "state" | "text" | "choice">;
 type Readable = {
-  project: { data: ProjectData; openQuestions(): Pick<Question, "asked">[] };
+  project: {
+    data: ProjectData;
+    openQuestions(): Pick<Question, "asked" | "id">[];
+  };
   planSteps(): readonly PlanViewStep[];
   facts(): { approvalGates: ApprovalGates };
 };
@@ -53,9 +56,21 @@ export function sessionStanding(
   const question = session.project.openQuestions()[0];
   if (question) {
     // A screen has no words of its own to repeat.
-    const { asked } = question;
-    const prompt = "plugin" in asked ? undefined : asked.questions[0]?.question;
-    return { state: "question", ...about(prompt) };
+    const { asked, id: questionId } = question;
+    const [prompt, ...more] = "plugin" in asked ? [] : asked.questions;
+    // One pick from a few options is answered whole by naming the option.
+    const choice =
+      prompt &&
+      more.length === 0 &&
+      !prompt.multiple &&
+      prompt.options.length > 0
+        ? { questionId, promptId: prompt.id, options: prompt.options }
+        : undefined;
+    return {
+      state: "question",
+      ...about(prompt?.question),
+      ...(choice && { choice }),
+    };
   }
   // Before an approval: a document Builder is revising does not wait on the person, and its next
   // version is news again.

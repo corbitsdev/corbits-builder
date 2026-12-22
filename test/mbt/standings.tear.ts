@@ -32,7 +32,13 @@ function fake(projectId: string, tenantId: string) {
   // `kept`: the store has it. `due`: a pick-up found it without a session, so it is read by now.
   // `reads`: how often it was read since its last session.
   const life = { kept: false, due: false, reads: 0 };
-  const now = { question: "", working: false, worked: false, changed() {} };
+  const now = {
+    question: "",
+    options: [],
+    working: false,
+    worked: false,
+    changed() {},
+  };
   const session = {
     project: {
       data: { artifacts: [], runs: [] },

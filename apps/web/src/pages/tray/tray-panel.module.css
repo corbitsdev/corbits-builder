@@ -98,6 +98,69 @@
   padding: var(--space-3) var(--space-2);
 }
 
+/* A question answered here is read whole, not cut to a line. */
+.detail[data-whole="true"] {
+  white-space: normal;
+}
+
+/* The options of an open question, under its row and in line with its words. */
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--row-gap);
+  padding: var(--row-gap) var(--space-2) var(--space-2)
+    calc(var(--space-2) * 2 + var(--icon-size-code));
+}
+
+/* Each is a button the person presses to answer, so each is drawn as one. */
+.option {
+  display: block;
+  width: 100%;
+  padding: var(--surface-step) var(--space-2);
+  border: 1px solid color-mix(in srgb, var(--wb-foreground) 22%, transparent);
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--wb-foreground);
+  text-align: start;
+  cursor: var(--wb-control-cursor, default);
+}
+
+.option:hover:not(:disabled) {
+  background: var(--surface-highlight);
+}
+
+.option:focus-visible {
+  outline: 2px solid var(--wb-ring);
+  outline-offset: -2px;
+}
+
+.option:disabled {
+  opacity: 0.55;
+}
+
+.optionLabel {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-weight: 500;
+}
+
+.tag,
+.optionDetail,
+.sent {
+  color: var(--quiet-words);
+  font-size: var(--font-size-code);
+  font-weight: 400;
+}
+
+.optionDetail {
+  display: block;
+}
+
+.sent {
+  margin: 0;
+}
+
 /* What the click does, at the row's end and level with its title. */
 .act {
   flex: none;
