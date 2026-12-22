@@ -650,7 +650,9 @@ test("a call drops only what the project had, in any order and when it is sent a
       const again = dropsFirst ? [...drops, ...call] : [...call, ...drops];
       for (const sent of [again, again]) {
         await project.stop();
-        await project.mockup(sent);
+        expect(await project.mockup(sent)).toStartWith(
+          "Started designer mockup",
+        );
         expect(project.values()["design.form-factor"]).toEqual(stays);
       }
       await need(cleanups.pop())();
