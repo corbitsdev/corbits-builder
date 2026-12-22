@@ -1,6 +1,7 @@
 import { lookOf, taskMessage } from "@corbits-builder/plugin";
 import type { DesignNotes } from "@corbits-builder/schemas/theme-tokens";
 import plugin from "../plugin.ts";
+import { startFiles, type FormFactor } from "./form-factors.ts";
 import { designThemeDocs } from "./skills.ts" with { type: "macro" };
 
 /** What a mockup call gives each of its designers besides its concept. */
@@ -26,14 +27,23 @@ export const DESIGNER_INPUTS = [
   "product_requirements",
 ] as const;
 
+const FILES_TO_COPY = `If it is empty, copy .inputs/start/ into it; otherwise change the design it holds.`;
+const NO_FILES = `If it is empty, start it with index.html, which you write, a styles.css of your own and a copy of .inputs/theme/tokens.css; otherwise change the design it holds.`;
+
+const PAGE_SCRIPT = "The page's script, which stays, shows";
+const OWN_SCRIPT =
+  "The page links both stylesheets, and a short script you write in it shows";
+
 // The design is a folder the browser opens as it is, so the page's own script does what a mockup
 // needs: the hash picks the screen and its state, and data attributes open dialogs and toasts.
-const FOLDER = `Your design is the folder out/. If it is empty, copy .inputs/start/ into it; otherwise change the design it holds.
-- index.html: inside <main class="app-main">, one <section data-screen="name"> per screen, holding a <div data-state="populated">, its other states, then its dialogs and toasts. The page's script, which stays, shows #/name and #/name/state; a button's data-open or data-toast names the id of the dialog or toast it opens, and data-close closes its dialog. The header navigation links the top-level screens as <a href="#/name">.
+const folder = (starts: boolean) =>
+  `Your design is the folder out/. ${starts ? FILES_TO_COPY : NO_FILES}
+- index.html: one <section data-screen="name" data-form-factor="form factor"> per screen, naming the folder in .inputs/form-factor/ it is designed for, and holding a <div data-state="populated">, its other states, then its dialogs and toasts. ${starts ? PAGE_SCRIPT : OWN_SCRIPT} #/name and #/name/state, one screen in one state at a time and the first screen when there is no hash; a button's data-open or data-toast names the id of the dialog or toast it opens, and data-close closes its dialog.
 - tokens.css: the design tokens, under the names the kit's components read; the coder copies them into the app by name. Blocks marked as the person's look tweaks are their own changes and stay.
-- styles.css: the kit's component rules, with this product's rules added at the end.
-- DESIGN.md: a short template to fill in last.
-- .shots/: the pictures the person reviews, a PNG of each route at 1280x800, taken once the design is finished. First move any .shots/ from an earlier pass out of out/, so no old picture stays. Then save #/name as out/.shots/name.png and #/name/state as out/.shots/name/state.png with builder look --shots (split into batches if needed).
+- styles.css: the component rules, with this product's rules added at the end.
+- form-factor.json: the form factors this design has screens for and their sizes, copied from each one's sizes.json: [{ "is": "form factor", "sizes": [{ "name": "size", "width": 0, "height": 0 }] }].
+- DESIGN.md: ${starts ? "a short template to fill in last" : "written last: ## Overview (who uses it, its main job and how it should feel), ## Screens (each screen's name, #/name, what it is for and what the mockup fakes) and ## Flows (each job from its first screen to its result)"}.
+- .shots/: the pictures the person reviews, a PNG of each route at the first size in its form factor's sizes.json, taken once the design is finished. Take pictures only at that form factor's sizes. First move any .shots/ from an earlier pass out of out/, so no old picture stays. Then save #/name as out/.shots/name.png and #/name/state as out/.shots/name/state.png with builder look --shots (split into batches if needed).
 bun .inputs/links.ts lists every #/ link, data-open and data-toast whose screen, state, dialog or toast is missing, and every screen after the first that no #/ link outside it opens.`;
 
 // An idea is compared side by side with others to pick a direction, and is worth only the minutes
@@ -56,10 +66,16 @@ export function fullTheme(label: string) {
 // It names the look, not what out/ starts from, since a later pass changes the design an earlier
 // one left. A chosen design already lives in tokens.css, so its tokens stay verbatim and
 // concept.direction cannot override them.
-function look(concept: { label: string; direction: string }, chosen: boolean) {
+function look(
+  concept: { label: string; direction: string },
+  chosen: boolean,
+  starts: boolean,
+) {
   if (chosen)
     return "It uses the person's chosen design, already seeded into tokens.css. Keep those seeded tokens in tokens.css verbatim; do not regenerate or replace the theme.";
   const theme = fullTheme(concept.label);
+  if (theme && !starts)
+    return `It takes its colors, type, corners, shadows and motion from the ${theme.label} theme: .inputs/theme/DESIGN.md holds its foundations and .inputs/theme/tokens.css its tokens. The theme's Layout section is for web pages, so leave it out and follow FORM-FACTOR.md.`;
   if (theme)
     return `It builds on the ${theme.label} theme: .inputs/theme/DESIGN.md holds its foundations and .inputs/theme/example.html a sample app in it.`;
   return `It takes a theme of its own; tokens.css starts with the kit's plain defaults. Make the theme first with .inputs/create-a-theme.md, from this direction, the person's ideas below and the project's brand values: ${concept.direction}`;
@@ -81,8 +97,23 @@ function chosenDesign(chosen: ChosenDesign | undefined) {
   return said;
 }
 
+function formFactorsText(
+  formFactors: readonly FormFactor[],
+  others: readonly string[],
+) {
+  const named = formFactors.map(({ is, platform }) =>
+    platform === undefined ? is : `${is} on ${platform}`,
+  );
+  const alone =
+    others.length === 0
+      ? ""
+      : ` The project is also for ${others.join(" and ")}, which gets a design of its own, so this one has no screens, pictures or form-factor.json entry for it, whatever the documents and project values list.`;
+  return `What it is designed for: ${named.join(", ")}. The rules and sizes of each are in its folder in .inputs/form-factor/.${alone}`;
+}
+
 /**
- * What a designer's assignment says after its documents: the concept it designs, that it is one
+ * What a designer's assignment says after its documents: the concept it designs, the form factors it is for and the
+ * project's others, which it leaves out, that it is one
  * screen when it is an idea, the design the person chose when they chose one and its layout, the person's own ideas for the look in their
  * words, who it is for and its screens when the call names them, and what to design or change.
  */
@@ -90,10 +121,14 @@ export function conceptAssignment(
   concept: { label: string; direction: string },
   { instruction, lookIdeas, idea, audience, screens }: DesignTask,
   chosen: ChosenDesign | undefined,
+  formFactors: readonly FormFactor[],
+  others: readonly string[] = [],
 ) {
+  const starts = startFiles(formFactors) !== undefined;
   return [
-    `The design: ${concept.label}. ${look(concept, chosen !== undefined)}`,
-    FOLDER,
+    `The design: ${concept.label}. ${look(concept, chosen !== undefined, starts)}`,
+    formFactorsText(formFactors, others),
+    folder(starts),
     ...(idea === true ? [IDEA] : []),
     ...chosenDesign(chosen),
     `The person's ideas for the look, in their words: ${lookIdeas.trim()}`,

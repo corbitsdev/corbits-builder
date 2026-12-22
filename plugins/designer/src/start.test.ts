@@ -10,6 +10,7 @@ import {
 import { atStop, startingValue, type Position } from "./aesthetic/schema.ts";
 import { SLIDERS } from "./aesthetic/traits.ts";
 import { conceptAssignment, fullTheme } from "./contract.ts";
+import { FORM_FACTOR, readFormFactors } from "./form-factors.ts";
 import { slidersOf } from "./design-application/guided.ts";
 import {
   composeSet,
@@ -30,6 +31,8 @@ const filed: Filed = {
   startHere: () => undefined,
 };
 
+const WEB = [{ is: "web-app" }];
+const WEB_READ = formFactorsOf(WEB);
 const FILED = ["filed:product_requirements"];
 const QUIET = requireDesign("quiet");
 const EDITORIAL = requireDesign("editorial");
@@ -105,6 +108,12 @@ function unused(): never {
   throw new Error("the designer's start does not call this");
 }
 
+function formFactorsOf(value: unknown) {
+  const read = readFormFactors({ [FORM_FACTOR]: value });
+  if ("problem" in read) throw new Error(read.problem);
+  return read.formFactors;
+}
+
 function requireDesign(id: string) {
   const found = quickDesignById(id);
   if (found === undefined) throw new Error(`missing quick design ${id}`);
@@ -127,10 +136,14 @@ function cardAtStop(kind: string) {
 
 function projectWith(
   facts: readonly string[],
-  values: Readonly<Record<string, unknown>> = {},
+  saved: Readonly<Record<string, unknown>> = {},
   onFile: readonly string[] = [],
   inFlight: readonly string[] = [],
 ) {
+  const values: Readonly<Record<string, unknown>> = {
+    [FORM_FACTOR]: WEB,
+    ...saved,
+  };
   const assignments = new Map<string, string>();
   const project: StarterProject = {
     appStarters: new Map(),
@@ -218,12 +231,12 @@ describe("the person's chosen design", () => {
 
   test("chosen design omits create-a-theme.md and direction, even when a concept names a theme", () => {
     const notes = designNotesOf(ThemeTokenFile.assert(QUIET.tokens));
-    const chosen = conceptAssignment(LOOK, task, { notes });
+    const chosen = conceptAssignment(LOOK, task, { notes }, WEB_READ);
     expect(chosen).not.toContain("create-a-theme.md");
     expect(chosen).not.toContain(LOOK.direction);
     expect(chosen).toContain("tokens.css");
 
-    const custom = conceptAssignment(OWN, task, undefined);
+    const custom = conceptAssignment(OWN, task, undefined, WEB_READ);
     expect(custom).toContain("create-a-theme.md");
     expect(custom).toContain(OWN.direction);
   });
@@ -253,7 +266,7 @@ describe("the person's chosen design (guided & validation)", () => {
       await start({ ...task, concepts: [OWN] }, project);
       const notes = designNotesOf(ThemeTokenFile.assert(set.tokens));
       expect([...assignments.values()]).toEqual([
-        conceptAssignment(OWN, task, { notes }),
+        conceptAssignment(OWN, task, { notes }, WEB_READ),
       ]);
     }
   });

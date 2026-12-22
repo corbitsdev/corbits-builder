@@ -282,7 +282,7 @@ type WorkspaceInputs = (
   workspace: string,
   seed?: {
     values: Readonly<Record<string, unknown>>;
-    concept?: { label: string } | undefined;
+    concept?: { label: string; formFactors?: readonly string[] } | undefined;
   },
 ) => Promise<Record<string, string>>;
 

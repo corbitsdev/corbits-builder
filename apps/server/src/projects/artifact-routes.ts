@@ -8,9 +8,9 @@ import { MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
 import { json, readJsonBody, refuse, type Router } from "../auth/router.ts";
 import {
+  designFacts,
   filesAddress,
   folderKey,
-  shotsByFolder,
   type FiledFolder,
 } from "./files.ts";
 import type { Core } from "../core/runtime.ts";
@@ -42,19 +42,18 @@ function isDesignFolder(kind: string) {
   return kind === "design" || kind === "design_option";
 }
 
-async function artifactList(data: ProjectData) {
+async function artifactList(core: Core, data: ProjectData) {
   const designFolders = new Map<string, FiledFolder>();
   for (const artifact of data.artifacts) {
     if (!isDesignFolder(artifact.kind)) continue;
     const files = artifact.versions.at(-1)?.files;
     if (files) designFolders.set(artifact.artifactId, files);
   }
-  const shotsMap = await shotsByFolder([...designFolders.values()]);
+  const facts = await designFacts(core, [...designFolders.values()]);
   const artifacts: ArtifactListItem[] = data.artifacts.flatMap((artifact) => {
     const latest = artifact.versions.at(-1);
     if (!latest) return [];
     const designFolder = designFolders.get(artifact.artifactId);
-    const shots = designFolder && shotsMap.get(folderKey(designFolder));
     return [
       {
         artifactId: artifact.artifactId,
@@ -72,7 +71,7 @@ async function artifactList(data: ProjectData) {
           ? {
               files: {
                 ...filesAddress(latest.files, artifact.title),
-                ...(shots ? { shots } : {}),
+                ...(designFolder && facts.get(folderKey(designFolder))),
               },
             }
           : {}),
@@ -138,7 +137,7 @@ export function mountArtifactRoutes(
     `${prefix}/artifacts`,
     ctx.withRecord(async (record, request) => {
       const { data } = await ctx.conversationSnapshot(record, request);
-      return json(await artifactList(data));
+      return json(await artifactList(ctx.core(), data));
     }),
   );
   router.get(
@@ -158,11 +157,10 @@ export function mountArtifactRoutes(
       if (!artifact || !read)
         return refuse(404, "artifact_not_found", "No such document.");
       const filed = read.version.files;
-      let shots: string[] | undefined;
-      if (filed && isDesignFolder(artifact.kind)) {
-        const shotsMap = await shotsByFolder([filed]);
-        shots = shotsMap.get(folderKey(filed));
-      }
+      const facts =
+        filed && isDesignFolder(artifact.kind)
+          ? (await designFacts(ctx.core(), [filed])).get(folderKey(filed))
+          : undefined;
       let pictures: UserManual["pictures"] | undefined;
       if (artifact.kind === "user_manual" && filed === undefined) {
         const resolved = await manualPictures(
@@ -185,7 +183,7 @@ export function mountArtifactRoutes(
           ? {
               files: {
                 ...filesAddress(filed, artifact.title),
-                ...(shots ? { shots } : {}),
+                ...facts,
               },
             }
           : {}),

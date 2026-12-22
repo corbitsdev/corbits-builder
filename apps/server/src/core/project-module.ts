@@ -91,6 +91,7 @@ const ChildMetaShape = type({
   role: "string",
   "step?": "string",
   "concept?": "string",
+  "formFactors?": "string[]",
   "record?": "unknown",
   "minutes?": "number",
   "kind?": "string",
@@ -295,8 +296,7 @@ function reduceArtifactFiled(
 }
 
 function stepAddedAt(step: PlanStep): string | null {
-  if ("added" in step) return step.added;
-  return null;
+  return step.added ?? null;
 }
 
 export function reduceBuilderModuleState(

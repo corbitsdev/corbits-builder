@@ -44,6 +44,16 @@ function latestDesignOption(
     .at(-1);
 }
 
+const FormFactorInput = type({ formFactor: "string" });
+
+/** The form factor the open screen was asked to show, when its call named one. */
+function askedFormFactor(
+  screenQuestion: ScreenQuestion | undefined,
+): string | undefined {
+  const input = FormFactorInput(screenQuestion?.asked.input);
+  return input instanceof type.errors ? undefined : input.formFactor;
+}
+
 function earlierScreenAnswer(
   questions: readonly ConversationQuestion[],
   screenQuestion: ScreenQuestion | undefined,
@@ -230,7 +240,11 @@ export function useScreenSupplies(args: ScreenSuppliesArgs) {
     invokeScreenAction(projectId, reload, plugin, action, input);
   const supplies: HostSupplies = {
     project: projectId,
-    design: reviewedDesign(artifacts, latestDesignOption(questions)),
+    design: reviewedDesign(
+      artifacts,
+      latestDesignOption(questions),
+      askedFormFactor(screenQuestion),
+    ),
     designConcepts: choosableConcepts(artifacts),
     earlierAnswer: earlierScreenAnswer(questions, screenQuestion),
     documents,

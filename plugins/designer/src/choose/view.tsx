@@ -11,6 +11,7 @@ import type {
 import { Button } from "@corbits/react-ui";
 
 import { useComposerBridge } from "@corbits-builder/plugin-ui/composer-bridge";
+import { SizedFrame, sizesFor } from "@corbits-builder/plugin-ui/design-size";
 import { ScreenActions } from "@corbits-builder/plugin-ui/screen-actions";
 import { ScreenSettled } from "@corbits-builder/plugin-ui/screen-card";
 import { Comparison } from "@corbits-builder/plugin-ui/comparison";
@@ -64,9 +65,11 @@ function ConceptChoice(props: Props) {
 }
 
 function ConceptBody({ concept }: { concept: Concept }) {
+  const page = <PageFrame files={concept.files} title={concept.label} />;
+  const size = sizesFor(concept.files)?.[0];
   return (
     <div className={styles.frame}>
-      <PageFrame files={concept.files} title={concept.label} />
+      {size === undefined ? page : <SizedFrame size={size}>{page}</SizedFrame>}
       <div className={styles.links}>
         <a className={styles.download} href={concept.files.download}>
           {text.download}

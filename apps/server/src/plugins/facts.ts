@@ -8,6 +8,7 @@ import type {
   PlanViewStep,
 } from "@corbits-builder/schemas/plan";
 import { type } from "arktype";
+import { formFactorsOf } from "../projects/project-types.ts";
 
 const PlainRecord = type("Record<string, unknown>");
 // A fact that names one of a plugin's input fields, such as "filed:{kind}".
@@ -41,6 +42,7 @@ type ParsedFact = {
 
 type Filed = {
   kind: string;
+  formFactors?: string[];
   version: number;
   filedAt?: string;
   approvedVersion?: number;
@@ -207,37 +209,52 @@ export const approvalFacts = (
   ),
 ];
 
-// Uses design.filedAt from @corbits/artifacts so comparisons with design_option writtenFor.at share one clock.
-function chosenDesignAt(artifacts: readonly Filed[]): string | undefined {
-  const design = artifacts.find((item) => item.kind === "design");
-  if (design === undefined || design.approvedVersion !== design.version)
-    return undefined;
-  return design.filedAt ?? "";
-}
-
-function isNewerDesignOption(
-  item: Filed,
-  chosenAt: string | undefined,
+/** Whether each form factor the project lists has filed work of these kinds; true when it lists none. */
+export function covers(
+  artifacts: readonly Filed[],
+  kinds: readonly string[],
+  wanted: readonly string[],
 ): boolean {
-  if (item.kind !== "design_option" || item.writtenFor === undefined)
-    return false;
-  if (chosenAt === undefined) return true;
-  if (chosenAt === "") return false;
-  return item.writtenFor.at > chosenAt;
+  const made = new Set(
+    artifacts
+      .filter((item) => kinds.includes(item.kind))
+      .flatMap(formFactorsOf),
+  );
+  return wanted.every((is) => made.has(is));
 }
 
-function designChosen(artifacts: readonly Filed[]): boolean {
-  const chosenAt = chosenDesignAt(artifacts);
-  if (chosenAt === undefined) return false;
-  return !artifacts.some((item) => isNewerDesignOption(item, chosenAt));
+// Every listed form factor has a design, every design is approved, and no option is newer than the
+// design it would replace. Uses design.filedAt from @corbits/artifacts so comparisons with
+// design_option writtenFor.at share one clock.
+function designChosen(
+  artifacts: readonly Filed[],
+  wanted: readonly string[] = [],
+): boolean {
+  const designs = artifacts.filter((item) => item.kind === "design");
+  if (designs.length === 0 || !covers(designs, ["design"], wanted))
+    return false;
+  if (designs.some((item) => item.approvedVersion !== item.version))
+    return false;
+  return !artifacts.some((item) => {
+    if (item.kind !== "design_option" || item.writtenFor === undefined)
+      return false;
+    const { at } = item.writtenFor;
+    return !designs.some(
+      ({ filedAt, ...design }) =>
+        formFactorsOf(design).some((is) => formFactorsOf(item).includes(is)) &&
+        (filedAt === undefined || at <= filedAt),
+    );
+  });
 }
 
 /** What is true of a project, from its filed artifacts. */
 export function projectFacts(project: {
   artifacts: readonly Filed[];
+  formFactors?: readonly string[];
 }): ReadonlySet<Fact> {
   const facts = new Set<Fact>();
-  if (designChosen(project.artifacts)) facts.add("design_chosen");
+  if (designChosen(project.artifacts, project.formFactors))
+    facts.add("design_chosen");
   for (const item of project.artifacts) {
     if (item.kind === "app") facts.add("app_exists");
     if (FILED_BUNDLES.some((bundle) => bundle === item.kind))
@@ -250,9 +267,12 @@ export function projectFacts(project: {
 }
 
 /** The go-ahead facts the person's own answers made true. */
-export function personFacts(artifacts: readonly Filed[]): ReadonlySet<Fact> {
+export function personFacts(
+  artifacts: readonly Filed[],
+  formFactors?: readonly string[],
+): ReadonlySet<Fact> {
   const facts = new Set<Fact>();
-  if (designChosen(artifacts)) facts.add("design_chosen");
+  if (designChosen(artifacts, formFactors)) facts.add("design_chosen");
   for (const item of artifacts) {
     if (isDocumentKind(item.kind) && isApproved(item))
       facts.add(`approved:${item.kind}`);

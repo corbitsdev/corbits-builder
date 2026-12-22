@@ -9,7 +9,7 @@ import {
 } from "@corbits-builder/plugin-ui/comments";
 import { wording } from "../../../config.ts";
 import { buildDesignPins, designRoute } from "../pane/ready-document.tsx";
-import { DevicePreview, didSavePin } from "./device-preview.tsx";
+import { DevicePreview, didSavePin, shownPage } from "./device-preview.tsx";
 
 const FOLDER_WITH_SHOTS = {
   url: "http://127.0.0.1:8101/design/2/",
@@ -91,6 +91,92 @@ describe("DevicePreview and Files design pins", () => {
     );
     expect(shotHtml).toContain('data-slot="comment-pin"');
     expect(shotHtml).not.toContain('data-slot="page-frame"');
+  });
+
+  test("a design's own sizes replace desktop and phone, and a page without them keeps both", () => {
+    const button = (name: string) => `aria-label="${name}"`;
+    const legacy = renderPreview({ device: undefined });
+    expect(legacy).toContain('data-device="desktop"');
+    expect(legacy).toContain(button(wording.preview.desktop));
+    expect(legacy).toContain(button(wording.preview.phone));
+    expect(legacy).not.toContain('data-slot="sized-frame"');
+
+    const watch = renderPreview({
+      device: undefined,
+      page: {
+        files: {
+          ...FOLDER_WITH_SHOTS,
+          formFactors: [
+            {
+              is: "watch-app",
+              sizes: [{ name: "watch", width: 198, height: 242 }],
+            },
+          ],
+        },
+        title: "Design",
+      },
+    });
+    expect(watch).toContain("--design-width:198px;--design-height:242px");
+    expect(watch).not.toContain(button(wording.preview.desktop));
+    expect(watch).not.toContain(button(wording.preview.phone));
+    expect(watch).not.toContain(button("Watch"));
+
+    const files = {
+      ...FOLDER_WITH_SHOTS,
+      shots: [".shots/home.png", ".shots/home@phone.png"],
+      formFactors: [
+        {
+          is: "web-app",
+          sizes: [
+            { name: "desktop", width: 1280, height: 800 },
+            { name: "phone", width: 390, height: 844 },
+          ],
+        },
+      ],
+    };
+    const web = renderPreview({
+      device: "phone",
+      page: { files, title: "Design" },
+    });
+    expect(web).toContain("--design-width:390px;--design-height:844px");
+    expect(web).toContain(button("Desktop"));
+    expect(web).toContain(button("Phone"));
+    const phoneShot = renderPreview({
+      device: undefined,
+      shot: ".shots/home@phone.png",
+      page: { files, title: "Design" },
+    });
+    expect(phoneShot).toContain(
+      'src="http://127.0.0.1:8101/design/2/.shots/home@phone.png"',
+    );
+    expect(phoneShot).toContain("flex:none;width:min(100%, 390px)");
+  });
+
+  test("the live page opens at the screen last shown, only in a design for more than one form factor", () => {
+    const watch = { name: "watch", width: 198, height: 242 };
+    const phone = { name: "phone", width: 390, height: 844 };
+    const one = {
+      ...FOLDER_WITH_SHOTS,
+      shots: [".shots/log/full.png", ".shots/today.png"],
+      formFactors: [{ is: "phone-app", sizes: [phone] }],
+    };
+    const two = {
+      ...one,
+      formFactors: [...one.formFactors, { is: "watch-app", sizes: [watch] }],
+      screens: { log: "watch-app", today: "phone-app" },
+    };
+    const live = (files: typeof one, last: string | null) =>
+      shownPage({ files, title: "Design" }, null, last);
+    const start = { files: two, title: "Design" };
+    const log = ".shots/log/full.png";
+    expect(live(two, null)).toEqual({ page: start, sizes: [phone] });
+    expect(live(two, log)).toEqual({
+      page: { ...start, files: { ...two, url: `${two.url}#/log/full` } },
+      sizes: [watch],
+      opensAt: log,
+    });
+    expect(live(two, ".shots/gone.png").page).toEqual(start);
+    expect(live(one, log).page).toEqual({ files: one, title: "Design" });
   });
 
   test("a screenshot takes comments at once, while the live page and a screenshot without pins do not", () => {

@@ -16,19 +16,31 @@ import {
   Smartphone,
 } from "lucide-react";
 import { useId, useState, type ReactNode, type Ref } from "react";
-import type { FilesAddress } from "@corbits-builder/schemas/artifact";
+import type {
+  DesignSize,
+  FilesAddress,
+} from "@corbits-builder/schemas/artifact";
 import {
   ScreenshotPins,
   type ScreenshotPinsProps,
 } from "@corbits-builder/plugin-ui/comment-layer";
 import type { Comments } from "@corbits-builder/plugin-ui/comments";
+import {
+  defaultPictures,
+  pictureAt,
+  pictureOf,
+  SizedFrame,
+  SizeIcon,
+  sizesFor,
+} from "@corbits-builder/plugin-ui/design-size";
 import { PageFrame } from "@corbits-builder/plugin-ui/page-frame";
 import { wording } from "../../../config.ts";
 import { PaneBar, type PaneBarGroup } from "../pane-bar.tsx";
 import styles from "./device-preview.module.css";
 import { uiIconClass } from "../../../components/primitives.tsx";
 
-export type PreviewDevice = "desktop" | "phone";
+/** A size's name: one of the design's own, or desktop or phone for a page that saves no sizes. */
+export type PreviewDevice = string;
 
 /** The running app at its own origin, a filed folder's page, or a standalone HTML document. */
 export type PreviewPage =
@@ -54,6 +66,39 @@ export function shotRoute(shot: string): string {
   if (shot.startsWith(".shots/") && shot.endsWith(".png"))
     return shot.slice(".shots/".length, -".png".length);
   return shot;
+}
+
+/**
+ * The page to draw and the sizes of the screen on it. In a design for more than one form factor the
+ * live page opens at the screen of the picture last shown, so it stands in that screen's rectangle;
+ * any other design opens where it always does.
+ */
+export function shownPage(
+  page: PreviewPage,
+  shot: string | null,
+  lastShot: string | null,
+): {
+  page: PreviewPage;
+  sizes?: readonly DesignSize[] | undefined;
+  /** The picture of the screen the live page opens at, when it is not the design's first. */
+  opensAt?: string;
+} {
+  if (!("files" in page)) return { page };
+  const { files, title } = page;
+  if (shot !== null) return { page, sizes: sizesFor(files, shot) };
+  const last = lastShot === null ? undefined : pictureOf(lastShot).base;
+  if (
+    last === undefined ||
+    files.screens === undefined ||
+    files.shots?.includes(last) !== true
+  )
+    return { page, sizes: sizesFor(files) };
+  const url = new URL(`#/${shotRoute(last)}`, files.url).href;
+  return {
+    page: { files: { ...files, url }, title },
+    sizes: sizesFor(files, last),
+    opensAt: last,
+  };
 }
 
 function shotLabel(shot: string): string {
@@ -123,6 +168,7 @@ function Page({ page, allow }: { page: PreviewPage; allow: string }) {
 
 function Stage({
   page,
+  size,
   allow,
   pins,
   placing,
@@ -131,6 +177,7 @@ function Stage({
   slot,
 }: {
   page: PreviewPage;
+  size: DesignSize | undefined;
   allow: string;
   pins: ScreenshotPinsProps | undefined;
   placing: boolean;
@@ -148,10 +195,20 @@ function Stage({
         />
       </div>
     );
+    const pictureStyle =
+      size === undefined
+        ? undefined
+        : {
+            // Not stretched along the stage, or a watch's picture would fill it.
+            flex: "none",
+            width: `min(100%, ${String(size.width)}px)`,
+            marginInline: "auto",
+          };
     return (
       <div className={styles.stage} data-slot={slot}>
         <div
           className={styles.shotScroll}
+          style={pictureStyle}
           data-placing={placing ? "" : undefined}
           role={placing ? "group" : undefined}
           aria-label={placing ? wording.preview.commentHint : undefined}
@@ -167,9 +224,10 @@ function Stage({
       </div>
     );
   }
+  const live = <Page page={page} allow={allow} />;
   return (
     <div className={styles.stage} data-slot={slot}>
-      <Page page={page} allow={allow} />
+      {size === undefined ? live : <SizedFrame size={size}>{live}</SizedFrame>}
       {/* Beside the page, not around it, so placing a pin never reloads the frame. */}
       {pins !== undefined && (
         <div
@@ -186,6 +244,7 @@ function Stage({
 }
 
 function previewBarGroups(params: {
+  sizes: readonly DesignSize[] | undefined;
   device: PreviewDevice;
   onDevice: (device: PreviewDevice) => void;
   shots: readonly string[];
@@ -199,6 +258,7 @@ function previewBarGroups(params: {
   trailing: readonly PaneBarGroup[];
 }): PaneBarGroup[] {
   const {
+    sizes,
     device,
     onDevice,
     shots,
@@ -233,7 +293,8 @@ function previewBarGroups(params: {
                   id: shot,
                   label,
                   text: label,
-                  active: shownShot === shot,
+                  active:
+                    shownShot !== null && pictureOf(shownShot).base === shot,
                   onSelect: () => onSelectShot(shot),
                 };
               }),
@@ -266,8 +327,15 @@ function previewBarGroups(params: {
             onSelect: onPermissions,
           },
         ];
+  const sizeGroup: PaneBarGroup | undefined = sizes?.map((size) => ({
+    id: `size-${size.name}`,
+    label: wording.preview.size(size.name),
+    icon: <SizeIcon size={size} className={uiIconClass} />,
+    active: device === size.name,
+    onSelect: () => onDevice(size.name),
+  }));
   return [
-    [
+    sizeGroup ?? [
       {
         id: "desktop",
         label: wording.preview.desktop,
@@ -312,7 +380,8 @@ export function DevicePreview({
   onShotChange,
 }: {
   page: PreviewPage;
-  device: PreviewDevice;
+  /** The size the person picked, if any. */
+  device: PreviewDevice | undefined;
   onDevice: (device: PreviewDevice) => void;
   /** Pane bar groups after the preview's own (versions, downloads, tips). */
   trailing?: readonly PaneBarGroup[];
@@ -333,6 +402,7 @@ export function DevicePreview({
   const [placing, setPlacing] = useState(false);
   const [failedShots, setFailedShots] =
     useState<ReadonlySet<string>>(EMPTY_FAILED);
+  const [lastShot, setLastShot] = useState(shot);
   const [permissionsOpen, setPermissionsOpen] = useState(false);
   const permissionsId = useId();
   const [permissions, setPermissions] =
@@ -346,15 +416,37 @@ export function DevicePreview({
     "files" in page && page.files.shots?.length
       ? page.files.shots.filter((item) => !failedShots.has(fileUrl + item))
       : [];
-  const [firstShot = null] = availableShots;
+  const screens = defaultPictures(availableShots);
+  const [firstShot = null] = screens;
   const pickedShot =
     shot !== null && availableShots.includes(shot) ? shot : null;
   const shownShot = pickedShot ?? (placing ? firstShot : null);
   // A screenshot has nothing to click through to, so it always takes comments.
   const commenting = pins !== undefined && (placing || shownShot !== null);
 
+  // A shown picture says the size it was taken at; the live page takes the size the person picked.
+  const files = "files" in page ? page.files : undefined;
+  const {
+    page: stagePage,
+    sizes,
+    opensAt = firstShot,
+  } = shownPage(page, shownShot, lastShot);
+  const wanted = shownShot === null ? device : pictureOf(shownShot).size;
+  const size = sizes?.find(({ name }) => name === wanted) ?? sizes?.[0];
+  const shownDevice = size?.name ?? device ?? "desktop";
+
+  // Without a picture at the picked size, the live page shows it instead.
+  const handleDevice = (next: PreviewDevice) => {
+    onDevice(next);
+    const to = sizes?.find(({ name }) => name === next);
+    if (files === undefined || sizes === undefined || to === undefined) return;
+    if (shownShot !== null)
+      handleSelectShot(pictureAt(files, shownShot, to, sizes) ?? null);
+  };
+
   const handleSelectShot = (next: string | null) => {
     if (next === null) setPlacing(false);
+    else setLastShot(next);
     onShotChange?.(next);
   };
 
@@ -371,7 +463,7 @@ export function DevicePreview({
       handleSelectShot(null);
       return;
     }
-    if (firstShot !== null) onShotChange?.(firstShot);
+    if (opensAt !== null) handleSelectShot(opensAt);
     setPlacing(true);
   };
 
@@ -390,14 +482,15 @@ export function DevicePreview({
     <figure
       className={styles.preview}
       data-slot="device-preview"
-      data-device={device}
+      data-device={size === undefined ? shownDevice : undefined}
       data-fill={fill ? "" : undefined}
       data-expanded={expanded ? "" : undefined}
       aria-label={wording.preview.device}
     >
       <div className={styles.bezel}>
         <Stage
-          page={page}
+          page={stagePage}
+          size={size}
           allow={allow}
           pins={wrappedPins}
           placing={commenting && !expanded}
@@ -413,9 +506,10 @@ export function DevicePreview({
         popover={popover}
         popoverRef={popoverRef}
         groups={previewBarGroups({
-          device,
-          onDevice,
-          shots: availableShots,
+          sizes: sizes && (sizes.length > 1 ? sizes : []),
+          device: shownDevice,
+          onDevice: handleDevice,
+          shots: screens,
           shownShot,
           onSelectShot: handleSelectShot,
           placing: commenting,
@@ -468,9 +562,13 @@ export function DevicePreview({
           <DialogHeader>
             <DialogTitle>{wording.preview.expandedTitle}</DialogTitle>
           </DialogHeader>
-          <div className={styles.bezel} data-device={device}>
+          <div
+            className={styles.bezel}
+            data-device={size === undefined ? shownDevice : undefined}
+          >
             <Stage
-              page={page}
+              page={stagePage}
+              size={size}
               allow={allow}
               pins={wrappedPins}
               placing={commenting}

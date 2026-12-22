@@ -89,6 +89,36 @@
   object-position: top;
 }
 
+/* A design that says its sizes gets a card as wide as its screen, never wider than the screen itself
+   and no taller than 24rem, so a phone's stays in view and a watch's is not blown up. The tangent of
+   an arctangent turns two lengths into the plain number of their proportions. */
+.tiles[data-sized] {
+  --proportions: tan(atan2(var(--design-width), var(--design-height)));
+
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.tiles[data-sized] > li {
+  width: calc(
+    min(var(--design-width), 24rem * var(--proportions)) + 2 * var(--space-2)
+  );
+  max-width: calc((100% - var(--space-4)) / 2);
+}
+
+@container (width < 40rem) {
+  .tiles[data-sized] > li {
+    max-width: 100%;
+  }
+}
+
+.tiles[data-sized] :is(img, .tileFallback) {
+  aspect-ratio: var(--proportions);
+  border-radius: 0;
+  outline: 1px solid var(--wb-border-strong);
+  object-fit: contain;
+}
+
 .tileFallback {
   display: flex;
   align-items: center;

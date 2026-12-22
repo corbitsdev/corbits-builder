@@ -146,6 +146,9 @@ function buildRunStart(
     role,
     ...(spec.context.step ? { step: spec.context.step } : {}),
     ...(spec.concept?.label ? { concept: spec.concept.label } : {}),
+    ...(spec.concept?.formFactors
+      ? { formFactors: [...spec.concept.formFactors] }
+      : {}),
     ...(keptRecord !== undefined ? { record: keptRecord } : {}),
     ...(spec.context.minutes !== undefined
       ? { minutes: spec.context.minutes }
@@ -180,21 +183,34 @@ function isRunHalted(
   );
 }
 
-/** Holds a role's concept for one run, or says why not: two runs on one concept file over each other. */
+const forText = (formFactors: readonly string[] | undefined) =>
+  formFactors ? ` for ${formFactors.join(" and ")}` : "";
+
+/**
+ * Holds a role's concept for one run, or says why not: two runs on one concept file over each other,
+ * unless each is for a form factor of its own.
+ */
 function reserveConcept(
   session: SessionContext,
   runId: string,
   role: string,
   concept: string | undefined,
+  formFactors: readonly string[] | undefined,
 ): string | undefined {
   if (concept === undefined) return undefined;
-  const key = [session.project.id, role, concept].join("\0");
-  const conflict = `A ${role} is already working on ${JSON.stringify(concept)}. Wait for it to report back, or stop it first.`;
+  const name = `${JSON.stringify(concept)}${forText(formFactors)}`;
+  const key = [session.project.id, role, name].join("\0");
+  const conflict = `A ${role} is already working on ${name}. Wait for it to report back, or stop it first.`;
   for (const held of reserved.values()) if (held === key) return conflict;
   if (
     session
       .working()
-      .some((run) => run.role === role && run.concept === concept)
+      .some(
+        (run) =>
+          run.role === role &&
+          run.concept === concept &&
+          forText(run.formFactors) === forText(formFactors),
+      )
   )
     return conflict;
   reserved.set(runId, key);
@@ -227,6 +243,7 @@ export async function spawn(
       runId,
       agent.role,
       spec.concept?.label,
+      spec.concept?.formFactors,
     );
     if (taken) throw new Error(taken);
     // A publisher's result is always its agent's files kind, such as server_publish, so the save hint names it.
@@ -617,7 +634,7 @@ async function work(
   const { record, agent: agentHandle } = live;
   const { runId } = record;
   const inApp = session.inApp(record);
-  const agent = `Agent ${runId} (${record.plugin} ${record.action}${record.concept ? `, ${record.concept}` : ""})`;
+  const agent = `Agent ${runId} (${record.plugin} ${record.action}${record.concept ? `, ${record.concept}${forText(record.formFactors)}` : ""})`;
   const again =
     record.workflow === GENERIC.workflow
       ? "start another agent with what to fix"
@@ -679,7 +696,13 @@ async function continueAgent(
       return refused(
         `${run.runId} is ${STATUS_WORD[run.status]}; only a paused agent continues.`,
       );
-    const taken = reserveConcept(session, run.runId, run.role, run.concept);
+    const taken = reserveConcept(
+      session,
+      run.runId,
+      run.role,
+      run.concept,
+      run.formFactors,
+    );
     if (taken) return refused(taken);
     const inApp = session.inApp(run);
     if (inApp) {
@@ -739,6 +762,7 @@ export async function agentsCommand(
       plugin: run.plugin,
       action: run.action,
       ...(run.concept ? { concept: run.concept } : {}),
+      ...(run.formFactors ? { formFactors: run.formFactors } : {}),
       status: STATUS_WORD[run.status],
       minutes: run.minutes ?? DEFAULT_MINUTES,
       ...(run.step ? { step: run.step } : {}),

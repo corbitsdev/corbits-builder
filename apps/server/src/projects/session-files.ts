@@ -19,7 +19,10 @@ import {
   isBundleKind,
   isDocumentKind,
 } from "@corbits-builder/schemas/artifact";
-import { AppRun } from "@corbits-builder/schemas/installed-workflows";
+import {
+  runTargets,
+  savedRun,
+} from "@corbits-builder/schemas/installed-workflows";
 import { type } from "arktype";
 import type { Catalog } from "../plugins/catalog.ts";
 import { forCount, missingText } from "../plugins/discover.ts";
@@ -36,6 +39,7 @@ import { appBundle, appFiles } from "@corbits-builder/isolation/preview-runner";
 import type { ToolResult } from "@corbits-builder/isolation/tools";
 import { fileFolder } from "./files.ts";
 import { DESIGN_INPUTS, writeInputs } from "./inputs.ts";
+import { formFactorsOf, sameWork } from "./project-types.ts";
 import { FILE_KIND, type Artifact, type RunRecord } from "./project.ts";
 import {
   AGENTS_FOLDER,
@@ -82,7 +86,7 @@ const INPUT_HEADER = /^Filed [a-z0-9_]+, version \d+\.\n\n/;
 
 const SaveCall = type({
   operation: "'save'",
-  path: "string > 0",
+  "path?": "string > 0",
   "id?": "string > 0",
   "kind?": "string > 0",
   "title?": "string > 0",
@@ -160,12 +164,9 @@ function resolveWantedKind(
 
 async function resolveSaveTarget(
   session: SessionContext,
-  raw: Record<string, unknown>,
+  { path, id, kind, title, values }: typeof SaveCall.infer & { path: string },
   cwd: string,
 ) {
-  const call = SaveCall(raw);
-  if (call instanceof type.errors) return refused(call.summary);
-  const { path, id, kind, title, values } = call;
   const target = session.coordinatorTarget.hostPath(path, cwd);
   if (
     resolve(target) !== resolve(session.coordinatorWorkspace) &&
@@ -206,23 +207,27 @@ async function resolveSaveTarget(
   };
 }
 
-function formatSaveReply(
-  saved: Saved,
-  valued: { saved: string[]; left: string[]; blocked: string[] } | undefined,
-): ToolResult {
+type Valued = { saved: string[]; left: string[]; blocked: string[] };
+
+function valuedText({ saved, left, blocked }: Valued): string[] {
+  const said: string[] = [];
+  if (saved.length > 0) said.push(`Saved the values ${saved.join(", ")}.`);
+  if (blocked.length > 0)
+    said.push(
+      `Refused ${blocked.join(", ")}: only a person's decision on screen may record them.`,
+    );
+  if (left.length > 0)
+    said.push(
+      `Left out ${left.join(", ")}: no plugin declares them as values a model may save.`,
+    );
+  return said;
+}
+
+function formatSaveReply(saved: Saved, valued: Valued | undefined): ToolResult {
   const said = [
     `Saved ${saved.kind} "${saved.title}" as ${saved.artifactId} v${String(saved.version)}.`,
+    ...(valued ? valuedText(valued) : []),
   ];
-  if (valued && valued.saved.length > 0)
-    said.push(`Saved the values ${valued.saved.join(", ")}.`);
-  if (valued && valued.blocked.length > 0)
-    said.push(
-      `Refused ${valued.blocked.join(", ")}: only a person's decision on screen may record them.`,
-    );
-  if (valued && valued.left.length > 0)
-    said.push(
-      `Left out ${valued.left.join(", ")}: no plugin declares them as values a model may save.`,
-    );
   return {
     content: said.join(" "),
     data: {
@@ -301,13 +306,46 @@ function outcomeSaveRefusal(
   return lines.join("\n");
 }
 
-/** builder files save: a file or folder from the coordinator's workspace, saved for the person. */
+/** builder files save --values with no path: the project values alone, with no file for the person. */
+async function saveValuesAlone(
+  session: SessionContext,
+  { id, kind, title, values }: typeof SaveCall.infer,
+  cwd: string,
+): Promise<ToolResult> {
+  if (
+    values === undefined ||
+    id !== undefined ||
+    kind !== undefined ||
+    title !== undefined
+  )
+    return refused(
+      "Nothing was saved: give the path of a file or folder to save, or --values <json file> alone to save only project values.",
+    );
+  const valued = await saveValues(
+    session,
+    session.coordinatorTarget.hostPath(values, cwd),
+  );
+  if (typeof valued === "string")
+    return refused(`Nothing was saved: ${valued}`);
+  if (valued.saved.length === 0)
+    return refused(["No value was saved.", ...valuedText(valued)].join(" "));
+  return { content: valuedText(valued).join(" "), data: { values: valued } };
+}
+
+/**
+ * builder files save: a file or folder from the coordinator's workspace, saved for the person, with
+ * any project values that go with it, or project values alone.
+ */
 export async function saveCommand(
   session: SessionContext,
   input: Record<string, unknown>,
   cwd: string,
 ): Promise<ToolResult> {
-  const resolved = await resolveSaveTarget(session, input, cwd);
+  const call = SaveCall(input);
+  if (call instanceof type.errors) return refused(call.summary);
+  const { path } = call;
+  if (path === undefined) return saveValuesAlone(session, call, cwd);
+  const resolved = await resolveSaveTarget(session, { ...call, path }, cwd);
   if ("content" in resolved) return resolved;
   const { target, found, values, given } = resolved;
   if (given.kind !== undefined && isDocumentKind(given.kind)) {
@@ -419,6 +457,15 @@ async function saveFolder(
   if ((await realpath(target)) === (await realpath(session.appFolder))) {
     const files = await appFiles(session.appFolder);
     if (files.length === 0) return "Nothing to save: the app folder is empty.";
+    const lost = Object.entries(
+      runTargets(session.project.data.values[RUN_VALUE]).targets,
+    ).find(
+      ([, { folder }]) =>
+        folder !== undefined &&
+        !files.some(({ path }) => path.startsWith(`${folder}/`)),
+    );
+    if (lost)
+      return `Nothing saved: the project's ${lost[0]} app lives in app/${String(lost[1].folder)}, which is now empty. Put it back first.`;
     const title =
       given.title ?? session.project.artifact("app")?.title ?? "App";
     const filed = await session.project.file(
@@ -502,6 +549,27 @@ async function approvalPackageRefusal(
   return undefined;
 }
 
+const FormFactorFile = type("string.json.parse").to(
+  type({ is: "string > 0" }).array().atLeastLength(1),
+);
+
+/** The form factors a design folder's form-factor.json names, undefined without one, or why it is refused. */
+async function folderFormFactors(
+  session: SessionContext,
+  folder: string,
+  kind: string,
+): Promise<string[] | string | undefined> {
+  if (kind !== "design" && kind !== "design_option") return undefined;
+  const path = join(folder, "form-factor.json");
+  if (!(await Bun.file(path).exists())) return undefined;
+  if (!(await insideReach(session, path)))
+    return "That form-factor.json is outside your workspace.";
+  const read = FormFactorFile(await Bun.file(path).text());
+  if (read instanceof type.errors)
+    return `Nothing to save: form-factor.json is unreadable: ${read.summary}`;
+  return read.map(({ is }) => is);
+}
+
 /** Stores a folder as the next version of the files it saves again, or as new files. */
 async function saveAsFolder(
   session: SessionContext,
@@ -513,16 +581,24 @@ async function saveAsFolder(
     content: string;
     run: RunRecord | undefined;
   },
-): Promise<Saved> {
+): Promise<Saved | string> {
+  const formFactors = await folderFormFactors(session, folder, given.kind);
+  if (typeof formFactors === "string") return formFactors;
+  // A run started for one form factor saves a design for that one, so it never lands on another's.
+  const { run } = given;
+  const runFor = run?.formFactors;
+  if (run !== undefined && runFor !== undefined) {
+    const named = new Set(
+      formFactorsOf(formFactors ? { formFactors } : undefined),
+    );
+    if (named.symmetricDifference(new Set(runFor)).size > 0)
+      return `Nothing to save: this design is for ${runFor.join(" and ")}, and its form-factor.json ${formFactors ? `names ${formFactors.join(" and ")}` : "is missing"}. Each form factor gets a design of its own. Copy the folder into your workspace, take out any other form factor's screens and pictures, set form-factor.json to [{ "is": name, "sizes": what ${AGENTS_FOLDER}/${run.runId}/.inputs/form-factor/<name>/sizes.json holds }], then save the copy with --kind design_option --title ${JSON.stringify(given.title)}.`;
+  }
   const prior =
     given.previous ??
     (given.kind === FILE_KIND
       ? undefined
-      : session.project.data.artifacts.find(
-          (each) =>
-            each.kind === given.kind &&
-            (given.kind !== "design_option" || each.title === given.title),
-        ));
+      : sameWork(session.project.data.artifacts, { ...given, formFactors }));
   const files = await fileFolder(
     session.core,
     session.project.id,
@@ -535,6 +611,7 @@ async function saveAsFolder(
       title: given.title,
       content: given.content,
       files,
+      ...(formFactors ? { formFactors } : {}),
       ...(given.previous ? { artifactId: given.previous.artifactId } : {}),
     },
     writtenFor(given.run),
@@ -575,7 +652,7 @@ function isBlockedValue(
 async function saveValues(
   session: SessionContext,
   path: string,
-): Promise<{ saved: string[]; left: string[]; blocked: string[] } | string> {
+): Promise<Valued | string> {
   if (!isLexicallyInside(session.coordinatorWorkspace, path))
     return "that values file is outside your workspace.";
   const found = await statOf(path);
@@ -598,9 +675,11 @@ async function saveValues(
   for (const [name, raw] of Object.entries(offered)) {
     const declared = asDeclared(session.catalog, name, raw);
     const value =
-      name === RUN_VALUE && declared !== null ? AppRun(declared) : declared;
-    if (value instanceof type.errors)
-      return `${name} is not a run command: ${value.summary}`;
+      name === RUN_VALUE && declared !== null
+        ? savedRun(session.project.data.values[RUN_VALUE], declared)
+        : declared;
+    if (name === RUN_VALUE && typeof value === "string")
+      return `${name} is not a run command: ${value}`;
     if (isBlockedValue(session.catalog, name, value)) {
       blocked.push(name);
     } else if (!session.catalog.values.has(name)) {

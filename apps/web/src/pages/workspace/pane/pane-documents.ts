@@ -6,6 +6,7 @@ import {
 } from "@corbits-builder/schemas/artifact";
 import { inShort } from "@corbits-builder/schemas/in-short";
 import { wording } from "../../../config.ts";
+import { formFactorsOf, isSettledOption } from "../design/design-concept.ts";
 import type { DeliverableState } from "./deliverable-block.tsx";
 import type { ShownDocument } from "@corbits-builder/plugin-ui/screen";
 import type { SeenVersions } from "./seen-versions.ts";
@@ -43,32 +44,31 @@ export const documentLabel = (item: PaneDocument) =>
 export function paneArtifacts(
   artifacts: readonly ProjectArtifact[],
 ): ProjectArtifact[] {
-  let approvedDesignAt: number | undefined;
-  for (const item of artifacts) {
-    if (item.kind !== "design" || !isApproved(item)) continue;
-    const at = Date.parse(item.filedAt);
-    if (Number.isNaN(at)) continue;
-    if (approvedDesignAt === undefined || at > approvedDesignAt) {
-      approvedDesignAt = at;
-    }
-  }
   // The coder's filed app source is the resume point for a later coder, not a document to read.
-  // An approved design supersedes design options filed at or before it; newer options stay visible for redesigns.
-  const visible = artifacts.filter((item) => {
-    if (item.kind === "app") return false;
-    if (item.kind === "design_option" && approvedDesignAt !== undefined) {
-      const optionAt = Date.parse(item.filedAt);
-      if (!Number.isNaN(optionAt) && approvedDesignAt >= optionAt) {
-        return false;
-      }
-    }
-    return true;
-  });
+  // An approved design supersedes its form factor's options filed at or before it; newer options stay visible for redesigns.
+  const visible = artifacts.filter(
+    (item) =>
+      item.kind !== "app" &&
+      !(item.kind === "design_option" && isSettledOption(item, artifacts)),
+  );
   const shared = (kind: string) =>
     kind === MATERIAL ||
     visible.filter((item) => item.kind === kind).length > 1;
+  // Two form factors' designs in one look share a title, so each says which it is for.
+  const titled = (item: ProjectArtifact) =>
+    (item.kind === "design" || item.kind === "design_option") &&
+    visible.some(
+      (other) =>
+        other.kind === item.kind &&
+        other.title === item.title &&
+        other.artifactId !== item.artifactId,
+    )
+      ? `${item.title} (${formFactorsOf(item).join(", ").replaceAll("-", " ")})`
+      : item.title;
   return visible.map((item) =>
-    shared(item.kind) ? { ...item, kind: ownTab(item) } : item,
+    shared(item.kind)
+      ? { ...item, kind: ownTab(item), title: titled(item) }
+      : item,
   );
 }
 

@@ -9,7 +9,9 @@ import {
   type Comment,
   type Comments,
 } from "@corbits-builder/plugin-ui/comments";
+import { SizeButtons } from "@corbits-builder/plugin-ui/design-size";
 import { PageLayersProvider } from "@corbits-builder/plugin-ui/page";
+import type { FormFactor } from "@corbits-builder/schemas/artifact";
 import reviewDefinition, { parseFeedback, text } from "./definition.ts";
 import { Output } from "./schema.ts";
 import MockupReview, {
@@ -66,6 +68,13 @@ function toolButtonsIn(node: ReactNode): ToolButton[] {
       return;
     }
     if (!isValidElement<ButtonElementProps>(child)) return;
+    if (
+      isValidElement<Parameters<typeof SizeButtons>[0]>(child) &&
+      child.type === SizeButtons
+    ) {
+      walk(SizeButtons(child.props));
+      return;
+    }
     if (child.type === Button && child.props.asChild !== true) {
       buttons.push({
         label: child.props["aria-label"],
@@ -81,12 +90,16 @@ function toolButtonsIn(node: ReactNode): ToolButton[] {
 
 function renderReview({
   shots,
+  formFactors,
+  screens,
   answer,
   version = 1,
   approval = { option: "opt-1" },
   onAside,
 }: {
   shots?: string[];
+  formFactors?: FormFactor[];
+  screens?: Record<string, string>;
   answer?: typeof Output.infer;
   version?: number;
   approval?: { option: string } | { unavailable: string };
@@ -104,6 +117,8 @@ function renderReview({
               url: `http://127.0.0.1:8101/opt/${String(version)}/`,
               download: `http://127.0.0.1:8101/opt/${String(version)}.zip`,
               ...(shots === undefined ? {} : { shots }),
+              ...(formFactors === undefined ? {} : { formFactors }),
+              ...(screens === undefined ? {} : { screens }),
             },
             version,
             approval,
@@ -247,7 +262,7 @@ describe("designer review screen", () => {
       'src="http://127.0.0.1:8101/opt/1/.shots/home.png"',
     );
     expect(withShots.html).toContain(`aria-label="${text.download}"`);
-    expect(withShots.html).not.toContain(text.commentDesktopOnly);
+    expect(withShots.html).not.toContain(text.commentOnlyAt("desktop"));
     expect(withShots.buttons).toEqual([]);
 
     const legacy = renderWithToolbar({});
@@ -255,11 +270,11 @@ describe("designer review screen", () => {
     expect(legacy.html).toContain('data-slot="page-frame"');
     expect(legacy.html).not.toContain("<img");
     expect(legacy.html).not.toContain("</h2>");
-    expect(legacy.html).not.toContain(text.commentDesktopOnly);
+    expect(legacy.html).not.toContain(text.commentOnlyAt("desktop"));
     expect(legacy.html).toContain(`aria-label="${text.download}"`);
     expect(legacy.buttons).toEqual([
-      { label: text.desktop, variant: "secondary", pressed: true },
-      { label: text.phone, variant: "ghost", pressed: false },
+      { label: text.trySize("desktop"), variant: "secondary", pressed: true },
+      { label: text.trySize("phone"), variant: "ghost", pressed: false },
     ]);
 
     expect(renderReview({ answer: CHANGES })).toContain("Darker header");
@@ -303,13 +318,88 @@ describe("designer review screen", () => {
       expect(html).not.toContain('data-slot="review-grid"');
       expect(html).toContain(`>${text.title}</h2>`);
       expect(html).not.toContain(text.back);
-      expect(html).not.toContain(text.commentDesktopOnly);
+      expect(html).not.toContain(text.commentOnlyAt("desktop"));
       expect(buttons).toEqual([
         { label: text.commentTitle, variant: "ghost", pressed: false },
-        { label: text.desktop, variant: "secondary", pressed: true },
-        { label: text.phone, variant: "ghost", pressed: false },
+        { label: text.trySize("desktop"), variant: "secondary", pressed: true },
+        { label: text.trySize("phone"), variant: "ghost", pressed: false },
       ]);
     }
+  });
+
+  test("a watch design opens in its own rectangle with a Comment toggle and no sizes to pick, and a web design offers its two", () => {
+    const watch = renderWithToolbar({
+      shots: [".shots/home.png"],
+      formFactors: [
+        {
+          is: "watch-app",
+          sizes: [{ name: "watch", width: 198, height: 242 }],
+        },
+      ],
+    });
+    expect(watch.html).toContain("--design-width:198px;--design-height:242px");
+    expect(watch.buttons).toEqual([
+      { label: text.commentTitle, variant: "ghost", pressed: false },
+    ]);
+
+    const web = renderWithToolbar({
+      shots: [".shots/home.png", ".shots/home@phone.png"],
+      formFactors: [
+        {
+          is: "web-app",
+          sizes: [
+            { name: "desktop", width: 1280, height: 800 },
+            { name: "phone", width: 390, height: 844 },
+          ],
+        },
+      ],
+    });
+    expect(web.html).toContain("--design-width:1280px;--design-height:800px");
+    expect(web.html).not.toContain('data-slot="review-grid"');
+    expect(web.buttons).toEqual([
+      { label: text.commentTitle, variant: "ghost", pressed: false },
+      { label: text.trySize("desktop"), variant: "secondary", pressed: true },
+      { label: text.trySize("phone"), variant: "ghost", pressed: false },
+    ]);
+  });
+
+  test("the gallery gives each screen the proportions of its own form factor, and a design without any the cards it always had", () => {
+    const shots = [".shots/log.png", ".shots/today.png"];
+    const both = renderReview({
+      shots,
+      formFactors: [
+        {
+          is: "phone-app",
+          sizes: [{ name: "phone", width: 390, height: 844 }],
+        },
+        {
+          is: "watch-app",
+          sizes: [{ name: "watch", width: 198, height: 242 }],
+        },
+      ],
+      screens: { log: "watch-app", today: "phone-app" },
+    });
+    const [log, today] = both.split("<section").slice(2);
+    expect(log).toContain("--design-width:198px;--design-height:242px");
+    expect(today).toContain("--design-width:390px;--design-height:844px");
+
+    const web = renderReview({ shots });
+    expect(web).toContain('data-slot="review-grid"');
+    expect(web).not.toContain("data-sized");
+    expect(web).not.toContain("--design-width");
+  });
+
+  test("a comment on a picture at another size keeps that size in its message and its name", () => {
+    const pin = { ...PIN_HOME, target: ".shots/home@phone.png" };
+    const message = feedbackMessage([pin], "");
+    expect(message).toBe(".shots/home@phone.png (42%, 19%): Darker header");
+    const html = renderReview({
+      answer: { decision: "changes", version: 1, option: "opt-1", message },
+    });
+    expect(html).toContain(
+      'src="http://127.0.0.1:8101/opt/1/.shots/home@phone.png"',
+    );
+    expect(wordsIn(html)).toEqual(["Home (phone)", "Darker header"]);
   });
 
   test("with a gallery, the enlarged header offers Back and names the picture but not a live page", () => {
@@ -346,7 +436,7 @@ describe("designer review screen", () => {
     );
     // The stage shrinks to the picture, so it must hold the area that pins are placed by.
     expect(html).toMatch(
-      /data-slot="review-shot-stage"><div data-slot="comment-layer"><div[^>]*data-slot="comment-area"[^>]*><img/,
+      /data-slot="review-shot-stage"><div[^>]*data-slot="comment-area"[^>]*><img/,
     );
     expect(html).toContain('src="http://127.0.0.1:8101/opt/1/.shots/home.png"');
     expect(html).toContain(text.pin(1, "home"));

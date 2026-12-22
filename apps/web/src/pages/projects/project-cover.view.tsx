@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, type CSSProperties } from "react";
 import type { FilesAddress } from "@corbits-builder/schemas/artifact";
+import { SizedFrame, sizesFor } from "@corbits-builder/plugin-ui/design-size";
 import { PageFrame } from "@corbits-builder/plugin-ui/page-frame";
 import { wording } from "../../config.ts";
 import styles from "./project-cover.module.css";
@@ -50,6 +51,10 @@ export function ProjectCoverView({
 }: ProjectCoverViewProps) {
   const ref = useRef<HTMLSpanElement>(null);
   useNearView(ref, onNear);
+  const page = mockup && (
+    <PageFrame files={mockup} title={wording.design.frameTitle} />
+  );
+  const size = mockup ? sizesFor(mockup)?.[0] : undefined;
   return (
     // A still picture: inert, so it neither takes focus nor eats the click that opens the project.
     <span
@@ -58,13 +63,12 @@ export function ProjectCoverView({
       data-slot="project-cover"
       data-pattern={pattern}
       data-mockup={mockup === null ? undefined : ""}
+      data-sized={size && ""}
       style={style}
       aria-hidden="true"
       inert
     >
-      {mockup === null ? null : (
-        <PageFrame files={mockup} title={wording.design.frameTitle} />
-      )}
+      {size === undefined ? page : <SizedFrame size={size}>{page}</SizedFrame>}
     </span>
   );
 }

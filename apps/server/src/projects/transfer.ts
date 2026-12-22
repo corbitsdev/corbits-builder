@@ -28,6 +28,7 @@ import { deleteProjectData } from "../db/db.ts";
 import type { ProjectRecord, Store } from "../db/store.ts";
 import type { Settings } from "../settings/settings.ts";
 import { readFiled } from "./files.ts";
+import { designPaths } from "./inputs.ts";
 import {
   artifactReader,
   findArtifact,
@@ -193,6 +194,9 @@ async function projectFile(
       title: artifact.title,
       content: saved.content,
       approved: artifact.approvedVersion === saved.version.version,
+      ...(saved.version.formFactors
+        ? { formFactors: saved.version.formFactors }
+        : {}),
     });
   }
   const materials = attachedMaterials.map(({ name, bytes, mediaType }) => ({
@@ -242,6 +246,7 @@ export async function projectArchive(
         );
   };
   const options = new Set<string>();
+  const designs = designPaths("design", data.artifacts);
   for (const artifact of data.artifacts) {
     const section = exportSection(artifact.kind);
     if (!sections.includes(section) || artifact.kind === MATERIAL_KIND)
@@ -258,7 +263,8 @@ export async function projectArchive(
       const bundle: Record<string, string | Uint8Array> = saved.version.files
         ? await readFiled(core, saved.version.files, { excludeShots: true })
         : { "DESIGN.md": saved.content };
-      if (artifact.kind === "design") add("design", bundle);
+      if (artifact.kind === "design")
+        add(designs.get(artifact.artifactId) ?? "design", bundle);
       else add(`design/options/${uniqueName(artifact.title, options)}`, bundle);
     }
   }
@@ -557,7 +563,11 @@ async function importProjectResponse(
   const read = readProjectImport(body);
   if (read instanceof type.errors)
     return refuse(400, "invalid_project_import", read.summary);
-  const kinds = read.file.documents.map((document) => document.kind);
+  const kinds = read.file.documents.flatMap(({ kind, formFactors }) =>
+    kind === "design"
+      ? [`${kind}:${(formFactors ?? ["web-app"]).toSorted().join("+")}`]
+      : [kind],
+  );
   if (new Set(kinds).size !== kinds.length)
     return refuse(
       400,

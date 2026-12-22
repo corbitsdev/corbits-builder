@@ -29,8 +29,13 @@ export const text = {
   actions: "Design actions",
   download: "Download",
   back: "Back to all screens",
-  desktop: "Try it on desktop",
-  phone: "Try it on a phone",
+  trySize: (name: string) =>
+    name === "desktop"
+      ? "Try it on desktop"
+      : name === "phone"
+        ? "Try it on a phone"
+        : `Try it at ${name} size`,
+  atSize: (picture: string, size: string) => `${picture} (${size})`,
   noDesign: "There is no design to review yet.",
   approved: "You approved the design",
   commentOn: (route: string) => `Comment on ${route}`,
@@ -38,7 +43,7 @@ export const text = {
     `Comment ${String(number)} on ${route}`,
   comment: "Comment",
   commentTitle: "Leave a comment",
-  commentDesktopOnly: "Switch to desktop to comment.",
+  commentOnlyAt: (size: string) => `Switch to ${size} to comment.`,
   commentHint: "Click anywhere on the design to comment…",
   cancel: "Cancel",
   remove: "Remove",
@@ -128,13 +133,17 @@ export default defineSurface({
             : output.message,
     },
     summary:
-      'Opens the newest design option over the whole page, where the person looks over its screens, tries it and approves it or says what to change. Builder shows the design, so the call takes no input. An approval answers { decision: "approved" }, and Builder files the option as the design. Words instead are changes to pass to designer mockup.',
+      'Opens the newest design option over the whole page, where the person looks over its screens, tries it and approves it or says what to change. Builder shows the design, so the call takes no input unless the project has several form factors: then each design is approved in a review of its own. An approval answers { decision: "approved" }, and Builder files the option as the design. Words instead are changes to pass to designer mockup.',
     when: "A design option is filed and the person is to try or approve it.",
     unless: "The person only asked a question about the design.",
     fields: {
       note: {
         about:
           "Leave it out; the review screen does not display it. Say what changed or what to look at in your reply instead.",
+      },
+      formFactor: {
+        about:
+          "Which form factor's design to review, such as watch-app, when the project has more than one.",
       },
     },
   },

@@ -5,7 +5,7 @@ import {
 } from "@corbits-builder/schemas/theme-tokens";
 
 // A set of design tokens does not hold these colors. Each one derives from the set's own tokens, so
-// no value of the starter's kit stays beside the set.
+// no value of the web app's kit stays beside the set.
 const SET_DERIVED: Scheme = {
   "card-foreground": "var(--foreground)",
   popover: "var(--card)",

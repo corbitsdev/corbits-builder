@@ -1,17 +1,10 @@
 import { type } from "arktype";
 import {
+  AppFolder,
   AppRun,
   PortVariable,
+  shownRun,
 } from "@corbits-builder/schemas/installed-workflows";
-
-// A folder's path from the app's root. A path that climbs out with .., starts at / or has a .
-// segment would name a folder the release does not own, or one that two readers resolve to
-// different places.
-const AppFolder = type(/^[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+)*$/).narrow(
-  (path, ctx) =>
-    path.split("/").every((part) => part !== "." && part !== "..") ||
-    ctx.mustBe("a folder relative to the app's root, without . or .."),
-);
 
 // A release runs the command as one line of a shell script, where a line break starts a second.
 const AppCommand = type("string > 0").narrow(
@@ -70,5 +63,5 @@ export function declaredRun(
 ) {
   const run = values?.["stack.run"];
   if (run === undefined || run === null) return undefined;
-  return AppRun(run);
+  return shownRun(run);
 }

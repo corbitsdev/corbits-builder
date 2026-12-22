@@ -37,7 +37,7 @@ export const guidedDesignPlan = definePlan({
   when: "The person wants a look or design on its own: a new look, a few design ideas or directions to pick from, or a redesign.",
   guidance: `# Design a look
 
-The person ends with a design they approved: every screen in the look they chose, which a later build follows. The cheap choices come first so they steer before the slow part: the look on the quick designs, then the layout (skip decide-layout when requirements.outline is absent), then the full design draft, then review. When the person supplies inspiration without picking a palette and pairing, pass their inspiration in lookIdeas and set createTheme: true when starting designer mockup. When they ask to see a few ideas or directions, ideas pick the look in place of Choose the look: designer mockup ideas, shown side by side on designer choose, and the picked idea goes on through the layout to its full design draft.`,
+The person ends with a design they approved: every screen in the look they chose, which a later build follows. Before the first step, save the kinds of screen it is for, changing this to fit: echo '{"design.form-factor":[{"is":"phone-app","platform":"ios"}]}' > values.json && builder files save --values values.json (web-app, phone-app with platform ios or android when the person named one, watch-app, or one written with the create-form-factor skill). When there are several, craft and review a design for each, naming it as formFactor in both inputs. The cheap choices come first so they steer before the slow part: the look on the quick designs, then the layout (skip decide-layout when requirements.outline is absent), then the full design draft, then review. When the person supplies inspiration without picking a palette and pairing, pass their inspiration in lookIdeas and set createTheme: true when starting designer mockup. When they ask to see a few ideas or directions, ideas pick the look in place of Choose the look: designer mockup ideas, shown side by side on designer choose, and the picked idea goes on through the layout to its full design draft.`,
   steps: GUIDED_DESIGN_STEPS,
 });
 
@@ -63,6 +63,7 @@ export default definePlugin({
   actions: {
     mockup: {
       reads: [
+        "design.form-factor",
         "brand.guidelines",
         "look.font-primary",
         "look.font-secondary",
@@ -78,15 +79,18 @@ export default definePlugin({
     },
     review: {
       requires: [["filed:design_option"]],
+      reads: ["design.form-factor"],
       returns: ["design_chosen"],
       host: ["design"],
     },
     choose: {
       requires: [["filed:design_option"]],
+      reads: ["design.form-factor"],
       host: ["designConcepts"],
     },
     "design-application": {
       reads: [
+        "design.form-factor",
         "design.theme",
         "design.tokens",
         "design.sliders",
@@ -95,7 +99,7 @@ export default definePlugin({
       host: ["documents"],
     },
     "decide-layout": {
-      reads: ["requirements.outline"],
+      reads: ["design.form-factor", "requirements.outline"],
     },
   },
   facts: {
@@ -103,7 +107,7 @@ export default definePlugin({
     design_chosen: "the person approved a design from the design options",
   },
   design: {
-    starter: "./starter",
+    formFactors: "./form-factors",
     themes: "./themes",
     looks: [
       {
@@ -148,6 +152,16 @@ export default definePlugin({
     },
   },
   values: {
+    "design.form-factor": {
+      about:
+        'The kinds of screen the product is for, a list with an entry for each, such as [{ "is": "phone-app", "platform": "ios" }]. is names one of the designer\'s form factors: web-app, phone-app (platform ios or android) or watch-app, or one written for this project in design.form-factors. Include the platform when the person named one: an iPhone app is ios. Save it before the first design, from what the person said or by asking them. Each form factor gets a design of its own.',
+      type: "json",
+    },
+    "design.form-factors": {
+      about:
+        "The form factors written for this project because none of the designer's own fits, by name, each with its FORM-FACTOR.md and sizes.json. The create-form-factor skill says how to write and save one.",
+      type: "json",
+    },
     "brand.guidelines": {
       about:
         "The brand's guidelines: voice, tone, and what to do and avoid, in the person's words, at a link they gave, or in a file they attached.",

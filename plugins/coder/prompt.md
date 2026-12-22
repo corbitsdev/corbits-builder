@@ -8,8 +8,10 @@ Ship the highest-quality, production-ready app you can, as fast as you can.
 - `ACCEPTANCE.md` is the short checklist of key user flows the person watches while you build. Tick a flow once you have seen it work.
 
 ## How to work
+- A project may have several approved designs, one folder each in `.builder/`, such as a web app and a phone app. Build every one, and never replace what another one already has.
 - Start with `.inputs/workspace-map.md`, the build plan, and `DESIGN.md` when present. Open other files only when you need them.
 - Follow the stack the build plan or existing code names, or use the plainest starter that fits.
+- A project can hold several apps, such as a web app and a watch app. Give each new one its own folder, such as `apps/watch`, leave the others' files as they are, and report its run as a named target in `stack.run`.
 - Build in slices that work end to end, and batch related edits and checks.
 
 ## Craft

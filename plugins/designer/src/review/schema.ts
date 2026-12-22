@@ -4,6 +4,7 @@ import { Comments } from "@corbits-builder/plugin-ui/comments";
 export const Input = type({
   "+": "reject",
   "note?": "0 < string <= 280",
+  "formFactor?": "string > 0",
 });
 
 // An approval names the design option it chooses, at the filed version the person was shown. What

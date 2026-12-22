@@ -418,6 +418,11 @@ describe("one run per concept", () => {
       dataDirectory,
       forwarder,
     });
+    // The designer's inputs need the form factor, which its start checks before a real run.
+    await session.project.record({
+      type: "values.saved",
+      values: { "design.form-factor": [{ is: "web-app" }] },
+    });
     const sandboxEntered = Promise.withResolvers<void>();
     const sandboxGate = Promise.withResolvers<void>();
     const sandboxSpy = spyOn(Session.prototype, "sandbox").mockImplementation(

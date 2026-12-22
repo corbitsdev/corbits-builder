@@ -15,6 +15,8 @@ export type Working = {
   role: string;
   state: "working" | "waiting" | "approval";
   concept?: string;
+  // The form factors its design is for, when the project is for several.
+  formFactors?: readonly string[];
 };
 
 /** One version of a document filed in the project. */
@@ -48,9 +50,14 @@ export type Filed = {
 
 /**
  * One of several looks at the same work that the person compares before choosing one: its label
- * and the direction its run takes.
+ * and the direction its run takes, with the form factors its design is for when the project is for
+ * several.
  */
-export type Concept = { label: string; direction: string };
+export type Concept = {
+  label: string;
+  direction: string;
+  formFactors?: readonly string[];
+};
 
 /**
  * What a start keeps for a run before its assignment: a record of the run, of the shape the action's
@@ -68,12 +75,16 @@ export type StarterProject = {
   appStarters: ReadonlyMap<string, AppStarter>;
   // What is true of the project, from what the host stores; the go-ahead facts that the person's own
   // answers made true, not counting approvals left to Builder; which optional approval gates are on;
-  // and each filed artifact's kind and title.
+  // and each filed artifact's kind and title, with a design's form factors.
   state(): Promise<{
     facts: ReadonlySet<Fact>;
     personFacts: ReadonlySet<Fact>;
     approvalGates: ApprovalGates;
-    artifacts?: readonly { readonly kind: string; readonly title: string }[];
+    artifacts?: readonly {
+      readonly kind: string;
+      readonly title: string;
+      readonly formFactors?: readonly string[];
+    }[];
   }>;
   // Each named project value as stored, null where the project has none yet.
   values(names: readonly string[]): Promise<Readonly<Record<string, unknown>>>;

@@ -18,6 +18,7 @@ import { isReadyPlan, type Catalog } from "../plugins/catalog.ts";
 import { documentApprovalSteering } from "../plugins/execute.ts";
 import {
   approvalFacts,
+  covers,
   gateOf,
   holds,
   personFacts,
@@ -30,6 +31,7 @@ import {
 } from "../plugins/facts.ts";
 import type { BuilderPreferences } from "../settings/settings-records.ts";
 import {
+  formFactorsOf,
   PlanStep,
   type ActionStep,
   type OutcomeStep,
@@ -42,7 +44,7 @@ import { FILE_KIND } from "./project.ts";
 
 /** The screens a step's card was opened or answered on, by plugin and action. */
 export type Cards = { open: readonly Screen[]; answered: readonly Screen[] };
-type Screen = { plugin: string; action: string };
+type Screen = { plugin: string; action: string; at?: string };
 
 // The interface and plugins read every step as an action. A step the coordinator does itself reads
 // as builder save of its kind, since saving that file is what finishes it.
@@ -66,7 +68,7 @@ export function cardsFromLog(
   const open: Screen[] = [];
   const latestByScreen = new Map<
     string,
-    { plugin: string; action: string; settled: boolean }
+    { plugin: string; action: string; settled: boolean; at: string }
   >();
   for (const event of log) {
     if (event.type !== "question") continue;
@@ -95,11 +97,12 @@ export function cardsFromLog(
       plugin: asked.plugin,
       action: asked.action,
       settled,
+      at: event.at,
     });
   }
   const answered = [...latestByScreen.values()]
     .filter((entry) => entry.settled)
-    .map(({ plugin, action }) => ({ plugin, action }));
+    .map(({ plugin, action, at }) => ({ plugin, action, at }));
   return { open, answered };
 }
 
@@ -123,6 +126,7 @@ export function listedArtifacts(data: ProjectData) {
             }
           : {}),
         ...(latest.writtenFor ? { writtenFor: latest.writtenFor } : {}),
+        ...(latest.formFactors ? { formFactors: latest.formFactors } : {}),
       },
     ];
   });
@@ -182,11 +186,49 @@ export function factsOf(
   return readinessState(data, effectiveApprovalGates(data, prefs));
 }
 
+const FormFactors = type({ is: "string > 0" }).array();
+
+/** The form factors the project is for, or none for a project that never said. */
+function wantedFormFactors(data: ProjectData): string[] {
+  const listed = FormFactors(data.values["design.form-factor"]);
+  return listed instanceof type.errors ? [] : listed.map(({ is }) => is);
+}
+
+// What finishes a step: the project's facts, or for a step added later, those of the work filed since.
+// A design step is done only once each form factor has its design, or the one its input names.
+function stepFacts(
+  data: ProjectData,
+  { input, added }: ActionStep,
+): ReadonlySet<Fact> {
+  const { formFactor } = input;
+  const named = typeof formFactor === "string" ? formFactor : undefined;
+  const formFactors = named === undefined ? wantedFormFactors(data) : [named];
+  const artifacts = listedArtifacts(data).filter(
+    (item) =>
+      named === undefined ||
+      (item.kind !== "design" && item.kind !== "design_option") ||
+      formFactorsOf(item).includes(named),
+  );
+  const facts = new Set(
+    projectFacts({
+      artifacts: artifacts.filter(
+        ({ filedAt }) => added === undefined || filedAt >= added,
+      ),
+    }),
+  );
+  if (!covers(artifacts, ["design", "design_option"], formFactors))
+    facts.delete("filed:design_option");
+  if (!covers(artifacts, ["design"], formFactors))
+    facts.delete("design_chosen");
+  return facts;
+}
+
 function readinessState(data: ProjectData, approvalGates: ApprovalGates) {
   const artifacts = listedArtifacts(data);
+  const formFactors = wantedFormFactors(data);
   return {
-    facts: projectFacts({ artifacts }),
-    personFacts: personFacts(artifacts),
+    facts: projectFacts({ artifacts, formFactors }),
+    personFacts: personFacts(artifacts, formFactors),
     approvalGates,
   };
 }
@@ -228,7 +270,11 @@ function stepState(
     return run?.status === "failed" ? "failed" : "not_started";
   }
   if (
-    cards.answered.some((answered) => same(answered, step)) ||
+    cards.answered.some(
+      (answered) =>
+        same(answered, step) &&
+        (step.added === undefined || (answered.at ?? "") >= step.added),
+    ) ||
     run?.status === "completed"
   )
     return "done";
@@ -246,6 +292,7 @@ const StepMeta = type({
   "requires?": "string[]",
   "after?": "string > 0",
   "answered?": PlanMark,
+  "added?": "string",
 });
 type StepMeta = typeof StepMeta.infer;
 
@@ -490,7 +537,6 @@ export function planFor(
   data: ProjectData,
   cards: Cards,
 ): PlanViewStep[] {
-  const facts = projectFacts({ artifacts: listedArtifacts(data) });
   const priorByPlan = new Map<string, Map<string, string>>();
   const planSteps = data.plan?.steps ?? [];
   const settled = settledByPlan(catalog, planSteps);
@@ -506,7 +552,7 @@ export function planFor(
     const view = stepView(
       catalog,
       step,
-      facts,
+      stepFacts(data, step),
       data.runs,
       cards,
       declaredStepMeta(catalog, step, prior, settled),

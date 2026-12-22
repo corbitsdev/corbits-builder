@@ -16,6 +16,12 @@
   overflow: hidden;
 }
 
+/* A design that says its size stands whole on the cover's pattern. */
+.cover[data-sized] {
+  display: flex;
+  padding-block: var(--space-2);
+}
+
 /* Four times the cover's width, as a desktop lays the page out, scaled down to fit. A still
    picture, so it takes no pointer. */
 .cover > [data-slot="page-frame"] {

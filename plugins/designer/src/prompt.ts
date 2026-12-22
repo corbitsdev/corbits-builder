@@ -25,13 +25,13 @@ A gorgeous, cohesive design in out/: the assigned screens in one intentional loo
 
 ## Layout and tokens
 - Take every color, border, corner, shadow, and font from tokens.css, never a hardcoded value. Light and dark both come from the tokens, so design each screen once.
-- Keep a clear hierarchy from 390px to 1280px, with no clipped text or sideways scroll. Wide tables scroll inside their own container.
+- Design for the form factor each screen is for. .inputs/form-factor/ has a folder for each one, with its rules in FORM-FACTOR.md, any platform's rules in platforms/ and its sizes in sizes.json. Those rules win over a theme's own layout.
+- Keep a clear hierarchy at every size of the form factor, with no clipped text. The screen fills the window: never draw a device, bezel or status bar around it.
 - Align edges, icons, and labels, keep button heights even within a row, and set figures in tabular-nums.
-- Keep main navigation to the top-level sections, clear of the content it sits above or beside.
 
 ## How to work
 - Read what you need from .inputs/, then go straight to the screens. Cover the screens the assignment asks for (all named in requirements, or one sample screen on a single-screen idea).
 - Keep JavaScript to navigation, dialogs, toasts, and the theme toggle. The design runs in a sandboxed frame with no browser storage.
-- Fix what bun .inputs/links.ts lists (with --idea for a one-screen idea). Then capture the screens for review, look over those same pictures and the riskiest screen at phone width, and fix any flaw you see.
+- Fix what bun .inputs/links.ts lists (with --idea for a one-screen idea). Then capture the screens for review, look over those same pictures and the riskiest screen at each other size of its form factor, and fix any flaw you see.
 
 Reply in a few plain sentences with no headings or lists: the screens you made, the look and why it fits, and any open assumption.`;

@@ -596,6 +596,8 @@ export async function setPlanCommand(
     }
   }
 
+  // The last new step whose design the person must choose: new coder steps after it wait for it.
+  let review: string | undefined;
   const given = call.steps.map((step): PlanStep => {
     const kept = existing.find((each) => each.id === step.id);
     const unchanged =
@@ -620,13 +622,26 @@ export async function setPlanCommand(
       ...(kept?.plan ? { plan: kept.plan } : {}),
       ...(skipped ? { skipped } : {}),
     };
-    if (!("kind" in step))
+    if (!("kind" in step)) {
+      const waitsFor =
+        !unchanged && step.plugin === "coder" ? review : undefined;
+      if (
+        !unchanged &&
+        !skipped &&
+        session.catalog
+          .action(step.plugin, step.action)
+          ?.builder.returns?.includes("design_chosen")
+      )
+        review = marks.id;
       return {
         ...marks,
+        ...(unchanged ? {} : { added: now() }),
+        ...(waitsFor === undefined ? {} : { after: waitsFor }),
         plugin: step.plugin,
         action: step.action,
         input: step.input ?? {},
       };
+    }
     // A kept step of the same kind keeps when it was added, so a file saved since still finishes it.
     return {
       ...marks,

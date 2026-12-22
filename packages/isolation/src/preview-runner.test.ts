@@ -165,6 +165,43 @@ describe("Preview", () => {
     }
   });
 
+  test("runs either of two apps in one project, each from its own folder", async () => {
+    const { root, folder } = await createPreviewFixture();
+    const targets: Record<string, unknown> = {};
+    for (const name of ["web", "phone"]) {
+      await mkdir(join(folder, "apps", name), { recursive: true });
+      await writeFile(
+        join(folder, "apps", name, "serve.ts"),
+        `Bun.serve({ hostname: "127.0.0.1", port: Number(process.env.PORT), fetch: () => new Response("${name}") });`,
+      );
+      targets[name] = {
+        folder: `apps/${name}`,
+        command: `${JSON.stringify(process.execPath)} serve.ts`,
+        port: "PORT",
+        extraPorts: [],
+      };
+    }
+    let shown = "web";
+    const preview = new Preview({
+      folder,
+      root,
+      values: () => ({ "stack.run": { targets, shown } }),
+      createTarget: unsandboxedTarget,
+    });
+    try {
+      for (shown of ["web", "phone", "web"]) {
+        await preview.keepAlive();
+        const { url } = await waitForRunning(preview);
+        const text = await (await fetch(url)).text();
+        console.log(`preview of ${shown} answers: ${text}`);
+        expect(text).toBe(shown);
+      }
+    } finally {
+      await preview.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("bumpRevision advances revision while running without restarting and is a no-op before answering or after close", async () => {
     const { root, folder } = await createPreviewFixture();
     let run = { command: "sleep 30", port: "PORT", extraPorts: [] };

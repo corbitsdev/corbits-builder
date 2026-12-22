@@ -151,7 +151,7 @@ export function LiveAppView({
   onRetry,
 }: LiveAppViewProps) {
   const url = "url" in app ? app.url : undefined;
-  const [device, setDevice] = useState<PreviewDevice>("desktop");
+  const [device, setDevice] = useState<PreviewDevice>();
   const popover = useDismissablePopover<HTMLDivElement, HTMLButtonElement>();
   useChecklistDismiss(popover.open, popover.setOpen, popover.triggerRef);
   const own = buildOwnGroup(demoLogin, url);

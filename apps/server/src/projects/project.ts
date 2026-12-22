@@ -33,6 +33,7 @@ import {
 import { createSerialQueue } from "../db/serial-queue.ts";
 import {
   ArtifactVersion,
+  sameWork,
   type Artifact,
   type Change,
   type Heard,
@@ -778,22 +779,18 @@ export class Project {
       files?: { id: string; version: number };
       openQuestions?: unknown;
       approaches?: unknown;
+      formFactors?: string[];
     },
     writtenFor?: { step: string },
   ): Promise<FiledArtifact> {
     return this.enqueueWrite(async () => {
-      const byTitle = entry.kind === "design_option";
       let artifact: (typeof this.data.artifacts)[number] | undefined;
       if (entry.artifactId !== undefined) {
         artifact = this.data.artifacts.find(
           (candidate) => candidate.artifactId === entry.artifactId,
         );
       } else if (entry.kind !== FILE_KIND) {
-        artifact = this.data.artifacts.find(
-          (candidate) =>
-            candidate.kind === entry.kind &&
-            (!byTitle || candidate.title === entry.title),
-        );
+        artifact = sameWork(this.data.artifacts, entry);
       }
       if (entry.artifactId !== undefined && !artifact)
         throw new Error(`${entry.artifactId} is not filed`);
@@ -840,6 +837,7 @@ export class Project {
             ? { approaches: entry.approaches }
             : {}),
           ...(entry.files ? { files: entry.files } : {}),
+          ...(entry.formFactors ? { formFactors: entry.formFactors } : {}),
           blob: bytes(raw, mediaType),
         },
       });

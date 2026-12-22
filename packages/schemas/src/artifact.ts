@@ -303,6 +303,24 @@ const ArtifactWrittenFor = type({
   at: "string > 0",
 });
 
+// One size a form factor is designed at, in CSS pixels.
+export const DesignSize = type({
+  "+": "delete",
+  // It is part of a screenshot's file name.
+  name: /^[\w-]+$/,
+  width: "number.integer > 0",
+  height: "number.integer > 0",
+});
+export type DesignSize = typeof DesignSize.infer;
+
+// The kind of screen a design is for, such as a web app or a watch app. Its first size is its default.
+export const FormFactor = type({
+  "+": "delete",
+  is: "string > 0",
+  sizes: DesignSize.array().atLeastLength(1),
+});
+export type FormFactor = typeof FormFactor.infer;
+
 // Where a version filed as a folder is served on the server's Files origin: url opens its page in a
 // sandboxed frame, download is a zip of the folder.
 export const FilesAddress = type({
@@ -311,6 +329,10 @@ export const FilesAddress = type({
   download: "string > 0",
   // The filed screenshots by path, one per route of a design; a design filed without them has none.
   "shots?": "string[]",
+  // From the design's form-factor.json; a design made before form factors has none.
+  "formFactors?": FormFactor.array(),
+  // The form factor each screen names, by screen, in a design for more than one.
+  "screens?": { "[string]": "string" },
 });
 export type FilesAddress = typeof FilesAddress.infer;
 

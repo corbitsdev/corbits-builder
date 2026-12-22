@@ -15,6 +15,7 @@ export default defineDirector({
     "idea?": "true",
     "audience?": "string > 0",
     "screens?": type("string > 0").array().atLeastLength(1),
+    "formFactor?": "string > 0",
   }),
   describe: {
     says: {
@@ -22,8 +23,8 @@ export default defineDirector({
       done: "Made your design",
     },
     summary:
-      "Has a designer make one design, every screen from phone to desktop width, filed as a design option the person reviews, compares and chooses. With idea, it is one static screen, made in minutes, for picking a direction.",
-    when: "The person wants to see how an interface could look, a few ideas or directions to pick from, full designs to compare, or a design changed.",
+      "Has a designer make one design, every screen at the sizes of one form factor, filed as a design option the person reviews, compares and chooses. With idea, it is one static screen, made in minutes, for picking a direction.",
+    when: "The person wants to see how an interface could look, a few ideas or directions to pick from, full designs to compare, or a design changed. Save the project value design.form-factor, the kinds of screen the product is for, before the first design. When it lists several, run this once for each: each gets its own design, review and approval.",
     unless:
       "They want something already built changed, or to choose fonts or colors themselves on designer design-application.",
     fields: {
@@ -55,6 +56,10 @@ export default defineDirector({
       screens: {
         about:
           "Each screen to design and what it is for, one per entry, given with audience.",
+      },
+      formFactor: {
+        about:
+          "Which of the form factors in design.form-factor this design is for, such as watch-app. Give it on every pass when the project has more than one; leave it out when it has one.",
       },
     },
   },

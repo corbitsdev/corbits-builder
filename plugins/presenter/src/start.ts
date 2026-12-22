@@ -38,8 +38,10 @@ function assignment(input: Present, filed: Filed) {
   const covered = made.sources
     .filter(({ kind }) => kind !== "design")
     .map((source) => `- ${filed.document(source).path}: ${source.title}`);
-  const theme = filed.versions.has("design")
-    ? "Take the theme from the chosen design: .inputs/design/DESIGN.md and .inputs/design/tokens.css."
+  const design = filed.versions.get("design");
+  const notes = design && filed.document(design).path;
+  const theme = notes
+    ? `Take the theme from the chosen design: ${notes} and ${notes.replace("DESIGN.md", "tokens.css")}.`
     : "No design is chosen yet, so pick a plain theme that suits the audience.";
   return [
     `Make a deck for ${input.audience}. The decision you need from them: ${input.decisionNeeded}`,

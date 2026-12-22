@@ -7,7 +7,10 @@ import {
 import type { HostTool, ToolResult } from "@corbits-builder/isolation/tools";
 import { declaredRun } from "@corbits-builder/plugin";
 import type { LiveApp } from "@corbits-builder/schemas/artifact";
-import { AppRun } from "@corbits-builder/schemas/installed-workflows";
+import {
+  runTargets,
+  savedRun,
+} from "@corbits-builder/schemas/installed-workflows";
 import { type } from "arktype";
 import { readPort } from "../db/environment.ts";
 import { isDigits, refused, type SessionContext } from "./shared.ts";
@@ -21,6 +24,8 @@ const PreviewCall = type({
   "port?": "string",
   "extraPorts?": "string | string[]",
   "stop?": "boolean",
+  "target?": "string",
+  "folder?": "string",
 });
 
 function hostPorts(): readonly number[] {
@@ -98,12 +103,19 @@ async function previewCall(
       typeof call.extraPorts === "string"
         ? call.extraPorts.split(",").map((name) => name.trim())
         : (call.extraPorts ?? []);
-    const run = AppRun({
+    const given = {
       command: call.run,
       port: call.port ?? "PORT",
       extraPorts,
-    });
-    if (run instanceof type.errors) return refused(run.summary);
+      ...(call.folder === undefined ? {} : { folder: call.folder }),
+    };
+    const run = savedRun(
+      session.project.data.values[RUN_VALUE],
+      call.target === undefined
+        ? given
+        : { targets: { [call.target]: given }, shown: call.target },
+    );
+    if (typeof run === "string") return refused(run);
     if ((await appFiles(session.appFolder)).length === 0)
       return refused(
         "app/ is empty; the run command runs there, so put the app in app/ first.",
@@ -118,6 +130,22 @@ async function previewCall(
       "Declared; Builder starts it whenever someone opens the preview, after restarts too. ",
       state,
     );
+  }
+  if (call.target !== undefined) {
+    const { targets } = runTargets(session.project.data.values[RUN_VALUE]);
+    if (!Object.hasOwn(targets, call.target))
+      return refused(
+        `No target ${call.target}; the project runs ${Object.keys(targets).join(", ") || "none"}.`,
+      );
+    await session.project.record({
+      type: "values.saved",
+      values: {
+        [RUN_VALUE]: { targets, shown: call.target },
+        [ADDRESS_VALUE]: null,
+      },
+    });
+    const state = await session.preview.keepAlive();
+    return shown(session, `Showing ${call.target}. `, state);
   }
   if (call.address !== undefined) {
     const address = addressOf(call.address);
@@ -167,6 +195,16 @@ export function previewCommand(session: SessionContext): HostTool {
           type: "string",
           description:
             "For --run: other variables that each get a free port, as A,B.",
+        },
+        target: {
+          type: "string",
+          description:
+            "For a project that holds several apps, such as web and watch: with --run, the one it declares beside the others; alone, the one the Preview shows.",
+        },
+        folder: {
+          type: "string",
+          description:
+            "For --run with --target: that app's own folder in app/, such as apps/watch.",
         },
       },
     },

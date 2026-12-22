@@ -277,7 +277,7 @@ function ReadyDocumentReading({
 }: {
   folder: LoadedDeliverable["files"];
   title: string;
-  device: PreviewDevice;
+  device: PreviewDevice | undefined;
   onDevice: (device: PreviewDevice) => void;
   shot: string | null;
   onShotChange: (shot: string | null) => void;
@@ -344,7 +344,7 @@ export function ReadyDocument(props: ReadyDocumentProps) {
     onViewVersion: props.onViewVersion,
   });
   const { mode, viewing, shown, afterText, beforeText, compareWith } = reading;
-  const [device, setDevice] = useState<PreviewDevice>("desktop");
+  const [device, setDevice] = useState<PreviewDevice>();
   const [shot, setShot] = useState<string | null>(null);
   const [openPin, setOpenPin] = useState<[string, Comments["writing"]]>([
     "",

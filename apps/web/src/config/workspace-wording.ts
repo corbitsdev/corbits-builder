@@ -234,6 +234,7 @@ export const workspaceWording = {
     device: "Device preview",
     desktop: "Desktop",
     phone: "Phone",
+    size: (name: string) => name.charAt(0).toUpperCase() + name.slice(1),
     screens: "Screens",
     live: "Live",
     expand: "Expand to full screen",

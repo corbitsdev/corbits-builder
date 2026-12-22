@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
-// Bun macros: they run when an agent bundle is built, so the starter and themes ship inside the
+// Bun macros: they run when an agent bundle is built, so the form factors and themes ship inside the
 // workflow package, each as its directory's files keyed by path.
 const files = (root: string, directory = root): [string, string][] =>
   readdirSync(directory, { withFileTypes: true }).flatMap((entry) =>
@@ -15,20 +15,32 @@ const files = (root: string, directory = root): [string, string][] =>
         ],
   );
 
-export const designStarterFiles = (): Record<string, string> =>
-  Object.fromEntries(
-    files(join(import.meta.dir, "..", "assets", "starter")).sort(([a], [b]) =>
-      a.localeCompare(b),
-    ),
-  );
-
-const THEMES = join(import.meta.dir, "..", "assets", "themes");
-
-export const designThemeIds = (): string[] =>
-  readdirSync(THEMES, { withFileTypes: true })
+const foldersIn = (directory: string): string[] =>
+  readdirSync(directory, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .sort();
+
+const FORM_FACTORS = join(import.meta.dir, "..", "assets", "form-factors");
+
+// Each form factor's files by its folder's name.
+export const formFactorFiles = (): Record<string, Record<string, string>> =>
+  Object.fromEntries(
+    foldersIn(FORM_FACTORS).map((name) => [
+      name,
+      Object.fromEntries(
+        files(join(FORM_FACTORS, name)).sort(([a], [b]) => a.localeCompare(b)),
+      ),
+    ]),
+  );
+
+// The kit's own token values, under the names the coder copies, for a design with no theme yet.
+export const defaultTokens = (): string =>
+  readFileSync(join(FORM_FACTORS, "web-app", "start", "tokens.css"), "utf8");
+
+const THEMES = join(import.meta.dir, "..", "assets", "themes");
+
+export const designThemeIds = (): string[] => foldersIn(THEMES);
 
 // Each theme's DESIGN.md by its id, without its sample screens, for the designer's looks skill.
 export const designThemeDocs = (): Record<string, string> =>

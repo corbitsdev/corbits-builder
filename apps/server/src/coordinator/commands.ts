@@ -37,6 +37,7 @@ import {
   setPlanCommand,
   usageCommand,
 } from "./command-handlers.ts";
+import { formFactorsOf } from "../projects/project-types.ts";
 import { saveCommand } from "../projects/session-files.ts";
 import {
   AGENTS_FOLDER,
@@ -129,7 +130,8 @@ const FILES =
   "Saves a file or folder from your workspace for the person to see.\n" +
   "It prints the id and version. Edit small things yourself and save them here.\n" +
   "  save <path> [--id <id>] [--kind <kind>] [--title <title>] [--values <json file>]\n" +
-  "--kind is what the plan's steps read, such as product_requirements; saving the same kind again makes its next version, and so does --id. Saving the app folder saves the app; saving a designer's out folder saves its design. --values saves the project values in that JSON file. .inputs holds the latest of every saved file, and .inputs/files.md lists them; for a small edit, copy the file from .inputs, change it and save it.";
+  "  save --values <json file>   the project values in that JSON file alone, with no file for the person\n" +
+  "--kind is what the plan's steps read, such as product_requirements; saving the same kind again makes its next version, and so does --id. Saving the app folder saves the app; saving a designer's out folder saves its design. --values beside a path saves the project values that go with the file. .inputs holds the latest of every saved file, and .inputs/files.md lists them; for a small edit, copy the file from .inputs, change it and save it.";
 const RULES =
   "Keeps preferences the person states for the whole project, which you and every agent follow.\n" +
   "A request about the work in hand is done, not saved. Remove a rule when they take it back.\n" +
@@ -228,7 +230,13 @@ export function adapter(
     heldBack: startAfter,
     state: async () => ({
       ...session.facts(),
-      artifacts: session.listed().map(({ kind, title }) => ({ kind, title })),
+      artifacts: session.listed().map((item) => ({
+        kind: item.kind,
+        title: item.title,
+        ...(item.kind === "design" || item.kind === "design_option"
+          ? { formFactors: formFactorsOf(item) }
+          : {}),
+      })),
     }),
     values: async (names) => session.values(names),
     working: async () => session.working(),
@@ -425,7 +433,8 @@ function projectTools(session: SessionContext): HostTool[] {
           operation: { enum: ["save"] },
           path: {
             type: "string",
-            description: "A file or folder in your workspace.",
+            description:
+              "A file or folder in your workspace. Leave it out to save only --values.",
           },
           id: {
             type: "string",
@@ -444,10 +453,11 @@ function projectTools(session: SessionContext): HostTool[] {
           },
           values: {
             type: "string",
-            description: "A JSON file of project values to save with it.",
+            description:
+              "A JSON file holding one object of project values, by name.",
           },
         },
-        required: ["operation", "path"],
+        required: ["operation"],
       },
       run: (input, call) => saveCommand(session, input, call.cwd),
     },
