@@ -6,16 +6,13 @@ import {
   type ThemeTokenFile,
 } from "@corbits-builder/schemas/theme-tokens";
 import {
-  atStop,
   startingValue,
-  type Position,
+  type CardOverrides,
+  type Kind,
+  type LookOf,
   type SliderValues,
 } from "../aesthetic/schema.ts";
-import {
-  SLIDERS,
-  type Kind,
-  type Look as CardLook,
-} from "../aesthetic/traits.ts";
+import { lookOf, SLIDERS } from "../aesthetic/traits.ts";
 
 export type Palette = {
   readonly id: string;
@@ -54,8 +51,7 @@ const SchemeColors = type({
 });
 const PaletteSchemes = type({ light: SchemeColors, dark: SchemeColors });
 
-// sliders.json draws card corners up to 28px. No theme sets --radius above 1.25rem, so a stop
-// holds its corner to that.
+// No theme sets --radius above 1.25rem, so the large radius stops there too.
 const ROUNDEST_PX = 20;
 // A composed set's small radius sits 4px under its radius.
 const SMALL_UNDER_PX = 4;
@@ -73,16 +69,6 @@ const MOTIONS: Readonly<Record<MotionName, Motion>> = {
 // The token files' space.N is N times 4px, which is the spacing card's 12px gap.
 const SPACE_UNIT_PX = 4;
 const UNIT_GAP_PX = 12;
-
-export type TokenKind =
-  | "corners"
-  | "status"
-  | "accent"
-  | "motion"
-  | "spacing"
-  | "typeface";
-
-export type LookOf<K extends Kind> = Extract<CardLook, { kind: K }>;
 
 type MotionName = LookOf<"motion">["motion"];
 
@@ -103,36 +89,6 @@ function px(value: number) {
 
 function ms(value: number) {
   return { $value: { value, unit: "ms" } };
-}
-
-function cardOf(kind: TokenKind) {
-  for (const slider of SLIDERS) {
-    const card = slider.cards.find(({ stops }) => stops[0].look.kind === kind);
-    if (card !== undefined) return { slider: slider.id, stops: card.stops };
-  }
-  throw new Error(`No slider has a ${kind} card`);
-}
-
-function isKind<K extends TokenKind>(
-  look: CardLook,
-  kind: K,
-): look is LookOf<K> {
-  return look.kind === kind;
-}
-
-export function lookAt<K extends TokenKind>(
-  kind: K,
-  position: Position,
-): LookOf<K> {
-  const { slider, stops } = cardOf(kind);
-  const { look } = atStop(stops, position);
-  if (!isKind(look, kind))
-    throw new Error(`The ${slider} ${kind} card draws ${look.kind}`);
-  return look;
-}
-
-export function stopOf(values: SliderValues, kind: TokenKind): Position {
-  return values[cardOf(kind).slider];
 }
 
 function schemesOf({ name, colors }: Palette) {
@@ -158,8 +114,7 @@ function statusOf(
   return tokens;
 }
 
-function cornersAt(position: Position): JsonObject {
-  const radius = Math.min(lookAt("corners", position).radius, ROUNDEST_PX);
+function cornersOf({ radius }: LookOf<"corners">): JsonObject {
   let lg = 0;
   if (radius > 0) lg = Math.min(radius + SMALL_UNDER_PX, ROUNDEST_PX);
   return {
@@ -171,30 +126,30 @@ function cornersAt(position: Position): JsonObject {
   };
 }
 
-// A status background is its status text's hue at the stop's tint. On a solid fill the text takes
+// A status background is the palette's status hue at the card's tint. On a solid fill the text takes
 // the card color, the surface the status text was made to read on.
-function statusAt(palette: Palette, position: Position): SchemeTokens {
+function statusTokens(palette: Palette, look: LookOf<"status">): SchemeTokens {
   const schemes = schemesOf(palette);
-  const look = lookAt("status", position);
   return {
     light: statusOf(schemes.light, look),
     dark: statusOf(schemes.dark, look),
   };
 }
 
-// The accent is the primary at the stop's tint, so a 0 tint leaves the card color.
-function accentAt(palette: Palette, position: Position): SchemeTokens {
+// The accent is the primary at the card's tint, so a 0 tint leaves the card color.
+function accentTokens(
+  palette: Palette,
+  { tint }: LookOf<"accent">,
+): SchemeTokens {
   const schemes = schemesOf(palette);
-  const { tint } = lookAt("accent", position);
   return {
     light: { accent: tinted(schemes.light.primary, tint) },
     dark: { accent: tinted(schemes.dark.primary, tint) },
   };
 }
 
-function motionAt(position: Position): JsonObject {
-  const { micro, standard, large, out } =
-    MOTIONS[lookAt("motion", position).motion];
+function motionOf({ motion }: LookOf<"motion">): JsonObject {
+  const { micro, standard, large, out } = MOTIONS[motion];
   return {
     duration: {
       $type: "duration",
@@ -210,9 +165,8 @@ function motionAt(position: Position): JsonObject {
   };
 }
 
-// Each step scales by the stop's gap against 12px, to a whole pixel and never under 1.
-function spacingAt(position: Position): JsonObject {
-  const { gap } = lookAt("spacing", position);
+// Each step scales by the card's gap against 12px, to a whole pixel and never under 1.
+function spacingOf({ gap }: LookOf<"spacing">): JsonObject {
   const space: JsonObject = { $type: "dimension" };
   for (const step of SPACE_STEPS) {
     const value = Math.round((step * SPACE_UNIT_PX * gap) / UNIT_GAP_PX);
@@ -225,11 +179,15 @@ export function composeSet(
   palette: Palette,
   pairing: Pairing,
   values?: SliderValues,
+  cards?: CardOverrides,
 ): ThemeTokenFile {
+  // Cards belong to the sliders, so without sliders none has a look of its own.
+  const own = values === undefined ? undefined : cards;
   const active = values ?? startingValue(SLIDERS);
+  const look = <K extends Kind>(kind: K) => lookOf(kind, active, own);
   const schemes = schemesOf(palette);
-  const status = statusAt(palette, stopOf(active, "status"));
-  const accent = accentAt(palette, stopOf(active, "accent"));
+  const status = statusTokens(palette, look("status"));
+  const accent = accentTokens(palette, look("accent"));
   const color: JsonObject = { ...palette.colors };
   for (const scheme of SCHEME_NAMES)
     color[scheme] = {
@@ -238,7 +196,7 @@ export function composeSet(
       ...accent[scheme],
     };
   // Without sliders (inspiration path), keep the chosen palette's own corners.
-  let radius = cornersAt(stopOf(active, "corners"));
+  let radius = cornersOf(look("corners"));
   if (values === undefined && palette.radius !== undefined)
     radius = palette.radius;
   return {
@@ -246,8 +204,8 @@ export function composeSet(
     color,
     ...palette.surfaces,
     font: pairing.fonts,
-    motion: motionAt(stopOf(active, "motion")),
+    motion: motionOf(look("motion")),
     radius,
-    space: spacingAt(stopOf(active, "spacing")),
+    space: spacingOf(look("spacing")),
   };
 }

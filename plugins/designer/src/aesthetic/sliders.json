@@ -12,10 +12,10 @@
     ],
     "start": 1,
     "summaries": [
-      "You leaned strongly friendly, so the app should feel soft and talk like a person.",
+      "Strongly friendly: the app should feel soft and talk like a person.",
       "A little friendly: easy to approach, without being cute.",
       "Leaning authority: tidy and sure of itself.",
-      "You leaned strongly authority, so the app should feel exact and in control."
+      "Strongly authority: the app should feel exact and in control."
     ],
     "cards": [
       {
@@ -25,7 +25,7 @@
             "not": "Not sharp edges",
             "look": {
               "kind": "corners",
-              "radius": 28
+              "radius": 20
             }
           },
           {
@@ -149,10 +149,10 @@
     ],
     "start": 2,
     "summaries": [
-      "You leaned strongly playful, so the app can show some personality.",
+      "Strongly playful: the app can show some personality.",
       "A little playful: moments of delight that never get in the way of the task.",
       "Leaning serious: calm, with few extras.",
-      "You leaned strongly serious, so nothing distracts from the work."
+      "Strongly serious: nothing distracts from the work."
     ],
     "cards": [
       {
@@ -282,10 +282,10 @@
     ],
     "start": 3,
     "summaries": [
-      "You leaned strongly modern, so the app can look new and bold.",
+      "Strongly modern: the app can look new and bold.",
       "Leaning modern: clean and current, nothing showy.",
       "Leaning classic: familiar patterns people already know how to use.",
-      "You leaned strongly classic, so the app should look established and familiar."
+      "Strongly classic: the app should look established and familiar."
     ],
     "cards": [
       {
@@ -371,7 +371,7 @@
       {
         "stops": [
           {
-            "title": "Bold tinted panels",
+            "title": "Bold shaded panels",
             "not": "Not plain, flat panels",
             "look": {
               "kind": "decoration",
@@ -379,7 +379,7 @@
             }
           },
           {
-            "title": "Soft tinted surfaces",
+            "title": "Soft shaded surfaces",
             "not": "Not glowing effects",
             "look": {
               "kind": "decoration",
@@ -419,10 +419,10 @@
     ],
     "start": 2,
     "summaries": [
-      "You leaned strongly everyday, so the app should be obvious and hard to get wrong.",
+      "Strongly everyday: the app should be obvious and hard to get wrong.",
       "For everyone: obvious, roomy and hard to get wrong.",
       "Leaning specialist: refined and calm, for people who know the work.",
-      "You leaned strongly specialist, so the app should feel refined and made for a few."
+      "Strongly specialist: the app should feel refined and made for a few."
     ],
     "cards": [
       {
@@ -476,7 +476,7 @@
             "not": "Not jargon",
             "look": {
               "kind": "vocabulary",
-              "sample": "Pay for your order"
+              "sample": "Save your work"
             }
           },
           {
@@ -484,7 +484,7 @@
             "not": "Not jargon",
             "look": {
               "kind": "vocabulary",
-              "sample": "Pay now"
+              "sample": "Save changes"
             }
           },
           {
@@ -492,7 +492,7 @@
             "not": "Not long explanations",
             "look": {
               "kind": "vocabulary",
-              "sample": "Complete payment"
+              "sample": "Apply changes"
             }
           },
           {
@@ -500,7 +500,7 @@
             "not": "Not spelled-out steps",
             "look": {
               "kind": "vocabulary",
-              "sample": "Settle account"
+              "sample": "Finalize"
             }
           }
         ]

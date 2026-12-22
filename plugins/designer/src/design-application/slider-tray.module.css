@@ -1,0 +1,79 @@
+/* Laid out as a question in the box is; the box draws the tray it stands in. */
+.tray {
+  display: grid;
+  gap: var(--surface-step);
+  padding: var(--surface-step);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  /* In line with the words in the cards below. */
+  padding-inline-start: 14px;
+}
+
+.title {
+  flex: none;
+  margin: 0;
+  font-size: var(--font-size-ui);
+  font-weight: 500;
+}
+
+.summary {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--wb-muted-foreground);
+  font-size: var(--font-size-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.head > button {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.head > .iconOnly {
+  width: var(--control-height-sm);
+  padding: 0;
+}
+
+/* Above the sliders: the tray grows upward, so they stay under the pointer and a second click never
+   lands on another slider or on Move anyway. */
+.warning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) 14px;
+  border-radius: calc(var(--radius-xl) - var(--surface-step));
+  background: var(--surface-overlay);
+  box-shadow: 0 0 0 0.5px var(--wb-border);
+  font-size: var(--font-size-ui);
+  line-height: 1.25rem;
+}
+
+.warning > p {
+  flex: 1 1 14rem;
+  margin: 0;
+}
+
+.choices {
+  display: flex;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+/* Two by two; one column where two would cut off the words at a slider's ends. */
+.sliders {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, max(8.75rem, 40%)), 1fr)
+  );
+  gap: var(--surface-step);
+}

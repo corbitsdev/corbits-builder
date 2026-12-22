@@ -1,4 +1,6 @@
 .scorecard {
+  --panel-hue: var(--wb-action);
+  --panel-end: var(--wb-destructive);
   --tray-inset: var(--space-3);
   --tray-card-radius: 18px;
   display: grid;

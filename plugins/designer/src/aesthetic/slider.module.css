@@ -1,10 +1,10 @@
 .slider {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-3);
   min-width: 0;
-  padding: 18px 18px var(--space-5);
-  border-radius: var(--tray-card-radius, 12px);
+  padding: var(--space-3) 14px var(--space-4);
+  border-radius: calc(var(--radius-xl) - var(--surface-step));
   background: var(--surface-overlay);
   box-shadow: 0 0 0 0.5px var(--wb-border);
 }
@@ -12,8 +12,8 @@
 .sides {
   display: flex;
   justify-content: space-between;
-  gap: var(--space-3);
-  font-size: 0.9375rem;
+  gap: var(--space-2);
+  font-size: var(--font-size-ui);
   line-height: 1.25rem;
   color: var(--wb-muted-foreground);
 }
@@ -44,6 +44,18 @@
     var(--wb-foreground) 65%,
     var(--wb-muted-foreground)
   );
+}
+
+/* On a phone two sliders share a row, which leaves the words at their ends less room. */
+@container (max-width: 24rem) {
+  .slider {
+    padding-inline: 10px;
+  }
+
+  .sides {
+    gap: var(--space-1);
+    font-size: 0.75rem;
+  }
 }
 
 .track {
@@ -80,7 +92,7 @@
   justify-content: center;
   height: 6px;
   border-radius: 3px;
-  background: var(--wb-muted);
+  background: color-mix(in oklab, var(--wb-foreground) 12%, transparent);
 }
 
 .segment[data-chosen] {
@@ -115,24 +127,6 @@
   box-shadow:
     0 0 0 2px var(--wb-card),
     0 0 0 4px var(--wb-ring);
-}
-
-/* The captions share one cell, so the card is as tall as the longest caption at every stop. */
-.captions {
-  display: grid;
-}
-
-.caption {
-  grid-area: 1 / 1;
-  margin: 0;
-  font-size: var(--font-size-ui);
-  line-height: var(--line-height-ui);
-  color: var(--wb-foreground);
-  visibility: hidden;
-}
-
-.caption[data-shown] {
-  visibility: visible;
 }
 
 .slider[data-disabled] {

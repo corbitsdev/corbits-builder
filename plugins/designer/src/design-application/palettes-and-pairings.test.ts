@@ -128,6 +128,20 @@ test("guided slider contract: modern never recommends serif, sharp corners are 0
     }
   }
 
+  // A lettering card with its own look picks the pairing over its slider.
+  const lettered = recommendedOn("pairing", {
+    sliders: allAt(4),
+    overrides: {
+      ...NO_OVERRIDES,
+      cardOverrides: {
+        "young-mature/typeface": {
+          look: { kind: "typeface", heading: "sans", body: "sans" },
+        },
+      },
+    },
+  });
+  expect(isSerif(lettered?.id ?? "")).toBe(false);
+
   // 2. Sharp corners stop (friendly-authority = 4) sets 0px across all corner tokens.
   const sharp = fromTokenFile(
     composeSet(GLASS, pairingById("quiet"), {
@@ -160,6 +174,21 @@ test("guided slider contract: modern never recommends serif, sharp corners are 0
   for (const card of typefaceCards) {
     expect(prose).not.toContain(card.title);
   }
+  const commented = lookAnswers(
+    { values: allAt(1) },
+    {
+      ...NO_OVERRIDES,
+      cardOverrides: {
+        "young-mature/typeface": {
+          look: { kind: "typeface", heading: "serif", body: "serif" },
+          title: "Serif lettering",
+          not: "Not geometric",
+        },
+      },
+    },
+  );
+  expect(commented).toBeDefined();
+  expect(commented).not.toContain("Serif lettering");
 
   // 5. Color Theme recommends from sliders on first visit, and homeOf preserves dark palettes.
   const darkRec = recommendedOn("palette", {

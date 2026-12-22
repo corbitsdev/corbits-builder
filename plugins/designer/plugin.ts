@@ -186,12 +186,12 @@ export default definePlugin({
     },
     "design.sliders": {
       about:
-        "Where the person left the four aesthetic sliders on the designer's design-application screen, as { values: each slider's stop from 1 to 4 by id, notes: what they typed beside them, when anything }. Saved with the custom set they shaped, whose corners came from the friendly-authority slider, and null once a set of any other making is saved.",
+        "Where the person left the four aesthetic sliders on the designer's design-application screen, as { values: each slider's stop from 1 to 4 by id, notes: what they typed beside them, when anything }. Saved with the custom set they shaped and with comments sent on the scorecard before that, and null once a set of any other making is saved.",
       type: "json",
     },
     "design.overrides": {
       about:
-        "What the person added on the design-application screen's aesthetic scorecard, as { inspiration: cards for what they showed or told Builder, comments: their comments on the scorecard's cards }. Saved and cleared with design.sliders.",
+        "What the person added on the design-application screen's aesthetic scorecard, as { inspiration: cards for what they showed or told Builder, comments: their comments on the scorecard's cards, cardOverrides: the look and words their comments gave a card }. Saved and cleared with design.sliders.",
       type: "json",
     },
     "layout.navigation": {

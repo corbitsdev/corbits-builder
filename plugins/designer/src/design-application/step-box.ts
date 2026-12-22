@@ -4,7 +4,6 @@ import { pairingById, paletteById } from "./palettes-and-pairings.ts";
 import { CLEARED, isPicked, type Step } from "./schema.ts";
 
 export type StepBox = {
-  question: string | undefined;
   label: string | null;
   placeholder: string;
   chip: string | undefined;
@@ -12,12 +11,8 @@ export type StepBox = {
 };
 
 export function stepBoxOf(step: Step, draft: Draft): StepBox {
-  if (step === "sliders") {
-    const { question, placeholder } = text.steps.sliders;
-    return { question, label: null, placeholder, chip: undefined, clear: {} };
-  }
   const { placeholder } = text.steps[step];
-  const box = { question: undefined, label: null, placeholder };
+  const box = { label: null, placeholder };
   // The scorecard's comments show in the box's comments chip, as a document's do, so the step
   // adds no chip of its own; with comments to send, Send says so.
   if (step === "scorecard") {

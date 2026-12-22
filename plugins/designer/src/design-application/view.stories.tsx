@@ -21,12 +21,68 @@ export default meta;
 
 export const QuickDesigns: Story = {};
 
-export const Sliders: Story = {
-  args: { draft: { path: "guided", step: "sliders" } },
-};
-
 export const Scorecard: Story = {
   args: { draft: { path: "guided", step: "scorecard" } },
+};
+
+/** Sharp corners and gray surfaces, which every other card's picture has to agree with. */
+export const ScorecardSharpAndGray: Story = {
+  args: {
+    draft: {
+      path: "guided",
+      step: "scorecard",
+      sliders: {
+        values: {
+          "friendly-authority": 4,
+          "playful-serious": 4,
+          "young-mature": 1,
+          "mass-elite": 1,
+        },
+      },
+    },
+  },
+};
+
+/** Looks the person's comments set, at values no slider has. */
+export const ScorecardFromComments: Story = {
+  args: {
+    draft: {
+      path: "guided",
+      step: "scorecard",
+      sliders: {
+        values: {
+          "friendly-authority": 4,
+          "playful-serious": 1,
+          "young-mature": 1,
+          "mass-elite": 4,
+        },
+      },
+      overrides: {
+        inspiration: [],
+        comments: { comments: [], writing: null },
+        cardOverrides: {
+          "friendly-authority/corners": {
+            look: { kind: "corners", radius: 6 },
+            title: "Slightly rounded corners",
+            not: "Not pill shapes",
+          },
+          "mass-elite/buttons": {
+            look: { kind: "buttons", height: 56, label: 18, style: "filled" },
+            title: "Extra large buttons",
+            not: "Not small targets",
+          },
+          "mass-elite/vocabulary": {
+            look: {
+              kind: "vocabulary",
+              sample: "Add your first task",
+            },
+            title: "Words that guide you",
+            not: "Not terse labels",
+          },
+        },
+      },
+    },
+  },
 };
 
 /** Nothing picked yet: the preview keeps its place above the cards. */

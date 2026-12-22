@@ -3,6 +3,7 @@ import { StartRefusal, defineStarter } from "@corbits-builder/plugin";
 import { DesignConcept } from "@corbits-builder/schemas/artifact";
 import { readTokenSet } from "@corbits-builder/schemas/theme-tokens";
 import plugin from "../plugin.ts";
+import { CUSTOM_SET } from "./design-application/guided.ts";
 import { conceptAssignment, DESIGNER_INPUTS, fullTheme } from "./contract.ts";
 import { lookAnswers } from "./look-answers.ts";
 
@@ -13,7 +14,8 @@ const { design, actions } = plugin;
 const THEME = "design.theme";
 const TOKENS = "design.tokens";
 
-// The guided path saves these only beside its set of tokens, which the mockup's look comes from.
+// The guided path saves these beside its set of tokens, which the mockup's look comes from, and
+// with comments sent on the way there.
 const SLIDERS = "design.sliders";
 const OVERRIDES = "design.overrides";
 
@@ -89,7 +91,10 @@ function designChosen(values: Readonly<Record<string, unknown>>) {
   if ("look" in read)
     return {
       notes: read.notes,
-      answers: lookAnswers(values[SLIDERS], values[OVERRIDES]),
+      // Comments sent on a scorecard the person then left are saved, but shaped no other set.
+      ...(values[THEME] === CUSTOM_SET && {
+        answers: lookAnswers(values[SLIDERS], values[OVERRIDES]),
+      }),
     };
   if (read.reason === "no sets") return undefined;
   if ("summary" in read) throw new StartRefusal(malformedTokens(read.summary));

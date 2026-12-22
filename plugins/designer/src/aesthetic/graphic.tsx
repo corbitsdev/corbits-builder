@@ -1,8 +1,7 @@
 import { ImageIcon, Inbox } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import { text } from "../design-application/definition.ts";
-import type { InspirationCard } from "./schema.ts";
-import type { Look } from "./traits.ts";
+import type { InspirationCard, Look } from "./schema.ts";
 import styles from "./graphic.module.css";
 
 type Vars = CSSProperties & Record<`--${string}`, string>;
@@ -103,7 +102,7 @@ function TypefaceScene({ heading, body }: Extract<Look, { kind: "typeface" }>) {
   );
 }
 
-function Scene({ look }: { look: Look }) {
+function Scene({ look, label }: { look: Look; label: string }) {
   switch (look.kind) {
     case "corners":
       return (
@@ -159,7 +158,7 @@ function Scene({ look }: { look: Look }) {
           data-style={look.style}
           style={{ height: look.height, fontSize: look.label }}
         >
-          {text.pictures.button}
+          <span className={styles.buttonLabel}>{label}</span>
         </span>
       );
     case "vocabulary":
@@ -194,10 +193,11 @@ function Panel({
   );
 }
 
-export function TraitGraphic({ look }: { look: Look }) {
+/** `label` is the vocabulary card's sample, so the button says what that card says. */
+export function TraitGraphic({ look, label }: { look: Look; label: string }) {
   return (
     <Panel>
-      <Scene look={look} />
+      <Scene look={look} label={label} />
     </Panel>
   );
 }

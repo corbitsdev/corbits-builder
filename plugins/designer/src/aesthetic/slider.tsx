@@ -102,28 +102,6 @@ const pointedStop = (event: PointerEvent<HTMLElement>) => {
   return stopAt(event.clientX - left, width);
 };
 
-function SliderCaptions({
-  captions,
-  position,
-}: {
-  captions: Props["captions"];
-  position: Position;
-}) {
-  return (
-    <div className={styles.captions} aria-hidden="true">
-      {captions.map((caption, index) => (
-        <p
-          key={index}
-          className={styles.caption}
-          data-shown={index === position - 1 ? "" : undefined}
-        >
-          {caption}
-        </p>
-      ))}
-    </div>
-  );
-}
-
 function SliderSegments({ position }: { position: Position }) {
   return STOPS.map((stop) => (
     <span
@@ -177,7 +155,7 @@ export function AestheticSlider({
   const follow = (event: PointerEvent<HTMLElement>, picks: boolean) => {
     if (!picks) return;
     const stop = pointedStop(event);
-    if (stop !== undefined && stop !== position) onMove?.(stop);
+    if (stop !== undefined) onMove?.(stop);
   };
   const stepPointer = (
     kind: "move" | "up",
@@ -235,7 +213,6 @@ export function AestheticSlider({
         />
         <SliderSegments position={position} />
       </div>
-      <SliderCaptions captions={captions} position={position} />
     </div>
   );
 }

@@ -4,8 +4,9 @@ import {
   DesignOverrides,
   DesignSliders,
   type InspirationCard,
+  type Kind,
 } from "./aesthetic/schema.ts";
-import { inspirationKey, scorecard, type Kind } from "./aesthetic/traits.ts";
+import { inspirationKey, scorecard } from "./aesthetic/traits.ts";
 
 const INSPIRATION_SOURCE: Record<InspirationCard["source"], string> = {
   inspiration: "Inspiration",
@@ -44,8 +45,13 @@ export function lookAnswers(
     const asks: string[] = [];
     for (const card of section.cards) {
       titles.set(card.key, card.title);
-      if (PROSE_KINDS.has(card.look.kind) || added.cardOverrides?.[card.key])
-        asks.push(`${card.title} (${card.not})`);
+      const own = added.cardOverrides?.[card.key];
+      // The pairing picked after the scorecard decides the fonts.
+      if (card.look.kind === "typeface") continue;
+      if (!PROSE_KINDS.has(card.look.kind) && own === undefined) continue;
+      const ask = `${card.title} (${card.not})`;
+      // The words only sum up a look the person set, so its values go with them.
+      asks.push(own?.look ? `${ask} ${JSON.stringify(own.look)}` : ask);
     }
     lines.push(
       `- ${section.lead} over ${section.other}, ${section.strength}: ${asks.join("; ")}`,

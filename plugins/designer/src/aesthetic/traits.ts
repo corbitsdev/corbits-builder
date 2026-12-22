@@ -1,66 +1,21 @@
 import { type } from "arktype";
 import {
   atStop,
+  Look,
   Position,
   SLIDER_IDS,
   type InspirationCard,
   type AtEachStop,
   type CardOverrides,
   type DesignOverrides,
+  type Kind,
+  type LookOf,
   type SliderId,
   type SliderValues,
 } from "./schema.ts";
 import sliders from "./sliders.json";
 
 const Words = type("0 < string <= 120");
-const Px = type("0 <= number <= 200");
-const Percent = type("0 <= number <= 100");
-const Family = type("'geometric' | 'sans' | 'serif'");
-
-const Look = type.or(
-  { "+": "reject", kind: "'corners'", radius: Px },
-  {
-    "+": "reject",
-    kind: "'tone'",
-    voice: "'chat' | 'warm' | 'plain' | 'formal'",
-    heading: "boolean",
-  },
-  { "+": "reject", kind: "'status'", tint: Percent, solid: "boolean" },
-  { "+": "reject", kind: "'accent'", tint: Percent, bar: Percent },
-  {
-    "+": "reject",
-    kind: "'empty-states'",
-    scene: "'lively-shapes' | 'shapes' | 'icon' | 'text'",
-  },
-  {
-    "+": "reject",
-    kind: "'motion'",
-    motion: "'bounce' | 'glide' | 'nudge' | 'still'",
-  },
-  { "+": "reject", kind: "'typeface'", heading: Family, body: Family },
-  {
-    "+": "reject",
-    kind: "'layout'",
-    layout: "'uneven' | 'grid' | 'columns' | 'column'",
-    blocks: "0 <= number.integer <= 6",
-  },
-  {
-    "+": "reject",
-    kind: "'decoration'",
-    decoration: "'glow' | 'gradient' | 'rule' | 'none'",
-  },
-  {
-    "+": "reject",
-    kind: "'buttons'",
-    height: Px,
-    label: Px,
-    style: "'filled' | 'outlined' | 'quiet'",
-  },
-  { "+": "reject", kind: "'vocabulary'", sample: Words },
-  { "+": "reject", kind: "'spacing'", gap: Px },
-);
-export type Look = typeof Look.infer;
-export type Kind = Look["kind"];
 
 const Stop = type({ "+": "reject", title: Words, not: Words, look: Look });
 
@@ -126,7 +81,7 @@ const STRENGTHS: AtEachStop<Strength> = [
   "strongly",
 ];
 
-const cardKey = (slider: SliderId, kind: Kind) => `${slider}/${kind}`;
+export const cardKey = (slider: SliderId, kind: Kind) => `${slider}/${kind}`;
 
 export const inspirationKey = (card: InspirationCard) =>
   `inspiration/${card.id}`;
@@ -181,4 +136,19 @@ export function scorecard(values: SliderValues, overrides: CardOverrides = {}) {
       }),
     };
   });
+}
+
+/**
+ * How one card looks: its own look when a comment gave it one, else its slider's preset. The
+ * pictures and the design tokens both read the scorecard, so they cannot disagree.
+ */
+export function lookOf<K extends Kind>(
+  kind: K,
+  values: SliderValues,
+  overrides?: CardOverrides,
+): LookOf<K> {
+  const isKind = (look: Look): look is LookOf<K> => look.kind === kind;
+  for (const { cards } of scorecard(values, overrides))
+    for (const { look } of cards) if (isKind(look)) return look;
+  throw new Error(`No slider has a ${kind} card`);
 }

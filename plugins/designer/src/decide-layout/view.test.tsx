@@ -58,6 +58,7 @@ function renderWithBridge({
     setPlaceholder: null,
     setOffer: null,
     setAsk: null,
+    renderPanel: null,
     setTokens: null,
     setComments: null,
   };

@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from "react";
+import { useCallback, type ReactNode, type RefObject } from "react";
 import { MessageSquare, Sparkles, X } from "lucide-react";
 import {
   Button as UiButton,
@@ -335,6 +335,15 @@ export function ComposerNotes({
   );
 }
 
+/** The controls a screen over the page keeps in the box, in the element it draws them into. */
+function ScreenPanel({ holds }: { holds: HTMLElement }) {
+  const place = useCallback(
+    (at: HTMLDivElement | null) => at?.replaceChildren(holds),
+    [holds],
+  );
+  return <div ref={place} data-slot="screen-panel" />;
+}
+
 export function ComposerPanelContent({
   screenState,
   ports,
@@ -358,6 +367,7 @@ export function ComposerPanelContent({
     <>
       {screenState}
       {ports.ask !== undefined && <ScreenAsk ask={ports.ask} onSend={onSend} />}
+      {ports.panel !== undefined && <ScreenPanel holds={ports.panel} />}
       <InBox ports={ports} as={waiting === undefined ? null : "card"}>
         {waiting}
       </InBox>

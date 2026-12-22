@@ -243,6 +243,8 @@ describe("the person's chosen design (guided & validation)", () => {
       Record<string, unknown>,
     ][] = [
       [QUIET, { ...setOf(QUIET), "design.sliders": null }],
+      // A scorecard left before its set was made leaves these beside the quick design.
+      [QUIET, { ...GUIDED, ...setOf(QUIET) }],
       [
         { id: "custom", tokens: COMPOSED },
         { ...GUIDED, "design.sliders": { values: {} } },
