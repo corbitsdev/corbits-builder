@@ -361,13 +361,25 @@ export async function seed(
   if (worksInPlace) await markWorkingFolders(workspace, "fail");
 }
 
+// Whether something other than what `is` asks for is at a path.
+async function isTaken(
+  path: string,
+  is: "isDirectory" | "isFile",
+): Promise<boolean> {
+  try {
+    return !(await lstat(path))[is]();
+  } catch {
+    return false;
+  }
+}
+
 /** A working folder of Builder's that it would have to write through a link or over another file. */
 export class WorkingFolderRefused extends Error {}
 
 /**
  * Makes Builder's working folders in a folder of the person's, each holding the mark, so git leaves
  * them out of the person's status. Nothing is written through a link: a working folder or mark that
- * is one fails the call, or with "skip" is left as it is.
+ * is one, or that cannot be written, fails the call, or with "skip" is left as it is.
  */
 export async function markWorkingFolders(
   folder: string,
@@ -381,6 +393,11 @@ export async function markWorkingFolders(
       await safeWriteInside(folder, mark, BOOKKEEPING_MARK);
     } catch (cause) {
       if (refused === "skip") continue;
+      if (
+        !(await isTaken(join(folder, name), "isDirectory")) &&
+        !(await isTaken(join(folder, mark), "isFile"))
+      )
+        throw cause;
       throw new WorkingFolderRefused(
         `Builder's working folder ${join(folder, name)} is a link or holds one, so nothing was written there. Remove it and try again.`,
         { cause },

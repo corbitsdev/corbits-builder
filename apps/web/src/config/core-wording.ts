@@ -34,6 +34,7 @@ const FOLDER_REFUSALS: Record<
   overlaps_data: `This folder holds, or is inside, ${productName}'s own data. Pick another folder.`,
   overlaps_project:
     "Another project already works in this folder, or in one inside or around it. Delete that project first; its folder stays.",
+  not_writable: `${productName} cannot write to this folder. Change its permissions or pick another folder.`,
   not_builders: (found) =>
     `This folder has a ${found} folder that ${productName} didn't make. Rename or move it, then try again.`,
   project_file_missing: `This folder holds no ${productName} project file. Untick "${AS_PROJECT}" to start a new project in it.`,

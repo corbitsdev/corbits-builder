@@ -1031,7 +1031,12 @@ describe("Builder's bookkeeping in a folder of the person's", () => {
       expect(refused.isError).toBe(true);
       expect(refused.content).toContain(join(folder, ".scratch"));
       expect(await readdir(elsewhere)).toEqual([]);
+
+      await rm(join(folder, ".scratch"));
+      await chmod(folder, 0o555);
+      await rejects(save(), { code: "EACCES" });
     } finally {
+      await chmod(folder, 0o755);
       await session.close();
     }
   });
@@ -1561,6 +1566,14 @@ describe("making a project in a folder", () => {
       "overlaps_project",
       async () => {
         workingIn(join(root, "own", "gone"), "active");
+        return join(root, "own");
+      },
+    ],
+    [
+      "a folder the server cannot write in",
+      "not_writable",
+      async () => {
+        await chmod(join(root, "own"), 0o555);
         return join(root, "own");
       },
     ],

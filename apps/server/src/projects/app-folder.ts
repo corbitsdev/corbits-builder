@@ -7,6 +7,7 @@ import {
   statSync,
 } from "node:fs";
 import {
+  access,
   lstat,
   mkdir,
   open,
@@ -284,6 +285,15 @@ async function against(folder: Folder, other: string) {
       };
 }
 
+async function isWritable(folder: string): Promise<boolean> {
+  try {
+    await access(folder, constants.W_OK | constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function overlaps(folder: Folder, other: string): Promise<boolean> {
   const { holds, inside } = await against(folder, other);
   return holds || inside;
@@ -340,6 +350,7 @@ export async function checkAppFolder(
   for (const record of records)
     if (record.appFolder && (await overlaps(folder, record.appFolder.path)))
       return { refused: "overlaps_project" };
+  if (!(await isWritable(real))) return { refused: "not_writable" };
   for (const name of BOOKKEEPING_DIRECTORIES) {
     const working = join(real, name);
     try {
@@ -428,7 +439,10 @@ async function checkProjectsFolder(
   for (const { appFolder } of records)
     if (appFolder && (await against(folder, appFolder.path)).inside)
       return { refused: "overlaps_project" };
-  return { path: folder.path };
+  const { path } = folder;
+  return (await isWritable(existsSync(path) ? path : dirname(path)))
+    ? { path }
+    : { refused: "not_writable" };
 }
 
 // A project's title as a folder name: letters with their combining marks, digits and "-" only, so it
