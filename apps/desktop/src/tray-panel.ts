@@ -6,7 +6,7 @@ import {
   type Tray,
 } from "electron";
 import { TRAY_PANEL_CHANNEL } from "./commands.ts";
-import { glassBehind } from "./glass.ts";
+import { dress, MATERIALS, type Material } from "./glass.ts";
 import { panelPosition, panelRequest } from "./tray-panel-rules.ts";
 
 const WIDTH = 360;
@@ -18,6 +18,8 @@ const RADIUS = 16;
 const SAME_PRESS_MS = 200;
 
 let panel: BrowserWindow | undefined;
+/** Which look the panel has. While one is being chosen, keys 1 to 5 in the open panel switch it. */
+let material: Material = "glass";
 
 /** Builder's own windows. The tray's panel is a window to Electron, but not to the person. */
 export function appWindows(): BrowserWindow[] {
@@ -74,14 +76,10 @@ function createPanel(url: string, preload: string): BrowserWindow {
     // Without this Electron turns Builder into an app with no Dock icon.
     skipTransformProcessType: true,
   });
-  // The glass goes behind the page once the page is there. Where the system has no glass, the
-  // material that menus had before it stands in.
+  // The material goes behind the page once the page is there.
   window.webContents.once("did-finish-load", () => {
-    const glass = glassBehind(window, RADIUS);
-    // While the look is being judged on a Mac: says which of the two the person is looking at.
-    console.info(`Tray panel material: ${glass ? "system glass" : "popover"}`);
-    if (glass) window.invalidateShadow();
-    else window.setVibrancy("popover");
+    console.info(`Tray panel material: ${material}`);
+    dress(window, material, RADIUS);
   });
   void load(window, url);
   return window;
@@ -118,7 +116,14 @@ export function installTrayPanel(
       panel = undefined;
     });
     created.webContents.on("before-input-event", (_event, input) => {
-      if (input.type === "keyDown" && input.key === "Escape") hide();
+      if (input.type !== "keyDown") return;
+      if (input.key === "Escape") hide();
+      const picked = MATERIALS[Number(input.key) - 1];
+      if (picked === undefined) return;
+      // A material cannot be taken off a window, so the panel is made again with the other one.
+      material = picked;
+      created.once("closed", show);
+      created.destroy();
     });
     return created;
   };
