@@ -342,8 +342,8 @@ export async function readFiled(
 }
 
 /**
- * Writes one version's files into the folder `at` below `root`, as an agent's workspace starts. An
- * imported document's .git is left out, since git in the workspace would take it for a repository.
+ * Writes one version's files into the folder `at` below `root`, as an agent's workspace starts. That
+ * workspace may be the person's own folder, so an imported document's .git is left out.
  */
 export async function unpackFolder(
   core: Core,

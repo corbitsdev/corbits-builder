@@ -1040,6 +1040,47 @@ describe("Builder's bookkeeping in a folder of the person's", () => {
       await session.close();
     }
   });
+
+  test("takes in a saved document and an attached file without making a repository of them", async () => {
+    await migrate();
+    const session = await Session.open("proj-no-git", {
+      dataDirectory,
+      model: TEST_MODEL,
+      access: TEST_ACCESS,
+      tenantId: "ws-marks",
+      forwarder,
+      coreDbPath: ":memory:",
+      appFolder: { path: () => folder, isolation: () => "sandbox" },
+    });
+    try {
+      const { artifactId } = await session.project.file({
+        kind: "approval_package",
+        title: "Deck",
+        content: "",
+        files: await filesModule.fileContents(
+          session.core,
+          session.project.id,
+          {
+            "index.html": "<h1>Slides</h1>",
+            ".git/config": "[core]",
+            "x/.GIT/config": "[core]",
+          },
+        ),
+      });
+      await session.project.attach(
+        { title: ".git", bytes: Buffer.from("gitdir: ../repository") },
+        async () => {},
+      );
+      await seed(session, folder, false, undefined, null, true);
+      const inputs = join(folder, ".inputs");
+      expect(
+        (await readdir(join(inputs, "saved"), { recursive: true })).sort(),
+      ).toEqual([artifactId, join(artifactId, "index.html")]);
+      expect(await readdir(join(inputs, "files"))).toEqual(["_.git"]);
+    } finally {
+      await session.close();
+    }
+  });
 });
 
 describe("the app a folder project hands over", () => {
