@@ -542,6 +542,8 @@ export async function execCommand(
 
 export async function createTarget(options: TargetOptions): Promise<Target> {
   const { paths } = options;
+  const sandboxed = options.isolation !== "none";
+  if (sandboxed) await checkSandboxRunner(options);
   const socketDir = dirname(paths.socket);
   const cacheFolders = options.cacheDir
     ? [join(options.cacheDir, "bun"), join(options.cacheDir, "npm")]
@@ -563,11 +565,7 @@ export async function createTarget(options: TargetOptions): Promise<Target> {
     runnerFiles.settings,
     JSON.stringify(sandboxSettings(options, BUN_DIRECTORY, proxied)),
   );
-  const sandboxed = options.isolation !== "none";
-  if (sandboxed) {
-    prepareSandboxRunner(runnerFiles);
-    await checkSandboxRunner(options);
-  }
+  if (sandboxed) prepareSandboxRunner(runnerFiles);
 
   // Seatbelt cannot move folders, so the model sees host paths; Builder's text names them relative
   // to the workspace (`inWorkspace`, host path to name there) or HOME (`inHome`), both forms of each

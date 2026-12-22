@@ -300,6 +300,7 @@ describe("the sandbox runner's start", () => {
       const options = optionsIn(root, { commands: [] });
       options.paths.state = join(options.paths.workspace, ".state");
       await rejects(createTarget(options), /sandbox runner/);
+      expect(await readdir(root)).toEqual([]);
       await createTarget({ ...options, isolation: "none" });
     } finally {
       await rm(root, { recursive: true, force: true });
