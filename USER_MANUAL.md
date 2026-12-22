@@ -132,7 +132,7 @@ Also in a folder project:
 
 - Commits, branches and staging are yours. The coder reads history, status and diffs but does not commit. Sandboxed agents cannot change `.git`; an unrestricted coder is only told not to.
 - Builder saves versions of the code that you can download and publish, and never puts one back into the folder. Without git there is no undo for the folder itself. While the coder's work in the folder is unfinished, a download or a publish gets the last saved version and says so.
-- Agents can read every file in the folder, `.env` included. Saved versions leave secrets out. Build output that the folder's `.gitignore` does not cover, such as `.build`, is saved with the code.
+- Agents can read every file in the folder, `.env` included. Saved versions leave secrets out. Files that the folder's `.gitignore` covers are not saved, nor are those covered by one above it in the same repository, unless that one leaves out the whole folder. Other build output, such as `.build`, is saved with the code.
 - A native app has no web preview. The coder builds it, runs it in a simulator and returns screenshots; TestFlight, notarization and devices stay with you in Xcode.
 - If the folder is moved or deleted, the project opens read-only and says where it looked. Move the folder back and choose **Try again**.
 - Deleting or archiving a project leaves its folder. Renaming a project does not move its folder.
