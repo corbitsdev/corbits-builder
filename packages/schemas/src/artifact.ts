@@ -322,6 +322,21 @@ export const FormFactorSize = type({
 });
 export type FormFactorSize = typeof FormFactorSize.infer;
 
+// What the preview draws around a form factor's screen at its first size, such as the menu bar a
+// panel drops from: one static page of that width and height, with the screen left and top pixels
+// from its corner.
+export const FormFactorFrame = type({
+  "+": "reject",
+  html: "string > 0",
+  width: "64 <= number.integer <= 8192",
+  height: "64 <= number.integer <= 8192",
+  left: "0 <= number.integer <= 4096",
+  top: "0 <= number.integer <= 4096",
+  // The screen's corner radius, when the system rounds it.
+  "radius?": "0 <= number.integer <= 512",
+});
+export type FormFactorFrame = typeof FormFactorFrame.infer;
+
 // A form factor a design has screens for: its page is form-factors/<key>/index.html in the design's folder,
 // and its pictures are .shots/<key>__<route>.png, taken at the first of its sizes.
 export const DesignFormFactor = type({
@@ -331,6 +346,7 @@ export const DesignFormFactor = type({
   sizes: FormFactorSize.array().atLeastLength(1),
   // The one of Builder's form factors a project's own is based on, whose device it is shown on.
   "basedOn?": "string > 0",
+  "frame?": FormFactorFrame,
 });
 export type DesignFormFactor = typeof DesignFormFactor.infer;
 

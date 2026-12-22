@@ -436,6 +436,31 @@ describe("designer review screen", () => {
     ]);
     // A phone's own size does not make it one.
     expect(drawn("menu-bar-panel", "panel")).toEqual(["box", undefined]);
+    // One that brings a frame stands in it: a page that runs nothing.
+    const framed = renderReview({
+      shots: [
+        ".shots/menu-bar-panel__today.png",
+        ".shots/menu-bar-panel__history.png",
+      ],
+      formFactors: [
+        {
+          key: "menu-bar-panel",
+          label: "Menu bar panel",
+          sizes: [{ name: "panel", width: 360, height: 480 }],
+          frame: {
+            html: "<p>Menu bar</p>",
+            width: 524,
+            height: 556,
+            left: 150,
+            top: 36,
+          },
+        },
+      ],
+    });
+    expect(framed).toContain('data-device="frame"');
+    expect(framed).toMatch(
+      /<iframe[^>]* sandbox=""[^>]* srcDoc="[^"]*default-src &#x27;none&#x27;[^"]*Menu bar/,
+    );
   });
 
   test("a design for form factors is reviewed one at a time, under names a person can read", () => {

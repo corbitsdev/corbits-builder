@@ -1,0 +1,58 @@
+<!doctype html><meta charset="utf-8" /><style>
+  html,
+  body {
+    height: 100%;
+    margin: 0;
+  }
+  body {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(155deg, #cfd9e8, #e4dfee 55%, #f1e4dd);
+  }
+  /* The window: its title bar, then where the screen goes. */
+  .window {
+    position: absolute;
+    inset: 28px 32px 40px 32px;
+    border-radius: 11px 11px 0 0;
+    background: #f4f4f5;
+    box-shadow:
+      0 0 0 0.5px rgba(0, 0, 0, 0.24),
+      0 2px 6px rgba(0, 0, 0, 0.08),
+      0 8px 24px rgba(0, 0, 0, 0.22);
+  }
+  .title {
+    position: relative;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #3a3a3c;
+    font:
+      600 13px/1 -apple-system,
+      "SF Pro Text",
+      Inter,
+      system-ui,
+      sans-serif;
+    box-shadow: 0 0.5px 0 rgba(0, 0, 0, 0.14);
+  }
+  .lights {
+    position: absolute;
+    left: 14px;
+    display: flex;
+    gap: 8px;
+  }
+  .lights i {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.18);
+  }
+</style>
+<div class="window">
+  <div class="title">
+    <span class="lights"
+      ><i style="background: #ff5f57"></i><i style="background: #febc2e"></i
+      ><i style="background: #28c840"></i></span
+    >App
+  </div>
+</div>
