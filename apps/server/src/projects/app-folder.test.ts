@@ -2342,7 +2342,9 @@ describe("making a project in a folder", () => {
         coordinatorTools(session).find((tool) => tool.name === "set_title")
       );
     };
-    const { projectId } = await mutate("create_project", { nameFrom: "Go" });
+    const { projectId } = await mutate("create_project", {
+      nameFrom: "Track my plants\nand water them",
+    });
     const offered = setTitle(0);
     const call = { cwd: root, signal: new AbortController().signal };
     const told = () => {
@@ -2358,7 +2360,9 @@ describe("making a project in a folder", () => {
     });
     expect(recordOf(projectId)).toMatchObject({
       title: "Run Club",
-      appFolder: { path: join(projectsFolder, "new-project") },
+      appFolder: {
+        path: join(projectsFolder, "track-my-plants-and-water-them"),
+      },
     });
     expect(setTitle(0)).toBeUndefined();
     expect(told()).toContain("Title: Run Club\n");

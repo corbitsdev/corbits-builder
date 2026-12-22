@@ -745,7 +745,7 @@ export class Projects {
           return admitAppFolder(chosen.path, records, this.dataDirectory);
         const made = await makeAppFolder(
           this.settings.appFolders(tenantId, person?.id).root,
-          title,
+          name ?? asked?.nameFrom ?? asked?.problemStatement ?? title,
           records,
           this.dataDirectory,
         );

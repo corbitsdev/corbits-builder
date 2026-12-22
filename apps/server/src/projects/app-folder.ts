@@ -459,10 +459,10 @@ async function checkProjectsFolder(
     : { refused: "not_writable" };
 }
 
-// A project's title as a folder name: letters with their combining marks, digits and "-" only, so it
-// can hold no "/" or "..". A mark on anything else, such as an emoji's, goes with what it is on.
-function folderName(title: string): string {
-  const dashed = title
+// A project's title or prompt as a folder name: letters with their combining marks, digits and "-"
+// only, so it can hold no "/" or "..". A mark on anything else, such as an emoji's, goes with what it is on.
+function folderName(text: string): string {
+  const dashed = text
     .toLowerCase()
     .replace(/(?:^\p{M}+|[^\p{L}\p{N}\p{M}]\p{M}*)+/gu, "-");
   // Cut by code point, which "u" makes "." match.
@@ -482,20 +482,20 @@ async function madeFolder(path: string): Promise<boolean> {
 }
 
 /**
- * Makes a folder in the projects folder at `root` for a new project, named after its title, and
+ * Makes a folder in the projects folder at `root` for a new project, named after `text`, and
  * admits it. A folder or link already there is never taken over, and neither is the name of a
  * project's folder that is missing for now: the next free name is used.
  */
 export async function makeAppFolder(
   root: string,
-  title: string,
+  text: string,
   records: readonly Pick<ProjectRecord, "appFolder">[],
   dataDirectory: string,
 ): Promise<Admission> {
   const parent = await checkProjectsFolder(root, records, dataDirectory);
   if ("refused" in parent) return parent;
   await madeFolder(parent.path);
-  const name = folderName(title);
+  const name = folderName(text);
   for (let count = 1; ; count++) {
     const path = join(
       parent.path,

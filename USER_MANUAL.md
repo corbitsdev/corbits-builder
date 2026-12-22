@@ -106,7 +106,7 @@ You can also choose **Import project** (an export zip or `project.json`) on the 
 
 ### Project folders
 
-When the server runs on a Mac in single-user mode with the default `seatbelt` sandbox, every new project works in a folder on that Mac. The desktop app runs such a server; a browser signed in to one gets folders too. Builder makes a new folder under `~/Builder`, named after the project, and runs `git init` in it (this needs Apple's command line tools). In the desktop app you can edit a folder you already have in place instead: pick it with the folder control under the prompt box, or drop it on the page. The desktop app can also change `~/Builder`, in **Settings -> Preferences -> Projects folder**. If a folder you pick already holds an app, it becomes the project's first saved version.
+When the server runs on a Mac in single-user mode with the default `seatbelt` sandbox, every new project works in a folder on that Mac. The desktop app runs such a server; a browser signed in to one gets folders too. Builder makes a new folder under `~/Builder`, named after the project (or your prompt, while the project has no name yet), and runs `git init` in it (this needs Apple's command line tools). In the desktop app you can edit a folder you already have in place instead: pick it with the folder control under the prompt box, or drop it on the page. The desktop app can also change `~/Builder`, in **Settings -> Preferences -> Projects folder**. If a folder you pick already holds an app, it becomes the project's first saved version.
 
 In the folder:
 
