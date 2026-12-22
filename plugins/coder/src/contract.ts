@@ -1,8 +1,8 @@
 import plugin from "../plugin.ts";
 
-// A later change starts a new coder on the saved code, so its assignment says so after the documents.
+// A later change starts a new coder on the code as it is, so its assignment says so after the documents.
 export const APP_CHANGE_NOTE =
-  "The project's code is already built: your workspace holds it as last saved, and this work changes it.\n\n";
+  "The project's code is already built: your workspace holds it, and this work changes it.\n\n";
 
 // The filed documents a coder works from, read-only in its workspace when the project has them.
 export const CODER_INPUTS = [
@@ -23,7 +23,7 @@ export const STARTERS = plugin.appStarters;
 // Live map generated into .inputs/workspace-map.md on every non-empty workspace warm, named in the
 // assignment so the coder opens it before scanning the workspace.
 const WORKSPACE_MAP =
-  ".inputs/workspace-map.md: workspace files, package scripts and dependencies, and CSS :root and .dark tokens (when present)";
+  ".inputs/workspace-map.md: the guides to read first, workspace files, package scripts and dependencies, and CSS :root and .dark tokens (when present)";
 
 export const WORKSPACE_MAP_BULLET = `- ${WORKSPACE_MAP}`;
 
