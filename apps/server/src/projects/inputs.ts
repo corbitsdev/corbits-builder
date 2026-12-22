@@ -8,6 +8,7 @@ import {
   PROTECTED_PATHS,
   BOOKKEEPING_MARK,
   bundleFiles,
+  holdsApp,
   INPUTS_DIRECTORY,
 } from "@corbits-builder/schemas/app-files";
 import { AppBundle, MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
@@ -408,18 +409,14 @@ export async function markWorkingFolders(
 
 const SETUP_MS = 300_000;
 
-// What a folder of the person's may hold and still be empty, besides Builder's marked working
-// folders and its documents: git's and Finder's files.
-const NOT_THE_PERSONS: ReadonlySet<string> = new Set([
-  ".git",
-  ".gitignore",
-  ".DS_Store",
-]);
 const BOOKKEEPING: ReadonlySet<string> = new Set(BOOKKEEPING_DIRECTORIES);
 
-// Read raw rather than through appFiles, so a folder holding only files the app listing leaves
-// out, such as a .env, is never written over by a starter.
-async function holdsPersonsFiles(folder: string): Promise<boolean> {
+/**
+ * Whether a folder holds anything besides its repository, Builder's marked working folders and
+ * documents, and what `holdsApp` counts as no app. It is read raw rather than through appFiles, so one
+ * holding only files the app listing leaves out, such as a .env, is never written over by a starter.
+ */
+export async function holdsPersonsFiles(folder: string): Promise<boolean> {
   let entries;
   try {
     entries = await readdir(folder, { withFileTypes: true });
@@ -428,7 +425,7 @@ async function holdsPersonsFiles(folder: string): Promise<boolean> {
     throw cause;
   }
   for (const entry of entries) {
-    if (NOT_THE_PERSONS.has(entry.name)) continue;
+    if (entry.name === ".git" || !holdsApp([entry.name])) continue;
     if (
       BOOKKEEPING.has(entry.name) &&
       (await isBuildersFolder(join(folder, entry.name)))

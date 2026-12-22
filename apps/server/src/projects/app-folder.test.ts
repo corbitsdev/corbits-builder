@@ -52,7 +52,7 @@ import { makeStubTarget } from "./session-mbt-harness.ts";
 import { Projects } from "./projects.ts";
 import { WORDING } from "./wording.ts";
 import { mountTransfer } from "./transfer.ts";
-import { saveCommand } from "./session-files.ts";
+import { fileAppFolder, saveCommand } from "./session-files.ts";
 import { CATALOG } from "../plugins/catalog.ts";
 import { spawn } from "./agents.ts";
 import { isAppWorkflow, Session } from "./session.ts";
@@ -1723,6 +1723,16 @@ describe("making a project in a folder", () => {
       ),
     );
     expect(await versions.json()).toMatchObject({ versions: [{ version: 1 }] });
+  });
+
+  test("files no app from a folder holding only Finder's file, then or when an agent starts", async () => {
+    await place(join(root, "own", ".DS_Store"), "finder");
+    const sessions = openedSessions();
+    expect((await create(join(root, "own"))).status).toBe(200);
+    const [session] = sessions;
+    if (!session) throw new Error("The project did not open.");
+    expect(await fileAppFolder(session)).toEqual({ outcome: "empty" });
+    expect(session.project.artifact("app")).toBeUndefined();
   });
 
   test("takes a folder holding a directory the server cannot read, and files the rest", async () => {
