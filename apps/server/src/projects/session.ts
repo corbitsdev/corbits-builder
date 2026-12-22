@@ -951,16 +951,19 @@ export class Session implements SessionContext {
       planSteps,
       this.facts().approvalGates,
     );
+    const { naming } = this.options;
     const map = buildProjectMap({
       data: this.project.data,
+      ...(naming ? { naming } : {}),
       planSteps,
       ...(pending ? { pendingArtifactId: pending.artifactId } : {}),
       openQuestions: this.project.openQuestions(),
       preview: await this.preview.state(),
     });
     await writeProjectMap(this.coordinatorWorkspace, map.markdown);
+    const untitled = naming !== undefined && naming.title() === undefined;
     const mapPrefix =
-      map.hash !== this.lastSentMapHash ? `${map.compact}\n\n` : "";
+      untitled || map.hash !== this.lastSentMapHash ? `${map.compact}\n\n` : "";
     return { mapPrefix, hash: map.hash };
   }
 

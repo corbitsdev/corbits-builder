@@ -48,6 +48,7 @@ import { saveCommand } from "./session-files.ts";
 import { CATALOG } from "../plugins/catalog.ts";
 import { coordinatorTools } from "../coordinator/commands.ts";
 import { spawn } from "./agents.ts";
+import { buildProjectMap } from "./project-map.ts";
 import type { Heard } from "./project-types.ts";
 import { isAppWorkflow, Session } from "./session.ts";
 
@@ -2344,6 +2345,12 @@ describe("making a project in a folder", () => {
     const { projectId } = await mutate("create_project", { nameFrom: "Go" });
     const offered = setTitle(0);
     const call = { cwd: root, signal: new AbortController().signal };
+    const told = () => {
+      const naming = sessions[0]?.options.naming;
+      const data = sessions[0]?.project.data;
+      return data && naming && buildProjectMap({ data, naming }).compact;
+    };
+    expect(told()).toContain("Title: none yet.");
     const heard: Heard[] = [];
     sessions[0]?.project.subscribe((event) => heard.push(event));
     expect(await offered?.run({ title: "Run Club" }, call)).toMatchObject({
@@ -2354,6 +2361,7 @@ describe("making a project in a folder", () => {
       appFolder: { path: join(projectsFolder, "new-project") },
     });
     expect(setTitle(0)).toBeUndefined();
+    expect(told()).toContain("Title: Run Club\n");
     await Bun.sleep(0);
     expect(heard).toContainEqual({ run: { type: "project.changed" } });
 

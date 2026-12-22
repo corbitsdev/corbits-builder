@@ -250,7 +250,7 @@ export class Projects {
           forwarder: this.forwarder,
           core: this.core(),
           naming: {
-            unnamed: () => record.unnamed === true,
+            title: () => (record.unnamed ? undefined : record.title),
             name: async (title) => {
               this.retitle(record, title);
               await this.store.save();
