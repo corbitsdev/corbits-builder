@@ -26,6 +26,7 @@ import { agentStartApprovalRefusal } from "./plan.ts";
 import type { RunRecord } from "./project.ts";
 import { rulesSection, subagentPrompt } from "../coordinator/prompt.ts";
 import { kindRefusal } from "./session-files.ts";
+import { writeBundle } from "./safe-files.ts";
 import {
   AGENTS_FOLDER,
   json,
@@ -33,7 +34,6 @@ import {
   newId,
   refused,
   STATUS_WORD,
-  writeBundle,
   type Live,
   type SessionContext,
 } from "./shared.ts";
@@ -867,5 +867,5 @@ async function writeSkills(
   skills: Readonly<Record<string, Readonly<Record<string, string>>>>,
 ) {
   for (const [name, files] of Object.entries(skills))
-    await writeBundle(join(workspace, ".skills", name), files);
+    await writeBundle(workspace, files, join(".skills", name));
 }

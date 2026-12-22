@@ -3,13 +3,8 @@ import { type } from "arktype";
 import { CATALOG, type Catalog } from "../plugins/catalog.ts";
 import { words } from "../plugins/discover.ts";
 import type { HostTool } from "@corbits-builder/isolation/tools";
-import {
-  need,
-  refused,
-  resolveExistingParentInside,
-  safeMkdirInside,
-  writeBundle,
-} from "../projects/shared.ts";
+import { safeMkdirInside, writeBundle } from "../projects/safe-files.ts";
+import { need, refused } from "../projects/shared.ts";
 
 type Skill = {
   plugin: string;
@@ -138,20 +133,15 @@ export function skillsCommand(workspace: string): HostTool {
           `No skill ${call.name}. builder discover --query "what you need" finds them.`,
         );
       const { files } = need(SKILLS.get(call.name));
+      const folder = join(".skills", call.name);
       try {
-        await safeMkdirInside(workspace, ".skills");
+        await safeMkdirInside(workspace, folder);
       } catch {
         return refused(
           "Cannot install skill because .skills resolves outside your workspace.",
         );
       }
-      const destination = join(workspace, ".skills", call.name);
-      if (!(await resolveExistingParentInside(workspace, destination))) {
-        return refused(
-          "Cannot install skill because .skills resolves outside your workspace.",
-        );
-      }
-      await writeBundle(destination, files);
+      await writeBundle(workspace, files, folder);
       const paths = Object.keys(files).map(
         (path) => `.skills/${call.name}/${path}`,
       );

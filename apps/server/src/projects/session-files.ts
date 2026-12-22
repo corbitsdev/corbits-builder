@@ -37,10 +37,9 @@ import type { ToolResult } from "@corbits-builder/isolation/tools";
 import { fileFolder } from "./files.ts";
 import { DESIGN_INPUTS, writeInputs } from "./inputs.ts";
 import { FILE_KIND, type Artifact, type RunRecord } from "./project.ts";
+import { isErrorCode, isLexicallyInside } from "./safe-files.ts";
 import {
   AGENTS_FOLDER,
-  isErrorCode,
-  isLexicallyInside,
   PlainRecord,
   refused,
   type SessionContext,

@@ -40,12 +40,8 @@ import {
   type ArtifactVersion,
   type ProjectData,
 } from "./project.ts";
-import {
-  attachment,
-  materialBytes,
-  materialName,
-  safeWriteInside,
-} from "./shared.ts";
+import { safeWriteInside } from "./safe-files.ts";
+import { attachment, materialBytes, materialName } from "./shared.ts";
 import { WORDING } from "./wording.ts";
 
 type Reviewer = { name: string; persona: string };

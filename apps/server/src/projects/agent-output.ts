@@ -7,7 +7,8 @@ import {
 import { isBundleKind } from "@corbits-builder/schemas/artifact";
 import { mergeOrigins } from "../core/project-module.ts";
 import type { Change, RunRecord } from "./project.ts";
-import { AGENTS_FOLDER, isErrorCode, type SessionContext } from "./shared.ts";
+import { isErrorCode } from "./safe-files.ts";
+import { AGENTS_FOLDER, type SessionContext } from "./shared.ts";
 
 /** Where the coordinator finds an agent's work in its own workspace. */
 export function workIn(session: SessionContext, run: RunRecord) {
