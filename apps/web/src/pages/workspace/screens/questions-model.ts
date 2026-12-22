@@ -4,8 +4,11 @@ import type {
   PromptQuestion,
 } from "@corbits-builder/schemas/conversation";
 import { type } from "arktype";
+import { shownLabel } from "../../../lib/recommended.ts";
 import { useUnsent } from "../../../lib/unsent.ts";
 import { wording } from "../../../config.ts";
+
+export { isRecommended, shownLabel } from "../../../lib/recommended.ts";
 
 export type Asked = PromptQuestion["asked"];
 export type Question = Asked["questions"][number];
@@ -39,7 +42,6 @@ export type FacedQuestion = {
 };
 
 const text = wording.questions;
-const recommendedMark = /\s*\(recommended\)\s*$/i;
 
 const SavedProgress = type({
   step: "number.integer >= 0",
@@ -114,12 +116,6 @@ export function useAnswer<Draft>(
       }
     },
   };
-}
-
-export const isRecommended = (label: string) => recommendedMark.test(label);
-
-export function shownLabel(label: string): string {
-  return label.replace(recommendedMark, "");
 }
 
 export function answered(answer: Answer): boolean {
