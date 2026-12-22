@@ -34,7 +34,7 @@ export type ProjectFolderRow = {
   /** The offer to import the project file the folder holds; null when it holds none. */
   asProject: { checked: boolean; onChange: (checked: boolean) => void } | null;
   /** What the person should know about the folder before starting in it. */
-  note: string | null;
+  notes: readonly string[];
   /** Why no project can be made there. */
   refusal: string | null;
 };

@@ -204,7 +204,7 @@ const newFolder: ProjectFolderRow = {
     onPick: fn(),
   },
   asProject: null,
-  note: null,
+  notes: [],
   refusal: null,
 };
 
@@ -227,13 +227,22 @@ export const FolderNothingPicked: Story = { args: inFolder(newFolder) };
 export const FolderPickedRepository: Story = { args: inFolder(repository) };
 
 export const FolderPickedWithoutGit: Story = {
-  args: inFolder({ ...repository, note: text.noGit }),
+  args: inFolder({ ...repository, notes: [text.noGit] }),
 };
 
 export const FolderPickedWithProjectFile: Story = {
   args: inFolder({
     ...repository,
     asProject: { checked: true, onChange: fn() },
+  }),
+};
+
+/** Starting afresh in it replaces the documents it holds, which the row then says. */
+export const FolderPickedProjectFileLeftOut: Story = {
+  args: inFolder({
+    ...repository,
+    asProject: { checked: false, onChange: fn() },
+    notes: [text.asProjectHint],
   }),
 };
 

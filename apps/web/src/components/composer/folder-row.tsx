@@ -206,7 +206,7 @@ export function FolderRow({
   disabled,
   choice,
   asProject,
-  note,
+  notes,
   refusal,
 }: ProjectFolderRow) {
   return (
@@ -226,19 +226,14 @@ export function FolderRow({
         </span>
         <SandboxControl {...sandbox} disabled={disabled} />
         {asProject === null ? null : (
-          <InfoTooltip
-            label={<CodedText>{text.asProjectHint}</CodedText>}
-            side="bottom"
-          >
-            <span className={styles.asProject}>
-              <Checkbox
-                label={text.asProject}
-                checked={asProject.checked}
-                disabled={disabled}
-                onCheckedChange={asProject.onChange}
-              />
-            </span>
-          </InfoTooltip>
+          <span className={styles.asProject}>
+            <Checkbox
+              label={text.asProject}
+              checked={asProject.checked}
+              disabled={disabled}
+              onCheckedChange={asProject.onChange}
+            />
+          </span>
         )}
       </div>
       {refusal === null ? null : (
@@ -246,13 +241,13 @@ export function FolderRow({
           <Fault>{refusal}</Fault>
         </div>
       )}
-      {note === null ? null : (
-        <div className={styles.said}>
+      {notes.map((note) => (
+        <div key={note} className={styles.said}>
           <InlineNote>
             <CodedText>{note}</CodedText>
           </InlineNote>
         </div>
-      )}
+      ))}
     </div>
   );
 }

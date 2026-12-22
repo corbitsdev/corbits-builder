@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { AppFolderInspection } from "@corbits-builder/schemas/project";
 import { ApiFailure } from "../../api/types.ts";
+import { wording } from "../../config.ts";
 import { keys } from "../../queries/keys.ts";
 import {
   readFolder,
@@ -32,6 +33,7 @@ const reading = (
             project: false,
             ...inspection,
           },
+    asProject: true,
     failed: false,
     refused: null,
     ...rest,
@@ -41,7 +43,7 @@ describe("what the folder row says", () => {
   test("a new folder is made in the projects folder, whose git is not judged", () => {
     expect(reading(null, { git: false })).toMatchObject({
       label: "New folder in ~/Builder",
-      note: null,
+      notes: [],
       refusal: null,
       canStart: true,
     });
@@ -50,7 +52,7 @@ describe("what the folder row says", () => {
   test("a picked repository shows its name alone", () => {
     expect(reading(PICKED, {})).toEqual({
       label: "shop",
-      note: null,
+      notes: [],
       refusal: null,
       offersImport: false,
       canStart: true,
@@ -58,13 +60,22 @@ describe("what the folder row says", () => {
   });
 
   test("a picked folder without git gets the note and can be used", () => {
-    const { note, canStart } = reading(PICKED, { git: false });
-    expect(note).toContain("not a git repository");
+    const { notes, canStart } = reading(PICKED, { git: false });
+    expect(notes).toEqual([wording.projectFolder.noGit]);
     expect(canStart).toBe(true);
   });
 
   test("a project file in the folder is offered for import", () => {
-    expect(reading(PICKED, { project: true }).offersImport).toBe(true);
+    expect(reading(PICKED, { project: true })).toMatchObject({
+      offersImport: true,
+      notes: [],
+    });
+  });
+
+  test("leaving the project file out says that the folder's documents are replaced", () => {
+    expect(
+      reading(PICKED, { project: true }, { asProject: false }).notes,
+    ).toEqual([wording.projectFolder.asProjectHint]);
   });
 
   test("a refused folder, picked or the projects folder, can't be started in", () => {

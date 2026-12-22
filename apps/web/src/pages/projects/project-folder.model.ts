@@ -60,6 +60,8 @@ const newFolderLabel = (projectsFolder: AppFolderInspection | undefined) =>
 
 export type FolderReading = {
   picked: string | null;
+  /** Whether a project file the folder holds is to be imported. */
+  asProject: boolean;
   /** Undefined until the server has looked. */
   inspection: AppFolderInspection | undefined;
   /** The server could not be asked to look. */
@@ -70,10 +72,11 @@ export type FolderReading = {
 /** What the row says of a folder, and whether a project can start in it. */
 export function readFolder({
   picked,
+  asProject,
   inspection,
   failed,
   refused,
-}: FolderReading): Pick<ProjectFolderRow, "label" | "note" | "refusal"> & {
+}: FolderReading): Pick<ProjectFolderRow, "label" | "notes" | "refusal"> & {
   offersImport: boolean;
   canStart: boolean;
 } {
@@ -85,16 +88,23 @@ export function readFolder({
   if (picked === null)
     return {
       label: newFolderLabel(inspection),
-      note: null,
+      notes: [],
       refusal,
       offersImport: false,
       canStart: refusal === null,
     };
+  const offersImport =
+    inspection?.project === true && refused?.ofFolder !== true;
+  const notes: string[] = [];
+  if (refusal === null) {
+    if (offersImport && !asProject) notes.push(text.asProjectHint);
+    if (inspection?.git === false) notes.push(text.noGit);
+  }
   return {
     label: folderName(picked),
-    note: refusal === null && inspection?.git === false ? text.noGit : null,
+    notes,
     refusal,
-    offersImport: inspection?.project === true && refused?.ofFolder !== true,
+    offersImport,
     // Starting before the server has looked could replace the documents the folder holds.
     canStart: refusal === null && inspection !== undefined,
   };
@@ -188,6 +198,7 @@ export function useProjectFolder({
   };
   const reading = readFolder({
     picked,
+    asProject,
     inspection: inspection.data,
     failed: inspection.isError && inspection.data === undefined,
     // The folder was looked at again since, so that answer stands.
@@ -230,7 +241,7 @@ export function useProjectFolder({
           },
         }
       : null,
-    note: resuming ? null : reading.note,
+    notes: resuming ? [] : reading.notes,
     refusal: resuming ? null : reading.refusal,
   };
   const place: ProjectPlace = {
