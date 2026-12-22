@@ -4,7 +4,10 @@ import type {
   InFlightRun,
   UserManual,
 } from "@corbits-builder/schemas/artifact";
-import { MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
+import {
+  isDesignFolder,
+  MATERIAL_KIND,
+} from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
 import { json, readJsonBody, refuse, type Router } from "../auth/router.ts";
 import {
@@ -37,10 +40,6 @@ const ApprovalBody = type({
   version: "number.integer >= 1",
   "sha256?": "string > 0",
 });
-
-function isDesignFolder(kind: string) {
-  return kind === "design" || kind === "design_option";
-}
 
 async function artifactList(data: ProjectData) {
   const designFolders = new Map<string, FiledFolder>();

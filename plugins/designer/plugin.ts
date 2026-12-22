@@ -103,8 +103,8 @@ export default definePlugin({
     design_chosen: "the person approved a design from the design options",
   },
   design: {
-    starter: "./starter",
     themes: "./themes",
+    formFactors: "./form-factors",
     looks: [
       {
         id: "modern-sleek",

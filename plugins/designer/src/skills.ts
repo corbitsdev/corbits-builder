@@ -15,9 +15,12 @@ const files = (root: string, directory = root): [string, string][] =>
         ],
   );
 
+const FORM_FACTORS = join(import.meta.dir, "..", "assets", "form-factors");
+
+// The web app form factor's starting files: what a design starts from when no form factor is saved.
 export const designStarterFiles = (): Record<string, string> =>
   Object.fromEntries(
-    files(join(import.meta.dir, "..", "assets", "starter")).sort(([a], [b]) =>
+    files(join(FORM_FACTORS, "web-app", "start")).sort(([a], [b]) =>
       a.localeCompare(b),
     ),
   );
