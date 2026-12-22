@@ -351,6 +351,11 @@ export class Projects {
       this.store.save(),
       switchedOn ? this.stopAppWriter(record.projectId) : undefined,
     ]);
+    // The mode is set even when the project fails to open.
+    const session = await this.running
+      .get(record.projectId)
+      ?.catch(() => undefined);
+    session?.project.live({ type: "project.changed" });
   }
 
   private async stopAppWriter(projectId: string): Promise<void> {

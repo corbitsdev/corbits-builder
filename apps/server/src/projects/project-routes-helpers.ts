@@ -741,6 +741,9 @@ export function mountConversationRoutes(
                 seq: session.project.history().at(-1)?.seq ?? 0,
               });
               break;
+            case "project.changed":
+              send("project.changed", {});
+              break;
             case "plan.changed":
               send("plan.changed", {
                 seq: session.project.history().at(-1)?.seq ?? 0,

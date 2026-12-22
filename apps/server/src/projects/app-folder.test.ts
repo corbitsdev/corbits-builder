@@ -1874,6 +1874,17 @@ describe("making a project in a folder", () => {
     await until(written("approaches"));
   });
 
+  test("tells every window how the project's commands run", async () => {
+    const sessions = openedSessions();
+    const { projectId } = await create(join(root, "own"));
+    const heard: string[] = [];
+    sessions[0]?.project.subscribe((event) => {
+      if ("run" in event) heard.push(event.run.type);
+    });
+    await mutate("set_isolation", { isolation: "none" }, projectId);
+    expect(heard).toContain("project.changed");
+  });
+
   test("keeps design options and repository files out of builder-documents", async () => {
     const own = join(root, "own");
     const documents = join(own, DOCUMENTS_DIRECTORY);
