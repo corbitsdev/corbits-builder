@@ -563,19 +563,11 @@ export class Projects {
         updatedAt: now,
       };
       this.store.state.projects.push(record);
-      await this.store.save();
-      let session: Session;
-      try {
-        session = await this.open(record, person?.id);
-      } catch (cause) {
-        this.store.state.projects = this.store.state.projects.filter(
-          (candidate) => candidate !== record,
-        );
-        await this.store.save().catch(() => {});
-        throw cause;
-      }
-      const opening = asked?.problemStatement?.trim();
-      if (opening) await session.tell(deliveredText(opening));
+      await this.finishCreation(
+        record,
+        person?.id,
+        asked?.problemStatement?.trim(),
+      );
     }
     await this.store.save();
     return json({
@@ -583,6 +575,31 @@ export class Projects {
       mutationId: body.mutationId,
       projectId: validProjectId,
     });
+  }
+
+  /** Opens a project just recorded and sends its first message. One that fails leaves no record. */
+  private async finishCreation(
+    record: ProjectRecord,
+    userId: string | undefined,
+    firstMessage: string | undefined,
+  ): Promise<void> {
+    let session: Session;
+    try {
+      await this.store.save();
+      session = await this.open(record, userId);
+    } catch (cause) {
+      this.store.state.projects = this.store.state.projects.filter(
+        (candidate) => candidate !== record,
+      );
+      await this.store.save().catch(() => {});
+      throw cause;
+    }
+    try {
+      if (firstMessage) await session.tell(deliveredText(firstMessage));
+    } catch (cause) {
+      await this.remove(record);
+      throw cause;
+    }
   }
 
   private mountLifecycleRoutes(router: Router, ctx: RouteContext) {
@@ -695,24 +712,7 @@ export class Projects {
           }
           this.deleting.add(record.projectId);
           try {
-            await this.close(record.projectId);
-            const { state } = await this.core().readSnapshotByProject(
-              record.projectId,
-            );
-            await this.deleteCoreRuns(record.projectId, state);
-            await deleteProjectData(record.projectId);
-            await rm(projectRoot(this.dataDirectory, record.projectId), {
-              recursive: true,
-              force: true,
-            });
-            this.store.state.projects = this.store.state.projects.filter(
-              (candidate) =>
-                !(
-                  candidate.projectId === record.projectId &&
-                  candidate.tenantId === record.tenantId
-                ),
-            );
-            await this.store.save();
+            await this.remove(record);
             return json({ ok: true, projectId: record.projectId });
           } finally {
             this.deleting.delete(record.projectId);
@@ -720,6 +720,29 @@ export class Projects {
         }),
       ),
     );
+  }
+
+  /**
+   * Removes a project: its session, Core runs, data and folder under the data directory, then its
+   * record.
+   */
+  private async remove(record: ProjectRecord) {
+    await this.close(record.projectId);
+    const { state } = await this.core().readSnapshotByProject(record.projectId);
+    await this.deleteCoreRuns(record.projectId, state);
+    await deleteProjectData(record.projectId);
+    await rm(projectRoot(this.dataDirectory, record.projectId), {
+      recursive: true,
+      force: true,
+    });
+    this.store.state.projects = this.store.state.projects.filter(
+      (candidate) =>
+        !(
+          candidate.projectId === record.projectId &&
+          candidate.tenantId === record.tenantId
+        ),
+    );
+    await this.store.save();
   }
 
   /** Removes persisted Core runs (logs and blobs in core.db) when a project is deleted. */
