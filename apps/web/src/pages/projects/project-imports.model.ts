@@ -221,11 +221,16 @@ export function useProjectImports(params: {
     onUnreadable: (cause: unknown) => void,
   ) => {
     let body: ProjectImport;
+    // An export can take a while to read, and a start or a second import meanwhile would make
+    // another project.
+    setActivity("importing");
     try {
       body = await readImportFile(file);
     } catch (cause) {
       onUnreadable(cause);
       return;
+    } finally {
+      setActivity("idle");
     }
     await reviewImport(file.name, body);
   };
