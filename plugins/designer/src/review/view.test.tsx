@@ -10,7 +10,7 @@ import {
   type Comments,
 } from "@corbits-builder/plugin-ui/comments";
 import { PageLayersProvider } from "@corbits-builder/plugin-ui/page";
-import type { DesignPartRecord } from "@corbits-builder/schemas/artifact";
+import type { DesignFormFactor } from "@corbits-builder/schemas/artifact";
 import reviewDefinition, { parseFeedback, text } from "./definition.ts";
 import { Output } from "./schema.ts";
 import MockupReview, {
@@ -82,14 +82,14 @@ function toolButtonsIn(node: ReactNode): ToolButton[] {
 
 function renderReview({
   shots,
-  parts,
+  formFactors,
   answer,
   version = 1,
   approval = { option: "opt-1" },
   onAside,
 }: {
   shots?: string[];
-  parts?: DesignPartRecord[];
+  formFactors?: DesignFormFactor[];
   answer?: typeof Output.infer;
   version?: number;
   approval?: { option: string } | { unavailable: string };
@@ -107,7 +107,7 @@ function renderReview({
               url: `http://127.0.0.1:8101/opt/${String(version)}/`,
               download: `http://127.0.0.1:8101/opt/${String(version)}.zip`,
               ...(shots === undefined ? {} : { shots }),
-              ...(parts === undefined ? {} : { parts }),
+              ...(formFactors === undefined ? {} : { formFactors }),
             },
             version,
             approval,
@@ -360,7 +360,7 @@ describe("designer review screen", () => {
   });
 
   test("a design for form factors is reviewed in a section for each, under names a person can read", () => {
-    const parts: DesignPartRecord[] = [
+    const formFactors: DesignFormFactor[] = [
       {
         key: "phone-app-ios",
         label: "Phone app, iOS",
@@ -375,9 +375,9 @@ describe("designer review screen", () => {
     const watchPause = ".shots/watch-app__today/paused.png";
     const html = renderReview({
       shots: [".shots/phone-app-ios__today.png", watchPause],
-      parts,
+      formFactors,
     });
-    const sections = html.split('data-slot="review-part"').slice(1);
+    const sections = html.split('data-slot="review-form-factor"').slice(1);
     expect(sections.map(wordsIn)).toEqual([
       ["Phone app, iOS", "Phone, 390 by 844", "Today", "1 state", "Default"],
       ["Watch app", "Watch, 198 by 242", "Today", "1 state", "Paused"],
@@ -389,11 +389,11 @@ describe("designer review screen", () => {
     // One opened alone is its own live page at its exact size, not a web page's two widths.
     const watch = renderWithToolbar({
       shots: [watchPause],
-      parts: parts.slice(1),
+      formFactors: formFactors.slice(1),
     });
     expect(watch.html).toContain('style="width:198px;height:242px"');
     expect(watch.html).toContain(
-      'src="http://127.0.0.1:8101/opt/1/parts/watch-app/index.html#/today/paused"',
+      'src="http://127.0.0.1:8101/opt/1/form-factors/watch-app/index.html#/today/paused"',
     );
     expect(watch.buttons.map(({ label }) => label)).toEqual([
       text.commentTitle,
@@ -403,14 +403,14 @@ describe("designer review screen", () => {
     const message = feedbackMessage(
       [{ ...PIN_HOME, target: watchPause }],
       "",
-      parts,
+      formFactors,
     );
     expect(message).toBe(
-      `${watchPause} (42%, 19%) on Watch app (198x242, parts/watch-app/): Darker header`,
+      `${watchPause} (42%, 19%) on Watch app (198x242, form-factors/watch-app/): Darker header`,
     );
     const settled = renderReview({
       answer: { ...CHANGES, option: "opt-1", message },
-      parts,
+      formFactors,
     });
     expect(wordsIn(settled)).toEqual([
       "Watch app — Today — Paused",

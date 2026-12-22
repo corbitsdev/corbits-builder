@@ -33,17 +33,17 @@ import {
   checkFacts,
   declaredCredentials,
   declaredValues,
+  builtInFormFactors,
   factWords,
   loadAssets,
   manifested,
-  formFactorsOf,
   pluginSettingsOf,
   readPluginFolder,
   startedBy,
   undeclared,
+  type BuiltInFormFactors,
   type CatalogSkill,
   type Declared,
-  type FormFactors,
   type Found,
   type Manifested,
   type PluginCredential,
@@ -150,7 +150,7 @@ export type Catalog = {
   appStarters: ReadonlyMap<string, StarterFiles>;
   skills: ReadonlyMap<string, CatalogSkill>;
   // The form factors the installed plugins bring, read when first asked for.
-  formFactors: (() => Promise<FormFactors>) | undefined;
+  builtInFormFactors: (() => Promise<BuiltInFormFactors>) | undefined;
   pluginSettings: ReadonlyMap<string, Settings>;
   // Each installed plugin's version by handle, as its package.json gives it.
   versions: ReadonlyMap<string, string>;
@@ -746,7 +746,7 @@ export async function loadCatalog(found: readonly Found[]): Promise<Catalog> {
     packages,
     appStarters,
     skills,
-    formFactors: formFactorsOf(manifests),
+    builtInFormFactors: builtInFormFactors(manifests),
     pluginSettings,
     versions,
   };

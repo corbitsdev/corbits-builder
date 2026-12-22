@@ -60,7 +60,7 @@ import {
   planFor,
   type Cards,
 } from "./plan.ts";
-import { designedFor } from "./design-form-factors.ts";
+import { heldAndLackingOf } from "./design-form-factors.ts";
 import { buildProjectMap, writeProjectMap } from "./project-map.ts";
 import {
   Project,
@@ -257,6 +257,9 @@ async function approveShownArtifact(
     title: artifact.title,
     content: read.content,
     ...(read.version.files ? { files: read.version.files } : {}),
+    ...(read.version.formFactors
+      ? { formFactors: read.version.formFactors }
+      : {}),
   });
   await project.approve(design.artifactId, design.version, "screen");
 }
@@ -866,7 +869,7 @@ export class Session implements SessionContext {
       ...(pending ? { pendingArtifactId: pending.artifactId } : {}),
       openQuestions: this.project.openQuestions(),
       preview: await this.preview.state(),
-      formFactors: await designedFor(this),
+      formFactors: await heldAndLackingOf(this),
     });
     await writeProjectMap(this.coordinatorWorkspace, map.markdown);
     const mapPrefix =

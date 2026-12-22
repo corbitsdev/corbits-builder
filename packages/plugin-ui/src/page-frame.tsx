@@ -1,10 +1,11 @@
 import type {
-  DesignPartRecord,
+  DesignFormFactor,
   FilesAddress,
+  FormFactorSize,
 } from "@corbits-builder/schemas/artifact";
 import type { ReactNode } from "react";
 import styles from "./page-frame.module.css";
-import { sizeText, type PartSize } from "./parts.ts";
+import { sizeText } from "./form-factors.ts";
 
 /**
  * A page exactly as it was made: a filed folder's page from the server's Files origin, or a page a
@@ -35,23 +36,23 @@ export function PageFrame(
  */
 export function SizedPage({
   files,
-  part,
+  factor,
   size,
   route,
   children,
 }: {
   files: FilesAddress;
-  part: DesignPartRecord;
-  size: PartSize;
+  factor: DesignFormFactor;
+  size: FormFactorSize;
   route?: string;
   children?: ReactNode;
 }) {
-  const url = `${files.url}parts/${part.key}/index.html${route === undefined ? "" : `#/${route}`}`;
+  const url = `${files.url}form-factors/${factor.key}/index.html${route === undefined ? "" : `#/${route}`}`;
   return (
     <div className={styles.room} data-slot="sized-page">
       <div className={styles.sized}>
         <p className={styles.caption}>
-          <strong>{part.label}</strong> {sizeText(size)}
+          <strong>{factor.label}</strong> {sizeText(size)}
         </p>
         <div
           className={styles.box}
@@ -59,7 +60,7 @@ export function SizedPage({
         >
           <PageFrame
             files={{ ...files, url }}
-            title={`${part.label}, ${sizeText(size)}`}
+            title={`${factor.label}, ${sizeText(size)}`}
           />
           {children}
         </div>

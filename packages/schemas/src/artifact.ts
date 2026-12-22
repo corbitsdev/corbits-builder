@@ -315,24 +315,15 @@ export const FormFactorSize = type({
 });
 export type FormFactorSize = typeof FormFactorSize.infer;
 
-// A form factor a design has screens for: its page is parts/<key>/index.html in the design's folder,
+// A form factor a design has screens for: its page is form-factors/<key>/index.html in the design's folder,
 // and its pictures are .shots/<key>__<route>.png, taken at the first of its sizes.
-export const DesignPartRecord = type({
+export const DesignFormFactor = type({
   "+": "reject",
   key: "string > 0",
   label: "string > 0",
   sizes: FormFactorSize.array().atLeastLength(1),
 });
-export type DesignPartRecord = typeof DesignPartRecord.infer;
-
-// What Builder writes of a design version filed for form factors.
-export const PartsRecord = type({
-  "+": "reject",
-  title: "string > 0",
-  version: "number.integer > 0",
-  parts: DesignPartRecord.array(),
-});
-export type PartsRecord = typeof PartsRecord.infer;
+export type DesignFormFactor = typeof DesignFormFactor.infer;
 
 // Where a version filed as a folder is served on the server's Files origin: url opens its page in a
 // sandboxed frame, download is a zip of the folder.
@@ -342,8 +333,8 @@ export const FilesAddress = type({
   download: "string > 0",
   // The filed screenshots by path, one per route of a design; a design filed without them has none.
   "shots?": "string[]",
-  // The form factors a design version holds, as Builder recorded them; any other design has none.
-  "parts?": DesignPartRecord.array(),
+  // The form factors a design version holds; one that is a web page has none.
+  "formFactors?": DesignFormFactor.array(),
 });
 export type FilesAddress = typeof FilesAddress.infer;
 

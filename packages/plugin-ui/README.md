@@ -7,7 +7,7 @@ Owns shared React UI primitives for plugin screen views.
 Each module is its own subpath export:
 
 - Screen framing: `screen` (`ScreenViewProps`), `screen-card`, `screen-actions`, `page` (see below), `page-frame`.
-- A design's form factors: `parts`, their names and pictures.
+- A design's form factors: `form-factors`, their names and pictures.
 - The prompt box: `composer-bridge`.
 - Choices and review: `choice-row`, `choice-segments`, `comparison`, `comment`, `comment-layer`, `comments`.
 - Content and forms: `markdown`, `credential-form`, `server-key-form`, `sign-in-form`.

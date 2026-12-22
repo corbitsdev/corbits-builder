@@ -7,7 +7,7 @@ An app installed on a phone, held in one hand and used by touch. Traits: pointer
 - One column fills the width. Nothing scrolls sideways except a row that shows it continues.
 - Give each screen one main action, within reach of a thumb in the lower half.
 - Make every tap target at least 48px square, with 8px between neighbors.
-- Leave 59px clear at the top for the status bar and 34px at the bottom for the system gesture area. Do not draw either.
+- Leave the top clear for the status bar and the bottom for the system gesture area. Do not draw either.
 - Set body text at 16px or larger.
 
 ## Navigation

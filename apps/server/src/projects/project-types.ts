@@ -1,4 +1,5 @@
 import type { WorkOrigin } from "@corbits-builder/plugin";
+import { DesignFormFactor } from "@corbits-builder/schemas/artifact";
 import type {
   AskedQuestion,
   QuestionAnswer,
@@ -102,6 +103,8 @@ export const ArtifactVersion = type({
   "blob?": BlobDescriptor,
   // A version saved as a folder: its files are that version of the Files folder, not the content.
   "files?": { id: "string", version: "number.integer > 0" },
+  // The form factors a design has screens for, as it was filed. One without them is a web page.
+  "formFactors?": DesignFormFactor.array(),
 });
 export type ArtifactVersion = typeof ArtifactVersion.infer;
 
@@ -124,6 +127,8 @@ type RunStart = {
   step?: string;
   concept?: string;
   record?: unknown;
+  // The form factors a designer was started for: none for a web page, unset when the project saved none.
+  formFactors?: DesignFormFactor[];
   // How long it works before it stops to say where it is.
   minutes?: number;
   // The document kind its action files, as its input named it.

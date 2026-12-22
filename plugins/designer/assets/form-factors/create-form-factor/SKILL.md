@@ -19,7 +19,9 @@ Names, of sizes and platforms too, are lowercase words joined by hyphens.
 
 ## Based on one of Builder's
 
-When most of a built-in's rules hold, name it in `basedOn` and give only what differs. The rest comes from the built-in: label, rules, platforms, sizes and starting files. Your `rules` are added after the built-in's and win where they differ, a platform you give replaces the built-in's of that name, and your `sizes` replace all of its sizes.
+Only for the same kind of screen as the built-in, such as a folding phone on `phone-app`. A desktop window, a panel or a widget is not a web app: write it whole.
+
+Name the built-in in `basedOn` and give only what differs. The rest comes from the built-in: label, rules, platforms, sizes and starting files. Your `rules` are added after the built-in's and win where they differ, a platform you give replaces the built-in's of that name, and your `sizes` replace all of its sizes.
 
 ```json
 {
@@ -56,7 +58,7 @@ When most of a built-in's rules hold, name it in `basedOn` and give only what di
 
 ## Save it
 
-Start designer mockup again with the object in `formFactors`, beside every other form factor the project is for: `["web-app", { "is": "menu-bar-panel", ... }]`. Builder checks it, and a refusal says what to fix. For one platform alone, add `platform`. Once it is saved, its name is enough: `iphone-17-pro-ios`.
+Start designer mockup again with the object in `formFactors`: `[{ "is": "menu-bar-panel", ... }]`. When the project is for others too, name them beside it: `["phone-app-ios", { "is": "menu-bar-panel", ... }]`. Builder checks it, and a refusal says what to fix. For one platform alone, add `platform`. Once it is saved, its name is enough: `iphone-17-pro-ios`.
 
 ## Common sizes
 

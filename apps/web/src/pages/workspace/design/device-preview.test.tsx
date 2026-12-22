@@ -98,7 +98,7 @@ describe("DevicePreview and Files design pins", () => {
     const files = {
       ...FOLDER_WITH_SHOTS,
       shots: [".shots/watch-app__today/paused.png"],
-      parts: [
+      formFactors: [
         {
           key: "phone-app-ios",
           label: "Phone app, iOS",
@@ -130,7 +130,9 @@ describe("DevicePreview and Files design pins", () => {
     const device = picked.mock.lastCall?.[0] ?? "desktop";
     const watch = renderPreview({ page, device });
     expect(watch).toContain('style="width:198px;height:242px"');
-    expect(watch).toContain(`src="${files.url}parts/watch-app/index.html"`);
+    expect(watch).toContain(
+      `src="${files.url}form-factors/watch-app/index.html"`,
+    );
 
     const picture = renderPreview({ page, shot: files.shots[0] ?? null });
     expect(picture).toContain('alt="Watch app · Today · Paused"');

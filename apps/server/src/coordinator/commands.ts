@@ -37,7 +37,7 @@ import {
   setPlanCommand,
   usageCommand,
 } from "./command-handlers.ts";
-import { designedFor } from "../projects/design-form-factors.ts";
+import { heldAndLackingOf } from "../projects/design-form-factors.ts";
 import { saveCommand } from "../projects/session-files.ts";
 import {
   AGENTS_FOLDER,
@@ -230,7 +230,7 @@ export function adapter(
     state: async () => ({
       ...session.facts(),
       artifacts: session.listed().map(({ kind, title }) => ({ kind, title })),
-      formFactors: await designedFor(session),
+      formFactors: await heldAndLackingOf(session),
     }),
     values: async (names) => session.values(names),
     working: async () => session.working(),

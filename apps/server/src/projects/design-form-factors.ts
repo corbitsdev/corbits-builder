@@ -1,51 +1,30 @@
-import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import {
-  DESIGN_PARTS,
-  designedFormFactors,
-  designRecords,
-  FORM_FACTOR,
-  recordedParts,
-  savedFormFactors,
-  WEB_APP,
-  type FormFactorPart,
-} from "@corbits-builder/plugin";
+import { FORM_FACTOR, heldAndLacking, WEB_APP } from "@corbits-builder/plugin";
+import type { DesignFormFactor } from "@corbits-builder/schemas/artifact";
+import type { Core } from "../core/runtime.ts";
 import { readFiled } from "./files.ts";
+import type { ArtifactVersion, RunRecord } from "./project-types.ts";
 import { safeWriteInside, type SessionContext } from "./shared.ts";
 
 // A design for form factors is one ordinary design whose screens sit in a folder for each form
-// factor, parts/<key>/. Its designer makes all of them; Builder writes its overview page and the
-// record of which form factors each filed version holds.
+// factor, form-factors/<key>/. Its designer makes all of them; Builder writes its overview page, and each
+// filed version names the form factors it holds.
 
 type Files = Record<string, Uint8Array>;
 
-/**
- * The form factors a design holds a folder for. None when the project saved none, or saved only the
- * web app: that design is one web page, laid out as it always was.
- */
-export async function savedParts(
-  session: SessionContext,
-): Promise<readonly FormFactorPart[]> {
-  const { values } = session.project.data;
-  if ((values[FORM_FACTOR] ?? null) === null) return [];
-  const known = await session.catalog.formFactors?.();
-  const parts = known && savedFormFactors(values, known);
-  return parts === undefined || typeof parts === "string" ? [] : parts;
-}
-
 /** The project's form factors set against its design; undefined when it saved none. */
-export async function designedFor(session: SessionContext) {
+export async function heldAndLackingOf(session: SessionContext) {
   const { values } = session.project.data;
   if ((values[FORM_FACTOR] ?? null) === null) return undefined;
-  const known = await session.catalog.formFactors?.();
+  const known = await session.catalog.builtInFormFactors?.();
   const design = session.listed().find(({ kind }) => kind === "design");
-  return known && designedFormFactors(values, known, design);
+  return known && heldAndLacking(values, known, design);
 }
 
-const pageOf = (key: string) => `parts/${key}/index.html`;
+const pageOf = (key: string) => `form-factors/${key}/index.html`;
 
 const isOf = (key: string) => (path: string) =>
-  path.startsWith(`parts/${key}/`) || path.startsWith(`.shots/${key}__`);
+  path.startsWith(`form-factors/${key}/`) || path.startsWith(`.shots/${key}__`);
 
 const textOf = (bytes: Uint8Array | undefined) =>
   new TextDecoder().decode(bytes);
@@ -77,7 +56,7 @@ function webAppFrom(files: Files): Files {
       if (path.startsWith(".shots/"))
         return [`.shots/${WEB_APP}__${path.slice(".shots/".length)}`, bytes];
       return [
-        `parts/${WEB_APP}/${path}`,
+        `form-factors/${WEB_APP}/${path}`,
         path === "index.html"
           ? relink(bytes, "tokens.css", "../../tokens.css")
           : bytes,
@@ -103,43 +82,52 @@ async function webPageFrom(files: Files, start: string): Promise<Files> {
     else if (isOf(WEB_APP)(path))
       page[
         path
-          .replace(`parts/${WEB_APP}/`, "")
+          .replace(`form-factors/${WEB_APP}/`, "")
           .replace(`.shots/${WEB_APP}__`, ".shots/")
       ] = bytes;
   }
   return page;
 }
 
-/**
- * A filed design's files as its next pass starts from them, now that the project is for these form
- * factors: the folders of the ones it still names, and none of a removed one. start is the folder a
- * first web page starts from, for a project now without form factors. Undefined when the
- * design and the project are both for no form factor, whose files stay as they are.
- */
-export async function carriedDesign(
-  session: SessionContext,
-  version: { sha256: string; files: { id: string; version: number } },
-  start = "",
-): Promise<Files | undefined> {
-  const parts = await savedParts(session);
-  const held = recordedParts(session.project.data.values, version.sha256);
-  if (parts.length === 0 && held === undefined) return undefined;
-  const files: Files = await readFiled(session.core, version.files);
-  if (parts.length === 0) return webPageFrom(files, start);
-  const wanted = parts.map(({ key }) => isOf(key));
+// What a filed design holds of these form factors, each in its folder, beside the look they share.
+async function filesHeld(
+  core: Core,
+  { files, formFactors: held }: ArtifactVersion,
+  formFactors: readonly DesignFormFactor[],
+): Promise<Files> {
+  const filed: Files = files ? await readFiled(core, files) : {};
+  const keys = held?.map(({ key }) => key) ?? [WEB_APP];
+  const wanted = formFactors.filter(({ key }) => keys.includes(key));
   return Object.fromEntries(
-    Object.entries(held === undefined ? webAppFrom(files) : files).filter(
+    Object.entries(held ? filed : webAppFrom(filed)).filter(
       ([path]) =>
         path !== "index.html" &&
-        (!/^(?:parts|\.shots)\//.test(path) ||
-          wanted.some((belongs) => belongs(path))),
+        (!/^(?:form-factors|\.shots)\//.test(path) ||
+          wanted.some(({ key }) => isOf(key)(path))),
     ),
   );
 }
 
+/**
+ * A filed design's files as its next pass starts from them, for a designer of these form factors:
+ * the folders of the ones it still names, and none of a removed one. start is the folder a first
+ * web page starts from, for a pass without form factors. Undefined when the design and the pass are
+ * both for no form factor, whose files stay as they are.
+ */
+export async function carriedDesign(
+  core: Core,
+  version: ArtifactVersion,
+  formFactors: readonly DesignFormFactor[],
+  start: string,
+): Promise<Files | undefined> {
+  if (formFactors.length > 0) return filesHeld(core, version, formFactors);
+  if (!version.files || !version.formFactors) return undefined;
+  return webPageFrom(await readFiled(core, version.files), start);
+}
+
 // The page the design opens on: every form factor in a plain box of its first size.
-function overviewPage(title: string, parts: readonly FormFactorPart[]) {
-  const boxes = parts
+function overviewPage(title: string, formFactors: readonly DesignFormFactor[]) {
+  const boxes = formFactors
     .map(({ key, label, sizes: [size] }) => {
       const width = String(size?.width ?? 0);
       const height = String(size?.height ?? 0);
@@ -165,113 +153,58 @@ ${boxes}
 `;
 }
 
-type Version = {
-  version: number;
-  sha256: string;
-  files?: { id: string; version: number } | undefined;
-};
-
 /**
- * Readies a design's folder to be filed for the project's form factors, and says what it holds of
- * each, and which ones. A designer's pass that adds a form factor leaves the ones already designed as
- * they were, so unless it changed the look they share, Builder puts back any file of theirs it
- * touched. Holds none, and says nothing, when the project is for no form factor.
+ * Readies a design's folder to be filed for the form factors its designer was started for, or with
+ * no designer those it already held, and says what it holds of each. A page left as Builder handed it
+ * out is no design. Undefined when there are no form factors.
  */
 export async function readyDesign(
   session: SessionContext,
   folder: string,
   title: string,
-  prior: Version | undefined,
-  byDesigner: boolean,
-): Promise<{ says?: string; holds: readonly FormFactorPart[] }> {
-  const parts = await savedParts(session);
-  if (parts.length === 0) return { holds: [] };
+  run: RunRecord | undefined,
+  prior: ArtifactVersion | undefined,
+): Promise<{ says: string; holds: DesignFormFactor[] } | undefined> {
+  const formFactors = run?.formFactors ?? prior?.formFactors ?? [];
+  if (formFactors.length === 0) return undefined;
   const files = await filesIn(folder);
-  const before =
-    (prior?.files &&
-      (await carriedDesign(session, { ...prior, files: prior.files }))) ??
-    {};
-  const has = (of: Files, { key }: FormFactorPart) =>
-    of[pageOf(key)] !== undefined;
-  const differs = (path: string) => !Bun.deepEquals(files[path], before[path]);
-  const adds = parts.some((part) => has(files, part) && !has(before, part));
-  const keeps =
-    byDesigner &&
-    adds &&
-    files["tokens.css"] !== undefined &&
-    !differs("tokens.css");
-  const lines: string[] = [];
-  for (const part of parts) {
-    const name = `${part.label} (${part.key})`;
-    const had = has(before, part);
-    if (!has(files, part) && !(keeps && had)) {
-      lines.push(`- ${name}: not designed yet.`);
-      continue;
-    }
-    const changed = Object.keys({ ...files, ...before }).filter(
-      (path) => isOf(part.key)(path) && differs(path),
+  const handed = run?.formFactors
+    ? await filesIn(join(session.workspaceOf(run), ".inputs", "start"))
+    : {};
+  const before = prior ? await filesHeld(session.core, prior, formFactors) : {};
+  const holds = formFactors.filter(
+    ({ key }) => !Bun.deepEquals(files[pageOf(key)], handed[pageOf(key)]),
+  );
+  const lines = formFactors.map((factor) => {
+    const { key, label } = factor;
+    const name = `${label} (${key})`;
+    if (!holds.includes(factor)) return `- ${name}: not designed yet.`;
+    const changed = Object.keys({ ...files, ...before }).some(
+      (path) => isOf(key)(path) && !Bun.deepEquals(files[path], before[path]),
     );
-    const at = `version ${String(prior?.version)}`;
-    let state = "new";
-    if (had)
-      state = changed.length === 0 ? `as in ${at}` : `changed since ${at}`;
-    if (keeps && had && changed.length > 0) {
-      for (const path of changed) {
-        const then = before[path];
-        if (then === undefined) {
-          await rm(join(folder, path), { force: true });
-          delete files[path];
-        } else {
-          await safeWriteInside(folder, path, then);
-          files[path] = then;
-        }
-      }
-      state = `kept as in ${at}, without the changes this pass made to it while adding another form factor`;
-    }
+    const state =
+      before[pageOf(key)] === undefined
+        ? "new"
+        : `${changed ? "changed since" : "as in"} version ${String(prior?.version)}`;
     const screens = [
-      ...textOf(files[pageOf(part.key)]).matchAll(
+      ...textOf(files[pageOf(key)]).matchAll(
         /<section[^>]*\bdata-screen="([^"]+)"/g,
       ),
     ];
     const shots = Object.keys(files).filter((path) =>
-      path.startsWith(`.shots/${part.key}__`),
+      path.startsWith(`.shots/${key}__`),
     );
-    lines.push(
-      `- ${name}: ${state}; screens: ${screens.map(([, screen]) => screen).join(", ") || "none"}; pictures: ${String(shots.length)}.`,
-    );
-  }
-  const holds = parts.filter((part) => has(files, part));
-  if (holds.length > 0)
-    await safeWriteInside(folder, "index.html", overviewPage(title, holds));
-  return { says: `Its form factors:\n${lines.join("\n")}`, holds };
-}
-
-/** Writes the record of the form factors a design version just filed holds. */
-export async function recordDesign(
-  session: SessionContext,
-  {
-    title,
-    version,
-    sha256,
-  }: { title: string; version: number; sha256: string },
-  holds: readonly FormFactorPart[],
-) {
-  const records = designRecords(session.project.data.values);
-  // A web page filed over a design for form factors is recorded as holding none.
-  if (
-    holds.length === 0 &&
-    !Object.values(records).some((record) => record.title === title)
-  )
-    return;
-  const parts = holds.map(({ key, label, sizes }) => ({
-    key,
-    label,
-    sizes: [...sizes],
-  }));
-  await session.project.record({
-    type: "values.saved",
-    values: {
-      [DESIGN_PARTS]: { ...records, [sha256]: { title, version, parts } },
-    },
+    return `- ${name}: ${state}; screens: ${screens.map(([, screen]) => screen).join(", ") || "none"}; pictures: ${String(shots.length)}.`;
   });
+  const stray = Object.keys(files).filter(
+    (path) =>
+      path.startsWith(".shots/") &&
+      !formFactors.some(({ key }) => isOf(key)(path)),
+  );
+  if (stray.length > 0)
+    lines.push(
+      `- Pictures of no form factor: ${stray.join(", ")}. Each belongs at ${formFactors.map(({ key }) => `.shots/${key}__<screen>.png`).join(" or ")}.`,
+    );
+  await safeWriteInside(folder, "index.html", overviewPage(title, holds));
+  return { says: `Its form factors:\n${lines.join("\n")}`, holds };
 }

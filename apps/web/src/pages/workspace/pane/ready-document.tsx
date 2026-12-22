@@ -10,9 +10,8 @@ import {
 import {
   COMMENT_PLACE,
   commentPlace,
-  partOfShot,
-  partsIn,
-} from "@corbits-builder/plugin-ui/parts";
+  factorOfShot,
+} from "@corbits-builder/plugin-ui/form-factors";
 import { wording } from "../../../config.ts";
 import { documentDrafts } from "../documents/comments.ts";
 import { ComparisonView } from "../documents/comparison-view.tsx";
@@ -77,8 +76,8 @@ export function designRoute(
   if (folder === undefined) return "#/";
   if (shot !== null && folder.shots?.includes(shot) === true)
     return `#/${shotRoute(shot)}`;
-  const sized = sizedAt(partsIn(folder), device);
-  if (sized !== undefined) return `#/${sized.part.key}__`;
+  const sized = sizedAt(folder.formFactors, device);
+  if (sized !== undefined) return `#/${sized.factor.key}__`;
   return new URL(folder.url, "http://x").hash || "#/";
 }
 
@@ -106,9 +105,9 @@ export function buildDesignPins({
   const { document, drafts, onSave, onDelete } = comments;
   const route = designRoute(folder, shot, device);
   const place = commentPlace(
-    partOfShot(partsIn(folder), route.slice("#/".length))?.part,
+    factorOfShot(folder?.formFactors, route.slice("#/".length))?.factor,
     shot === null
-      ? sizedAt(partsIn(folder), device ?? "desktop")?.size
+      ? sizedAt(folder?.formFactors, device ?? "desktop")?.size
       : undefined,
   );
   const target = `${document}:v${String(version)}:${route}`;

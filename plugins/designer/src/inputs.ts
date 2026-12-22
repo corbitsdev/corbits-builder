@@ -1,4 +1,8 @@
-import { lookOf, savedFormFactors } from "@corbits-builder/plugin";
+import {
+  isOneWebPage,
+  lookOf,
+  projectFormFactors,
+} from "@corbits-builder/plugin";
 import { readTokenSet } from "@corbits-builder/schemas/theme-tokens";
 import plugin from "../plugin.ts";
 import { BUILT_IN, formFactorInputs } from "./form-factors.ts";
@@ -48,10 +52,12 @@ export default async function designInputs(
   seed: DesignSeed,
 ): Promise<Record<string, string>> {
   const plain = await designInputsOf(workspace, seed);
-  const parts = savedFormFactors(seed.values, BUILT_IN);
+  const formFactors = projectFormFactors(seed.values, BUILT_IN);
   // The designer's start refused form factors it cannot read.
-  if (typeof parts === "string") throw new Error(parts);
-  return parts.length === 0 ? plain : formFactorInputs(plain, parts);
+  if (typeof formFactors === "string") throw new Error(formFactors);
+  return isOneWebPage(formFactors)
+    ? plain
+    : formFactorInputs(plain, formFactors);
 }
 
 async function designInputsOf(

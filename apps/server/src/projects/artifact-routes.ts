@@ -1,8 +1,6 @@
-import { recordedParts } from "@corbits-builder/plugin";
 import type {
   ArtifactListItem,
   FailedRun,
-  FilesAddress,
   InFlightRun,
   UserManual,
 } from "@corbits-builder/schemas/artifact";
@@ -58,7 +56,6 @@ async function artifactList(data: ProjectData) {
     if (!latest) return [];
     const designFolder = designFolders.get(artifact.artifactId);
     const shots = designFolder && shotsMap.get(folderKey(designFolder));
-    const parts = designFolder && recordedParts(data.values, latest.sha256);
     return [
       {
         artifactId: artifact.artifactId,
@@ -77,7 +74,9 @@ async function artifactList(data: ProjectData) {
               files: {
                 ...filesAddress(latest.files, artifact.title),
                 ...(shots ? { shots } : {}),
-                ...(parts ? { parts } : {}),
+                ...(latest.formFactors
+                  ? { formFactors: latest.formFactors }
+                  : {}),
               },
             }
           : {}),
@@ -164,11 +163,9 @@ export function mountArtifactRoutes(
         return refuse(404, "artifact_not_found", "No such document.");
       const filed = read.version.files;
       let shots: string[] | undefined;
-      let parts: FilesAddress["parts"];
       if (filed && isDesignFolder(artifact.kind)) {
         const shotsMap = await shotsByFolder([filed]);
         shots = shotsMap.get(folderKey(filed));
-        parts = recordedParts(data.values, read.version.sha256);
       }
       let pictures: UserManual["pictures"] | undefined;
       if (artifact.kind === "user_manual" && filed === undefined) {
@@ -193,7 +190,9 @@ export function mountArtifactRoutes(
               files: {
                 ...filesAddress(filed, artifact.title),
                 ...(shots ? { shots } : {}),
-                ...(parts ? { parts } : {}),
+                ...(read.version.formFactors
+                  ? { formFactors: read.version.formFactors }
+                  : {}),
               },
             }
           : {}),

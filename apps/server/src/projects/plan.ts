@@ -123,6 +123,7 @@ export function listedArtifacts(data: ProjectData) {
             }
           : {}),
         ...(latest.writtenFor ? { writtenFor: latest.writtenFor } : {}),
+        ...(latest.formFactors ? { formFactors: latest.formFactors } : {}),
       },
     ];
   });

@@ -14,11 +14,12 @@ const WEB_APP = webAppRules();
 
 /**
  * The designer's instructions around the rules of what it designs for: the first layout rule sits
- * with the tokens and the rest after the alignment rule, and check names what to look over besides
- * the pictures.
+ * with the tokens and the rest after the alignment rule, links is the command that lists broken ones,
+ * and check names what to look over besides the pictures.
  */
 const instructions = (
   [first = "", ...rest]: readonly string[],
+  links: string,
   check: string,
 ) => `You are a product designer. You design the screens the assignment asks for so the person can review them, and a coder builds the real app from the approved design.
 
@@ -42,18 +43,19 @@ ${first}
 ## How to work
 - Read what you need from .inputs/, then go straight to the screens. Cover the screens the assignment asks for (all named in requirements, or one sample screen on a single-screen idea).
 - Keep JavaScript to navigation, dialogs, toasts, and the theme toggle. The design runs in a sandboxed frame with no browser storage.
-- Fix what bun .inputs/links.ts lists (with --idea for a one-screen idea). Then capture the screens for review, look over those same pictures${check === "" ? "" : ` and ${check}`}, and fix any flaw you see.
+- Fix what ${links} lists (with --idea for a one-screen idea). Then capture the screens for review, look over those same pictures${check === "" ? "" : ` and ${check}`}, and fix any flaw you see.
 
 Reply in a few plain sentences with no headings or lists: the screens you made, the look and why it fits, and any open assumption.`;
 
 // With no form factor saved, or the web app alone, the rules are the web app form factor's. With any
-// other saved, the designer gets part, and reads each one's rules from its inputs.
+// other saved, the designer gets formFactors, and reads each one's rules from its inputs.
 export default {
-  default: instructions(WEB_APP.layout, WEB_APP.check),
-  part: instructions(
+  default: instructions(WEB_APP.layout, "bun .inputs/links.ts", WEB_APP.check),
+  formFactors: instructions(
     [
       "- Design each screen for its form factor in .inputs/form-factor/. The preview draws the device.",
     ],
+    "each form factor's own links command",
     "",
   ),
 };

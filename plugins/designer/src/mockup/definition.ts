@@ -30,7 +30,7 @@ export default defineDirector({
     },
     summary:
       "Has a designer make one design, every screen from phone to desktop width, filed as a design option the person reviews, compares and chooses. With idea, it is one static screen, made in minutes, for picking a direction.",
-    when: "The person wants to see how an interface could look, a few ideas or directions to pick from, full designs to compare, or a design changed.",
+    when: "The person wants to see how an interface could look, a few ideas or directions to pick from, full designs to compare, or a design changed. Always give formFactors, web-app too: it tells the designer what kind of screen to design for, so a phone app is not drawn as a web page.",
     unless:
       "They want something already built changed, or to choose fonts or colors themselves on designer design-application.",
     fields: {
@@ -65,7 +65,7 @@ export default defineDirector({
       },
       formFactors: {
         about:
-          "The kinds of screen the project is for, saved with it: web-app, phone-app (or phone-app-android, phone-app-ios), watch-app. Give all of them, web-app too, when none is saved or they change. For any other kind, give a name and the reply says how to write it.",
+          "Always the kinds of screen the project is for: web-app, watch-app, phone-app-ios, phone-app-android, or phone-app for both. The list is saved and replaces the last one, so to add one give all of them. Ask the person when it is unclear. For a screen none of these fits, such as a menu bar panel, a TV, a kiosk or a folding phone, give its own name and the reply says how to write it.",
       },
     },
   },

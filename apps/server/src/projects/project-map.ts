@@ -7,11 +7,11 @@ import type {
   PlanViewStep,
 } from "@corbits-builder/schemas/plan";
 import {
-  type DesignedFormFactors,
+  type HeldAndLacking,
   formFactorText,
   WEB_APP,
 } from "@corbits-builder/plugin";
-import { DESIGN_INPUTS, inputPath, isInputKind } from "./inputs.ts";
+import { inputPath, isInputKind } from "./inputs.ts";
 import type { Artifact, ProjectData, RunRecord } from "./project-types.ts";
 import type { Question } from "./project.ts";
 
@@ -28,7 +28,7 @@ export type ProjectMapInput = {
   preview?: LiveApp;
   appFiles?: readonly string[];
   revision?: number;
-  formFactors?: DesignedFormFactors | undefined;
+  formFactors?: HeldAndLacking | undefined;
 };
 
 export type ProjectMap = { markdown: string; compact: string; hash: string };
@@ -203,8 +203,8 @@ function renderArtifacts(
   return ["## Filed Artifacts", ...fitLines(capped, 750)];
 }
 
-// What the project is designed for, and what that means for the build plan and the coder's
-// instruction, which the coordinator writes. A project with no form factor saved has no such section.
+// What the project is designed for, and which of it can be built. A project with no form factor saved
+// has no such section.
 function renderFormFactors({ data, formFactors }: ProjectMapInput): string[] {
   if (formFactors === undefined) return [];
   const design = data.artifacts.find(({ kind }) => kind === "design");
@@ -215,23 +215,18 @@ function renderFormFactors({ data, formFactors }: ProjectMapInput): string[] {
     .map(({ label }) => label);
   return [
     "## Form Factors",
+    "The surfaces of one product. Builder gives the coder the version, sizes and folder of each approved one, and tells it not to build the others.",
     ...held.map(
-      (part) =>
-        `- ${formFactorText(part)}: in design "${clipChars(design?.title ?? "", 48)}" v${String(version?.version ?? 0)} -> ${DESIGN_INPUTS}/${part.folder}`,
+      (factor) =>
+        `- ${formFactorText(factor)}: approved in design "${clipChars(design?.title ?? "", 48)}" v${String(version?.version ?? 0)}`,
     ),
     ...lacking.map(
-      (part) => `- ${formFactorText(part)}: no approved design yet`,
+      (factor) => `- ${formFactorText(factor)}: no approved design yet`,
     ),
-    "Each in the design is a product to build: name it this way, with its version and folder, in the build plan and in the coder's instruction.",
-    ...(held.length === 0 || lacking.length === 0
-      ? []
-      : [
-          "Those can be built now. The others wait for a design and the coder is told not to build them, so tell the person which is which.",
-        ]),
     ...(notWeb.length === 0
       ? []
       : [
-          `The design is HTML only to show the screens; it does not make ${notWeb.join(" or ")} a web page. A starter that makes a web app, which a skill or a search may name, is only for ${WEB_APP}. A form factor brings no stack and no starter is required: give the stack in the build plan, and say so there if the person chose the web.`,
+          `Not a web page: ${notWeb.join(" and ")}. The design is HTML only to show the screens, and no starter is required.`,
         ]),
   ];
 }

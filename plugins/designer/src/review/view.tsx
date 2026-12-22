@@ -32,13 +32,12 @@ import {
 } from "@corbits-builder/plugin-ui/page";
 import { PageFrame, SizedPage } from "@corbits-builder/plugin-ui/page-frame";
 import {
-  partOfShot,
-  partsIn,
+  factorOfShot,
   sizeText,
   spoken,
-} from "@corbits-builder/plugin-ui/parts";
+} from "@corbits-builder/plugin-ui/form-factors";
 import { ScreenSettledLine } from "@corbits-builder/plugin-ui/screen-card";
-import type { DesignPartRecord } from "@corbits-builder/schemas/artifact";
+import type { DesignFormFactor } from "@corbits-builder/schemas/artifact";
 import { StepHeading } from "../step-heading.tsx";
 import { parseFeedback, text } from "./definition.ts";
 import grid from "./grid.module.css";
@@ -63,13 +62,13 @@ type PinStyle = CSSProperties & {
   "--pin-y": string;
 };
 
-type PartStyle = CSSProperties & {
-  "--part-ratio": string;
-  "--part-width": string;
+type FormFactorStyle = CSSProperties & {
+  "--form-factor-ratio": string;
+  "--form-factor-width": string;
 };
 
 /** A design's form factors, as Builder recorded them; a design made without any has none. */
-type Parts = readonly DesignPartRecord[] | undefined;
+type FormFactors = readonly DesignFormFactor[] | undefined;
 
 type ReviewView = "desktop" | "phone" | "comment";
 
@@ -92,8 +91,11 @@ const hashOf = (shot: string) => `#/${routeOf(shot)}`;
 const screenKeyOf = (shot: string) => routeOf(shot).replace(/\/.*$/, "");
 
 /** A screen's own name, without the form factor its picture's path starts with. */
-const screenOf = (shot: string, parts: Parts) =>
-  spoken((partOfShot(parts, shot)?.route ?? routeOf(shot)).split("/")[0] ?? "");
+const screenOf = (shot: string, formFactors: FormFactors) =>
+  spoken(
+    (factorOfShot(formFactors, shot)?.route ?? routeOf(shot)).split("/")[0] ??
+      "",
+  );
 
 const stateOf = (shot: string) => {
   const route = routeOf(shot);
@@ -101,19 +103,19 @@ const stateOf = (shot: string) => {
   return slash === -1 ? text.defaultState : spoken(route.slice(slash + 1));
 };
 
-const nameOf = (shot: string, parts: Parts) => {
-  const screen = screenOf(shot, parts);
+const nameOf = (shot: string, formFactors: FormFactors) => {
+  const screen = screenOf(shot, formFactors);
   const state = stateOf(shot);
   const name =
     state === text.defaultState ? screen : text.enlarged(screen, state);
-  const at = partOfShot(parts, shot);
-  return at === undefined ? name : text.enlarged(at.part.label, name);
+  const at = factorOfShot(formFactors, shot);
+  return at === undefined ? name : text.enlarged(at.factor.label, name);
 };
 
 export function feedbackMessage(
   pins: readonly Comment[],
   words: string,
-  parts?: Parts,
+  formFactors?: FormFactors,
 ): string {
   const lines = pins.map(({ target, at, text: note }) =>
     text.commentLine(
@@ -121,7 +123,7 @@ export function feedbackMessage(
       at.x,
       at.y,
       note.trim().replace(/\r\n?/g, "\n").replace(/\n/g, "\n  "),
-      partOfShot(parts, target)?.part,
+      factorOfShot(formFactors, target)?.factor,
     ),
   );
   const typed = words.trim();
@@ -195,7 +197,7 @@ function ReviewSettled({
   if (pins.length === 0)
     return <ScreenSettledLine>{words || text.sendChanges}</ScreenSettledLine>;
   const base = reviewedFolderUrl(design, answer.version, answer.option);
-  const parts = partsIn(design?.files);
+  const formFactors = design?.files?.formFactors;
   return (
     <>
       <ul className={styles.pinned}>
@@ -214,7 +216,7 @@ function ReviewSettled({
                     // so the dot marks the spot whatever the screenshot's shape.
                     style={pinStyle}
                     data={{
-                      name: nameOf(pin.target, parts),
+                      name: nameOf(pin.target, formFactors),
                       mediaType: "image/png",
                       url: base + pin.target,
                     }}
@@ -225,7 +227,9 @@ function ReviewSettled({
                 </Attachments>
               )}
               <div className={styles.pinBody}>
-                <p className={styles.pinScreen}>{nameOf(pin.target, parts)}</p>
+                <p className={styles.pinScreen}>
+                  {nameOf(pin.target, formFactors)}
+                </p>
                 <p className={styles.pinText}>{pin.text}</p>
               </div>
             </li>
@@ -274,7 +278,7 @@ function MockupReview(props: Props) {
 export function ShotStage({
   fileUrl,
   picture,
-  parts,
+  formFactors,
   comments,
   submitting,
   onComment,
@@ -282,16 +286,16 @@ export function ShotStage({
 }: {
   fileUrl: string;
   picture: string;
-  parts?: Parts;
+  formFactors?: FormFactors;
   comments: Comments;
   submitting: boolean;
   onComment: (comments: Comments) => void;
   onError: () => void;
 }) {
   const label =
-    partOfShot(parts, picture) === undefined
+    factorOfShot(formFactors, picture) === undefined
       ? routeOf(picture)
-      : nameOf(picture, parts);
+      : nameOf(picture, formFactors);
   return (
     <div className={grid.shotScroll}>
       <div className={grid.shotStage} data-slot="review-shot-stage">
@@ -317,12 +321,12 @@ export function ShotStage({
  */
 export function EnlargedHeader({
   shot,
-  parts,
+  formFactors,
   live,
   onBack,
 }: {
   shot: string;
-  parts?: Parts;
+  formFactors?: FormFactors;
   live: boolean;
   onBack: (() => void) | undefined;
 }) {
@@ -335,7 +339,7 @@ export function EnlargedHeader({
       }
       middle={
         <h2 className={styles.enlargedName}>
-          {live ? text.title : nameOf(shot, parts)}
+          {live ? text.title : nameOf(shot, formFactors)}
         </h2>
       }
     />
@@ -345,7 +349,7 @@ export function EnlargedHeader({
 type Pictures = {
   fileUrl: string;
   shots: readonly string[];
-  parts: Parts;
+  formFactors: FormFactors;
   failed: ReadonlySet<string>;
   onOpen: (hash: string) => void;
   onFail: (shot: string) => void;
@@ -355,7 +359,7 @@ type Pictures = {
 function Screens({
   fileUrl,
   shots,
-  parts,
+  formFactors,
   failed,
   onOpen,
   onFail,
@@ -364,7 +368,7 @@ function Screens({
   return [...Map.groupBy(shots, screenKeyOf)].map(([key, states]) => (
     <section key={key} className={grid.screen}>
       <Heading className={grid.screenName}>
-        {screenOf(states[0] ?? key, parts)}
+        {screenOf(states[0] ?? key, formFactors)}
         <span className={grid.count}>{text.states(states.length)}</span>
       </Heading>
       <ul className={grid.tiles}>
@@ -397,35 +401,35 @@ function Screens({
 }
 
 /** One form factor's screens under its name and sizes, each picture whole in the first size's shape. */
-function PartSection({
-  part,
+function FormFactorSection({
+  factor,
   ...pictures
-}: Pictures & { part: DesignPartRecord }) {
-  const [size] = part.sizes;
-  const shape: PartStyle | undefined = size && {
-    "--part-ratio": `${String(size.width)} / ${String(size.height)}`,
-    "--part-width": `${String(size.width)}px`,
+}: Pictures & { factor: DesignFormFactor }) {
+  const [size] = factor.sizes;
+  const shape: FormFactorStyle | undefined = size && {
+    "--form-factor-ratio": `${String(size.width)} / ${String(size.height)}`,
+    "--form-factor-width": `${String(size.width)}px`,
   };
   return (
     <section
-      className={grid.part}
+      className={grid.formFactor}
       style={shape}
-      data-slot="review-part"
-      aria-label={part.label}
+      data-slot="review-form-factor"
+      aria-label={factor.label}
     >
-      <h3 className={grid.partName}>
-        {part.label}
+      <h3 className={grid.formFactorName}>
+        {factor.label}
         <span className={grid.count}>
-          {part.sizes.map(sizeText).join("; ")}
+          {factor.sizes.map(sizeText).join("; ")}
         </span>
       </h3>
       {pictures.shots.length === 0 ? (
         <Button
           type="button"
           variant="outline"
-          onClick={() => pictures.onOpen(`#/${part.key}__`)}
+          onClick={() => pictures.onOpen(`#/${factor.key}__`)}
         >
-          {text.openPart(part.label)}
+          {text.openFormFactor(factor.label)}
         </Button>
       ) : (
         <Screens {...pictures} heading="h4" />
@@ -443,31 +447,34 @@ function Gallery({
   ...pictures
 }: Pictures & { scrollRef: RefObject<number> }) {
   usePageScroll(scrollRef);
-  const { shots, parts } = pictures;
+  const { shots, formFactors } = pictures;
   return (
     <div className={grid.gallery} data-slot="review-grid">
       <StepHeading title={text.title} intro={text.intro} />
-      {parts?.map((part) => (
-        <PartSection
-          key={part.key}
+      {formFactors?.map((factor) => (
+        <FormFactorSection
+          key={factor.key}
           {...pictures}
-          part={part}
-          shots={shots.filter((shot) => partOfShot([part], shot))}
+          factor={factor}
+          shots={shots.filter((shot) => factorOfShot([factor], shot))}
         />
       ))}
       <Screens
         {...pictures}
-        shots={shots.filter((shot) => !partOfShot(parts, shot))}
+        shots={shots.filter((shot) => !factorOfShot(formFactors, shot))}
       />
     </div>
   );
 }
 
 /** The picture to open at once: a lone one, unless a form factor would then go unseen. */
-function loneShot(shots: readonly string[] | undefined, parts: Parts) {
+function loneShot(
+  shots: readonly string[] | undefined,
+  formFactors: FormFactors,
+) {
   const [lone, second] = shots ?? [];
   if (lone === undefined || second !== undefined) return undefined;
-  return (parts?.every((part) => partOfShot([part], lone)) ?? true)
+  return (formFactors?.every((factor) => factorOfShot([factor], lone)) ?? true)
     ? lone
     : undefined;
 }
@@ -487,7 +494,7 @@ function Review({
   submitting: boolean;
 }) {
   const { files, version } = design;
-  const parts = partsIn(files);
+  const formFactors = files?.formFactors;
   const [hash, setHash] = useState("");
   const [view, setView] = useState<ReviewView>("desktop");
   const [sizeShown, setSizeShown] = useState(0);
@@ -501,7 +508,7 @@ function Review({
       ...("option" in design.approval
         ? { option: design.approval.option }
         : {}),
-      message: feedbackMessage(pins, words, parts),
+      message: feedbackMessage(pins, words, formFactors),
     });
     if (sent) onComment(NO_COMMENTS);
     return sent;
@@ -512,17 +519,17 @@ function Review({
     );
   const listed = files.shots?.length ? files.shots : undefined;
   const shots = listed?.some((shot) => !failed.has(shot)) ? listed : undefined;
-  const onlyShot = loneShot(listed, parts);
+  const onlyShot = loneShot(listed, formFactors);
   const effectiveHash = onlyShot === undefined ? hash : hashOf(onlyShot);
   const opened = listed?.find((shot) => hashOf(shot) === effectiveHash);
   const picture =
     opened === undefined || failed.has(opened) ? undefined : opened;
   const hasGrid =
-    onlyShot === undefined && (shots !== undefined || parts !== undefined);
+    onlyShot === undefined && (shots ?? formFactors) !== undefined;
   const inGrid = hasGrid && effectiveHash === "";
   // Pictures are taken at a form factor's first size, so comments are pinned at that one.
-  const at = partOfShot(parts, effectiveHash.slice("#/".length));
-  const sizes = at?.part.sizes ?? [];
+  const at = factorOfShot(formFactors, effectiveHash.slice("#/".length));
+  const sizes = at?.factor.sizes ?? [];
   const [firstSize] = sizes;
   const size = sizes[sizeShown] ?? firstSize;
   const commenting = view === "comment" && picture !== undefined;
@@ -565,7 +572,7 @@ function Review({
     <Gallery
       fileUrl={files.url}
       shots={listed ?? []}
-      parts={parts}
+      formFactors={formFactors}
       failed={failed}
       scrollRef={scrollRef}
       onOpen={open}
@@ -577,7 +584,7 @@ function Review({
         <ShotStage
           fileUrl={files.url}
           picture={picture}
-          parts={parts}
+          formFactors={formFactors}
           comments={comments}
           submitting={submitting}
           onComment={onComment}
@@ -587,7 +594,7 @@ function Review({
           }}
         />
       ) : at !== undefined && size !== undefined ? (
-        <SizedPage files={files} part={at.part} size={size} route={at.route} />
+        <SizedPage files={files} size={size} {...at} />
       ) : (
         <div
           className={
@@ -607,7 +614,7 @@ function Review({
       {opened === undefined && at === undefined ? null : (
         <EnlargedHeader
           shot={opened ?? ""}
-          parts={parts}
+          formFactors={formFactors}
           live={!commenting}
           onBack={hasGrid ? () => open("") : undefined}
         />

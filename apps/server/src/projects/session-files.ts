@@ -34,7 +34,7 @@ import {
 } from "../plugins/facts.ts";
 import { appBundle, appFiles } from "@corbits-builder/isolation/preview-runner";
 import type { ToolResult } from "@corbits-builder/isolation/tools";
-import { readyDesign, recordDesign } from "./design-form-factors.ts";
+import { readyDesign } from "./design-form-factors.ts";
 import { fileFolder } from "./files.ts";
 import { DESIGN_INPUTS, writeInputs } from "./inputs.ts";
 import { FILE_KIND, type Artifact, type RunRecord } from "./project.ts";
@@ -530,20 +530,15 @@ async function saveAsFolder(
             (given.kind !== "design_option" || each.title === given.title),
         ));
   const isDesign = given.kind === "design_option" || given.kind === "design";
+  const last = prior?.versions.at(-1);
   const ready = isDesign
-    ? await readyDesign(
-        session,
-        folder,
-        given.title,
-        prior?.versions.at(-1),
-        given.run !== undefined,
-      )
+    ? await readyDesign(session, folder, given.title, given.run, last)
     : undefined;
   const files = await fileFolder(
     session.core,
     session.project.id,
     folder,
-    prior?.versions.at(-1)?.files?.id,
+    last?.files?.id,
   );
   const filed = await session.project.file(
     {
@@ -551,17 +546,17 @@ async function saveAsFolder(
       title: given.title,
       content: given.content,
       files,
+      ...(ready ? { formFactors: ready.holds } : {}),
       ...(given.previous ? { artifactId: given.previous.artifactId } : {}),
     },
     writtenFor(given.run),
   );
-  if (ready) await recordDesign(session, filed, ready.holds);
   return {
     artifactId: filed.artifactId,
     kind: given.kind,
     title: filed.title,
     version: filed.version,
-    ...(ready?.says === undefined ? {} : { holds: ready.says }),
+    ...(ready ? { holds: ready.says } : {}),
   };
 }
 

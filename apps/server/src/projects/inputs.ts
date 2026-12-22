@@ -6,7 +6,11 @@ import {
   bundleFiles,
   INPUTS_DIRECTORY,
 } from "@corbits-builder/schemas/app-files";
-import { AppBundle, MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
+import {
+  AppBundle,
+  type DesignFormFactor,
+  MATERIAL_KIND,
+} from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
 import { carriedDesign } from "./design-form-factors.ts";
 import { readFiled, unpackFolder } from "./files.ts";
@@ -61,15 +65,19 @@ function inputFile(document: {
 
 function startHere(
   documents: readonly { kind: InputKind; version: number }[],
-  design?: number,
+  design?: { title: string; version: number; hasFormFactors: boolean },
 ) {
   const lines = documents.map(
     ({ kind, version }) =>
       `- ${inputPath(kind)}: ${INPUTS[kind].use} (version ${version})`,
   );
-  if (design !== undefined)
+  if (design?.hasFormFactors)
     lines.push(
-      `- .builder/DESIGN.md and the mockup .builder/index.html: the approved design: its tokens (exact CSS in .builder/tokens.css), screens, states and flows (version ${design})`,
+      `- .builder/DESIGN.md: the approved design "${design.title}" version ${design.version}: its tokens (exact CSS in .builder/tokens.css), and the screens, states and flows of each form factor. Each one's mockup is its own page in .builder/form-factors/, to build at its sizes, not from phone to desktop`,
+    );
+  else if (design !== undefined)
+    lines.push(
+      `- .builder/DESIGN.md and the mockup .builder/index.html: the approved design: its tokens (exact CSS in .builder/tokens.css), screens, states and flows (version ${design.version})`,
     );
   return `Start here, read-only in your workspace:\n${lines.join("\n")}\n\n`;
 }
@@ -127,6 +135,7 @@ export function filed(session: SessionContext): Filed {
             artifactId: item.artifactId,
             version: item.version,
             sha256: item.sha256,
+            ...(item.formFactors ? { formFactors: item.formFactors } : {}),
           },
         ] as const,
     ),
@@ -162,9 +171,16 @@ export function filed(session: SessionContext): Filed {
         const version = latest.get(kind);
         return version ? [{ kind, version: version.version }] : [];
       });
-      const designVersion = design ? latest.get("design")?.version : undefined;
-      if (staged.length === 0 && designVersion === undefined) return undefined;
-      return startHere(staged, designVersion);
+      const chosen = design ? latest.get("design") : undefined;
+      if (staged.length === 0 && chosen === undefined) return undefined;
+      return startHere(
+        staged,
+        chosen && {
+          title: need(session.project.artifact(chosen.artifactId)).title,
+          version: chosen.version,
+          hasFormFactors: chosen.formFactors !== undefined,
+        },
+      );
     },
   };
 }
@@ -304,6 +320,8 @@ export async function writeInputs(
   }
 }
 
+type AgentSetUp = { designs: boolean; inputs: string | null; inApp: boolean };
+
 /**
  * Puts what an agent works from into its workspace: every saved file in .inputs, the skill packs
  * its action lists, what its plugin's inputs module makes, and for a designer whose concept is
@@ -312,10 +330,9 @@ export async function writeInputs(
 export async function seed(
   session: SessionContext,
   workspace: string,
-  designs: boolean,
+  { designs, inputs, inApp }: AgentSetUp,
   concept: Concept | undefined,
-  inputsModule: string | null,
-  inApp: boolean,
+  formFactors: readonly DesignFormFactor[],
 ) {
   await writeInputs(
     session,
@@ -323,9 +340,9 @@ export async function seed(
     inApp ? APP_DESIGN : DESIGN_INPUTS,
     inApp,
   );
-  if (inputsModule) {
+  if (inputs) {
     const rawModule: unknown = await import(
-      join(import.meta.dir, "..", "..", "..", "..", "plugins", inputsModule)
+      join(import.meta.dir, "..", "..", "..", "..", "plugins", inputs)
     );
     const made = InputsModule.assert(rawModule);
     const result: unknown = await Reflect.apply(made.default, undefined, [
@@ -348,8 +365,9 @@ export async function seed(
   if (!last?.files) return;
   const out = await safeMkdirInside(workspace, "out");
   const carried = await carriedDesign(
-    session,
-    { sha256: last.sha256, files: last.files },
+    session.core,
+    last,
+    formFactors,
     join(workspace, ".inputs", "start"),
   );
   if (carried === undefined) return unpackFolder(session.core, last.files, out);

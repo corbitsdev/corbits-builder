@@ -1,22 +1,21 @@
 import {
-  designRecords,
   FORM_FACTOR,
   formFactorsIn,
   formFactorsText,
-  partText,
+  formFactorText,
+  projectFormFactors,
   sizesText,
   WEB_APP,
   WRITTEN_FORM_FACTORS,
   writtenFormFactors,
-  type FormFactorPart,
+  type ProjectFormFactor,
 } from "@corbits-builder/plugin";
 import type { FormFactorsGiven } from "./mockup/definition.ts";
-import { designFormFactors } from "./skills.ts" with { type: "macro" };
+import { formFactorFiles } from "./skills.ts" with { type: "macro" };
 
-type Part = FormFactorPart;
 type Files = Readonly<Record<string, string>>;
 
-const FILES = designFormFactors();
+const FILES = formFactorFiles();
 /** The form factors the plugin brings, each from its folder in assets/form-factors/. */
 export const BUILT_IN = formFactorsIn(FILES);
 // How to write a form factor of the project's own, for a call that names one Builder lacks.
@@ -98,15 +97,18 @@ function barePage(kitPage: string) {
  */
 export function formFactorInputs(
   plain: Files,
-  parts: readonly Part[],
+  formFactors: readonly ProjectFormFactor[],
 ): Record<string, string> {
   const kit = (name: string) => plain[`start/${name}`] ?? "";
   const files: Record<string, string> = Object.fromEntries(
     Object.entries(plain).filter(([path]) => !path.startsWith("start/")),
   );
   files["start/tokens.css"] = kit("tokens.css");
-  files["start/DESIGN.md"] = kit("DESIGN.md");
-  for (const { key, rules, start } of parts) {
+  files["start/DESIGN.md"] = kit("DESIGN.md").replace(
+    "`#/<name>` in index.html",
+    "`form-factors/<form factor>/index.html#/<name>`",
+  );
+  for (const { key, rules, start } of formFactors) {
     for (const [path, text] of Object.entries(rules))
       files[`form-factor/${key}/${path}`] = text;
     const own: Files =
@@ -123,42 +125,36 @@ export function formFactorInputs(
         path === "index.html"
           ? text.replace('href="tokens.css"', 'href="../../tokens.css"')
           : text;
-      files[`start/parts/${key}/${path}`] = themed ? kit(path) : relinked;
+      files[`start/form-factors/${key}/${path}`] = themed
+        ? kit(path)
+        : relinked;
     }
   }
   return files;
 }
 
 // One form factor as its designer reads it: what it is, its rules and how its pictures are taken.
-function brief({ key, label, sizes, rules }: Part) {
+function brief({ key, label, sizes, rules }: ProjectFormFactor) {
   const [first, ...others] = sizes;
   if (first === undefined) return "";
-  const page = `out/parts/${key}/index.html`;
+  const page = `out/form-factors/${key}/index.html`;
   const at = `.inputs/form-factor/${key}`;
   const shot = (route: string) =>
     `{"hash":"#/${route}","out":"out/.shots/${key}__${route}.png"}`;
-  return `- ${label} (${key}), ${sizesText(sizes)}, in out/parts/${key}/. Its rules: ${at}/FORM-FACTOR.md${Object.hasOwn(rules, "PLATFORM.md") ? ` and ${at}/PLATFORM.md` : ""}. Its pictures, at ${String(first.width)}x${String(first.height)}: builder look ${page} --width ${String(first.width)} --height ${String(first.height)} --shots '[${shot("name")},${shot("name/state")}]'.${others.length === 0 ? "" : ` Look over its riskiest screen at ${sizesText(others)} too, without saving that picture.`} Its links: bun .inputs/links.ts ${page}.`;
+  return `- ${label} (${key}), ${sizesText(sizes)}, in out/form-factors/${key}/. Its rules: ${at}/FORM-FACTOR.md${Object.hasOwn(rules, "PLATFORM.md") ? ` and ${at}/PLATFORM.md` : ""}. Its pictures, at ${String(first.width)}x${String(first.height)}: builder look ${page} --width ${String(first.width)} --height ${String(first.height)} --shots '[${shot("name")},${shot("name/state")}]'.${others.length === 0 ? "" : ` Look over its riskiest screen at ${sizesText(others)} too, without saving that picture.`} Its links: bun .inputs/links.ts ${page}.`;
 }
 
-const names = (parts: readonly Part[]) =>
-  parts.map(({ label, key }) => `${label} (${key})`).join(", ");
+const names = (formFactors: readonly ProjectFormFactor[]) =>
+  formFactors.map(({ label, key }) => `${label} (${key})`).join(", ");
 
-function folder(
-  parts: readonly Part[],
-  kept: readonly Part[],
-  rechosen: boolean,
-) {
-  const adding =
-    kept.length === 0
-      ? ""
-      : `\nThis pass adds ${names(parts.filter((part) => !kept.includes(part)))} to a design that already holds ${names(kept)}. Leave the folders and pictures of ${names(kept)} and tokens.css as they are, and put any rule the new screens need in their own styles.css.`;
+function folder(formFactors: readonly ProjectFormFactor[], rechosen: boolean) {
   const chosen = rechosen
     ? `\nThe person's chosen look ends .inputs/start/tokens.css. When out/tokens.css does not hold that same look, they chose it after this design was made: copy .inputs/start/tokens.css over it, then fit every form factor's screens to it and take all their pictures again.`
     : "";
   return `Your design is the folder out/: one design with the screens of each form factor the project is for, in a folder of its own.
-${parts.map(brief).join("\n")}
+${formFactors.map(brief).join("\n")}
 Design each form factor's screens for it, by its rules and at its sizes; where a theme's page layout differs from those rules, the rules win. The preview draws the device, so never draw a device, its frame, its status bar or its system controls.
-If out/ is empty, copy .inputs/start/ into it. If out/ holds a design but lacks a form factor's folder, copy that folder from .inputs/start/parts/. Otherwise change the design it holds.${adding}${chosen}
+If out/ is empty, copy .inputs/start/ into it. If out/ holds a design but lacks a form factor's folder, copy that folder from .inputs/start/form-factors/ and design its screens in the look out/tokens.css has. Otherwise change the design it holds.${chosen}
 - tokens.css: the look every form factor shares, as design tokens under the names the kit's components read; the coder copies them into the app by name. Blocks marked as the person's look tweaks are their own changes and stay.
 - DESIGN.md: a short template to fill in last, with each form factor's screens, states and flows under its name.
 - index.html in a form factor's folder: one <section data-screen="name"> per screen, holding a <div data-state="populated">, its other states, then its dialogs and toasts. The page's script, which stays, shows #/name and #/name/state; a button's data-open or data-toast names the id of the dialog or toast it opens, and data-close closes its dialog. It links the shared look as ../../tokens.css.
@@ -168,57 +164,51 @@ Builder writes out/index.html itself.
 bun .inputs/links.ts with a form factor's page lists every #/ link, data-open and data-toast whose screen, state, dialog or toast is missing, and every screen after the first that no #/ link outside it opens.`;
 }
 
-const idea = (parts: readonly Part[]) =>
-  `This design is an idea the person compares side by side with others to pick a direction, so it is one static screen for each form factor (${names(parts)}): the one a person sees first there, as the only <section data-screen> in its index.html, with its populated state alone and no dialogs or toasts. Nothing needs to work, so its buttons and links may open nothing. bun .inputs/links.ts with a form factor's page and --idea checks that it is one screen.`;
+const idea = (formFactors: readonly ProjectFormFactor[]) =>
+  `This design is an idea the person compares side by side with others to pick a direction, so it is one static screen for each form factor (${names(formFactors)}): the one a person sees first there, as the only <section data-screen> in its index.html, with its populated state alone and no dialogs or toasts. Nothing needs to work, so its buttons and links may open nothing. bun .inputs/links.ts with a form factor's page and --idea checks that it is one screen.`;
 
-// The form factors the newest version of a design on file holds, as Builder recorded them.
-function onFile(values: Readonly<Record<string, unknown>>, title: string) {
-  const [newest] = Object.values(designRecords(values))
-    .filter((record) => record.title === title)
-    .sort((a, b) => b.version - a.version);
-  return newest === undefined || newest.parts.length === 0
-    ? [WEB_APP]
-    : newest.parts.map(({ key }) => key);
+/** What the coordinator is told when its list leaves out form factors that were saved. */
+export function droppedNote(
+  before: Readonly<Record<string, unknown>>,
+  now: Readonly<Record<string, unknown>>,
+) {
+  const [was, is] = [before, now].map((values) => {
+    const saved = projectFormFactors(values, BUILT_IN);
+    return typeof saved === "string" ? [] : saved.map(({ label }) => label);
+  });
+  const dropped = was?.filter((label) => !is?.includes(label)) ?? [];
+  return dropped.length === 0
+    ? ""
+    : `. The project is no longer for ${dropped.join(" or ")}: if that was not meant, call again with every form factor it is for`;
 }
 
 /**
  * One designer's pass over a design for these form factors: what its assignment says of its folder
- * in place of a web page's, and what the coordinator is told it makes. A pass over a design that
- * lacks some of them adds those and leaves the others as they are.
+ * in place of a web page's, what the coordinator is told it makes, and what its design is filed for.
  */
 export function formFactorPass(
-  parts: readonly Part[],
-  design: {
-    label: string;
-    filed: boolean;
-    values: Readonly<Record<string, unknown>>;
-    chosen: boolean;
-    idea: boolean;
-  },
+  formFactors: readonly ProjectFormFactor[],
+  design: { label: string; filed: boolean; chosen: boolean; idea: boolean },
 ) {
-  const held = design.filed ? onFile(design.values, design.label) : [];
-  const holds = parts.filter(({ key }) => held.includes(key));
-  const adds = parts.filter((part) => !holds.includes(part));
-  const kept = adds.length === 0 ? [] : holds;
-  const works = adds.length === 0 ? parts : adds;
-  const text = (of: readonly Part[]) => of.map(partText).join("; ");
-  const verb = adds.length === 0 ? "works on" : "makes";
-  const made = design.idea
-    ? `one sample screen each for ${text(works)}; the same label without idea makes every screen`
-    : `${verb} ${text(works)}`;
-  const keeps =
-    kept.length === 0
-      ? ""
-      : `; keeps ${text(kept)} as designed, so ask for any change to that in a later call`;
+  const each = formFactors
+    .map(
+      (factor) => `${formFactorText(factor)}, in form-factors/${factor.key}/`,
+    )
+    .join("; ");
+  const makes = design.idea
+    ? `one sample screen each for ${each}; the same label without idea makes every screen`
+    : `the screens of ${each}`;
   return {
-    said: `${design.label}: ${made}${keeps}. If the saved design lacks a form factor, mockup with the same label adds it`,
+    said: `${design.label}: ${makes}. If the saved design lacks a form factor, mockup with the same label adds it`,
     assignment: {
-      folder: folder(parts, kept, design.filed && design.chosen),
-      idea: idea(works),
-      look:
-        kept.length > 0 && !design.chosen
-          ? "It keeps the look it has, which is out/tokens.css."
-          : undefined,
+      folder: folder(formFactors, design.filed && design.chosen),
+      idea: idea(formFactors),
+      webPage: formFactors.some(({ key }) => key === WEB_APP),
     },
+    formFactors: formFactors.map(({ key, label, sizes }) => ({
+      key,
+      label,
+      sizes,
+    })),
   };
 }

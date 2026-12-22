@@ -35,7 +35,7 @@ const STEPS: Record<"coordinator" | "designer", Step[]> = {
   designer: [
     {
       shell:
-        "cat .inputs/form-factor/phone-app-ios/PLATFORM.md && cp -r .inputs/start/. out/ && mkdir -p out/.shots && echo PNG > out/.shots/phone-app-ios__home.png",
+        "cat .inputs/form-factor/phone-app-ios/PLATFORM.md && cp -r .inputs/start/. out/ && sed -i 's|<div data-state=\"populated\">|&Today|' out/form-factors/phone-app-ios/index.html && mkdir -p out/.shots && echo PNG > out/.shots/phone-app-ios__home.png",
     },
     { say: "The phone's screens are made." },
   ],
@@ -159,14 +159,14 @@ test("a person asks for an iPhone app, reviews a phone design and approves it", 
     artifacts: {
       artifactId: string;
       kind: string;
-      files?: { url: string; shots?: string[]; parts?: unknown };
+      files?: { url: string; shots?: string[]; formFactors?: unknown };
     }[];
   };
   const { artifacts } = await get<Listed>("/artifacts");
   expect(artifacts.map(({ kind }) => kind)).not.toContain("design");
   const option = artifacts.find(({ kind }) => kind === "design_option");
   expect(option?.files?.shots).toEqual([".shots/phone-app-ios__home.png"]);
-  expect(option?.files?.parts).toEqual([
+  expect(option?.files?.formFactors).toEqual([
     {
       key: "phone-app-ios",
       label: "Phone app, iOS",
@@ -174,7 +174,10 @@ test("a person asks for an iPhone app, reviews a phone design and approves it", 
     },
   ]);
   // The page the review opens is served, and so is the look it links.
-  const page = new URL("parts/phone-app-ios/index.html", option?.files?.url);
+  const page = new URL(
+    "form-factors/phone-app-ios/index.html",
+    option?.files?.url,
+  );
   const served = await fetch(page);
   expect(served.status).toBe(200);
   const [, look = ""] =

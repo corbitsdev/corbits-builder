@@ -83,7 +83,7 @@ export type StarterFiles = AppStarter & {
 
 type AgentPackage = {
   prompt: string;
-  partPrompt: string | undefined;
+  formFactorPrompt?: string | undefined;
   files: string | undefined;
   skills: Readonly<Record<string, Readonly<Record<string, string>>>>;
   workspace: Workspace | null;
@@ -111,11 +111,11 @@ const isStarter = (value: unknown): value is Starter =>
 const NonEmptyPrompt = type("string").narrow(
   (value) => value.trim().length > 0,
 );
-// part is the prompt for a run that designs for form factors, when the agent brings one.
+// formFactors is the prompt for a run that designs for form factors, when the agent brings one.
 const AgentPromptModule = NonEmptyPrompt.or({
   "+": "reject",
   default: NonEmptyPrompt,
-  "part?": NonEmptyPrompt,
+  "formFactors?": NonEmptyPrompt,
 });
 
 export const startedBy = (start: DirectorActionBuilder["start"]) =>
@@ -613,17 +613,17 @@ async function agentPrompt(
   handle: string,
   name: string,
   { prompt }: AgentBuilder,
-): Promise<{ prompt: string; partPrompt: string | undefined }> {
+): Promise<Pick<AgentPackage, "prompt" | "formFactorPrompt">> {
   if (prompt.endsWith(".md"))
-    return { prompt: (await found.text(prompt)).trim(), partPrompt: undefined };
+    return { prompt: (await found.text(prompt)).trim() };
   const parsed = AgentPromptModule(await found.module(prompt));
   if (parsed instanceof type.errors)
     throw new Error(
       `${handle}'s agent ${name} names ${prompt} as its prompt, whose default export is invalid: ${parsed.summary}`,
     );
   return typeof parsed === "string"
-    ? { prompt: parsed, partPrompt: undefined }
-    : { prompt: parsed.default, partPrompt: parsed.part };
+    ? { prompt: parsed }
+    : { prompt: parsed.default, formFactorPrompt: parsed.formFactors };
 }
 
 async function loadAgent(
@@ -743,21 +743,21 @@ export async function loadAssets(manifests: readonly Manifested[]) {
 }
 
 /** The form factors the installed plugins bring, by name. */
-export type FormFactors = Readonly<Record<string, FormFactor>>;
+export type BuiltInFormFactors = Readonly<Record<string, FormFactor>>;
 
 /** Reads the form factors the first time they are asked for; undefined when no plugin brings any. */
-export function formFactorsOf(manifests: readonly Manifested[]) {
+export function builtInFormFactors(manifests: readonly Manifested[]) {
   const folders = manifests.flatMap(({ found, builder }) => {
     const folder = builder.design?.formFactors;
     return folder === undefined ? [] : [{ found, folder }];
   });
   if (folders.length === 0) return undefined;
-  const read = async (): Promise<FormFactors> => {
+  const read = async (): Promise<BuiltInFormFactors> => {
     const files: Record<string, string> = {};
     for (const { found, folder } of folders)
       Object.assign(files, await found.files(join("assets", folder)));
     return formFactorsIn(files);
   };
-  let once: Promise<FormFactors> | undefined;
+  let once: Promise<BuiltInFormFactors> | undefined;
   return () => (once ??= read());
 }

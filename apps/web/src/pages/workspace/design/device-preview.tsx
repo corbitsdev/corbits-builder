@@ -17,8 +17,9 @@ import {
 } from "lucide-react";
 import { useId, useState, type ReactNode, type Ref } from "react";
 import type {
-  DesignPartRecord,
+  DesignFormFactor,
   FilesAddress,
+  FormFactorSize,
 } from "@corbits-builder/schemas/artifact";
 import {
   ScreenshotPins,
@@ -27,12 +28,10 @@ import {
 import type { Comments } from "@corbits-builder/plugin-ui/comments";
 import { PageFrame, SizedPage } from "@corbits-builder/plugin-ui/page-frame";
 import {
-  partOfShot,
-  partsIn,
+  factorOfShot,
   sizeText,
   spoken,
-  type PartSize,
-} from "@corbits-builder/plugin-ui/parts";
+} from "@corbits-builder/plugin-ui/form-factors";
 import { wording } from "../../../config.ts";
 import { PaneBar, type PaneBarGroup } from "../pane-bar.tsx";
 import styles from "./device-preview.module.css";
@@ -44,29 +43,31 @@ export type PreviewDevice =
   | "phone"
   | `${string} ${number}x${number}`;
 
-type Parts = readonly DesignPartRecord[];
+type FormFactors = readonly DesignFormFactor[];
 
-type SizedPart = { part: DesignPartRecord; size: PartSize };
+type SizedFormFactor = { factor: DesignFormFactor; size: FormFactorSize };
 
-const sizedDevice = ({ part, size }: SizedPart): PreviewDevice =>
-  `${part.key} ${size.width}x${size.height}`;
+const sizedDevice = ({ factor, size }: SizedFormFactor): PreviewDevice =>
+  `${factor.key} ${size.width}x${size.height}`;
 
-const sizedParts = (parts: Parts): SizedPart[] =>
-  parts.flatMap((part) => part.sizes.map((size) => ({ part, size })));
+const sizedFormFactors = (formFactors: FormFactors): SizedFormFactor[] =>
+  formFactors.flatMap((factor) =>
+    factor.sizes.map((size) => ({ factor, size })),
+  );
 
 /**
  * The form factor and size the preview stands at: the one picked, or the only form factor's first.
  * With several and none picked, the design's own page shows them all.
  */
 export function sizedAt(
-  parts: Parts | undefined,
+  formFactors: FormFactors | undefined,
   device: PreviewDevice,
-): SizedPart | undefined {
-  if (parts === undefined) return undefined;
-  const all = sizedParts(parts);
+): SizedFormFactor | undefined {
+  if (formFactors === undefined) return undefined;
+  const all = sizedFormFactors(formFactors);
   return (
     all.find((item) => sizedDevice(item) === device) ??
-    (parts.length === 1 ? all[0] : undefined)
+    (formFactors.length === 1 ? all[0] : undefined)
   );
 }
 
@@ -96,10 +97,10 @@ export function shotRoute(shot: string): string {
   return shot;
 }
 
-function shotLabel(shot: string, parts?: Parts): string {
-  const at = partOfShot(parts, shot);
+function shotLabel(shot: string, formFactors?: FormFactors): string {
+  const at = factorOfShot(formFactors, shot);
   if (at === undefined) return shotRoute(shot).replaceAll("/", " · ");
-  return [at.part.label, ...at.route.split("/").map(spoken)].join(" · ");
+  return [at.factor.label, ...at.route.split("/").map(spoken)].join(" · ");
 }
 
 export function didSavePin(before: Comments, after: Comments): boolean {
@@ -150,12 +151,12 @@ function AppFrame({
 
 /** The control a design for form factors has in place of the desktop and phone switch: its own sizes. */
 function sizeGroup(
-  parts: Parts,
-  shown: SizedPart | undefined,
+  formFactors: FormFactors,
+  shown: SizedFormFactor | undefined,
   onDevice: (device: PreviewDevice) => void,
 ): PaneBarGroup {
-  const sizes = sizedParts(parts).map((item) => {
-    const label = `${item.part.label} · ${sizeText(item.size)}`;
+  const sizes = sizedFormFactors(formFactors).map((item) => {
+    const label = `${item.factor.label} · ${sizeText(item.size)}`;
     const id = sizedDevice(item);
     return {
       id,
@@ -171,7 +172,7 @@ function sizeGroup(
       label: wording.preview.sizes,
       icon: <Monitor className={uiIconClass} aria-hidden="true" />,
       row:
-        parts.length === 1
+        formFactors.length === 1
           ? sizes
           : [
               {
@@ -217,7 +218,7 @@ function Stage({
   pins: ScreenshotPinsProps | undefined;
   placing: boolean;
   shot: string | null;
-  sized: SizedPart | undefined;
+  sized: SizedFormFactor | undefined;
   onShotError: (shot: string) => void;
   slot?: string;
 }) {
@@ -226,7 +227,7 @@ function Stage({
       <div className={styles.shotStage} data-slot="preview-shot-stage">
         <img
           src={page.files.url + shot}
-          alt={shotLabel(shot, partsIn(page.files))}
+          alt={shotLabel(shot, page.files.formFactors)}
           onError={() => onShotError(shot)}
         />
       </div>
@@ -279,8 +280,8 @@ function Stage({
 }
 
 function previewBarGroups(params: {
-  parts: Parts | undefined;
-  sized: SizedPart | undefined;
+  formFactors: FormFactors | undefined;
+  sized: SizedFormFactor | undefined;
   device: PreviewDevice;
   onDevice: (device: PreviewDevice) => void;
   shots: readonly string[];
@@ -294,7 +295,7 @@ function previewBarGroups(params: {
   trailing: readonly PaneBarGroup[];
 }): PaneBarGroup[] {
   const {
-    parts,
+    formFactors,
     sized,
     device,
     onDevice,
@@ -325,7 +326,7 @@ function previewBarGroups(params: {
                 onSelect: () => onSelectShot(null),
               },
               ...shots.map((shot) => {
-                const label = shotLabel(shot, parts);
+                const label = shotLabel(shot, formFactors);
                 return {
                   id: shot,
                   label,
@@ -364,8 +365,8 @@ function previewBarGroups(params: {
           },
         ];
   const deviceGroup: PaneBarGroup =
-    parts !== undefined
-      ? sizeGroup(parts, sized, (next) => {
+    formFactors !== undefined
+      ? sizeGroup(formFactors, sized, (next) => {
           onSelectShot(null);
           onDevice(next);
         })
@@ -450,24 +451,23 @@ export function DevicePreview({
     "files" in page && page.files.shots?.length
       ? page.files.shots.filter((item) => !failedShots.has(fileUrl + item))
       : [];
-  const parts = "files" in page ? partsIn(page.files) : undefined;
-  const picked = sizedAt(parts, device);
+  const formFactors = "files" in page ? page.files.formFactors : undefined;
+  const picked = sizedAt(formFactors, device);
   // A design for form factors stands in boxes of its own sizes, so the frame keeps its full width.
-  const deviceWidth = parts === undefined ? device : "desktop";
+  const deviceWidth = formFactors === undefined ? device : "desktop";
   const [firstShot = null] =
     picked === undefined
       ? availableShots
-      : availableShots.filter((item) => partOfShot([picked.part], item));
+      : availableShots.filter((item) => factorOfShot([picked.factor], item));
   const pickedShot =
     shot !== null && availableShots.includes(shot) ? shot : null;
   const shownShot = pickedShot ?? (placing ? firstShot : null);
   // A picture is its own form factor's, at the first size, whatever size was picked before it.
-  const shotPart =
-    shownShot === null ? undefined : partOfShot(parts, shownShot)?.part;
-  const [shotSize] = shotPart?.sizes ?? [];
+  const shotFormFactor = factorOfShot(formFactors, shownShot ?? "")?.factor;
+  const [shotSize] = shotFormFactor?.sizes ?? [];
   const sized =
-    shotPart !== undefined && shotSize !== undefined
-      ? { part: shotPart, size: shotSize }
+    shotFormFactor !== undefined && shotSize !== undefined
+      ? { factor: shotFormFactor, size: shotSize }
       : picked;
   // A screenshot has nothing to click through to, so it always takes comments.
   const commenting = pins !== undefined && (placing || shownShot !== null);
@@ -533,7 +533,7 @@ export function DevicePreview({
         popover={popover}
         popoverRef={popoverRef}
         groups={previewBarGroups({
-          parts,
+          formFactors,
           sized,
           device,
           onDevice,

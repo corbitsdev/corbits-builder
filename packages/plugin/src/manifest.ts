@@ -57,13 +57,11 @@ const DesignLook = type({
   direction: "string > 0",
 });
 
-// What a plugin that drafts designs brings for the host to show and seed them with: the folder a
-// design workspace starts from, the folder of themes, one sample design per folder named for its
-// id, the looks the coordinator draws a varied set of design concepts from, and the folder of form
-// factors, one per folder named for its id.
+// What a plugin that drafts designs brings for the host to show and seed them with: the folder of
+// themes, one sample design per folder named for its id, the looks the coordinator draws a varied
+// set of design concepts from, and the folder of form factors, one per folder named for its id.
 export const DesignBuilder = type({
   "+": "reject",
-  "starter?": "string > 0",
   "themes?": "string > 0",
   "formFactors?": "string > 0",
   looks: DesignLook.array().atLeastLength(1),

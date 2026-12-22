@@ -21,7 +21,6 @@ import {
   workIn,
 } from "./agent-output.ts";
 import { usageCommand } from "../coordinator/command-handlers.ts";
-import { savedParts } from "./design-form-factors.ts";
 import { filed, seed, startApp } from "./inputs.ts";
 import { agentStartApprovalRefusal } from "./plan.ts";
 import type { RunRecord } from "./project.ts";
@@ -103,7 +102,6 @@ function agentOf(session: SessionContext, workflow: string) {
   if (workflow === GENERIC.workflow)
     return {
       prompt: GENERIC_PROMPT,
-      partPrompt: undefined,
       skills: {},
       inputs: null,
       inApp: false,
@@ -120,7 +118,7 @@ function agentOf(session: SessionContext, workflow: string) {
   const { agent } = installed;
   return {
     prompt: agent.prompt,
-    partPrompt: agent.partPrompt,
+    formFactorPrompt: agent.formFactorPrompt,
     skills: agent.skills,
     inputs: agent.inputs,
     inApp: agent.workspace?.kind === "app",
@@ -138,7 +136,7 @@ function buildRunStart(
   spec: Spawn,
   role: string,
   kind: string | undefined,
-  keptRecord: unknown,
+  kept: Kept | undefined,
   assignment: string,
 ) {
   return {
@@ -149,7 +147,8 @@ function buildRunStart(
     role,
     ...(spec.context.step ? { step: spec.context.step } : {}),
     ...(spec.concept?.label ? { concept: spec.concept.label } : {}),
-    ...(keptRecord !== undefined ? { record: keptRecord } : {}),
+    ...(kept?.record !== undefined ? { record: kept.record } : {}),
+    ...(kept?.formFactors ? { formFactors: kept.formFactors } : {}),
     ...(spec.context.minutes !== undefined
       ? { minutes: spec.context.minutes }
       : {}),
@@ -250,10 +249,9 @@ export async function spawn(
     await seed(
       session,
       workspace,
-      agent.designs,
+      agent,
       spec.concept,
-      agent.inputs,
-      agent.inApp,
+      kept?.formFactors ?? [],
     );
     const assignment = [
       await spec.assignment(given),
@@ -266,14 +264,7 @@ export async function spawn(
     assertSessionActive(session, epoch);
     await session.project.record({
       type: "run.started",
-      run: buildRunStart(
-        runId,
-        spec,
-        agent.role,
-        kind,
-        kept?.record,
-        assignment,
-      ),
+      run: buildRunStart(runId, spec, agent.role, kind, kept, assignment),
     });
     started = true;
     reserved.delete(runId);
@@ -432,11 +423,10 @@ async function launch(
       signal: () => stopAbort.signal,
       onOutOfTime: markOutOfTime,
     });
-    // With form factors saved, a designer's rules come from each of them in its inputs.
-    const ownPrompt =
-      (await savedParts(session)).length === 0
-        ? agent.prompt
-        : (agent.partPrompt ?? agent.prompt);
+    // A designer started for form factors reads the rules of each in its inputs.
+    const ownPrompt = record.formFactors?.length
+      ? (agent.formFactorPrompt ?? agent.prompt)
+      : agent.prompt;
     const systemPrompt = () =>
       subagentPrompt(ownPrompt, toolsForModel(), session.project.data.rules);
     const savedCoreRunId = session.coreRunIdOf(runId);

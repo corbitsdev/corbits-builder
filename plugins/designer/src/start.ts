@@ -1,9 +1,9 @@
 import { type } from "arktype";
 import {
   defineStarter,
-  DESIGN_PARTS,
   FORM_FACTOR,
-  savedFormFactors,
+  isOneWebPage,
+  projectFormFactors,
   StartRefusal,
   WRITTEN_FORM_FACTORS,
 } from "@corbits-builder/plugin";
@@ -11,7 +11,12 @@ import { DesignConcept } from "@corbits-builder/schemas/artifact";
 import { readTokenSet } from "@corbits-builder/schemas/theme-tokens";
 import plugin from "../plugin.ts";
 import { conceptAssignment, DESIGNER_INPUTS, fullTheme } from "./contract.ts";
-import { BUILT_IN, formFactorPass, formFactorValues } from "./form-factors.ts";
+import {
+  BUILT_IN,
+  droppedNote,
+  formFactorPass,
+  formFactorValues,
+} from "./form-factors.ts";
 import { lookAnswers } from "./look-answers.ts";
 import { FormFactorsGiven } from "./mockup/definition.ts";
 
@@ -120,7 +125,6 @@ export default defineStarter(
       OVERRIDES,
       FORM_FACTOR,
       WRITTEN_FORM_FACTORS,
-      DESIGN_PARTS,
     ]);
     const given = formFactorValues(input.formFactors, stored);
     if (typeof given === "string")
@@ -130,9 +134,9 @@ export default defineStarter(
     const [concept] = input.concepts;
     if (concept === undefined)
       throw new StartRefusal("No designer was started.");
-    const parts = savedFormFactors(values, BUILT_IN);
-    if (typeof parts === "string")
-      throw new StartRefusal(`No designer was started: ${parts}`);
+    const formFactors = projectFormFactors(values, BUILT_IN);
+    if (typeof formFactors === "string")
+      throw new StartRefusal(`No designer was started: ${formFactors}`);
     const chosen = designChosen(values);
     const missing = lacking(
       input,
@@ -169,19 +173,17 @@ export default defineStarter(
       !onFile.has(concept.label)
     )
       throw new StartRefusal(notOnFile(concept.label, [...onFile]));
-    const pass =
-      parts.length === 0
-        ? undefined
-        : formFactorPass(parts, {
-            label: concept.label,
-            filed: (artifacts ?? []).some(
-              ({ kind, title }) =>
-                kind === "design_option" && title === concept.label,
-            ),
-            values,
-            chosen: chosen !== undefined,
-            idea: input.idea === true,
-          });
+    const pass = isOneWebPage(formFactors)
+      ? undefined
+      : formFactorPass(formFactors, {
+          label: concept.label,
+          filed: (artifacts ?? []).some(
+            ({ kind, title }) =>
+              kind === "design_option" && title === concept.label,
+          ),
+          chosen: chosen !== undefined,
+          idea: input.idea === true,
+        });
     const [outcome] = await project.startConcepts({
       workflow,
       correlation: "designer",
@@ -190,15 +192,25 @@ export default defineStarter(
         (filed.startHere(DESIGNER_INPUTS, false) ?? "") +
         skills +
         conceptAssignment(item, input, chosen, pass?.assignment),
-      // A call that gives none leaves the project's record as it is.
-      keep: () => (input.formFactors?.length ? { values: given } : {}),
+      // A call that gives none leaves the project's saved ones as they are.
+      keep: () => ({
+        ...(input.formFactors?.length ? { values: given } : {}),
+        ...(values[FORM_FACTOR]
+          ? { formFactors: pass?.formFactors ?? [] }
+          : {}),
+      }),
     });
     if (outcome === undefined)
       throw new StartRefusal("No designer was started.");
     if ("error" in outcome)
       throw new StartRefusal(`No designer was started: ${outcome.error}`);
     return {
-      runs: [{ runId: outcome.runId, concept: pass?.said ?? outcome.concept }],
+      runs: [
+        {
+          runId: outcome.runId,
+          concept: `${pass?.said ?? outcome.concept}${droppedNote(stored, values)}`,
+        },
+      ],
       notStarted: [],
     };
   },

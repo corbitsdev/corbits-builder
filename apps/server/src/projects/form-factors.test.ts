@@ -23,12 +23,12 @@ type Files = Record<string, string>;
 const PHONE = { is: "phone-app", platform: "ios" };
 const WATCH = { is: "watch-app" };
 const WEB = { is: "web-app" };
-const PHONE_PART = {
+const PHONE_HELD = {
   key: "phone-app-ios",
   label: "Phone app, iOS",
   sizes: [{ name: "phone", width: 390, height: 844 }],
 };
-const WATCH_PART = {
+const WATCH_HELD = {
   key: "watch-app",
   label: "Watch app",
   sizes: [{ name: "watch", width: 198, height: 242 }],
@@ -121,6 +121,19 @@ async function open(projectId: string) {
   const start = (plugin: string, action: string, input: object) =>
     builder("execute", plugin, action, "--input", JSON.stringify(input));
   const run = () => need(project.data.runs.at(-1));
+  /** Leaves these files as the designer started last, ends it, and saves its design. */
+  const designer =
+    ({ runId } = run(), { end } = last) =>
+    async (files: Files) => {
+      for (const [path, text] of Object.entries(files)) {
+        const at = join(session.workspaceOf(session.run(runId)), "out", path);
+        await mkdir(dirname(at), { recursive: true });
+        await writeFile(at, text);
+      }
+      end("completed");
+      while (session.run(runId).status === "running") await Bun.sleep(2);
+      return builder("files", "save", `agents/${runId}/out`);
+    };
   const design = () =>
     need(project.data.artifacts.find(({ kind }) => kind === "design_option"));
   const router = new Router();
@@ -148,11 +161,14 @@ async function open(projectId: string) {
         await Bun.sleep(5);
       return map.text();
     },
-    mockup: (formFactors?: unknown[], more: { idea?: true } = {}) =>
+    mockup: (
+      formFactors?: unknown[],
+      { label = "Workbench", ...more }: { idea?: true; label?: string } = {},
+    ) =>
       start("designer", "mockup", {
         instruction: "Design a running tracker with today's run.",
         lookIdeas: "Left to us.",
-        concepts: [{ label: "Workbench", direction: "Plain and dense." }],
+        concepts: [{ label, direction: "Plain and dense." }],
         audience: "Runners.",
         screens: ["home: today's run"],
         ...(formFactors && { formFactors }),
@@ -165,18 +181,9 @@ async function open(projectId: string) {
         output: { path: "quick", design: id },
       });
     },
+    designer,
     /** The designer leaves these files and ends, and the coordinator saves its design. */
-    designed: async (files: Files) => {
-      const { runId } = run();
-      for (const [path, text] of Object.entries(files)) {
-        const at = join(session.workspaceOf(run()), "out", path);
-        await mkdir(dirname(at), { recursive: true });
-        await writeFile(at, text);
-      }
-      last.end("completed");
-      while (session.working().length > 0) await Bun.sleep(2);
-      return builder("files", "save", `agents/${runId}/out`);
-    },
+    designed: (files: Files) => designer()(files),
     files: async () => {
       const { files } = need(design().versions.at(-1));
       return Object.fromEntries(
@@ -194,7 +201,7 @@ async function open(projectId: string) {
         artifacts: ArtifactListItem[];
       };
       return artifacts.find(({ kind }) => kind === "design_option")?.files
-        ?.parts;
+        ?.formFactors;
     },
     approve: async () => {
       await builder("execute", "designer", "review");
@@ -205,11 +212,7 @@ async function open(projectId: string) {
       });
     },
     approved: () => session.facts().facts.has("design_chosen"),
-    build: (starter?: string) =>
-      start("coder", "build", {
-        instruction: BUILD,
-        ...(starter && { starter }),
-      }),
+    build: () => start("coder", "build", { instruction: BUILD }),
     change: () => start("coder", "change", { instruction: CHANGE }),
     stop: () => builder("agents", "stop", run().runId),
     keepApp: () => {
@@ -221,8 +224,8 @@ async function open(projectId: string) {
 
 /** What a designer leaves for one form factor: a page with one screen, and its picture. */
 const screens = (key: string, words = "today"): Files => ({
-  [`parts/${key}/index.html`]: `<section data-screen="home">${words}</section>`,
-  [`parts/${key}/styles.css`]: `/* ${key} */`,
+  [`form-factors/${key}/index.html`]: `<section data-screen="home">${words}</section>`,
+  [`form-factors/${key}/styles.css`]: `/* ${key} */`,
   [`.shots/${key}__home.png`]: `PNG ${words}`,
 });
 
@@ -242,20 +245,19 @@ test("an iPhone app is designed, recorded and built as a phone app, never as a w
   );
 
   await project.designed({ ...SHARED, ...screens("phone-app-ios") });
-  expect(await project.served()).toEqual([PHONE_PART]);
+  expect(await project.served()).toEqual([PHONE_HELD]);
 
   await project.approve();
-  const map = await project.map('in design "Workbench" v1');
-  expect(map).toContain("Phone app, iOS (phone-app-ios), phone 390x844: in");
-  expect(map).toContain("it does not make Phone app, iOS a web page");
-  expect(await project.build("web-app")).toContain("No coder was started");
-  expect(project.runs()).toBe(1);
+  const map = await project.map(
+    'Phone app, iOS (phone-app-ios), phone 390x844: approved in design "Workbench" v1',
+  );
+  expect(map).toContain("Not a web page: Phone app, iOS.");
   await project.build();
   expect(project.assignment()).toContain(
-    'Phone app, iOS (phone-app-ios), phone 390x844, in design "Workbench" version 1: .builder/parts/phone-app-ios/index.html',
+    'Phone app, iOS (phone-app-ios), phone 390x844, in design "Workbench" version 1: .builder/form-factors/phone-app-ios/index.html',
   );
   expect(project.assignment()).toContain(
-    'Build "Phone app, iOS" as what the name says, not as a web page',
+    'Not a web page: "Phone app, iOS". The mockup is HTML only to show the screens. The web-app starter makes a web page, and no starter is required',
   );
 });
 
@@ -263,20 +265,22 @@ test("one designer makes a phone app and a watch app, and one approval covers bo
   const project = await open("proj-both");
   await project.mockup([PHONE, WATCH]);
   expect(project.runs()).toBe(1);
-  expect(project.told()).toContain("out/parts/phone-app-ios/");
-  expect(project.told()).toContain("out/parts/watch-app/");
+  expect(project.told()).toContain("out/form-factors/phone-app-ios/");
+  expect(project.told()).toContain("out/form-factors/watch-app/");
   await project.designed({
     ...SHARED,
     ...screens("phone-app-ios"),
     ...screens("watch-app"),
   });
-  expect(await project.served()).toEqual([PHONE_PART, WATCH_PART]);
+  expect(await project.served()).toEqual([PHONE_HELD, WATCH_HELD]);
 
   await project.approve();
   await project.build();
-  expect(project.assignment()).toContain(".builder/parts/phone-app-ios/");
   expect(project.assignment()).toContain(
-    'Watch app (watch-app), watch 198x242, in design "Workbench" version 1: .builder/parts/watch-app/',
+    ".builder/form-factors/phone-app-ios/",
+  );
+  expect(project.assignment()).toContain(
+    'Watch app (watch-app), watch 198x242, in design "Workbench" version 1: .builder/form-factors/watch-app/',
   );
 });
 
@@ -327,7 +331,7 @@ test("a design approved before form factors stays approved once web-app is saved
   // A watch app beside it moves its page to a folder, still linked to the look they share.
   await project.mockup([WEB, WATCH]);
   await project.designed(screens("watch-app"));
-  expect((await project.files())["parts/web-app/index.html"]).toBe(
+  expect((await project.files())["form-factors/web-app/index.html"]).toBe(
     page("../../tokens.css"),
   );
 });
@@ -374,51 +378,77 @@ test("a kind of screen Builder lacks is refused with how to write it, then used 
     ...screens("menu-bar-panel"),
     ...screens("iphone-17-pro-ios"),
   });
-  await project.mockup(["menu-bar-panel"]);
+  await project.approve();
+  await project.mockup(["menu-bar-panel", "iphone-17-pro-ios"]);
   expect(project.told()).toContain("panel 360x480");
+  await project.stop();
+  // A size added later is for the next version. The approved one keeps those it was made at.
+  panel.sizes.push({ name: "wide", width: 500, height: 480 });
+  await project.mockup([panel, "iphone-17-pro-ios"]);
+  await project.designed({});
+  await project.build();
+  expect(project.assignment()).toContain(
+    'panel 360x480, in design "Workbench" version 1:',
+  );
 });
 
-test("a phone app is built while the watch app added later waits for its design, and its screens are kept", async () => {
+test("a phone app is built while the watch app waits for its design, and the pass that makes the watch may change the phone", async () => {
   const project = await open("proj-add");
-  await project.mockup([PHONE]);
-  await project.designed({ ...SHARED, ...screens("phone-app-ios") });
-  await project.approve();
-
   await project.mockup([PHONE, WATCH]);
-  // The designer changes the phone's screens all the same.
-  await project.designed({
-    ...screens("phone-app-ios", "changed"),
-    ...screens("watch-app"),
-  });
-  expect(await project.files()).toMatchObject({
+  // The designer copies both starting pages and makes the phone's screens alone.
+  const watch = "form-factors/watch-app/index.html";
+  const partial = await project.designed({
     ...SHARED,
     ...screens("phone-app-ios"),
-    ...screens("watch-app"),
+    [watch]: await project.input(`start/${watch}`),
   });
+  expect(partial).toContain("Watch app (watch-app): not designed yet.");
+  expect(await project.served()).toEqual([PHONE_HELD]);
+  await project.approve();
+
+  await project.mockup();
+  const both = {
+    ...screens("phone-app-ios", "changed"),
+    ...screens("watch-app"),
+  };
+  const saved = await project.designed(both);
+  expect(saved).toContain("Phone app, iOS (phone-app-ios): changed since");
+  expect(await project.files()).toMatchObject({ ...SHARED, ...both });
   // The watch's screens are not approved yet, so its design holds back only the watch.
   for (const start of [project.build, project.change]) {
     await start();
     expect(project.assignment()).toContain(
-      'in design "Workbench" version 1: .builder/parts/phone-app-ios/',
+      'in design "Workbench" version 1: .builder/form-factors/phone-app-ios/',
     );
     expect(project.assignment()).toContain(
       "Do not build what the project is also for but has no approved design yet: Watch app (watch-app), watch 198x242. Build only",
     );
-    expect(project.assignment()).not.toContain(".builder/parts/watch-app/");
+    expect(project.assignment()).not.toContain(
+      ".builder/form-factors/watch-app/",
+    );
     await project.stop();
     await project.keepApp();
   }
-  const map = await project.map(
+  await project.map(
     "Watch app (watch-app), watch 198x242: no approved design yet",
   );
-  expect(map).toContain("Those can be built now.");
 
   await project.approve();
   await project.change();
   expect(project.assignment()).toContain(
-    'in design "Workbench" version 2: .builder/parts/watch-app/',
+    'in design "Workbench" version 2: .builder/form-factors/watch-app/',
   );
   expect(project.assignment()).not.toContain("Do not build");
+});
+
+test("a design is filed for what its designer was started for, whatever a later look is for", async () => {
+  const project = await open("proj-looks");
+  await project.mockup([PHONE], { idea: true });
+  const phoneDesigner = project.designer();
+  await project.mockup([WEB], { idea: true, label: "Friendly" });
+  expect(project.runs()).toBe(2);
+  await phoneDesigner({ ...SHARED, ...screens("phone-app-ios") });
+  expect(await project.served()).toEqual([PHONE_HELD]);
 });
 
 test("the idea a person picks grows into every screen of each form factor", async () => {
@@ -436,8 +466,8 @@ test("the idea a person picks grows into every screen of each form factor", asyn
   // The call for the full design does not name the form factors again.
   await project.mockup();
   expect(project.assignment()).not.toContain("is an idea");
-  expect(project.assignment()).toContain("in out/parts/phone-app-ios/");
-  expect(project.assignment()).toContain("in out/parts/watch-app/");
+  expect(project.assignment()).toContain("in out/form-factors/phone-app-ios/");
+  expect(project.assignment()).toContain("in out/form-factors/watch-app/");
   const grown = {
     ...screens("phone-app-ios", "today and history"),
     ...screens("watch-app", "today and pause"),
@@ -459,6 +489,8 @@ test("a look the person chooses after the first design reaches every form factor
   expect(project.assignment()).toContain(
     "copy .inputs/start/tokens.css over it, then fit every form factor's screens to it",
   );
+  // The look's own layout is a web page's, sidebar and all.
+  expect(project.assignment()).not.toContain("comes with a layout");
   const chosen = await project.input("start/tokens.css");
   expect(chosen).toContain("/* The person's chosen design. */");
   const fitted = {
@@ -478,13 +510,24 @@ test("a removed form factor is named to neither the designer nor the coder", asy
     ...screens("phone-app-ios"),
     ...screens("watch-app"),
   });
-  await project.mockup([PHONE]);
+  expect(await project.mockup([PHONE])).toContain(
+    "The project is no longer for Watch app: if that was not meant, call again",
+  );
   expect(project.told()).not.toMatch(/watch|198x242/i);
   await project.designed({});
-  expect(await project.served()).toEqual([PHONE_PART]);
+  expect(await project.served()).toEqual([PHONE_HELD]);
   expect(Object.keys(await project.files()).join()).not.toContain("watch");
   await project.approve();
   await project.build();
   expect(project.assignment()).toContain("phone-app-ios");
   expect(project.assignment()).not.toMatch(/watch|198x242/i);
+  await project.stop();
+  // Back to a web page alone: until one is approved, the design's root page is only an overview.
+  await project.mockup([WEB]);
+  await project.stop();
+  await project.build();
+  expect(project.assignment()).toContain(
+    "The project is for Web app (web-app), desktop 1280x800, phone 390x844 and has no approved design for it.",
+  );
+  expect(project.assignment()).not.toContain(".builder/index.html");
 });

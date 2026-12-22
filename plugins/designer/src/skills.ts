@@ -20,7 +20,7 @@ const FORM_FACTORS = join(import.meta.dir, "..", "assets", "form-factors");
 // Every built-in form factor's files by path, under the folder named for it: FORM-FACTOR.md,
 // sizes.json, and when it has them its platforms/ and the start/ files a first design copies. Beside
 // them, create-form-factor/SKILL.md says how to write one.
-export const designFormFactors = (): Record<string, string> =>
+export const formFactorFiles = (): Record<string, string> =>
   Object.fromEntries(
     files(FORM_FACTORS).sort(([a], [b]) => a.localeCompare(b)),
   );

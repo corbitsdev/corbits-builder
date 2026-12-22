@@ -993,6 +993,9 @@ export class Projects {
                 title: artifact.title,
                 content: read.content,
                 files,
+                ...(read.version.formFactors
+                  ? { formFactors: read.version.formFactors }
+                  : {}),
                 artifactId: artifact.artifactId,
               });
               if (halted()) return json({ ok: true });
