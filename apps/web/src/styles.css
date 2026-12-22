@@ -310,9 +310,9 @@ body {
   --border-strong: var(--neutral-700);
   --wb-border-control: oklch(37% 0.01 17);
   --wb-divider: oklch(22% 0.006 17);
-  /* A library card sits one small step off the page, and a menu one more. */
+  /* A library card sits one small step off the page, and a menu on a dialog's half step. */
   --card: var(--surface-card);
-  --popover: var(--surface-overlay);
+  --popover: var(--surface-half-step);
   --card-foreground: var(--foreground);
   --popover-foreground: var(--foreground);
   --secondary-foreground: var(--foreground);
@@ -346,7 +346,7 @@ body {
    modes and stay. */
 :root:not(.dark) {
   --background: var(--surface-page);
-  --popover: var(--surface-overlay);
+  --popover: var(--surface-half-step);
   --muted: var(--surface-fill);
   /* Muted words are the lightest that still read on the shell's page, two steps off white: 4.6:1
      there and 5.1:1 on the white a person reads on, well apart from the ink. A little darker than
