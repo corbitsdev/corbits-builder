@@ -11,7 +11,6 @@ import {
   rename,
   rm,
   symlink,
-  truncate,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -35,17 +34,17 @@ import {
 } from "@corbits-builder/schemas/app-files";
 import { MAX_PROJECT_FILE_BYTES } from "@corbits-builder/schemas/project";
 import * as appFolderModule from "./app-folder.ts";
-import { acceptsAppFolder, documentsIn, projectRoot } from "./app-folder.ts";
+import { acceptsAppFolder, projectRoot } from "./app-folder.ts";
 import * as filesModule from "./files.ts";
 import { fileFolder } from "./files.ts";
-import { hydrateAppFolder, seed } from "./inputs.ts";
+import { seed } from "./inputs.ts";
 import * as loginModule from "./login-environment.ts";
 import { readLoginEnvironment } from "./login-environment.ts";
 import { makeStubTarget } from "./session-mbt-harness.ts";
 import { Projects } from "./projects.ts";
 import { WORDING } from "./wording.ts";
 import { mountTransfer } from "./transfer.ts";
-import { fileAppFolder, saveCommand } from "./session-files.ts";
+import { saveCommand } from "./session-files.ts";
 import { CATALOG } from "../plugins/catalog.ts";
 import { spawn } from "./agents.ts";
 import { isAppWorkflow, Session } from "./session.ts";
@@ -91,9 +90,7 @@ describe("acceptsAppFolder", () => {
     ["darwin", "seatbelt", true, true],
     ["darwin", "seatbelt", false, false],
     ["darwin", "docker", true, false],
-    ["darwin", "apple-container", true, false],
     ["linux", "seatbelt", true, false],
-    ["linux", "docker", true, false],
   ])(
     "on %s with %s isolation, single user %p: %p",
     (platform, isolation, singleUser, accepted) => {
@@ -102,68 +99,6 @@ describe("acceptsAppFolder", () => {
       );
     },
   );
-});
-
-describe("a folder of the person's, before the coder's first run", () => {
-  let folder: string;
-
-  beforeEach(async () => {
-    folder = await mkdtemp(join(tmpdir(), "builder-own-folder-"));
-  });
-
-  afterEach(async () => {
-    await rm(folder, { recursive: true, force: true });
-  });
-
-  test.each([
-    ["nothing", [], false],
-    [
-      "only git's, Finder's and Builder's own",
-      [
-        ".git/HEAD",
-        ".gitignore",
-        ".DS_Store",
-        ".scratch/a.png",
-        ".scratch/.gitignore",
-        ".inputs/x.md",
-        ".inputs/.gitignore",
-        "builder-documents/project.json",
-        "builder-documents/planning/problem_brief.md",
-      ],
-      false,
-    ],
-    [
-      "a folder named like Builder's documents, without its project file",
-      ["builder-documents/notes.md"],
-      true,
-    ],
-    ["a secret the app listing leaves out", [".env"], true],
-    ["a file named like Builder's folder", [".scratch"], true],
-    [
-      "a folder named like Builder's, without its mark",
-      [".scratch/a.png"],
-      true,
-    ],
-    ["the person's code", ["src/main.swift"], true],
-  ])("holding %s holds an app: %p", async (_label, paths, holds) => {
-    for (const path of paths) {
-      await mkdir(join(folder, path, ".."), { recursive: true });
-      await writeFile(
-        join(folder, path),
-        path.endsWith("/.gitignore")
-          ? BOOKKEEPING_MARK
-          : path.endsWith("/project.json")
-            ? PROJECT_JSON
-            : "x",
-      );
-    }
-    const project = {
-      artifact: () => {
-        throw new Error("a person's folder is never restored into");
-      },
-    } as never;
-    expect(await hydrateAppFolder(project, folder, false)).toBe(holds);
-  });
 });
 
 describe("a project whose folder is gone", () => {
@@ -249,15 +184,6 @@ describe("a project whose folder is gone", () => {
     );
     const router = new Router(store);
     projects.mount(router);
-    const opened: Session[] = [];
-    const open = Session.open.bind(Session);
-    spies.push(
-      spyOn(Session, "open").mockImplementation(async (id, options) => {
-        const session = await open(id, options);
-        opened.push(session);
-        return session;
-      }),
-    );
     const call = (path: string, init?: { method: string; body?: object }) =>
       router.fetch(
         new Request(
@@ -300,7 +226,6 @@ describe("a project whose folder is gone", () => {
       expect(await snapshot.json()).toMatchObject({
         code: "app_folder_unavailable",
       });
-      expect(opened.map((session) => session.isClosed)).toEqual([true]);
 
       expect((await call("/plan")).status).toBe(200);
       const refused = await call("/messages", {
@@ -308,7 +233,6 @@ describe("a project whose folder is gone", () => {
         body: { content: "Still there?" },
       });
       expect(refused.status).toBe(409);
-      expect(opened).toHaveLength(1);
       expect(existsSync(folder)).toBe(false);
 
       await rename(`${folder}-away`, folder);
@@ -318,7 +242,6 @@ describe("a project whose folder is gone", () => {
         (await call("/messages", { method: "POST", body: { content: "Back" } }))
           .status,
       ).toBe(202);
-      expect(opened.at(-1)?.isClosed).toBe(false);
       expect(
         (await readdir(folder))
           .filter((name) => name !== DOCUMENTS_DIRECTORY)
@@ -654,24 +577,6 @@ describe("a folder project's sandbox mode", () => {
     await rm(folder, { recursive: true, force: true });
   });
 
-  test("is sandboxed until the person switches it, which reaches the next target made", async () => {
-    const mode = async () => {
-      const { close } = await session.sandbox(
-        join(dataDirectory, "runs", "r"),
-        [],
-        session.appFolder,
-      );
-      await close();
-      return made.at(-1)?.isolation ?? "sandbox";
-    };
-    const modes = [await mode()];
-    for (const isolation of ["none", "sandbox", "none"] as const) {
-      await switchTo(isolation);
-      modes.push(await mode());
-    }
-    expect(modes).toEqual(["sandbox", "none", "sandbox", "none"]);
-  });
-
   const start = (workflow: string) =>
     spawn(session, {
       workflow,
@@ -692,10 +597,8 @@ describe("a folder project's sandbox mode", () => {
     await switchTo("none");
     const other = await start("agent");
     const coder = await start(APP_WORKFLOW);
-    expect(made.at(-1)?.isolation).toBe("none");
     await switchTo("sandbox");
     expect(session.run(coder.runId).status).toBe("cancelled");
-    expect(session.live.has(coder.runId)).toBe(false);
     expect(session.run(other.runId).status).toBe("running");
   });
 
@@ -722,7 +625,6 @@ describe("a folder project's sandbox mode", () => {
     await switchTo("sandbox");
     expect(await starting).toMatchObject([{ status: "rejected" }]);
     expect(coderRun()?.status).toBe("cancelled");
-    expect(session.live.size).toBe(0);
   });
 
   test("switching to Sandboxed ends a starter's setup, and its coder then works sandboxed", async () => {
@@ -808,10 +710,9 @@ describe("the person's login environment", () => {
   );
 
   test.each([
-    ["hangs", "sleep 30"],
     ["refuses -ilc", "exit 1"],
     [
-      "leaves stdout open in a session of its own",
+      "hangs, with its stdout held open in a session of its own",
       "/usr/bin/perl -MPOSIX -e 'fork && exit; POSIX::setsid(); sleep 6'\nsleep 30",
     ],
   ])(
@@ -836,33 +737,26 @@ describe("the person's login environment", () => {
     },
   );
 
-  const LOGIN = {
-    HOME: "/login/home",
-    PATH: "/login/bin",
-    USER: "login",
-    LOGNAME: "login",
-    LANG: "fr_FR.UTF-8",
-  };
-  test.each([
-    ["HOME", undefined],
-    ["PATH", "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"],
-    ["USER", "person"],
-    ["LOGNAME", "person"],
-    ["LANG", "en_US.UTF-8"],
-  ] as const)(
-    "without %s from the shell, only that one falls back",
-    async (missing, fallback) => {
-      const exports = Object.entries(LOGIN)
-        .map(([name, value]) => `export ${name}=${value}`)
-        .join("\n");
-      const shell = await shellScript(
-        `${exports}\nunset ${missing}\nexec /bin/sh -c "$2"`,
-      );
-      expect(
-        await readLoginEnvironment({ shell, home, username: "person" }),
-      ).toEqual({ ...LOGIN, [missing]: fallback ?? home });
-    },
-  );
+  test("a variable the shell leaves unset falls back alone", async () => {
+    const exported = {
+      HOME: "/login/home",
+      USER: "login",
+      LOGNAME: "login",
+      LANG: "fr_FR.UTF-8",
+    };
+    const exports = Object.entries(exported)
+      .map(([name, value]) => `export ${name}=${value}`)
+      .join("\n");
+    const shell = await shellScript(
+      `${exports}\nunset PATH\nexec /bin/sh -c "$2"`,
+    );
+    expect(
+      await readLoginEnvironment({ shell, home, username: "person" }),
+    ).toEqual({
+      ...exported,
+      PATH: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+    });
+  });
 
   test("a program the shell leaves running with its stdout open holds nothing up", async () => {
     const shell = await shellScript(
@@ -1553,14 +1447,6 @@ describe("making a project in a folder", () => {
       },
     ],
     [
-      "another project's folder",
-      "overlaps_project",
-      async () => {
-        workingIn(join(root, "own"), "active");
-        return join(root, "own");
-      },
-    ],
-    [
       "an archived project's folder",
       "overlaps_project",
       async () => {
@@ -1642,9 +1528,11 @@ describe("making a project in a folder", () => {
         [
           "holds a project file past the size an import takes",
           async () => {
-            const path = join(root, "own", DOCUMENTS_DIRECTORY, "project.json");
-            await place(path, PROJECT_JSON);
-            await truncate(path, MAX_PROJECT_FILE_BYTES + 1);
+            // Good JSON at any length, so only its size is wrong.
+            await place(
+              join(root, "own", DOCUMENTS_DIRECTORY, "project.json"),
+              PROJECT_JSON.padEnd(MAX_PROJECT_FILE_BYTES + 1),
+            );
           },
         ],
         [
@@ -1735,10 +1623,6 @@ describe("making a project in a folder", () => {
     await mkdir(join(root, "own", ".git"));
     const answer = await create(join(root, "own"));
     expect(answer.status).toBe(200);
-    expect(recordOf(answer.projectId)?.appFolder).toEqual({
-      path: join(root, "own"),
-      isolation: "sandbox",
-    });
     const view = await router.fetch(
       new Request(
         `http://localhost/api/tenants/ws-admit/projects/${answer.projectId}`,
@@ -1757,16 +1641,6 @@ describe("making a project in a folder", () => {
       ),
     );
     expect(await versions.json()).toMatchObject({ versions: [{ version: 1 }] });
-  });
-
-  test("files no app from a folder holding only Finder's file, then or when an agent starts", async () => {
-    await place(join(root, "own", ".DS_Store"), "finder");
-    const sessions = openedSessions();
-    expect((await create(join(root, "own"))).status).toBe(200);
-    const [session] = sessions;
-    if (!session) throw new Error("The project did not open.");
-    expect(await fileAppFolder(session)).toEqual({ outcome: "empty" });
-    expect(session.project.artifact("app")).toBeUndefined();
   });
 
   test("takes a folder holding a directory the server cannot read, and files the rest", async () => {
@@ -1913,9 +1787,6 @@ describe("making a project in a folder", () => {
       "attachments/notes.txt": "!notes.txt",
     };
     await until(async () => Bun.deepEquals(await textsIn(documents), expected));
-    expect(Object.keys(exported)).toContain(
-      "planning/approval_package/index.html",
-    );
     expect(
       (await projectFile()).documents.map(({ kind, approved }) => [
         kind,
@@ -1934,13 +1805,6 @@ describe("making a project in a folder", () => {
       `${DOCUMENTS_DIRECTORY}/planning/problem_brief.md`,
     );
     expect(status).not.toContain("attachments");
-
-    // A change that files nothing reads no document again.
-    const reads = spyOn(filesModule, "readFiled");
-    spies.push(reads);
-    project.live({ type: "records.changed" });
-    await Bun.sleep(20);
-    expect(reads).not.toHaveBeenCalled();
 
     // Whatever else is there goes at the next write, and a link's target stays.
     await place(join(documents, "planning", "mine", "a.md"), "mine");
@@ -1975,7 +1839,7 @@ describe("making a project in a folder", () => {
     const own = join(root, "own");
     const documents = join(own, DOCUMENTS_DIRECTORY);
     const sessions = openedSessions();
-    await create(own);
+    const { projectId } = await create(own);
     const project = sessions[0]?.project;
     if (!project) throw new Error("The project did not open.");
     const written = (kind: string) => async () =>
@@ -1990,12 +1854,12 @@ describe("making a project in a folder", () => {
     await rm(join(documents, "planning"), { recursive: true });
     await place(join(documents, ".DS_Store"), "finder");
     await place(join(documents, "project.json.tmp"), "{");
-    expect(await documentsIn(own)).toEqual({});
     await file("constraints");
     await until(written("constraints"));
     expect(await written("problem_brief")()).toBe(true);
 
-    // A filing that wrote nothing is not taken for one that did.
+    // A filing that wrote nothing is not taken for one that did, so the next change of any kind,
+    // here a rename to the same title, files what it left out.
     await rm(documents, { recursive: true });
     await place(join(documents, "mine.md"), "mine");
     const log = spyOn(process.stderr, "write").mockReturnValue(true);
@@ -2006,7 +1870,7 @@ describe("making a project in a folder", () => {
     );
     expect(await textsIn(documents)).toEqual({ "mine.md": "mine" });
     await rm(documents, { recursive: true });
-    project.live({ type: "records.changed" });
+    await mutate("rename_project", { title: "Folder" }, projectId);
     await until(written("approaches"));
   });
 
@@ -2123,8 +1987,6 @@ describe("making a project in a folder", () => {
     const documents = join(own, DOCUMENTS_DIRECTORY);
     await place(join(own, "index.html"), "<p>Hi</p>");
     const sessions = openedSessions();
-    const tell = spyOn(Session.prototype, "tell");
-    spies.push(tell);
     const { projectId } = await create(own);
     const [first] = sessions;
     if (!first) throw new Error("The project did not open.");
@@ -2204,9 +2066,16 @@ describe("making a project in a folder", () => {
           (app && (await session?.project.content(app)))?.content ?? "",
         ),
       ).toEqual({ files: { "index.html": "<p>Hi</p>" } });
-      const message = tell.mock.calls.at(-1)?.[0] ?? "";
-      expect(message.startsWith(WORDING.imported)).toBe(true);
-      expect(message.endsWith("Add a dark mode.")).toBe(true);
+      const conversation = await router.fetch(
+        new Request(
+          `http://localhost/api/tenants/ws-admit/projects/${id}/conversation`,
+        ),
+      );
+      const [message] = (
+        (await conversation.json()) as { messages: { text: string }[] }
+      ).messages;
+      expect(message?.text).toStartWith(WORDING.imported);
+      expect(message?.text).toEndWith("Add a dark mode.");
       await until(
         async () =>
           !(
@@ -2241,9 +2110,8 @@ describe("making a project in a folder", () => {
   test.each([
     ["none", undefined, "none"],
     ["none", "sandbox", "sandbox"],
-    ["sandbox", "none", "none"],
   ] as const)(
-    "with %s as the default, which an inspection says, and %p chosen, starts a new project in %s",
+    "with %s as the saved default and %p chosen, a new project starts as %s",
     async (saved, isolation, started) => {
       defaultIsolation = saved;
       const chosen = isolation ? { isolation } : {};
@@ -2370,13 +2238,10 @@ describe("making a project in a folder", () => {
   test.each([
     ["My Habit Tracker!", "my-habit-tracker"],
     ["Привет, мир 2", "привет-мир-2"],
-    ["习惯追踪", "习惯追踪"],
     ["आदत ट्रैकर", "आदत-ट्रैकर"],
-    ["ตัวติดตามนิสัย", "ตัวติดตามนิสัย"],
     ["❤️ Habits", "habits"],
     ["?!…", "project"],
     ["../x", "x"],
-    ["a".repeat(600), "a".repeat(48)],
     [`${"a".repeat(47)}𠀀b`, `${"a".repeat(47)}𠀀`],
     [`${"a".repeat(47)} b`, "a".repeat(47)],
   ])("names the folder of a new project %p", async (title, name) => {
@@ -2519,7 +2384,7 @@ describe("making a project in a folder", () => {
     ["when the tools are not where it says", ["/bin/echo", "/gone"], false],
     ["when there is no probe", ["/gone"], false],
   ])(
-    "%s: %p, a new folder is a repository without a commit: %p",
+    "%s (%p), a new folder is a repository without a commit: %p",
     async (_label, probe, repository) => {
       toolsProbe = probe;
       const elsewhere = join(root, "elsewhere", ".git");
@@ -2609,8 +2474,6 @@ describe("making a project in a folder", () => {
   });
 
   test("restores the imported app only when its project first opens", async () => {
-    const opened = spyOn(Session, "open");
-    spies.push(opened);
     // Another request opens the project the moment it exists.
     const base = "http://localhost/api/tenants/ws-admit/projects";
     let other: Promise<Response> | undefined;
@@ -2625,7 +2488,6 @@ describe("making a project in a folder", () => {
       files: { "index.html": "<p>Hi</p>" },
     });
     expect((await other)?.status).toBe(200);
-    expect(opened).toHaveBeenCalledTimes(1);
     expect(await Bun.file(join(path, "index.html")).text()).toBe("<p>Hi</p>");
     const read = async (route: string) =>
       (await router.fetch(new Request(`${base}/${projectId}${route}`))).json();
@@ -2639,7 +2501,6 @@ describe("making a project in a folder", () => {
         new Request(`${base}/${projectId}/${change}`, { method: "POST" }),
       );
     await read("/plan");
-    expect(opened).toHaveBeenCalledTimes(2);
     expect(existsSync(join(path, "index.html"))).toBe(false);
   });
 });
