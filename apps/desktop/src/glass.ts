@@ -20,7 +20,8 @@ export function glassBehind(
       "electron-liquid-glass",
     );
     return glass.addView(window.getNativeWindowHandle(), { cornerRadius }) >= 0;
-  } catch {
+  } catch (cause) {
+    console.warn("The tray panel has no system glass:", cause);
     return false;
   }
 }

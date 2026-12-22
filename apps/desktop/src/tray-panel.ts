@@ -77,7 +77,10 @@ function createPanel(url: string, preload: string): BrowserWindow {
   // The glass goes behind the page once the page is there. Where the system has no glass, the
   // material that menus had before it stands in.
   window.webContents.once("did-finish-load", () => {
-    if (glassBehind(window, RADIUS)) window.invalidateShadow();
+    const glass = glassBehind(window, RADIUS);
+    // While the look is being judged on a Mac: says which of the two the person is looking at.
+    console.info(`Tray panel material: ${glass ? "system glass" : "popover"}`);
+    if (glass) window.invalidateShadow();
     else window.setVibrancy("popover");
   });
   void load(window, url);
