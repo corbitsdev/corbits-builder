@@ -19,7 +19,6 @@ import { join, relative } from "node:path";
 import { unzip } from "@corbits/zip";
 import * as aiModule from "@corbits-builder/ai";
 import type { Model } from "@corbits-builder/ai";
-import * as targetModule from "@corbits-builder/isolation/target";
 import type { Target, TargetOptions } from "@corbits-builder/isolation/target";
 import * as targetsModule from "@corbits-builder/isolation/targets";
 import * as authModule from "../auth/auth.ts";
@@ -33,16 +32,10 @@ import {
   BOOKKEEPING_DIRECTORIES,
   BOOKKEEPING_MARK,
   DOCUMENTS_DIRECTORY,
-  PROTECTED_PATHS,
 } from "@corbits-builder/schemas/app-files";
 import { MAX_PROJECT_FILE_BYTES } from "@corbits-builder/schemas/project";
 import * as appFolderModule from "./app-folder.ts";
-import {
-  acceptsAppFolder,
-  documentsIn,
-  projectRoot,
-  protectedIn,
-} from "./app-folder.ts";
+import { acceptsAppFolder, documentsIn, projectRoot } from "./app-folder.ts";
 import * as filesModule from "./files.ts";
 import { fileFolder } from "./files.ts";
 import { hydrateAppFolder, seed } from "./inputs.ts";
@@ -343,118 +336,27 @@ describe("a project whose folder is gone", () => {
 
 const testSeatbelt = process.platform === "darwin" ? test : test.skip;
 
-describe("a repository kept elsewhere in its folder", () => {
+// In the real sandbox, since only running a command shows what it can change.
+describe("what the commands of a project can change", () => {
   let root: string;
   let folder: string;
-
-  beforeEach(async () => {
-    root = await realpath(await mkdtemp(join(tmpdir(), "builder-gitdir-")));
-    folder = join(root, "own");
-    await mkdir(folder);
-  });
-
-  afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
-  });
-
-  const run = (cwd: string, ...args: string[]) => {
-    const { exitCode, stderr } = Bun.spawnSync(
-      ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
-      { cwd },
-    );
-    if (exitCode !== 0) throw new Error(stderr.toString());
-  };
-
-  const LAYOUTS: readonly (readonly [string, string, () => Promise<void>])[] = [
-    [
-      "a .git file",
-      ".bare/config",
-      async () => {
-        run(folder, "init", "-q", "--separate-git-dir", ".bare");
-        await writeFile(join(folder, ".git"), "gitdir: ./.bare\n");
-      },
-    ],
-    [
-      "a .git that is a link",
-      ".bare/config",
-      async () => {
-        run(folder, "init", "-q");
-        await rename(join(folder, ".git"), join(folder, ".bare"));
-        await symlink(".bare", join(folder, ".git"));
-      },
-    ],
-    [
-      "a linked worktree, whose repository is",
-      "store/.git/config",
-      async () => {
-        const store = join(folder, "store");
-        await mkdir(store);
-        run(store, "init", "-q");
-        run(store, "commit", "-q", "--allow-empty", "-m", "one");
-        run(store, "worktree", "add", "-q", join(root, "tree"));
-        await rename(join(root, "tree", ".git"), join(folder, ".git"));
-      },
-    ],
-  ];
-
-  testSeatbelt.each(LAYOUTS)(
-    "through %s in %s, changes for no sandboxed command",
-    async (_label, config, arrange) => {
-      await arrange();
-      const before = await Bun.file(join(folder, config)).text();
-      const target = await targetModule.createTarget({
-        paths: {
-          workspace: folder,
-          home: join(root, "home"),
-          bin: join(root, "bin"),
-          state: join(root, "state"),
-          socket: join(root, "sock", "s.sock"),
-        },
-        commands: [],
-        token: "test-token",
-        readable: protectedIn(folder),
-      });
-      expect((await target.exec("git status")).code).toBe(0);
-      const top = config.split("/")[0] ?? "";
-      for (const change of [
-        "git config core.fsmonitor /tmp/evil",
-        `echo x >> ${config}`,
-        `mv ${top} moved`,
-        "rm .git",
-        "mv .git moved",
-      ])
-        expect([change, (await target.exec(change)).code]).not.toEqual([
-          change,
-          0,
-        ]);
-      expect(await Bun.file(join(folder, config)).text()).toBe(before);
-    },
-    60_000,
-  );
-});
-
-describe("the targets of a project", () => {
-  let dataDirectory: string;
-  let folder: string;
+  let outside: string;
   let forwarder: Forwarder;
-  let made: TargetOptions[];
   const spies: { mockRestore(): void }[] = [];
   const sessions: Session[] = [];
-  const person = { HOME: "/Users/person", PATH: "/usr/bin" };
 
   beforeEach(async () => {
-    dataDirectory = await mkdtemp(join(tmpdir(), "builder-reach-data-"));
-    folder = await realpath(await mkdtemp(join(tmpdir(), "builder-reach-")));
+    root = await realpath(await mkdtemp(join(tmpdir(), "builder-reach-")));
+    folder = join(root, "own");
+    outside = join(root, "outside");
+    for (const path of [folder, outside, join(root, "person")])
+      await mkdir(path);
     forwarder = new Forwarder({ resolve: async () => undefined } as never);
-    made = [];
     spies.push(
-      spyOn(targetsModule, "resolveTargetFactory").mockReturnValue(
-        async (options) => {
-          made.push(options);
-          return makeStubTarget();
-        },
-      ),
-      spyOn(loginModule, "loginEnvironment").mockResolvedValue(person),
+      spyOn(loginModule, "loginEnvironment").mockResolvedValue({
+        HOME: join(root, "person"),
+        PATH: "/usr/bin:/bin",
+      }),
     );
   });
 
@@ -462,35 +364,32 @@ describe("the targets of a project", () => {
     for (const session of sessions.splice(0)) await session.close();
     for (const spy of spies.splice(0)) spy.mockRestore();
     forwarder.stop();
-    await rm(dataDirectory, { recursive: true, force: true });
-    await rm(folder, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true });
   });
 
-  const openIn = async (
-    isolation: "sandbox" | "none" | undefined,
-  ): Promise<Session> => {
+  const openIn = async (isolation: "sandbox" | "none"): Promise<Session> => {
     const session = await Session.open("proj-reach", {
-      dataDirectory,
+      dataDirectory: join(root, "data"),
       model: TEST_MODEL,
       access: TEST_ACCESS,
       tenantId: "ws-reach",
       forwarder,
       coreDbPath: ":memory:",
-      ...(isolation
-        ? { appFolder: { path: () => folder, isolation: () => isolation } }
-        : {}),
+      appFolder: { path: () => folder, isolation: () => isolation },
     });
     sessions.push(session);
     return session;
   };
 
-  const targetOf = async (
+  /** What an agent that works in the app, or only reads it, gets back from each command. */
+  const runs = async (
     session: Session,
-    app: "works in" | "reads" | "neither",
+    commands: readonly string[],
+    app: "works in" | "reads" = "works in",
     offline = false,
-  ): Promise<TargetOptions | undefined> => {
-    const { close } = await session.sandbox(
-      join(dataDirectory, "runs", "r"),
+  ) => {
+    const { target, close } = await session.sandbox(
+      join(root, "data", "runs", "r"),
       [],
       app === "works in" ? session.appFolder : undefined,
       {
@@ -498,96 +397,151 @@ describe("the targets of a project", () => {
         ...(offline ? { network: "none" as const } : {}),
       },
     );
-    await close();
-    return made.at(-1);
+    try {
+      const results = [];
+      for (const command of commands) results.push(await target.exec(command));
+      return results;
+    } finally {
+      await close();
+    }
   };
 
-  test.each([
-    ["a folder of the person's", "sandbox", true],
-    ["a folder Builder owns", undefined, false],
+  const git = (cwd: string, ...args: string[]) => {
+    const { exitCode, stderr } = Bun.spawnSync(
+      ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
+      { cwd },
+    );
+    if (exitCode !== 0) throw new Error(stderr.toString());
+  };
+
+  testSeatbelt(
+    "a sandboxed agent writes code in the person's folder, but commits nothing and makes no builder-documents",
+    async () => {
+      git(folder, "init", "-q");
+      const [code, ...refused] = await runs(await openIn("sandbox"), [
+        "echo x > index.html",
+        "git add index.html",
+        "git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m x",
+        `mkdir ${DOCUMENTS_DIRECTORY}`,
+      ]);
+      expect(code?.code).toBe(0);
+      expect(refused.filter((result) => result.code === 0)).toEqual([]);
+      expect(existsSync(join(folder, ".git", "index"))).toBe(false);
+      expect(existsSync(join(folder, DOCUMENTS_DIRECTORY))).toBe(false);
+    },
+    60_000,
+  );
+
+  const LAYOUTS: readonly (readonly [string, () => Promise<void>])[] = [
+    [
+      "a .git file",
+      async () => {
+        git(folder, "init", "-q", "--separate-git-dir", ".bare");
+        await writeFile(join(folder, ".git"), "gitdir: ./.bare\n");
+      },
+    ],
+    [
+      "a .git that is a link",
+      async () => {
+        git(folder, "init", "-q");
+        await rename(join(folder, ".git"), join(folder, ".bare"));
+        await symlink(".bare", join(folder, ".git"));
+      },
+    ],
+    [
+      "a linked worktree of a bare repository",
+      async () => {
+        const first = join(root, "first");
+        await mkdir(first);
+        git(first, "init", "-q");
+        git(first, "commit", "-q", "--allow-empty", "-m", "one");
+        git(root, "clone", "-q", "--bare", first, join(folder, ".bare"));
+        git(join(folder, ".bare"), "worktree", "add", "-q", join(root, "tree"));
+        await rename(join(root, "tree", ".git"), join(folder, ".git"));
+      },
+    ],
+  ];
+
+  testSeatbelt.each(LAYOUTS)(
+    "a repository kept elsewhere in the person's folder, through %s, changes for no sandboxed agent",
+    async (_label, arrange) => {
+      await arrange();
+      const settings = join(folder, ".bare", "config");
+      const before = await Bun.file(settings).text();
+      const changes = [
+        "git config core.fsmonitor /tmp/evil",
+        "echo x >> .bare/config",
+        "mv .bare moved",
+        "rm .git",
+        "mv .git moved",
+      ];
+      const [status, ...changed] = await runs(await openIn("sandbox"), [
+        "git status",
+        ...changes,
+      ]);
+      expect(status?.code).toBe(0);
+      expect(changes.filter((_, at) => changed[at]?.code === 0)).toEqual([]);
+      expect(await Bun.file(settings).text()).toBe(before);
+    },
+    60_000,
+  );
+
+  testSeatbelt.each([
+    ["works in the folder", true, "works in", false],
+    ["works in the folder offline", false, "works in", true],
+    ["only reads the folder", false, "reads", false],
   ] as const)(
-    "in %s, the protected paths are read-only wherever the app is reached",
-    async (_label, isolation, inPlace) => {
-      const session = await openIn(isolation);
-      const coordinator = made.at(-1)?.readable ?? [];
-      expect(coordinator).toContain(session.appFolder);
-      const works = (await targetOf(session, "works in"))?.readable ?? [];
-      const reads = (await targetOf(session, "reads"))?.readable ?? [];
-      const neither = (await targetOf(session, "neither"))?.readable ?? [];
-      for (const name of PROTECTED_PATHS) {
-        const path = join(session.appFolder, name);
-        for (const readable of [coordinator, works, reads])
-          expect(readable.includes(path)).toBe(inPlace);
-        expect(neither).not.toContain(path);
-      }
-    },
-  );
-
-  const MODES = [undefined, "sandbox", "none"] as const;
-  const REACHES = ["works in", "reads", "neither"] as const;
-  test.each(
-    MODES.flatMap((mode) =>
-      REACHES.flatMap((app) =>
-        [false, true].map(
-          (offline) => [mode ?? "no folder", app, offline] as const,
-        ),
-      ),
-    ),
-  )(
-    "a project with %s: a target that %s the app, offline %p",
-    async (mode, app, offline) => {
-      const session = await openIn(mode === "no folder" ? undefined : mode);
-      const options = await targetOf(session, app, offline);
-      const unsandboxed = mode === "none" && app === "works in" && !offline;
-      expect({
-        isolation: options?.isolation ?? "sandbox",
-        loginEnvironment: options?.loginEnvironment,
-        cacheDir: options?.cacheDir !== undefined,
-      }).toEqual(
-        unsandboxed
-          ? { isolation: "none", loginEnvironment: person, cacheDir: false }
-          : {
-              isolation: "sandbox",
-              loginEnvironment: undefined,
-              cacheDir: true,
-            },
+    "in an unrestricted project, whether an agent that %s runs as the person: %p",
+    async (_label, asPerson, app, offline) => {
+      const session = await openIn("none");
+      const [wrote, ran] = await runs(
+        session,
+        [
+          `echo x > ${join(outside, "planted")}`,
+          'printf "%s" "$HOME|${BUN_INSTALL_CACHE_DIR+shared}"',
+        ],
+        app,
+        offline,
       );
+      expect(wrote?.code === 0).toBe(asPerson);
+      expect(existsSync(join(outside, "planted"))).toBe(asPerson);
+      // The project's package cache is what sandboxed commands write, so the person's never read it.
+      expect(ran?.output.trim() === `${join(root, "person")}|`).toBe(asPerson);
     },
+    60_000,
   );
 
-  test.each(["sandbox", "none"] as const)(
-    "the preview of a %s folder project changes no protected path and stays sandboxed",
-    async (isolation) => {
-      const session = await openIn(isolation);
+  testSeatbelt(
+    "the preview of an unrestricted project changes neither the person's repository nor anything outside their folder",
+    async () => {
+      await mkdir(join(folder, ".git"));
+      const session = await openIn("none");
       await writeFile(join(folder, "index.html"), "<p>Hi</p>");
+      const targets = [
+        ".git/planted",
+        `${DOCUMENTS_DIRECTORY}/planted`,
+        join(outside, "planted"),
+      ];
+      const attempts = targets.map(
+        (path) =>
+          `mkdir -p $(dirname ${path}); echo x > ${path} && echo ${path} >> wrote`,
+      );
       await session.project.record({
         type: "values.saved",
-        values: { "stack.run": { command: "true", port: "PORT" } },
-      });
-      const previewed: TargetOptions[] = [];
-      spies.push(
-        spyOn(targetModule, "createTarget").mockImplementation(
-          async (options) => {
-            previewed.push(options);
-            throw new Error("no preview here");
+        values: {
+          "stack.run": {
+            command: `echo start > wrote; ${attempts.join("; ")}; echo end >> wrote; sleep 30`,
+            port: "PORT",
           },
-        ),
-      );
-      await rejects(session.preview.keepAlive(), /no preview here/);
-      expect(
-        previewed.map(({ readable, isolation, loginEnvironment }) => ({
-          readable,
-          isolation,
-          loginEnvironment,
-        })),
-      ).toEqual([
-        {
-          readable: PROTECTED_PATHS.map((name) => join(folder, name)),
-          isolation: undefined,
-          loginEnvironment: undefined,
         },
-      ]);
+      });
+      await session.preview.keepAlive();
+      const log = join(folder, "wrote");
+      const wrote = async () => (existsSync(log) ? Bun.file(log).text() : "");
+      while (!(await wrote()).endsWith("end\n")) await Bun.sleep(20);
+      expect(await wrote()).toBe("start\nend\n");
     },
+    30_000,
   );
 });
 
