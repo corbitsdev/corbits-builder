@@ -19,6 +19,7 @@ import {
   isBundleKind,
   isDocumentKind,
 } from "@corbits-builder/schemas/artifact";
+import { holdsApp } from "@corbits-builder/schemas/app-files";
 import { AppRun } from "@corbits-builder/schemas/installed-workflows";
 import { type } from "arktype";
 import type { Catalog } from "../plugins/catalog.ts";
@@ -365,7 +366,7 @@ export async function fileAppFolder(
   } = {},
 ): Promise<AppFolderFiling> {
   const files = await appFiles(session.appFolder);
-  if (files.length === 0) return { outcome: "empty" };
+  if (!holdsApp(files.map(({ path }) => path))) return { outcome: "empty" };
   const app = session.project.artifact("app");
   const before = app?.versions.at(-1)?.version;
   const artifact = await session.project.file(

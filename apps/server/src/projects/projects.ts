@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises";
 import type { Model } from "@corbits-builder/ai";
+import { holdsApp } from "@corbits-builder/schemas/app-files";
 import type { AppSnapshotState } from "@corbits-builder/schemas/artifact";
 import { deliveredText } from "@corbits-builder/schemas/conversation";
 import type { PlanView } from "@corbits-builder/schemas/plan";
@@ -391,7 +392,7 @@ export class Projects {
     const appFolder = session
       ? session.appFolder
       : appFolderOf(this.dataDirectory, record);
-    if ((await appFiles(appFolder)).length === 0)
+    if (!holdsApp((await appFiles(appFolder)).map(({ path }) => path)))
       return { ready: false, code: "coder_run_not_found" };
     return session
       ? { ready: true }

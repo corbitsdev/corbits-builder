@@ -143,10 +143,10 @@ export const excludedFile = (name: string) => {
 };
 
 // An app repository begins with a commit holding only a .gitignore, which a fresh workspace checks
-// out, so a workspace or a repository holds an app once it holds any other path, whatever the app
-// is written in.
+// out, and Finder leaves a .DS_Store in any folder it shows, so a workspace or a repository holds an
+// app once it holds any other path, whatever the app is written in.
 export const holdsApp = (paths: readonly string[]) =>
-  paths.some((path) => path !== ".gitignore");
+  paths.some((path) => !/^\.gitignore$|(^|\/)\.DS_Store$/.test(path));
 
 // Byte-order marks stay in the text, so a file reads back exactly as it was.
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
