@@ -18,7 +18,11 @@ import {
   readDirectory,
   type PickedDirectory,
 } from "../../api/repository.ts";
-import type { FolderReading, ProjectsViewProps } from "./projects.types.ts";
+import type {
+  FolderReading,
+  ImportReview,
+  ProjectsViewProps,
+} from "./projects.types.ts";
 
 type PendingRepository = {
   picked: PickedDirectory;
@@ -66,7 +70,9 @@ function useRepositoryImport(params: {
     body: ProjectImport,
     withApprovals: boolean,
   ) => Promise<void>;
-}) {
+}): Pick<ProjectsViewProps, "onPickFolder" | "onImportFolderFiles"> & {
+  review: ImportReview | null;
+} {
   const { setActivity, clearFileImport, importFile } = params;
   const [pendingRepository, setPendingRepository] =
     useState<PendingRepository | null>(null);
@@ -123,10 +129,11 @@ function useRepositoryImport(params: {
       clearFileImport();
       void loadFolder(folder, new Set(), new Map());
     },
-    folder:
+    review:
       pendingRepository === null
         ? null
         : {
+            source: "folder",
             reading: folderReading(pendingRepository),
             onLeaveOut: (path: string, leftOut: boolean) => {
               const next = new Set(pendingRepository.excluded);
@@ -214,20 +221,24 @@ export function useProjectImports(params: {
     importFile,
   });
 
+  const approvals: ImportReview | null =
+    pendingImport === null
+      ? null
+      : {
+          source: "export",
+          fileName: pendingImport.name,
+          documents: pendingImport.body.file.documents
+            .filter((document) => document.approved)
+            .map((document) => document.title),
+          onImport: (approve) =>
+            void importFile(pendingImport.name, pendingImport.body, approve),
+          onCancel: () => setPendingImport(null),
+        };
+
   return {
     onImportFile: (file: File) => void chooseImport(file),
-    ...repo,
-    approvals:
-      pendingImport === null
-        ? null
-        : {
-            fileName: pendingImport.name,
-            documents: pendingImport.body.file.documents
-              .filter((document) => document.approved)
-              .map((document) => document.title),
-            onImport: (approve: boolean) =>
-              void importFile(pendingImport.name, pendingImport.body, approve),
-            onCancel: () => setPendingImport(null),
-          },
+    onPickFolder: repo.onPickFolder,
+    onImportFolderFiles: repo.onImportFolderFiles,
+    importReview: approvals ?? repo.review,
   };
 }

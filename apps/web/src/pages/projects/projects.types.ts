@@ -32,6 +32,23 @@ export type FolderReading = {
   leaveOut: readonly { path: string; reason: string; leftOut: boolean }[];
 };
 
+export type ImportReview =
+  /** An export that marks documents approved, their titles, and whether the person keeps that. */
+  | {
+      source: "export";
+      fileName: string;
+      documents: readonly string[];
+      onImport: (approve: boolean) => void;
+      onCancel: () => void;
+    }
+  | {
+      source: "folder";
+      reading: FolderReading;
+      onLeaveOut: (path: string, leftOut: boolean) => void;
+      onImport: () => void;
+      onCancel: () => void;
+    };
+
 export type ProjectsViewProps = {
   /** What the page is busy with; the prompt and both imports wait until it is idle. */
   activity: "idle" | "starting" | "importing";
@@ -73,18 +90,6 @@ export type ProjectsViewProps = {
   /** Opens the browser's own folder picker; null where it has none, and the page lists a folder's files instead. */
   onPickFolder: (() => void) | null;
   onImportFolderFiles: (files: readonly File[]) => void;
-  /** A chosen project file that marks documents approved, their titles, and the person's answer. */
-  approvals: {
-    fileName: string;
-    documents: readonly string[];
-    onImport: (approve: boolean) => void;
-    onCancel: () => void;
-  } | null;
-  /** A chosen folder, read and waiting on the person's go-ahead. */
-  folder: {
-    reading: FolderReading;
-    onLeaveOut: (path: string, leftOut: boolean) => void;
-    onImport: () => void;
-    onCancel: () => void;
-  } | null;
+  /** A chosen import, read and waiting on the person's go-ahead. */
+  importReview: ImportReview | null;
 };

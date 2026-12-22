@@ -137,8 +137,7 @@ const meta = {
     onImportFile: fn(),
     onPickFolder: fn(),
     onImportFolderFiles: fn(),
-    approvals: null,
-    folder: null,
+    importReview: null,
   },
   render: (args) => <Host {...args} />,
 } satisfies Meta<typeof ProjectsView>;
@@ -186,33 +185,5 @@ export const WithStagedAttachments: Story = {
     },
     recent: recentProjects.slice(0, 2),
     onOpenLibrary: undefined,
-  },
-};
-
-export const ImportingFolderReview: Story = {
-  args: {
-    recent: [],
-    onOpenLibrary: undefined,
-    folder: {
-      reading: {
-        title: "Bakery storefront",
-        folderName: "bakery-storefront",
-        code: { files: 24, size: "148 KB" },
-        found: ["Brief", "Design notes"],
-        toWrite: ["Plan"],
-        empty: false,
-        warnings: ["Skipped node_modules/ automatically."],
-        leaveOut: [
-          {
-            path: ".env.local",
-            reason: "looks like local secrets",
-            leftOut: true,
-          },
-        ],
-      },
-      onLeaveOut: fn(),
-      onImport: fn(),
-      onCancel: fn(),
-    },
   },
 };

@@ -2,7 +2,6 @@ import { useRef } from "react";
 import { FileArchive, FolderOpen } from "lucide-react";
 import {
   AttachmentDropZone,
-  Checkbox,
   PromptInput,
   PromptInputModelSelect,
   PromptInputSubmit,
@@ -12,7 +11,6 @@ import {
 } from "@corbits/react-ui";
 import { wording } from "../../config.ts";
 import {
-  Banner,
   Button,
   EntryHeading,
   uiIconClass,
@@ -25,6 +23,7 @@ import {
   ComposerAttachmentStrip,
 } from "../../components/composer/composer-attachments.tsx";
 import { ProjectCards } from "./project-library.view.tsx";
+import { ImportDialog } from "./import-dialog.view.tsx";
 import type { ProjectsViewProps, StartingRoomProps } from "./projects.types.ts";
 import styles from "./projects.module.css";
 
@@ -97,39 +96,6 @@ function ImportActions({
         }}
       />
     </div>
-  );
-}
-
-function ApprovalsBanner({
-  approvals,
-}: {
-  approvals: NonNullable<ProjectsViewProps["approvals"]>;
-}) {
-  return (
-    <Banner
-      tone="warning"
-      title={wording.importProject.marksApproved(
-        approvals.fileName,
-        approvals.documents,
-      )}
-    >
-      <p>{wording.importProject.approvalsLead}</p>
-      <div className={styles.importActions}>
-        <Button
-          variant="primary"
-          size="sm"
-          onClick={() => approvals.onImport(true)}
-        >
-          {wording.importProject.withApprovals}
-        </Button>
-        <Button size="sm" onClick={() => approvals.onImport(false)}>
-          {wording.importProject.withoutApprovals}
-        </Button>
-        <Button variant="ghost" size="sm" onClick={approvals.onCancel}>
-          {wording.action.cancel}
-        </Button>
-      </div>
-    </Banner>
   );
 }
 
@@ -266,8 +232,7 @@ export function ProjectsView(props: ProjectsViewProps) {
     profiles,
     profile,
     onProfileChange,
-    approvals,
-    folder,
+    importReview,
   } = props;
   const busy = activity !== "idle";
 
@@ -313,8 +278,6 @@ export function ProjectsView(props: ProjectsViewProps) {
           onPickFolder={props.onPickFolder}
           onImportFolderFiles={props.onImportFolderFiles}
         />
-        {approvals === null ? null : <ApprovalsBanner approvals={approvals} />}
-        {folder === null ? null : <FolderBanner {...folder} busy={busy} />}
         <RecentProjectsSection
           recent={props.recent}
           onOpenLibrary={props.onOpenLibrary}
@@ -323,73 +286,9 @@ export function ProjectsView(props: ProjectsViewProps) {
           menu={props.menu}
         />
       </section>
+      {importReview === null ? null : (
+        <ImportDialog review={importReview} busy={busy} />
+      )}
     </div>
-  );
-}
-
-function FolderBanner({
-  reading: {
-    title,
-    folderName,
-    code,
-    found,
-    toWrite,
-    empty,
-    warnings,
-    leaveOut,
-  },
-  busy,
-  onLeaveOut,
-  onImport,
-  onCancel,
-}: NonNullable<ProjectsViewProps["folder"]> & { busy: boolean }) {
-  const text = wording.importProject;
-  const codeLine =
-    code === null ? text.folderNoCode : text.folderCode(code.files, code.size);
-  return (
-    <Banner
-      tone={empty ? "warning" : "okay"}
-      title={text.folderTitle(title, folderName)}
-    >
-      <p>{empty ? text.folderNothing : codeLine}</p>
-      {found.length > 0 ? <p>{text.folderFound(found.join(", "))}</p> : null}
-      {toWrite.length > 0 && !empty ? (
-        <p>{text.folderToWrite(toWrite.join(", "))}</p>
-      ) : null}
-      {warnings.length > 0 ? (
-        <ul className={styles.folderNotes}>
-          {warnings.map((warning) => (
-            <li key={warning}>{warning}</li>
-          ))}
-        </ul>
-      ) : null}
-      {leaveOut.length > 0 ? (
-        <div className={styles.folderFiles}>
-          <p>{text.folderLeaveOut}</p>
-          {leaveOut.map(({ path, reason, leftOut }) => (
-            <Checkbox
-              key={path}
-              label={`${path}, ${reason}`}
-              checked={leftOut}
-              disabled={busy}
-              onCheckedChange={(checked) => onLeaveOut(path, checked === true)}
-            />
-          ))}
-        </div>
-      ) : null}
-      <div className={styles.importActions}>
-        <Button
-          variant="primary"
-          size="sm"
-          disabled={busy || empty}
-          onClick={onImport}
-        >
-          {text.folderImport}
-        </Button>
-        <Button variant="ghost" size="sm" disabled={busy} onClick={onCancel}>
-          {wording.action.cancel}
-        </Button>
-      </div>
-    </Banner>
   );
 }
