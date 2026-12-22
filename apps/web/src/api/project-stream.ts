@@ -114,6 +114,12 @@ export function useProjectStream({
       });
     };
 
+    const invalidateProject = () => {
+      void queryClient.invalidateQueries({
+        queryKey: keys.project.of(projectId),
+      });
+    };
+
     const connect = async () => {
       let tenantId: string;
       try {
@@ -144,6 +150,7 @@ export function useProjectStream({
         diagnosticLog.stream(projectId, "opened");
         attempt = 0;
         setDeltaState(null);
+        invalidateProject();
         invalidateRoom();
       });
 
@@ -211,6 +218,10 @@ export function useProjectStream({
           invalidatePlan();
         });
       }
+
+      es.addEventListener("project.changed", () => {
+        if (!closed) invalidateProject();
+      });
 
       es.addEventListener("records.changed", (event: MessageEvent<string>) => {
         if (closed) return;

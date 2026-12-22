@@ -873,6 +873,13 @@ describe("Builder's bookkeeping in a folder of the person's", () => {
       expect((await save()).isError).toBeUndefined();
       expect(git("status", "--porcelain")).toBe("");
 
+      const theirs = join(folder, "out", "values.json");
+      await mkdir(join(folder, "out"), { recursive: true });
+      await writeFile(theirs, '{"currency":"USD"}');
+      expect((await save()).isError).toBeUndefined();
+      expect(await Bun.file(theirs).text()).toBe('{"currency":"USD"}');
+      await rm(join(folder, "out"), { recursive: true });
+
       await rm(join(folder, ".scratch"), { recursive: true });
       await symlink(elsewhere, join(folder, ".scratch"));
       const refused = await save();
@@ -1872,6 +1879,17 @@ describe("making a project in a folder", () => {
     await rm(documents, { recursive: true });
     await mutate("rename_project", { title: "Folder" }, projectId);
     await until(written("approaches"));
+  });
+
+  test("tells every window how the project's commands run", async () => {
+    const sessions = openedSessions();
+    const { projectId } = await create(join(root, "own"));
+    const heard: string[] = [];
+    sessions[0]?.project.subscribe((event) => {
+      if ("run" in event) heard.push(event.run.type);
+    });
+    await mutate("set_isolation", { isolation: "none" }, projectId);
+    expect(heard).toContain("project.changed");
   });
 
   test("keeps design options and repository files out of builder-documents", async () => {

@@ -1,3 +1,4 @@
+import { existsSync, lstatSync } from "node:fs";
 import { readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
@@ -157,6 +158,10 @@ export async function appFiles(
   reading: AppFolderReading = {},
 ): Promise<{ path: string; changedAt: number }[]> {
   const found: { path: string; changedAt: number }[] = [];
+  const { root, gitignores: outer } =
+    reading.gitignore === true
+      ? await gitignoresAbove(folder)
+      : { root: folder, gitignores: [] };
   const walk = async (
     directory: string,
     above: readonly GitignoreFile[],
@@ -177,11 +182,11 @@ export async function appFiles(
       entries.some((entry) => entry.name === ".gitignore" && entry.isFile())
     ) {
       const text = await readGitignore(directory, reading);
-      gitignores = [...above, { base: relative(folder, directory), text }];
+      gitignores = [...above, { base: relative(root, directory), text }];
       ignored = gitignoreRules(gitignores);
     }
     const leftOut = (path: string, isDirectory: boolean) =>
-      ignored(relative(folder, path), isDirectory);
+      ignored(relative(root, path), isDirectory);
     const subdirs: string[] = [];
     const files: string[] = [];
     for (const entry of entries) {
@@ -191,6 +196,8 @@ export async function appFiles(
           subdirs.push(path);
       } else if (
         entry.isFile() &&
+        // A linked worktree's .git is a file.
+        !(reading.gitignore === true && entry.name === ".git") &&
         !excludedFile(entry.name) &&
         !leftOut(path, false)
       )
@@ -210,8 +217,41 @@ export async function appFiles(
       }),
     ]);
   };
-  await walk(folder, [], gitignoreRules([]));
+  await walk(folder, outer, gitignoreRules(outer));
   return found.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+/**
+ * The .gitignore files above a folder inside a repository, which git follows there too, with the
+ * repository's root that their rules are given from. When they leave out the folder, or whatever is
+ * in it, it is read by its own alone, since the person chose it all the same.
+ */
+async function gitignoresAbove(
+  folder: string,
+): Promise<{ root: string; gitignores: GitignoreFile[] }> {
+  const alone = { root: folder, gitignores: [] };
+  const above: string[] = [];
+  let root = folder;
+  while (!existsSync(join(root, ".git"))) {
+    root = dirname(root);
+    if (above.includes(root) || root === folder) return alone;
+    above.push(root);
+  }
+  const gitignores: GitignoreFile[] = [];
+  for (const directory of above)
+    // Git follows no link to one either.
+    if (
+      lstatSync(join(directory, ".gitignore"), {
+        throwIfNoEntry: false,
+      })?.isFile()
+    )
+      gitignores.push({
+        base: relative(root, directory),
+        text: await readGitignore(directory, { gitignore: true }),
+      });
+  const ignored = gitignoreRules(gitignores);
+  const anything = join(relative(root, folder), crypto.randomUUID());
+  return ignored(anything) ? alone : { root, gitignores };
 }
 
 async function readGitignore(

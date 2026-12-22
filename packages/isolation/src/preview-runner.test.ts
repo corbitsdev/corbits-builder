@@ -166,6 +166,58 @@ describe("appFiles in a folder with .gitignore files", () => {
   });
 });
 
+describe("a folder inside a repository", () => {
+  const listedIn = async (ignore: string, inside = "apps/web") => {
+    const root = await mkdtemp(join(tmpdir(), "builder-above-"));
+    const folder = join(root, inside);
+    try {
+      await mkdir(join(root, ".git"));
+      await writeFile(join(root, ".gitignore"), ignore);
+      await mkdir(join(folder, ".next"), { recursive: true });
+      await writeFile(join(folder, "index.ts"), "1");
+      await writeFile(join(folder, "service-account.json"), "{}");
+      await writeFile(join(folder, ".next", "built.js"), "1");
+      return (await appFiles(folder, { gitignore: true })).map(
+        ({ path }) => path,
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  };
+
+  test("leaves out what the .gitignore files above it leave out", async () => {
+    expect(await listedIn("service-account.json\n.next/\n")).toEqual([
+      "index.ts",
+    ]);
+    expect(await listedIn("/apps/web/.next\n/index.ts\n")).toEqual([
+      "index.ts",
+      "service-account.json",
+    ]);
+  });
+
+  test("is read by its own rules when those above leave it out as a whole", async () => {
+    expect(await listedIn("apps/\n")).toContain("index.ts");
+    expect(await listedIn("*\n")).toContain("index.ts");
+    expect(await listedIn("*\n!*/\n")).toContain("index.ts");
+    expect(await listedIn("/apps/web/*\n!/apps/web/a.md\n")).toContain(
+      "index.ts",
+    );
+  });
+
+  test("leaves out the .git file of a linked worktree", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "builder-linked-"));
+    try {
+      await writeFile(join(folder, ".git"), "gitdir: /elsewhere");
+      await writeFile(join(folder, "a.ts"), "1");
+      expect(
+        (await appFiles(folder, { gitignore: true })).map(({ path }) => path),
+      ).toEqual(["a.ts"]);
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+});
+
 const testSeatbelt = process.platform === "darwin" ? test : test.skip;
 
 describe("Preview", () => {

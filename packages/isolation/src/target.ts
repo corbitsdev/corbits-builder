@@ -283,8 +283,13 @@ export type RunnerFiles = {
   settings: string;
   /** An empty bun configuration, so bun reads none from the folders it starts in. */
   config: string;
-  /** The folder the runner starts in, which holds its HOME and TMPDIR. */
+  /** The folder the runner starts in, which holds its HOME. */
   state: string;
+  /**
+   * The runner's TMPDIR, where the runtime puts the sockets commands reach its proxy by. It has to be
+   * readable in the sandbox, which on Linux hides `state`, and short, as a socket's path is limited.
+   */
+  tmp: string;
 };
 
 export type RunnerLaunch = {
@@ -299,11 +304,12 @@ export type RunnerLaunch = {
 };
 
 export const targetRunnerFiles = (
-  paths: Pick<TargetPaths, "state" | "bin">,
+  paths: Pick<TargetPaths, "state" | "bin" | "socket">,
 ): RunnerFiles => ({
   settings: join(paths.state, "sandbox.json"),
   config: join(paths.bin, "bunfig.toml"),
   state: paths.state,
+  tmp: dirname(paths.socket),
 });
 
 /**
@@ -332,7 +338,7 @@ export function sandboxRunner(
     cwd: files.state,
     environment: {
       HOME: join(files.state, "home"),
-      TMPDIR: join(files.state, "tmp"),
+      TMPDIR: files.tmp,
       PATH: [BUN_DIRECTORY, ...SYSTEM_PATH].join(":"),
       [RUNNER_CACHE_VARIABLE]: "0",
       ...Object.fromEntries(

@@ -151,8 +151,11 @@ function projectDrops({
   busy,
   onDropFolder,
   onDropExport,
+  drafting,
 }: Pick<ProjectsViewProps, "onDropFolder" | "onDropExport"> & {
   busy: boolean;
+  /** Something is typed or attached, which opening an export would lose. */
+  drafting: boolean;
 }) {
   return {
     onDragOver: (event: DragEvent) => {
@@ -165,7 +168,7 @@ function projectDrops({
       if (dropped === null) return;
       const take = dropped.folder
         ? onDropFolder
-        : mayBeExport(dropped.file)
+        : mayBeExport(dropped.file) && !drafting
           ? onDropExport
           : null;
       if (take === null) return;
@@ -274,7 +277,14 @@ function IdeaComposer({
     </Composer>
   );
   return (
-    <div {...projectDrops({ busy, onDropFolder, onDropExport })}>
+    <div
+      {...projectDrops({
+        busy,
+        onDropFolder,
+        onDropExport,
+        drafting: idea.trim() !== "" || attachments.files.length > 0,
+      })}
+    >
       {composer}
     </div>
   );
