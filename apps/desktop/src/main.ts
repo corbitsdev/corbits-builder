@@ -258,7 +258,6 @@ async function serverStopped(detail: string): Promise<void> {
 
 async function chooseOnQuit(choice: OnQuit): Promise<void> {
   onQuit = choice;
-  // The app's menu names what Cmd+Q does.
   installMenu();
   try {
     await writeOnQuit(app.getPath("userData"), choice);

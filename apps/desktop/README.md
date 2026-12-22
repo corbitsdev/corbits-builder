@@ -55,7 +55,7 @@ It lists every project in the feed in the tray (the menu bar on macOS); Settings
 Notifications decides which ones its count includes and which system notifications show. The tray's
 menu also opens Builder while every window is closed, shows the New project page, opens Settings and
 quits.
-On macOS the first Cmd+Q asks whether Builder stays in the menu bar or quits, and keeps the answer;
+On macOS the first Cmd+Q with a window open asks whether Builder stays in the menu bar or quits, and keeps the answer;
 Settings → Preferences changes it. Quit Builder in the tray's menu always ends it.
 
 ## Next step: packaging
