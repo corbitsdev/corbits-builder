@@ -71,6 +71,8 @@ export type ProjectsViewProps = {
   followUp: string;
   onFollowUpChange: (followUp: string) => void;
   onStart: () => void;
+  /** Dropping what may be an export on the prompt box imports it; null in a browser. */
+  onDropExport: ((file: File) => void) | null;
   /** The model profiles a project can start on; the picker is absent when there are none. */
   profiles: readonly PromptInputModelOption[];
   profile: string | undefined;

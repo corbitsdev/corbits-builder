@@ -18,6 +18,7 @@ import {
   readDirectory,
   type PickedDirectory,
 } from "../../api/repository.ts";
+import { desktopBridge } from "../../lib/desktop-bridge.ts";
 import type {
   FolderReading,
   ImportReview,
@@ -164,8 +165,10 @@ export function useProjectImports(params: {
   setActivity: (activity: ProjectsViewProps["activity"]) => void;
   onChanged: () => void;
   onOpen: (projectId: string) => void;
+  /** Takes a dropped file that turns out to be no export. */
+  onAttach: (files: readonly File[]) => void;
 }) {
-  const { profile, setActivity, onChanged, onOpen } = params;
+  const { profile, setActivity, onChanged, onOpen, onAttach } = params;
   const [pendingImport, setPendingImport] = useState<{
     name: string;
     body: ProjectImport;
@@ -207,15 +210,24 @@ export function useProjectImports(params: {
     }
   };
 
-  const chooseImport = async (file: File) => {
+  const reviewImport = async (name: string, body: ProjectImport) => {
+    if (body.file.documents.some((document) => document.approved))
+      setPendingImport({ name, body });
+    else await importFile(name, body, true);
+  };
+
+  const readImport = async (
+    file: File,
+    onUnreadable: (cause: unknown) => void,
+  ) => {
+    let body: ProjectImport;
     try {
-      const body = await readImportFile(file);
-      if (body.file.documents.some((document) => document.approved))
-        setPendingImport({ name: file.name, body });
-      else await importFile(file.name, body, true);
+      body = await readImportFile(file);
     } catch (cause) {
-      toast.error(failure(cause));
+      onUnreadable(cause);
+      return;
     }
+    await reviewImport(file.name, body);
   };
 
   const repo = useRepositoryImport({
@@ -239,7 +251,12 @@ export function useProjectImports(params: {
         };
 
   return {
-    onImportFile: (file: File) => void chooseImport(file),
+    onImportFile: (file: File) =>
+      void readImport(file, (cause) => toast.error(failure(cause))),
+    onDropExport:
+      desktopBridge === undefined
+        ? null
+        : (file: File) => void readImport(file, () => onAttach([file])),
     folderImport: repo.folderImport,
     importReview: approvals ?? repo.review,
   };

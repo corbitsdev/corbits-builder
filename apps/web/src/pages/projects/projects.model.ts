@@ -320,6 +320,7 @@ export function useProjects(props: ProjectsProps): ProjectsModelResult {
     setActivity,
     onChanged: props.onChanged,
     onOpen: props.onOpen,
+    onAttach: (files) => void staged.view.onAdd(files),
   });
 
   return {

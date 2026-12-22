@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import { useRef, type DragEvent, type ReactNode } from "react";
 import {
   AttachmentDropZone,
   PromptInput,
@@ -18,6 +18,7 @@ import {
 } from "../../components/composer/composer-attachments.tsx";
 import { ProjectCards } from "./project-library.view.tsx";
 import { ImportDialog } from "./import-dialog.view.tsx";
+import { mayBeExport, soleDrop } from "./dropped.ts";
 import type { ProjectsViewProps, StartingRoomProps } from "./projects.types.ts";
 import styles from "./projects.module.css";
 
@@ -139,11 +140,31 @@ function RecentProjectsSection({
   );
 }
 
+/** Takes a dropped export, which means something other than a file to attach, ahead of the drop zone inside. */
+function projectDrops({
+  busy,
+  onDropExport,
+}: Pick<ProjectsViewProps, "onDropExport"> & {
+  busy: boolean;
+}) {
+  return {
+    onDropCapture: (event: DragEvent) => {
+      if (busy || onDropExport === null) return;
+      const dropped = soleDrop(event.dataTransfer);
+      if (dropped === null || dropped.folder || !mayBeExport(dropped.file))
+        return;
+      event.preventDefault();
+      onDropExport(dropped.file);
+    },
+  };
+}
+
 function IdeaComposer({
   idea,
   onIdeaChange,
   attachments,
   onStart,
+  onDropExport,
   busy,
   profiles,
   profile,
@@ -154,12 +175,13 @@ function IdeaComposer({
   | "onIdeaChange"
   | "attachments"
   | "onStart"
+  | "onDropExport"
   | "profiles"
   | "profile"
   | "onProfileChange"
 > & { busy: boolean }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  return (
+  const composer = (
     <Composer variant="page">
       <AttachmentDropZone
         onFiles={attachments.onAdd}
@@ -222,6 +244,7 @@ function IdeaComposer({
       </AttachmentDropZone>
     </Composer>
   );
+  return <div {...projectDrops({ busy, onDropExport })}>{composer}</div>;
 }
 
 export function ProjectsView(props: ProjectsViewProps) {
@@ -270,6 +293,7 @@ export function ProjectsView(props: ProjectsViewProps) {
           onIdeaChange={onIdeaChange}
           attachments={props.attachments}
           onStart={onStart}
+          onDropExport={props.onDropExport}
           busy={busy}
           profiles={profiles}
           profile={profile}

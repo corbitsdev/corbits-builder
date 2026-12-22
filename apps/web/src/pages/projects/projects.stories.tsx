@@ -137,6 +137,7 @@ const meta = {
     onImportFile: fn(),
     folderImport: { onPick: fn(), onFiles: fn() },
     importReview: null,
+    onDropExport: null,
   },
   render: (args) => <Host {...args} />,
 } satisfies Meta<typeof ProjectsView>;
