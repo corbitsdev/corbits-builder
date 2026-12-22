@@ -1,7 +1,8 @@
 import { EventEmitter } from "node:events";
-import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
+import { chmod, rm } from "node:fs/promises";
 import { connect, createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
+import { HOST_FOLDER } from "@corbits-builder/isolation/target";
 import {
   credentialProvider,
   isProvisioned,
@@ -18,6 +19,7 @@ import { type } from "arktype";
 import type { Subprocess } from "bun";
 import { readEnv } from "../db/environment.ts";
 import { CATALOG, isDirectorPlugin, isReadyPlan } from "../plugins/catalog.ts";
+import { safeWriteInside } from "@corbits-builder/isolation/safe-files";
 import {
   pinnedHostKey,
   Refused,
@@ -176,23 +178,22 @@ async function closeSsh(grant: Grant, name: string) {
   await new Promise<void>((resolve) => open.relay.close(() => resolve()));
   await rm(open.socket, { force: true });
   await rm(open.relaySocket, { force: true });
-  await writeSshConfig(grant);
+  await writeSshConfig(grant.home, [...grant.ssh.values()]);
 }
 
-async function writeSshConfig(grant: Grant) {
-  const folder = join(grant.home, ".ssh");
-  await mkdir(folder, { recursive: true, mode: 0o700 });
-  const open = [...grant.ssh.values()];
-  await writeFile(
-    join(folder, "config"),
-    `${open.map(({ entry }) => entry).join("\n\n")}\n`,
-    { mode: 0o600 },
-  );
-  await writeFile(
-    join(folder, "known_hosts"),
-    `${open.map(({ knownHost }) => knownHost).join("\n")}\n`,
-    { mode: 0o600 },
-  );
+// In the agent's home, where its commands may read but not write.
+const SSH_FOLDER = `${HOST_FOLDER}/ssh`;
+
+/** Writes the SSH configuration that an agent's commands name with ssh -F. */
+export async function writeSshConfig(
+  home: string,
+  relays: readonly Pick<Ssh, "entry" | "knownHost">[],
+): Promise<void> {
+  for (const [name, text] of [
+    ["config", `${relays.map(({ entry }) => entry).join("\n\n")}\n`],
+    ["known_hosts", `${relays.map(({ knownHost }) => knownHost).join("\n")}\n`],
+  ] as const)
+    await safeWriteInside(home, join(SSH_FOLDER, name), text, 0o600);
 }
 
 // An ssh-agent holding only this key, on a socket the sandbox may reach. ssh-add reads the key from
@@ -366,7 +367,7 @@ export class Forwarder {
       : "not connected";
     if (each.sends !== "ssh")
       return `- ${each.name} (${each.about}), ${state}: send what you would send to ${each.origin} to ${at} instead, same path and query. Builder adds the credential unless you send that header yourself.`;
-    const open = `curl -sX POST ${at}/ssh opens it and answers the server's address; then ssh -F "$HOME/.ssh/config" ${each.name} '<command>', rsync -e "ssh -F $HOME/.ssh/config" to ${each.name}:<path>, or scp -F "$HOME/.ssh/config" to ${each.name}:<path>.`;
+    const open = `curl -sX POST ${at}/ssh opens it and answers the server's address; then ssh -F "$HOME/${SSH_FOLDER}/config" ${each.name} '<command>', rsync -e "ssh -F $HOME/${SSH_FOLDER}/config" to ${each.name}:<path>, or scp -F "$HOME/${SSH_FOLDER}/config" to ${each.name}:<path>.`;
     if (!isProvisioned(each))
       return `- ${each.name} (${each.about}), ${state}: ${open}`;
     return `- ${each.name} (${each.about}), ${state}: curl -sX POST ${at}/key answers the public key to put on a server you make. Once it is up, curl -sX POST ${at}/bind -d '{"host":"<its IPv4 address>"}' connects it and opens it. ${open} curl -sX DELETE ${at} forgets it once the server is deleted.`;
@@ -642,7 +643,7 @@ export class Forwarder {
       `  IdentityAgent "${grant.modelText(socket)}"`,
       `  HostKeyAlias ${name}`,
       // ssh reads ~ as the account's home, not the sandbox's HOME, so the variable names it.
-      "  UserKnownHostsFile ${HOME}/.ssh/known_hosts",
+      `  UserKnownHostsFile \${HOME}/${SSH_FOLDER}/known_hosts`,
       "  GlobalKnownHostsFile /dev/null",
       "  StrictHostKeyChecking yes",
       "  BatchMode yes",
@@ -657,11 +658,11 @@ export class Forwarder {
       entry,
       knownHost: `${name} ${hostKey}`,
     });
-    await writeSshConfig(grant);
+    await writeSshConfig(grant.home, [...grant.ssh.values()]);
     return {
       host: name,
       address: held.host,
-      ssh: `ssh -F "$HOME/.ssh/config" ${name}`,
+      ssh: `ssh -F "$HOME/${SSH_FOLDER}/config" ${name}`,
     };
   }
 }

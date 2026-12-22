@@ -20,12 +20,12 @@ import { drizzleDb, folderVersions } from "../db/db.ts";
 import { env, readEnv, readPort } from "../db/environment.ts";
 import { readProjectBytes, readRunBytes } from "./project.ts";
 import {
-  attachment,
-  isDigits,
   isLexicallyInside,
   safeReadInside,
   safeWriteInside,
-} from "./shared.ts";
+  writeBundle,
+} from "@corbits-builder/isolation/safe-files";
+import { attachment, isDigits } from "./shared.ts";
 
 /** One version of a filed folder. */
 export type FiledFolder = {
@@ -340,17 +340,15 @@ export async function readFiled(
   );
 }
 
-/** Writes one version's files under `target`, as an agent's workspace starts from it. */
+/** Writes one version's files into the folder `at` below `root`, as an agent's workspace starts. */
 export async function unpackFolder(
   core: Core,
   filed: FiledFolder,
-  target: string,
+  root: string,
+  at: string,
   options?: { excludeShots?: boolean },
 ) {
-  const files = await readFiled(core, filed, options);
-  for (const [path, bytes] of Object.entries(files)) {
-    await safeWriteInside(target, path, bytes);
-  }
+  await writeBundle(root, await readFiled(core, filed, options), at);
 }
 
 /**
@@ -366,7 +364,7 @@ export async function editFolder(
   const scratch = await mkdtemp(join(tmpdir(), "builder-edit-"));
   try {
     // Drop stale .shots/ from earlier versions so edits never preserve outdated screenshots.
-    await unpackFolder(core, saved, scratch, { excludeShots: true });
+    await unpackFolder(core, saved, scratch, ".", { excludeShots: true });
     for (const [path, change] of Object.entries(edit)) {
       if (
         path.includes("\0") ||

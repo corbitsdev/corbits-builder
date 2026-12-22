@@ -715,3 +715,30 @@ describe("Preview", () => {
     }
   });
 });
+
+const describeSeatbelt =
+  process.platform === "darwin" ? describe : describe.skip;
+
+describeSeatbelt("a sandboxed preview", () => {
+  test("serves the app its command starts", async () => {
+    const { root, folder } = await createPreviewFixture();
+    const preview = new Preview({
+      folder,
+      root,
+      values: () => ({
+        "stack.run": {
+          command: serverCommand("sandboxed"),
+          port: "PORT",
+        },
+      }),
+    });
+    try {
+      await preview.keepAlive();
+      const { url } = await waitForRunning(preview);
+      expect(await (await fetch(url)).text()).toBe("sandboxed");
+    } finally {
+      await preview.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 30_000);
+});

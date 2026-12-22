@@ -1,5 +1,4 @@
-import { rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { appFiles } from "@corbits-builder/isolation/preview-runner";
 import type { Concept, Filed, FiledVersion } from "@corbits-builder/plugin";
 import {
@@ -11,13 +10,11 @@ import { type } from "arktype";
 import { readFiled, unpackFolder } from "./files.ts";
 import { FILE_KIND, readRunBytes, type Project } from "./project.ts";
 import {
-  isLexicallyInside,
-  need,
-  safeMkdirInside,
+  safeRemoveInside,
   safeWriteInside,
   writeBundle,
-  type SessionContext,
-} from "./shared.ts";
+} from "@corbits-builder/isolation/safe-files";
+import { need, type SessionContext } from "./shared.ts";
 
 const INPUTS = {
   problem_brief: {
@@ -90,12 +87,6 @@ const writtenFilesManifest = new Map<string, string>();
 export function clearInputsCache(workspace: string) {
   writtenArtifacts.delete(workspace);
   writtenFilesManifest.delete(workspace);
-}
-
-async function removeStalePath(workspace: string, relPath: string) {
-  const target = resolve(workspace, relPath);
-  if (!isLexicallyInside(workspace, target)) return;
-  await rm(target, { recursive: true, force: true });
 }
 
 function artifactInputPath(
@@ -213,7 +204,9 @@ export async function writeInputs(
   }
   if (stalePaths.size > 0)
     await Promise.all(
-      [...stalePaths].map((stale) => removeStalePath(workspace, stale)),
+      [...stalePaths].map((stale) =>
+        safeRemoveInside(workspace, stale, { recursive: true }),
+      ),
     );
 
   const changed = items.filter((item) => {
@@ -243,7 +236,8 @@ export async function writeInputs(
           await unpackFolder(
             session.core,
             read.version.files,
-            await safeMkdirInside(workspace, designAt),
+            workspace,
+            designAt,
             designAt === APP_DESIGN ? { excludeShots: true } : undefined,
           );
         else
@@ -256,15 +250,14 @@ export async function writeInputs(
         await unpackFolder(
           session.core,
           read.version.files,
-          await safeMkdirInside(workspace, item.path),
+          workspace,
+          item.path,
         );
       } else if (item.kind === "app") {
-        const appDir = await safeMkdirInside(workspace, item.path);
-        const files = Object.entries(
+        await writeBundle(
+          workspace,
           bundleFiles(AppBundle.assert(JSON.parse(read.content))),
-        );
-        await Promise.all(
-          files.map(([file, data]) => safeWriteInside(appDir, file, data)),
+          item.path,
         );
       } else {
         await safeWriteInside(
@@ -298,7 +291,7 @@ export async function writeInputs(
       writtenFilesManifest.set(workspace, manifest);
     }
   } else if (writtenFilesManifest.has(workspace)) {
-    await removeStalePath(workspace, ".inputs/files.md");
+    await safeRemoveInside(workspace, ".inputs/files.md");
     writtenFilesManifest.delete(workspace);
   }
 }
@@ -331,10 +324,7 @@ export async function seed(
       workspace,
       { values: session.project.data.values, ...(concept ? { concept } : {}) },
     ]);
-    await writeBundle(
-      await safeMkdirInside(workspace, ".inputs"),
-      StringRecord.assert(result),
-    );
+    await writeBundle(workspace, StringRecord.assert(result), ".inputs");
   }
   const option =
     designs && concept
@@ -344,12 +334,7 @@ export async function seed(
         )
       : undefined;
   const saved = option?.versions.at(-1)?.files;
-  if (saved)
-    await unpackFolder(
-      session.core,
-      saved,
-      await safeMkdirInside(workspace, "out"),
-    );
+  if (saved) await unpackFolder(session.core, saved, workspace, "out");
 }
 
 const SETUP_MS = 300_000;

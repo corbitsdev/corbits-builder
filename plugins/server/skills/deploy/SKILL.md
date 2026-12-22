@@ -12,7 +12,7 @@ The server runs the saved version on port 80 at `http://<address>/`, with what p
 ## How to check
 
 - Before touching the server: `bun .skills/deploy/ready.ts .inputs/app '<stack.production as JSON>'` prints READY once a copy installs, builds, starts and answers here. NOT READY means the app needs a change; reply with what it printed.
-- After the switch: `ssh -F ~/.ssh/config <name> 'sh -s' -- <saved version> http://<address>/ < .skills/deploy/live.sh` prints LIVE when the running release is the saved version and the address answers. Then open the address as the person would. If only the address fails, a firewall blocks port 80. The same check answers whether the app is up.
+- After the switch: `ssh -F ~/.host/ssh/config <name> 'sh -s' -- <saved version> http://<address>/ < .skills/deploy/live.sh` prints LIVE when the running release is the saved version and the address answers. Then open the address as the person would. If only the address fails, a firewall blocks port 80. The same check answers whether the app is up.
 
 ## Facts
 

@@ -3,7 +3,7 @@ import { chmod, mkdir, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import { type } from "arktype";
 import type { Serve, Server } from "bun";
-import { isErrnoCode } from "./target.ts";
+import { isErrnoCode } from "./safe-files.ts";
 import {
   arrayFieldError,
   closestCommands,

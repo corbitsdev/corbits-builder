@@ -1,6 +1,4 @@
 import { createHash } from "node:crypto";
-import { mkdir, rename, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import { isApproved, type LiveApp } from "@corbits-builder/schemas/artifact";
 import type {
   PlanViewChild,
@@ -9,6 +7,7 @@ import type {
 import { inputPath, isInputKind } from "./inputs.ts";
 import type { Artifact, ProjectData, RunRecord } from "./project-types.ts";
 import type { Question } from "./project.ts";
+import { safeWriteInside } from "@corbits-builder/isolation/safe-files";
 
 export const FULL_MAP_MAX_BYTES = 12_288;
 export const COMPACT_MAP_MAX_BYTES = 4_096;
@@ -302,9 +301,5 @@ export async function writeProjectMap(
   workspaceRoot: string,
   markdown: string,
 ): Promise<void> {
-  const dir = join(workspaceRoot, ".builder");
-  await mkdir(dir, { recursive: true });
-  const temp = join(dir, `.MAP.md.${crypto.randomUUID()}.tmp`);
-  await writeFile(temp, markdown, "utf8");
-  await rename(temp, join(dir, "MAP.md"));
+  await safeWriteInside(workspaceRoot, ".builder/MAP.md", markdown);
 }

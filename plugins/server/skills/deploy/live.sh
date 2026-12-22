@@ -1,6 +1,6 @@
 #!/bin/sh
 # Says whether the server runs the saved version. Run it on the server, as root:
-#   ssh -F ~/.ssh/config <name> 'sh -s' -- <saved version> [address] < .skills/deploy/live.sh
+#   ssh -F ~/.host/ssh/config <name> 'sh -s' -- <saved version> [address] < .skills/deploy/live.sh
 # It reads the version marker each publish writes into its release, checks the running app started
 # from that release, and opens the address from the server (http://127.0.0.1/ when none is given).
 # Exits 1 with what is wrong.

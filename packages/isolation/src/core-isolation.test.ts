@@ -175,14 +175,7 @@ describe("createSandboxIsolation", () => {
     expect(stopped.ok).toBe(true);
   });
 
-  test("builds backend-specific argv for Seatbelt, Docker, Apple Container, and SmolVM", () => {
-    const seatbeltArgv = buildRunnerArgv(
-      {},
-      { mode: "seatbelt", sandboxSettingsPath: "/tmp/sandbox.json" },
-    );
-    expect(seatbeltArgv[2]).toEndWith("sandbox-run.ts");
-    expect(seatbeltArgv[3]).toBe("/tmp/sandbox.json");
-
+  test("builds backend-specific argv for Docker, Apple Container, and SmolVM", () => {
     const dockerArgv = buildRunnerArgv(
       { image: "oven/bun:1-alpine", env: { FOO: "bar" } },
       { mode: "docker" },

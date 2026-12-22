@@ -1,4 +1,3 @@
-import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { bundleFiles } from "@corbits-builder/schemas/app-files";
 import { AppBundle, type UserManual } from "@corbits-builder/schemas/artifact";
@@ -44,12 +43,11 @@ import {
 } from "./project.ts";
 import { isAppWorkflow, type Session } from "./session.ts";
 import {
-  materialName,
-  safeMkdirInside,
   safeReadInside,
   safeRemoveInside,
   safeWriteInside,
-} from "./shared.ts";
+} from "@corbits-builder/isolation/safe-files";
+import { materialName } from "./shared.ts";
 import { WORDING } from "./wording.ts";
 
 export type Log = readonly Stamped<ProjectEvent>[];
@@ -171,7 +169,6 @@ export async function manualPictures(
   markdown: string,
 ): Promise<UserManual["pictures"]> {
   const pictures: UserManual["pictures"] = {};
-  const manualRoot = join(root, "app", "docs", "manual");
   for (const [, link, img] of markdown.matchAll(PICTURE_REF)) {
     let ref: string;
     let mimeType: string;
@@ -191,8 +188,8 @@ export async function manualPictures(
     )
       continue;
     const liveBytes = await safeReadInside(
-      manualRoot,
-      ref.slice("manual/".length),
+      join(root, "app"),
+      join("docs", ref),
     );
     const bytes = liveBytes ?? (await appFile(read, root, data, `docs/${ref}`));
     if (bytes)
@@ -802,14 +799,12 @@ export function mountMaterialAndAnswerRoutes(
           "coordinator",
           "workspace",
         );
-        await mkdir(workspace, { recursive: true });
-        const inputs = await safeMkdirInside(workspace, "inputs");
         const attached = new Map<string, AttachedFile>();
         for (const file of files) {
           const bytes = new Uint8Array(await file.arrayBuffer());
           const kept = await session.project.attach(
             { title: materialName(file.name), bytes },
-            (title) => safeWriteInside(inputs, title, bytes),
+            (title) => safeWriteInside(workspace, join("inputs", title), bytes),
           );
           attached.set(kept.artifactId, kept);
         }

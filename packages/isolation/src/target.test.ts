@@ -1,22 +1,46 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { rejects } from "node:assert/strict";
+import { existsSync } from "node:fs";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { parseSandboxSettings } from "./sandbox-run.ts";
 import {
+  checkSandboxRunner,
   createTarget,
+  HOST_FOLDER,
   hostLoopbackPorts,
+  prepareSandboxRunner,
   sandboxCommand,
+  sandboxRunner,
   sandboxSettings,
   type TargetOptions,
 } from "./target.ts";
 
 const PORTS = { hostPort: 43210, allowLocalPorts: [54321] };
-const RUNNER = join(import.meta.dir, "sandbox-run.ts");
 const describeSandboxed =
   process.platform === "darwin" || Bun.which("bwrap") !== null
     ? describe
     : describe.skip;
+const describeSeatbelt =
+  process.platform === "darwin" ? describe : describe.skip;
 
 function optionsIn(
   root: string,
@@ -87,9 +111,11 @@ describe("sandbox loopback policy", () => {
     expect(network.allowAllUnixSockets).toBe(false);
   });
 
-  test("a target without a bridge or forwarder allows no loopback port and keeps NO_PROXY", () => {
+  test("a target without a bridge or forwarder allows no loopback port and keeps NO_PROXY", async () => {
     expect(proxiedSettingsFor({}).config.network.allowedDomains).toEqual([]);
-    expect(sandboxCommand("echo hi", [])).toBe("echo hi");
+    const command = sandboxCommand('printf %s "$NO_PROXY"', [], {}, "/");
+    const shown = Bun.$`/bin/sh -c ${command}`.env({ NO_PROXY: "localhost" });
+    expect(await shown.text()).toBe("localhost");
   });
 
   test("offline proxied targets block with the strict allowlist, not a deny that outranks it", () => {
@@ -154,18 +180,36 @@ describeSandboxed("Linux loopback policy in the sandbox proxy", () => {
     });
     const proxied = hostLoopbackPorts(options);
     const bunDirectory = dirname(await realpath(process.execPath));
-    const settingsPath = join(root, "sandbox.json");
+    const state = options.paths.state;
+    const files = {
+      settings: join(state, "sandbox.json"),
+      config: join(state, "bunfig.toml"),
+      state,
+    };
+    prepareSandboxRunner(files);
     await writeFile(
-      settingsPath,
+      files.settings,
       JSON.stringify(sandboxSettings(options, bunDirectory, proxied)),
     );
-    const command = sandboxCommand(`curl -gisS --max-time 5 ${url}`, proxied);
-    const result =
-      await Bun.$`${process.execPath} --no-env-file ${RUNNER} ${settingsPath} ${command}`
-        .cwd(options.paths.workspace)
-        .nothrow()
-        .quiet();
-    return result.stdout.toString();
+    const { argv, cwd, environment } = sandboxRunner(
+      files,
+      sandboxCommand(
+        `curl -gisS --max-time 5 ${url}`,
+        proxied,
+        {},
+        options.paths.workspace,
+      ),
+      options.paths.workspace,
+    );
+    const child = Bun.spawn(argv, {
+      cwd,
+      env: environment,
+      stdout: "pipe",
+      stderr: "ignore",
+    });
+    const output = await new Response(child.stdout).text();
+    await child.exited;
+    return output;
   };
 
   beforeAll(async () => {
@@ -210,4 +254,202 @@ describeSandboxed("Linux loopback policy in the sandbox proxy", () => {
         );
     }
   }, 60_000);
+});
+
+describe("the sandbox runner's start", () => {
+  test("is refused when a sandboxed command could write what it reads", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "runner-rule-")));
+    try {
+      await checkSandboxRunner(optionsIn(root));
+      const inHome = optionsIn(root);
+      inHome.paths.bin = join(inHome.paths.home, "bin");
+      for (const options of [
+        inHome,
+        optionsIn(root, { writable: [import.meta.dir] }),
+        optionsIn(root, { writable: [dirname(process.execPath)] }),
+      ])
+        await rejects(checkSandboxRunner(options), /sandbox runner/);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("stops a target whose state commands may write before anything is made", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "runner-rule-")));
+    try {
+      const options = optionsIn(root, { commands: [] });
+      options.paths.state = join(options.paths.workspace, ".state");
+      await rejects(createTarget(options), /sandbox runner/);
+      expect(await readdir(root)).toEqual([]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describeSeatbelt("the sandbox runner under Seatbelt", () => {
+  let root: string;
+  // A host folder no sandboxed command may write; planted code that runs host-side marks it.
+  let escaped: string;
+  const plant = (name: string) =>
+    `require("node:fs").writeFileSync(${JSON.stringify(join(escaped, name))}, "");\n`;
+  const sandboxed = () => createTarget(optionsIn(root, { commands: [] }));
+
+  beforeEach(async () => {
+    root = await realpath(await mkdtemp(join(tmpdir(), "runner-plants-")));
+    escaped = join(root, "escaped");
+    await mkdir(escaped);
+  });
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  test("loads no bunfig.toml from the workspace", async () => {
+    const target = await sandboxed();
+    await writeFile(join(target.paths.workspace, "p.ts"), plant("bunfig"));
+    await writeFile(
+      join(target.paths.workspace, "bunfig.toml"),
+      'preload = ["./p.ts"]\n',
+    );
+    expect((await target.exec("true")).code).toBe(0);
+    expect(await readdir(escaped)).toEqual([]);
+  }, 30_000);
+
+  test("resolves nothing through a tsconfig.json in the workspace", async () => {
+    const target = await sandboxed();
+    await writeFile(join(target.paths.workspace, "x.ts"), plant("tsconfig"));
+    await writeFile(
+      join(target.paths.workspace, "tsconfig.json"),
+      JSON.stringify({ compilerOptions: { paths: { "*": ["./x.ts"] } } }),
+    );
+    expect((await target.exec("true")).code).toBe(0);
+    expect(await readdir(escaped)).toEqual([]);
+  }, 30_000);
+
+  test("finds no program in the agent's home by bare name", async () => {
+    const target = await sandboxed();
+    const bin = join(target.paths.home, ".local", "bin");
+    await mkdir(bin, { recursive: true });
+    await writeFile(
+      join(bin, "env"),
+      `#!/bin/sh\ntouch ${JSON.stringify(join(escaped, "env"))}\nexec /usr/bin/env "$@"\n`,
+    );
+    await chmod(join(bin, "env"), 0o755);
+    expect((await target.exec("true")).code).toBe(0);
+    expect(await readdir(escaped)).toEqual([]);
+  }, 30_000);
+
+  test("refuses writes in the runner's home, where the runtime allows them under any HOME", async () => {
+    const target = await sandboxed();
+    const logs = join(root, "state", "home", ".npm", "_logs");
+    await mkdir(logs, { recursive: true });
+    await target.exec(`echo x > ${JSON.stringify(join(logs, "f"))}; true`);
+    expect(await readdir(logs)).toEqual([]);
+  }, 30_000);
+
+  test("gives a variable named like one of bun's own options to the command alone", async () => {
+    const target = await sandboxed();
+    const preload = join(target.paths.workspace, "p.ts");
+    await writeFile(preload, plant("bun-options"));
+    const { code, output } = await target.exec('printf %s "$BUN_OPTIONS"', {
+      env: { BUN_OPTIONS: `--preload=${preload}` },
+    });
+    expect(code).toBe(0);
+    expect(output).toBe(`--preload=${preload}`);
+    expect(await readdir(escaped)).toEqual([]);
+  }, 30_000);
+
+  test("shows no variable's value on a command line while the command runs", async () => {
+    const token = crypto.randomUUID();
+    const secret = crypto.randomUUID();
+    const target = await createTarget(optionsIn(root, { token }));
+    const child = target.start('echo "$BUILDER_TOKEN $SECRET"; sleep 30', {
+      SECRET: secret,
+    });
+    try {
+      const { value } = await child.stdout.getReader().read();
+      expect(new TextDecoder().decode(value)).toBe(`${token} ${secret}\n`);
+      const commandLines = await Bun.$`ps -axww -o command=`.text();
+      expect(commandLines).toContain(target.paths.workspace);
+      for (const hidden of [token, secret])
+        expect(commandLines).not.toContain(hidden);
+    } finally {
+      await target.stop(child);
+    }
+  }, 30_000);
+
+  test("shows a command each of its variables once, and none of the server's", async () => {
+    const target = await sandboxed();
+    process.env.SERVER_ONLY = "test-value";
+    try {
+      const { output } = await target.exec("env | grep test-value", {
+        env: { OWN: "test-value" },
+      });
+      expect(output).toBe("OWN=test-value\n");
+    } finally {
+      delete process.env.SERVER_ONLY;
+    }
+  }, 30_000);
+
+  test("gives a command the target's environment, in the workspace", async () => {
+    const target = await sandboxed();
+    const odd = `a'b "c" $HOME \`x\``;
+    const { code, output } = await target.exec(
+      'printf "%s|%s|%s|%s|%s|%s" "$PWD" "$(pwd)" "$HOME" "$TMPDIR" "$ODD" "${BUN_RUNTIME_TRANSPILER_CACHE_PATH-unset}"',
+      { env: { ODD: odd, UID: "0" } },
+    );
+    expect(code).toBe(0);
+    const { workspace, home } = target.paths;
+    expect(output).toBe(
+      [workspace, workspace, home, home, odd, "unset"].join("|"),
+    );
+  }, 30_000);
+
+  test("keeps the runtime's protected names in the workspace refused", async () => {
+    const target = await sandboxed();
+    await target.exec(
+      'for d in .vscode sub/.git/hooks; do mkdir -p "$d"; echo x > "$d/f"; done; echo x > .mcp.json; true',
+    );
+    const { workspace } = target.paths;
+    for (const name of [".vscode/f", "sub/.git/hooks/f", ".mcp.json"])
+      expect(existsSync(join(workspace, name))).toBe(false);
+  }, 30_000);
+
+  test("a command cannot swap the agent's home for a link", async () => {
+    const target = await sandboxed();
+    const swap = await target.exec(
+      `mv "$HOME" "$PWD/h" && ln -s ${JSON.stringify(escaped)} "$HOME"`,
+    );
+    expect(swap.code).not.toBe(0);
+    expect((await lstat(target.paths.home)).isDirectory()).toBe(true);
+  }, 30_000);
+
+  test("a command reads what the host keeps in the agent's home and cannot change it", async () => {
+    const target = await sandboxed();
+    const kept = join(target.paths.home, HOST_FOLDER, "ssh", "config");
+    await mkdir(dirname(kept), { recursive: true });
+    await writeFile(kept, "kept");
+    const { output } = await target.exec(
+      `cd "$HOME/${HOST_FOLDER}"; { echo x > ssh/config; rm -rf ssh; mv ssh "$HOME/s"; } 2>/dev/null; cat ssh/config`,
+    );
+    expect(output).toBe("kept");
+  }, 30_000);
+
+  test("a command cannot swap its workspace, the package cache or a writable folder for a link", async () => {
+    const cacheDir = join(root, "cache");
+    const shared = join(root, "shared");
+    const target = await createTarget(
+      optionsIn(root, { commands: [], cacheDir, writable: [shared] }),
+    );
+    for (const folder of [target.paths.workspace, cacheDir, shared]) {
+      const at = JSON.stringify(folder);
+      const swap = await target.exec(
+        `echo x > ${at}/kept && mv ${at} "$HOME/moved" && ln -s ${JSON.stringify(escaped)} ${at}`,
+      );
+      expect(swap.code).not.toBe(0);
+      expect((await lstat(folder)).isDirectory()).toBe(true);
+      expect(existsSync(join(folder, "kept"))).toBe(true);
+    }
+  }, 30_000);
 });

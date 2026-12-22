@@ -1,15 +1,18 @@
 import { rejects } from "node:assert/strict";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import * as fsPromises from "node:fs/promises";
 import {
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
+  rename,
   rm,
   symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { unzip, zip, ZipError } from "@corbits/zip";
 import { SINGLE_USER } from "../auth/local-session.ts";
 import { Router } from "../auth/router.ts";
@@ -22,13 +25,15 @@ import { migrate } from "../db/db.ts";
 import { Store, type ProjectRecord } from "../db/store.ts";
 import { Settings } from "../settings/settings.ts";
 import { fileFolder } from "./files.ts";
+import { writeProjectMap } from "./project-map.ts";
 import { Project, projectRoot } from "./project.ts";
 import {
-  materialBytes,
   safeMkdirInside,
   safeReadInside,
+  safeRemoveInside,
   safeWriteInside,
-} from "./shared.ts";
+} from "@corbits-builder/isolation/safe-files";
+import { materialBytes } from "./shared.ts";
 import { materialContent, mountTransfer } from "./transfer.ts";
 
 const TENANT_ID = "ws-transfer-test";
@@ -166,6 +171,79 @@ describe("host symlink defense", () => {
       expect(content ? new TextDecoder().decode(content) : undefined).toBe(
         "hello",
       );
+    } finally {
+      await rm(base, { recursive: true, force: true });
+    }
+  });
+
+  // Swaps the folder for a link at the moment the host opens the file, as a background command may.
+  const swappedAtOpen = async (
+    name: string,
+    act: (workspace: string) => Promise<unknown>,
+    check: (outside: string) => Promise<void>,
+  ) => {
+    const base = await mkdtemp(join(tmpdir(), "builder-swap-"));
+    const workspace = join(base, "workspace");
+    const outside = join(base, "outside");
+    const { open } = fsPromises;
+    const opened = spyOn(fsPromises, "open");
+    try {
+      await mkdir(join(workspace, ".builder"), { recursive: true });
+      await writeFile(join(workspace, ".builder", name), "own");
+      await mkdir(outside);
+      await writeFile(join(outside, name), "TOP_SECRET");
+      let swapped = false;
+      opened.mockImplementation(async (...args) => {
+        if (basename(String(args[0])) === name) {
+          await rename(join(workspace, ".builder"), join(base, "moved"));
+          await symlink(outside, join(workspace, ".builder"));
+          swapped = true;
+        }
+        return open(...args);
+      });
+      await act(workspace);
+      expect(swapped).toBe(true);
+      await check(outside);
+    } finally {
+      opened.mockRestore();
+      await rm(base, { recursive: true, force: true });
+    }
+  };
+
+  test("a folder swapped for a link mid-write does not lead the write outside", () =>
+    swappedAtOpen(
+      "MAP.md",
+      (workspace) => writeProjectMap(workspace, "# Project Map\n"),
+      async (outside) => {
+        expect(await readFile(join(outside, "MAP.md"), "utf8")).toBe(
+          "TOP_SECRET",
+        );
+      },
+    ));
+
+  test("a folder swapped for a link mid-read does not lead the read outside", async () => {
+    let read: Uint8Array | undefined;
+    await swappedAtOpen(
+      "notes.md",
+      async (workspace) => {
+        read = await safeReadInside(workspace, ".builder/notes.md");
+      },
+      async () => {
+        expect(new TextDecoder().decode(read)).toBe("own");
+      },
+    );
+  });
+
+  test("nothing is removed through a linked folder", async () => {
+    const base = await mkdtemp(join(tmpdir(), "builder-linked-"));
+    try {
+      const workspace = join(base, "workspace");
+      const outside = join(base, "outside");
+      await mkdir(workspace);
+      await mkdir(join(outside, "saved"), { recursive: true });
+      await symlink(outside, join(workspace, ".builder"));
+      await safeRemoveInside(workspace, ".builder/saved", { recursive: true });
+      expect(await readdir(outside)).toEqual(["saved"]);
     } finally {
       await rm(base, { recursive: true, force: true });
     }

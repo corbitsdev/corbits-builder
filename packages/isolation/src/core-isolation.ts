@@ -1,4 +1,4 @@
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import {
   createIsolationFromLauncher,
   type SidecarProcess,
@@ -9,13 +9,12 @@ import type {
   SidecarSpec,
 } from "@corbits-experimental/core-protocol";
 import { encodeInlineTools, SANDBOX_RUNNER_PATH } from "./sandbox-runner.ts";
-import { isContainerIsolation, type IsolationMode } from "./targets/index.ts";
+import type { IsolationMode } from "./targets/index.ts";
 import { DEFAULT_IMAGE } from "./targets/shared.ts";
 
 export { SANDBOX_RUNNER_PATH, runSandboxRunner } from "./sandbox-runner.ts";
 export type { Tool } from "@corbits-experimental/core-adapter-kit";
 
-const SEATBELT_WRAPPER = join(import.meta.dir, "sandbox-run.ts");
 const DEFAULT_HELLO_TIMEOUT_MS = 15_000;
 const DEFAULT_STOP_GRACE_MS = 5_000;
 
@@ -26,13 +25,13 @@ export interface SpawnSandboxOptions {
   env?: Record<string, string>;
 }
 
+type ContainerMode = Exclude<IsolationMode, "auto" | "seatbelt">;
+
 export interface SandboxIsolationOptions {
-  /** Custom launcher callback for Seatbelt, Apple Container, SmolVM, Docker, or subprocess execution. */
+  /** Custom launcher callback for Apple Container, SmolVM, Docker, or subprocess execution. */
   launch?: SandboxLauncher;
   /** Sandbox backend used by the default launcher. Defaults to "subprocess". */
-  mode?: IsolationMode | "subprocess";
-  /** Seatbelt sandbox settings JSON file path when mode is "seatbelt". */
-  sandboxSettingsPath?: string;
+  mode?: ContainerMode | "subprocess";
   /** Container image override when mode is "docker", "apple-container", or "smolvm". */
   containerImage?: string;
   /** Container runtime binary override (defaults to "docker", "container", or "smolvm"). */
@@ -70,11 +69,7 @@ function minimalRunnerEnv(
   };
 }
 
-function shellQuote(arg: string): string {
-  return `'${arg.replaceAll("'", "'\\''")}'`;
-}
-
-function containerBinary(mode: IsolationMode, override?: string): string {
+function containerBinary(mode: ContainerMode, override?: string): string {
   if (override) return override;
   if (mode === "apple-container") return "container";
   return mode;
@@ -132,58 +127,43 @@ export function buildRunnerArgv(
     return baseCommand;
   }
 
-  if (isContainerIsolation(mode)) {
-    const runtime = containerBinary(mode, options.containerRuntime);
-    const image = spec.image ?? options.containerImage ?? DEFAULT_IMAGE;
-    const specEnv = readEnvMap(spec);
-    const envFlag = mode === "smolvm" ? "--env" : "-e";
-    const envFlags: string[] = [];
-    if (specEnv) {
-      for (const [key, value] of Object.entries(specEnv)) {
-        envFlags.push(envFlag, `${key}=${value}`);
-      }
+  const runtime = containerBinary(mode, options.containerRuntime);
+  const image = spec.image ?? options.containerImage ?? DEFAULT_IMAGE;
+  const specEnv = readEnvMap(spec);
+  const envFlag = mode === "smolvm" ? "--env" : "-e";
+  const envFlags: string[] = [];
+  if (specEnv) {
+    for (const [key, value] of Object.entries(specEnv)) {
+      envFlags.push(envFlag, `${key}=${value}`);
     }
-    const containerCommand =
-      spec.command && spec.command.length > 0
-        ? [...spec.command]
-        : ["bun", "--no-env-file", runnerPath, ...toolArgs];
-    if (mode === "smolvm") {
-      return [
-        runtime,
-        "machine",
-        "run",
-        "--image",
-        image,
-        "--block-private",
-        "-i",
-        ...(options.containerExtraArgs ?? []),
-        ...envFlags,
-        "--",
-        ...containerCommand,
-      ];
-    }
-    if (mode === "apple-container") {
-      return [
-        runtime,
-        "run",
-        "--rm",
-        "--init",
-        "--cap-drop",
-        "ALL",
-        "-i",
-        ...(options.containerExtraArgs ?? []),
-        ...envFlags,
-        image,
-        ...containerCommand,
-      ];
-    }
+  }
+  const containerCommand =
+    spec.command && spec.command.length > 0
+      ? [...spec.command]
+      : ["bun", "--no-env-file", runnerPath, ...toolArgs];
+  if (mode === "smolvm") {
+    return [
+      runtime,
+      "machine",
+      "run",
+      "--image",
+      image,
+      "--block-private",
+      "-i",
+      ...(options.containerExtraArgs ?? []),
+      ...envFlags,
+      "--",
+      ...containerCommand,
+    ];
+  }
+  if (mode === "apple-container") {
     return [
       runtime,
       "run",
       "--rm",
       "--init",
-      "--cap-drop=ALL",
-      "--security-opt=no-new-privileges",
+      "--cap-drop",
+      "ALL",
       "-i",
       ...(options.containerExtraArgs ?? []),
       ...envFlags,
@@ -191,27 +171,24 @@ export function buildRunnerArgv(
       ...containerCommand,
     ];
   }
-
-  if (mode === "seatbelt" || (mode === "auto" && options.sandboxSettingsPath)) {
-    if (!options.sandboxSettingsPath) {
-      throw new Error("Seatbelt isolation mode requires sandboxSettingsPath");
-    }
-    const wrappedCommand = baseCommand.map(shellQuote).join(" ");
-    return [
-      process.execPath,
-      "--no-env-file",
-      SEATBELT_WRAPPER,
-      options.sandboxSettingsPath,
-      wrappedCommand,
-    ];
-  }
-
-  return baseCommand;
+  return [
+    runtime,
+    "run",
+    "--rm",
+    "--init",
+    "--cap-drop=ALL",
+    "--security-opt=no-new-privileges",
+    "-i",
+    ...(options.containerExtraArgs ?? []),
+    ...envFlags,
+    image,
+    ...containerCommand,
+  ];
 }
 
 /**
  * Creates a Core Isolation port backed by a sandboxed runner process.
- * Supports custom launchers as well as Seatbelt, Apple Container, SmolVM, Docker,
+ * Supports custom launchers as well as Apple Container, SmolVM, Docker,
  * and direct subprocess execution.
  */
 export function createSandboxIsolation(

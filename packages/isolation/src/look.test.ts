@@ -78,8 +78,8 @@ test("a failed or canceled save keeps the earlier screenshot and leaves no stage
 
     expect(
       await Promise.allSettled([
-        publishScreenshot(join(root, "missing.png"), saved),
-        publishScreenshot(shot, saved, AbortSignal.abort()),
+        publishScreenshot(join(root, "missing.png"), folder, saved),
+        publishScreenshot(shot, folder, saved, AbortSignal.abort()),
       ]),
     ).toMatchObject([
       { status: "rejected", reason: { code: "ENOENT" } },
@@ -88,7 +88,7 @@ test("a failed or canceled save keeps the earlier screenshot and leaves no stage
     expect(await Bun.file(saved).text()).toBe("earlier");
     expect(await readdir(folder)).toEqual(["page.png"]);
 
-    await publishScreenshot(shot, saved);
+    await publishScreenshot(shot, folder, saved);
     expect(await Bun.file(saved).text()).toBe("new");
     expect(await readdir(folder)).toEqual(["page.png"]);
   } finally {

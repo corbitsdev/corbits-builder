@@ -1,3 +1,4 @@
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import {
   chmod,
   mkdir,
@@ -7,8 +8,16 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
-import { dirname, join, relative, resolve } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+} from "node:path";
 import type { Subprocess } from "bun";
+import { atInside, isErrnoCode } from "./safe-files.ts";
 
 export type FilesystemPolicy = Readonly<{
   denyRead: readonly string[];
@@ -109,6 +118,16 @@ export const targetSocketPath = (
 
 const RUNNER = join(import.meta.dir, "sandbox-run.ts");
 const SHIM = join(import.meta.dir, "shim.ts");
+const BUN_DIRECTORY = dirname(realpathSync(process.execPath));
+const SYSTEM_PATH = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
+// Bun's transpiler cache lives under HOME by default; "0" turns it off for the runner.
+const RUNNER_CACHE_VARIABLE = "BUN_RUNTIME_TRANSPILER_CACHE_PATH";
+const VALUE_CARRIER = "BUILDER_SANDBOX_VALUE_";
+// A folder commands may read but not write, in each folder they may write and the host uses too. The
+// sandbox runtime then also refuses moving or replacing every folder above it, so an agent's home or
+// the project's package cache stays the folder it was. The workspace needs none: the runtime denies
+// names of its own there, which hold it the same way.
+export const HOST_FOLDER = ".host";
 const DEFAULT_TIMEOUT_MS = 120_000;
 const DRAIN_MS = 500;
 const STOP_GRACE_MS = 5_000;
@@ -118,12 +137,6 @@ const INLINE_TAIL_CHARS = INLINE_OUTPUT_CHARS - INLINE_HEAD_CHARS;
 // The sandbox runtime always lets commands write here, and every project shares it. It allows both
 // names, and while the folder is absent a deny of one does not cover the other.
 const SHARED_TMP = ["/tmp/claude", "/private/tmp/claude"];
-
-export const isErrnoCode = (cause: unknown, code: string) =>
-  typeof cause === "object" &&
-  cause !== null &&
-  "code" in cause &&
-  cause.code === code;
 
 export const longestFirst = (map: Map<string, string>) =>
   [...map].sort(([a], [b]) => b.length - a.length);
@@ -176,7 +189,8 @@ function signalGroup(pid: number, signal: NodeJS.Signals) {
 async function fitOutput(output: string, home: string): Promise<string> {
   if (output.length <= INLINE_OUTPUT_CHARS) return output;
   const name = `output-${crypto.randomUUID().slice(0, 8)}.log`;
-  await writeFile(join(home, name), output);
+  // Exclusive, so a link a command left at this name is refused rather than written through.
+  await writeFile(join(home, name), output, { flag: "wx" });
   return `${output.slice(0, INLINE_HEAD_CHARS)}\n[... ${String(output.length - INLINE_OUTPUT_CHARS)} more characters; the whole output is in $TMPDIR/${name} ...]\n${output.slice(-INLINE_TAIL_CHARS)}`;
 }
 
@@ -219,42 +233,210 @@ function proxiedPorts(options: TargetOptions): readonly number[] {
   return hostLoopbackPorts(options);
 }
 
-/** The runtime's NO_PROXY sends 127.0.0.1 around the proxy, which is the only route to these ports. */
+const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+
+const carrierOf = (index: number) => `${VALUE_CARRIER}${String(index)}`;
+
+/**
+ * The command as the sandbox runs it. No variable a caller named may reach the runner, and any local
+ * user may read a command line, so the runner's environment carries the values under neutral names
+ * (`sandboxRunner`). Here, inside the sandbox, each gets its own name, and a fresh shell runs the
+ * command in the workspace. A variable the shell keeps read-only, such as UID, is ignored as it
+ * would be in any shell's environment; plain `export` would end the shell on it.
+ */
 export function sandboxCommand(
   command: string,
   proxied: readonly number[],
+  environment: Readonly<Record<string, string>>,
+  workspace: string,
 ): string {
-  if (proxied.length === 0) return command;
-  return `unset NO_PROXY no_proxy; ${command}`;
+  // The runtime's NO_PROXY sends 127.0.0.1 around the proxy, which is the only route to these ports.
+  const unset = [
+    RUNNER_CACHE_VARIABLE,
+    ...(proxied.length > 0 ? ["NO_PROXY", "no_proxy"] : []),
+  ];
+  const assignments = Object.keys(environment).map(
+    (name, index) =>
+      `command export ${shellQuote(name)}="$${carrierOf(index)}" 2>/dev/null; unset ${carrierOf(index)}; `,
+  );
+  const shell = `cd ${shellQuote(workspace)} || exit 126; ${command}`;
+  return `unset ${unset.join(" ")}; ${assignments.join("")}exec /bin/sh -c ${shellQuote(shell)}`;
 }
+
+/** The host-only files a sandbox runner reads before Seatbelt applies. */
+export type RunnerFiles = {
+  /** The sandbox settings. */
+  settings: string;
+  /** An empty bun configuration, so bun reads none from the folders it starts in. */
+  config: string;
+  /** The folder the runner starts in, which holds its HOME and TMPDIR. */
+  state: string;
+};
+
+export type RunnerLaunch = {
+  argv: string[];
+  cwd: string;
+  environment: {
+    HOME: string;
+    TMPDIR: string;
+    PATH: string;
+    [carrier: string]: string;
+  };
+};
+
+export const targetRunnerFiles = (
+  paths: Pick<TargetPaths, "state" | "bin">,
+): RunnerFiles => ({
+  settings: join(paths.state, "sandbox.json"),
+  config: join(paths.bin, "bunfig.toml"),
+  state: paths.state,
+});
+
+/**
+ * How the host starts the sandbox runner. Bun and the sandbox runtime load code and configuration
+ * from the working folder, HOME, TMPDIR, PATH and bun's own variables before Seatbelt applies, so
+ * each of those names a host-only folder and no caller's variable reaches the runner under its own
+ * name: `carried` holds the values `sandboxCommand` names. The runner moves to `workspace` itself
+ * once everything is loaded.
+ */
+export function sandboxRunner(
+  files: RunnerFiles,
+  command: string,
+  workspace: string,
+  carried: Readonly<Record<string, string>> = {},
+): RunnerLaunch {
+  return {
+    argv: [
+      process.execPath,
+      "--no-env-file",
+      `--config=${files.config}`,
+      RUNNER,
+      files.settings,
+      command,
+      workspace,
+    ],
+    cwd: files.state,
+    environment: {
+      HOME: join(files.state, "home"),
+      TMPDIR: join(files.state, "tmp"),
+      PATH: [BUN_DIRECTORY, ...SYSTEM_PATH].join(":"),
+      [RUNNER_CACHE_VARIABLE]: "0",
+      ...Object.fromEntries(
+        Object.values(carried).map((value, index) => [carrierOf(index), value]),
+      ),
+    },
+  };
+}
+
+/** Makes the folders and the empty configuration `sandboxRunner` names. */
+export function prepareSandboxRunner(files: RunnerFiles): void {
+  const { environment } = sandboxRunner(files, "", files.state);
+  for (const folder of [
+    environment.HOME,
+    environment.TMPDIR,
+    dirname(files.config),
+  ])
+    mkdirSync(folder, { recursive: true });
+  writeFileSync(files.config, "");
+}
+
+/** The real path of `path`, or of its nearest existing folder joined with the rest. */
+async function realPath(path: string): Promise<string> {
+  try {
+    return await realpath(path);
+  } catch (cause) {
+    if (!isErrnoCode(cause, "ENOENT") || dirname(path) === path) throw cause;
+    return join(await realPath(dirname(path)), basename(path));
+  }
+}
+
+const within = (root: string, path: string) => {
+  const rest = relative(root, path);
+  return rest === "" || !(rest.startsWith("..") || isAbsolute(rest));
+};
+
+/**
+ * Throws when a sandboxed command could write something the target's runner reads before Seatbelt
+ * applies: its working folder, HOME, TMPDIR, PATH, configuration, settings, its own code or bun.
+ */
+export async function checkSandboxRunner(
+  options: TargetOptions,
+): Promise<void> {
+  const files = targetRunnerFiles(options.paths);
+  const { cwd, environment } = sandboxRunner(
+    files,
+    "",
+    options.paths.workspace,
+  );
+  const { allowWrite } = sandboxSettings(
+    options,
+    BUN_DIRECTORY,
+    proxiedPorts(options),
+  ).filesystem;
+  const writable = await Promise.all(allowWrite.map(realPath));
+  const exposed: string[] = [];
+  for (const read of [
+    cwd,
+    environment.HOME,
+    environment.TMPDIR,
+    ...environment.PATH.split(":"),
+    files.config,
+    files.settings,
+    dirname(RUNNER),
+    process.execPath,
+  ]) {
+    if (!isAbsolute(read)) exposed.push(read);
+    else {
+      const real = await realPath(read);
+      if (writable.some((root) => within(root, real))) exposed.push(read);
+    }
+  }
+  if (exposed.length > 0)
+    throw new Error(
+      `The sandbox runner would read what sandboxed commands may write: ${exposed.join(", ")}`,
+    );
+}
+
+/** The folders outside the workspace that commands may write. */
+const writableRoots = ({ paths, writable = [], cacheDir }: TargetOptions) => [
+  paths.home,
+  ...writable,
+  ...(cacheDir ? [cacheDir] : []),
+];
 
 export function sandboxSettings(
   options: TargetOptions,
   bunDirectory: string,
   proxied: readonly number[],
 ) {
-  const { workspace, home, bin, socket } = options.paths;
+  const { workspace, bin, state, socket } = options.paths;
   // Isolate each target to its own socket directory so sibling targets cannot reach each other's sockets.
   const socketDir = dirname(socket);
   const readable = options.readable ?? [];
   const writable = options.writable ?? [];
+  const roots = writableRoots(options);
   const denyRead = [...new Set([...SHARED_TMP, ...(options.denyRead ?? [])])];
-  const caches = options.cacheDir ? [options.cacheDir] : [];
   const filesystem: FilesystemPolicy = {
     denyRead,
     allowRead: [
       workspace,
-      home,
+      ...roots,
       bin,
       socketDir,
       bunDirectory,
       dirname(SHIM),
       ...readable,
-      ...writable,
-      ...caches,
     ],
-    allowWrite: [workspace, home, ...writable, ...caches],
-    denyWrite: [...SHARED_TMP, bin, ...readable],
+    allowWrite: [workspace, ...roots],
+    // The runner's folders are named because the sandbox runtime allows writes under any HOME's
+    // .npm/_logs and .claude/debug, the runner's included.
+    denyWrite: [
+      ...SHARED_TMP,
+      bin,
+      state,
+      ...roots.map((root) => join(root, HOST_FOLDER)),
+      ...readable,
+    ],
   };
   const allowLocalPorts = options.allowLocalPorts ?? [];
   const offline = options.network === "none";
@@ -362,27 +544,25 @@ export async function execCommand(
 
 export async function createTarget(options: TargetOptions): Promise<Target> {
   const { paths } = options;
+  const sandboxed = options.isolation !== "none";
+  if (sandboxed) await checkSandboxRunner(options);
   const socketDir = dirname(paths.socket);
-  const cacheFolders = options.cacheDir
-    ? [join(options.cacheDir, "bun"), join(options.cacheDir, "npm")]
-    : [];
   for (const folder of [
     paths.workspace,
-    paths.home,
+    ...writableRoots(options).map((root) => join(root, HOST_FOLDER)),
     paths.state,
     socketDir,
-    ...cacheFolders,
   ])
     await mkdir(folder, { recursive: true });
   await chmod(socketDir, 0o700);
   await installCommands(paths.bin, options.commands);
-  const bunDirectory = dirname(await realpath(process.execPath));
-  const settingsPath = join(paths.state, "sandbox.json");
+  const runnerFiles = targetRunnerFiles(paths);
   const proxied = proxiedPorts(options);
   await writeFile(
-    settingsPath,
-    JSON.stringify(sandboxSettings(options, bunDirectory, proxied)),
+    runnerFiles.settings,
+    JSON.stringify(sandboxSettings(options, BUN_DIRECTORY, proxied)),
   );
+  if (sandboxed) prepareSandboxRunner(runnerFiles);
 
   // Seatbelt cannot move folders, so the model sees host paths; Builder's text names them relative
   // to the workspace (`inWorkspace`, host path to name there) or HOME (`inHome`), both forms of each
@@ -401,11 +581,16 @@ export async function createTarget(options: TargetOptions): Promise<Target> {
   await register(inHome, paths.home, "~");
 
   const environment = (extra: Record<string, string> = {}) => ({
-    PATH: `${paths.bin}:${join(paths.home, ".local", "bin")}:${join(paths.home, ".bun", "bin")}:${join(paths.home, ".cargo", "bin")}:${bunDirectory}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`,
+    PATH: [
+      paths.bin,
+      join(paths.home, ".local", "bin"),
+      join(paths.home, ".bun", "bin"),
+      join(paths.home, ".cargo", "bin"),
+      BUN_DIRECTORY,
+      ...SYSTEM_PATH,
+    ].join(":"),
     HOME: paths.home,
     TMPDIR: paths.home,
-    // The sandbox runtime replaces TMPDIR with this.
-    CLAUDE_CODE_TMPDIR: paths.home,
     // The shell keeps PWD as the path walked, through links, which the builder command sends.
     PWD: paths.workspace,
     NO_COLOR: "1",
@@ -426,38 +611,44 @@ export async function createTarget(options: TargetOptions): Promise<Target> {
       : {}),
     ...extra,
   });
-  const argv = (command: string) =>
-    options.isolation === "none"
-      ? ["/bin/sh", "-c", command]
-      : [
-          process.execPath,
-          "--no-env-file",
-          RUNNER,
-          settingsPath,
-          sandboxCommand(command, proxied),
-        ];
-  const start = (command: string, env?: Record<string, string>) =>
-    Bun.spawn(argv(command), {
-      cwd: paths.workspace,
-      env: environment(env),
+  const launch = (command: string, env?: Record<string, string>) => {
+    const variables = environment(env);
+    return sandboxed
+      ? sandboxRunner(
+          runnerFiles,
+          sandboxCommand(command, proxied, variables, paths.workspace),
+          paths.workspace,
+          variables,
+        )
+      : {
+          argv: ["/bin/sh", "-c", command],
+          cwd: paths.workspace,
+          environment: variables,
+        };
+  };
+  const start = (command: string, env?: Record<string, string>) => {
+    const runner = launch(command, env);
+    return Bun.spawn(runner.argv, {
+      cwd: runner.cwd,
+      env: runner.environment,
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",
       // Its own process group, so stop reaches what it starts, such as a dev server's workers.
       detached: true,
     });
+  };
 
   return {
     paths,
     async link(name, host) {
-      const at = join(paths.workspace, name);
       // Relative, so listing the link shows no host path.
-      const to = relative(dirname(at), host);
-      await mkdir(dirname(at), { recursive: true });
-      if ((await linkTarget(at)) !== to) {
+      const to = relative(dirname(join(paths.workspace, name)), host);
+      await atInside(paths.workspace, name, true, async (at) => {
+        if ((await linkTarget(at)) === to) return;
         await rm(at, { force: true });
         await symlink(to, at);
-      }
+      });
       await register(inWorkspace, host, name);
     },
     hostPath(path, from) {
