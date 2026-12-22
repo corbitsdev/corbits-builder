@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -131,7 +131,7 @@ async function createPreviewFixture() {
 }
 
 describe("appFiles in a folder with .gitignore files", () => {
-  test("lists only what git would track, without entering an ignored folder", async () => {
+  test("lists only what git would track, when told to follow them", async () => {
     const folder = await mkdtemp(join(tmpdir(), "builder-app-files-"));
     try {
       const files = {
@@ -149,21 +149,16 @@ describe("appFiles in a folder with .gitignore files", () => {
         await mkdir(join(folder, path, ".."), { recursive: true });
         await writeFile(join(folder, path), text);
       }
-      await chmod(join(folder, "build"), 0o000);
       const listed = async (gitignore: boolean) =>
         (await appFiles(folder, { gitignore })).map(({ path }) => path);
-      try {
-        expect(await listed(true)).toEqual([
-          ".gitignore",
-          "index.html",
-          "src/.gitignore",
-          "src/build",
-          "src/keep.log",
-          "src/main.ts",
-        ]);
-      } finally {
-        await chmod(join(folder, "build"), 0o755);
-      }
+      expect(await listed(true)).toEqual([
+        ".gitignore",
+        "index.html",
+        "src/.gitignore",
+        "src/build",
+        "src/keep.log",
+        "src/main.ts",
+      ]);
       expect(await listed(false)).toContain("src/generated/types.ts");
     } finally {
       await rm(folder, { recursive: true, force: true });

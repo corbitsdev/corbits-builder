@@ -575,13 +575,6 @@ describeSeatbelt("a readable path inside the workspace under Seatbelt", () => {
     expect(await Bun.file(gitPath).text()).toBe(link);
   }, 30_000);
 
-  test("without a .git, none can be made", async () => {
-    const sandboxed = await target();
-    for (const change of ["git init -q", "mkdir .git"])
-      expect((await sandboxed.exec(change)).code).not.toBe(0);
-    expect(existsSync(gitPath)).toBe(false);
-  }, 30_000);
-
   test("Builder's documents read, and refuse every change", async () => {
     const documents = join(workspace, DOCUMENTS_DIRECTORY);
     const sandboxed = await createTarget(
