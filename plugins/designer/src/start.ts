@@ -118,7 +118,7 @@ function designChosen(values: Readonly<Record<string, unknown>>) {
 }
 
 // One designer for the call's concept, from whatever documents the project has filed, once the call
-// has a theme and guidance.
+// has a theme and guidance and the project says what screens it is for.
 export default defineStarter(
   type({ "+": "reject", workflow: "'designer'" }),
   Input,
@@ -156,8 +156,7 @@ export default defineStarter(
       values,
       chosen !== undefined,
     );
-    if (designed === false && !values[FORM_FACTOR])
-      missing.push(NO_FORM_FACTORS);
+    if (!values[FORM_FACTOR]) missing.push(NO_FORM_FACTORS);
     if (missing.length > 0)
       throw new StartRefusal(
         `No designer was started. ${missing.join("\n\n")}`,
@@ -208,9 +207,7 @@ export default defineStarter(
       // A call that gives none leaves the project's saved ones as they are.
       keep: () => ({
         ...(input.formFactors?.length ? { values: given.save } : {}),
-        ...(values[FORM_FACTOR]
-          ? { formFactors: pass?.formFactors ?? [] }
-          : {}),
+        formFactors: pass?.formFactors ?? [],
       }),
     });
     if (outcome === undefined)

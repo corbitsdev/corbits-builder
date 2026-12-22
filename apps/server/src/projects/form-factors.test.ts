@@ -214,6 +214,7 @@ async function open(projectId: string) {
       });
     },
     designer,
+    runId: () => run().runId,
     /** The designer leaves these files and ends, and the coordinator saves its design. */
     designed: (files: Files) => designer()(files),
     /** The designer pauses before it leaves anything, and the coordinator saves what is there. */
@@ -343,34 +344,36 @@ test("one designer makes a phone app and a watch app, and one approval covers bo
   }
 });
 
-test("a web app alone is designed as a project with nothing saved is, and its coder is told one line more", async () => {
-  const paths = [];
-  for (const formFactors of [undefined, [WEB]]) {
-    const project = await open("proj-web");
-    await project.olderDesign(WEB_PAGE);
-    await project.mockup(formFactors);
-    const designer = project.told();
-    await project.designed(WEB_PAGE);
-    const files = await project.files();
-    const served = await project.served();
-    await project.approve();
-    const map = await project.map("(approved v1) design");
-    expect(
-      map.includes("is designed and approved before it is built: start"),
-    ).toBe(formFactors !== undefined);
-    await project.build();
-    paths.push({ designer, files, served, coder: project.assignment() });
-    await need(cleanups.pop())();
-  }
-  const plain = need(paths[0]);
-  const web = need(paths[1]);
-  expect(plain.designer).toContain(WEB_RULE);
-  expect(plain.designer).not.toMatch(/form.factor/i);
-  expect(plain.coder).not.toMatch(/form.factor/i);
+test("a project designed before form factors is asked what it is for, and as a web app alone is designed and built as it was, its coder told one line more", async () => {
+  const project = await open("proj-web");
+  await project.olderDesign(WEB_PAGE);
+  await project.approve();
+  await project.build();
+  const plain = project.assignment();
+  expect(plain).not.toMatch(/form.factor/i);
+  await project.stop();
+  expect(await project.mockup()).toMatch(
+    /No designer was started\. Give formFactors: .+ Ask the person when it is unclear\./,
+  );
+  await project.mockup([WEB]);
+  expect(project.told()).toContain(WEB_RULE);
+  expect(project.told()).not.toMatch(/form.factor/i);
+  await project.designed({ ...WEB_PAGE, "index.html": "<main>Now</main>" });
+  expect(await project.files()).toEqual({
+    ...WEB_PAGE,
+    "index.html": "<main>Now</main>",
+  });
+  expect(await project.served()).toBeUndefined();
+  await project.approve();
+  const map = await project.map("(approved v2) design");
+  expect(map).toContain("is designed and approved before it is built: start");
+  await project.build();
   const line =
-    '\n  - Web app (web-app), desktop 1280x800, phone 390x844, in design "Workbench" version 1: .builder/index.html is the mockup of its screens.';
-  expect(web.coder).toContain(line);
-  expect({ ...web, coder: web.coder.replace(line, "") }).toEqual(plain);
+    '\n  - Web app (web-app), desktop 1280x800, phone 390x844, in design "Workbench" version 2: .builder/index.html is the mockup of its screens.';
+  expect(project.assignment()).toContain(line);
+  expect(project.assignment().replace(line, "")).toBe(
+    plain.replace("(version 1)", "(version 2)"),
+  );
 });
 
 test("a design approved before form factors stays approved once web-app is saved, for a build and a change", async () => {
@@ -379,6 +382,7 @@ test("a design approved before form factors stays approved once web-app is saved
   await project.olderDesign({
     ...WEB_PAGE,
     "index.html": page("./tokens.css"),
+    ".shots/home.png": "PNG web",
   });
   await project.approve();
   // The next call for the design saves the web app. It is stopped, so the old design stands.
@@ -397,16 +401,34 @@ test("a design approved before form factors stays approved once web-app is saved
   // A watch app beside it moves its page to a folder, still linked to the look they share.
   await project.mockup([WATCH]);
   expect(project.values()["design.form-factor"]).toEqual([WEB, WATCH]);
+  // A form factor without pictures has nothing for the person to review, so it is not saved. The
+  // coordinator only reads the designer's folder, so it asks for the design again.
+  const { [".shots/watch-app__home.png"]: shot, ...unshot } =
+    screens("watch-app");
+  const runId = project.runId();
+  expect(
+    await project.designed({
+      ...unshot,
+      ".shots/watch-app/home.png": need(shot),
+    }),
+  ).toBe(
+    `Nothing to save: Watch app (watch-app) has no pictures for the person to review. These are of no form factor: .shots/watch-app/home.png. One of each screen belongs at .shots/watch-app__<screen>.png. Only ${runId} changes its folder: continue it if it paused, or ask for the design again under the same label, with these paths. Then save what it leaves.`,
+  );
+  expect(project.versions().design).toBe(1);
+  expect(await project.mockup([WATCH])).toStartWith("Started designer mockup");
   await project.designed(screens("watch-app"));
-  expect((await project.files())["form-factors/web-app/index.html"]).toBe(
+  const files = await project.files();
+  expect(files["form-factors/web-app/index.html"]).toBe(
     page("../../tokens.css"),
   );
+  expect(files[".shots/web-app__home.png"]).toBe("PNG web");
   // Without the watch it is one web page again, at the root and linked to the look beside it.
   await project.mockup([{ ...WATCH, drop: true }]);
   await project.designed({});
   expect(await project.files()).toEqual({
     ...SHARED,
     "index.html": page("tokens.css"),
+    ".shots/home.png": "PNG web",
   });
 });
 
@@ -466,7 +488,9 @@ test("a watch app switched to the web is not a web design until its page is made
   await project.designed({ ...SHARED, ...screens("watch-app") });
   await project.approve();
   await project.mockup([{ ...WATCH, drop: true }, WEB]);
-  expect(await project.pausedEmpty()).toContain("Design them in index.html");
+  expect(await project.pausedEmpty()).toMatch(
+    /They belong in index\.html\. Only \S+ changes its folder: continue it if it paused, or ask for the design again/,
+  );
   expect(project.versions()).toEqual({ design: 1, folder: 1 });
   expect(project.status()).toBe("paused");
   // The web page is made in the look the watch had, at the design's root.
@@ -689,7 +713,7 @@ test("a phone app is built while the watch app waits for its design, and the pas
     [phone]: await project.input(`start/${phone}`),
     [watch]: await project.input(`start/${watch}`),
   });
-  expect(untouched).toContain(`Design them in ${phone} or ${watch}`);
+  expect(untouched).toContain(`They belong in ${phone} or ${watch}. Only `);
   expect(await project.served()).toBeUndefined();
   const partial = await project.designed(screens("phone-app-ios"));
   expect(partial).toContain("Watch app (watch-app): not designed yet.");

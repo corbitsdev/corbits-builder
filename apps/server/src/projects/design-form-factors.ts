@@ -202,14 +202,29 @@ export async function readyDesign(
     ? await pagesIn(join(session.workspaceOf(designer), ".inputs", "start"))
     : [];
   const designed = pages.map((page, i) => Boolean(page) && page !== handed[i]);
+  // The coordinator only reads an agent's folder, so that agent makes the change.
+  const then = run
+    ? `Only ${run.runId} changes its folder: continue it if it paused, or ask for the design again under the same label, with these paths. Then save what it leaves.`
+    : "Put them there, then save it again.";
   if (!designed.includes(true))
-    return `Nothing to save: this design has no screens yet. Design them in ${paths.join(" or ")}, then save it again.`;
+    return `Nothing to save: this design has no screens yet. They belong in ${paths.join(" or ")}. ${then}`;
   if (formFactors.length === 0) return undefined;
   const files = await filesIn(folder);
+  const holds = formFactors.filter((_, i) => designed[i]);
+  const shotsOf = (key: string) =>
+    Object.keys(files).filter((path) => path.startsWith(`.shots/${key}__`));
+  const stray = Object.keys(files).filter(
+    (path) =>
+      path.startsWith(".shots/") &&
+      !formFactors.some(({ key }) => isOf(key)(path)),
+  );
+  // The person reviews the pictures, so a form factor with none has nothing to review.
+  const bare = holds.filter(({ key }) => shotsOf(key).length === 0);
+  if (bare.length > 0)
+    return `Nothing to save: ${bare.map(({ label, key }) => `${label} (${key})`).join(" and ")} ${bare.length === 1 ? "has" : "have"} no pictures for the person to review. ${stray.length > 0 ? `These are of no form factor: ${stray.join(", ")}. ` : ""}One of each screen belongs at ${bare.map(({ key }) => `.shots/${key}__<screen>.png`).join(" or ")}. ${then}`;
   const before = prior?.files
     ? await filesHeld(session.core, prior.files, formFactors)
     : {};
-  const holds = formFactors.filter((_, i) => designed[i]);
   const lines = formFactors.map((factor) => {
     const { key, label } = factor;
     const name = `${label} (${key})`;
@@ -226,16 +241,8 @@ export async function readyDesign(
         /<section[^>]*\bdata-screen="([^"]+)"/g,
       ),
     ];
-    const shots = Object.keys(files).filter((path) =>
-      path.startsWith(`.shots/${key}__`),
-    );
-    return `- ${name}: ${state}; screens: ${screens.map(([, screen]) => screen).join(", ") || "none"}; pictures: ${String(shots.length)}.`;
+    return `- ${name}: ${state}; screens: ${screens.map(([, screen]) => screen).join(", ") || "none"}; pictures: ${String(shotsOf(key).length)}.`;
   });
-  const stray = Object.keys(files).filter(
-    (path) =>
-      path.startsWith(".shots/") &&
-      !formFactors.some(({ key }) => isOf(key)(path)),
-  );
   if (stray.length > 0)
     lines.push(
       `- Pictures of no form factor: ${stray.join(", ")}. Each belongs at ${formFactors.map(({ key }) => `.shots/${key}__<screen>.png`).join(" or ")}.`,

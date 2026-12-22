@@ -212,7 +212,6 @@ export function projectIsFor(
   formFactors: readonly ProjectFormFactor[],
   adds: ReadonlyMap<string, unknown>,
 ) {
-  if (formFactors.length === 0) return "";
   const list = (each: readonly ProjectFormFactor[]) =>
     each.map(({ label }) => label).join("; ");
   const all = `. The project is for: ${list(formFactors)}`;
