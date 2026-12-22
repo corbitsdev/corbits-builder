@@ -301,6 +301,7 @@ function assembleShellScreen(
   projectTabs: ReturnType<typeof useProjectTabs>,
   feedback: Feedback,
   states: ReturnType<typeof useNotifications>,
+  goHome: () => void,
 ): AppScreen {
   const { nav, authState, providersRead, projectsRead } = data;
   const { projects, providers, selected, offline, refreshVoid } = data;
@@ -312,12 +313,6 @@ function assembleShellScreen(
     nav.setShownView("project");
     if (openingMessage !== undefined)
       data.setOpening({ projectId, text: openingMessage });
-  };
-  const goHome = () => {
-    // Home is already on screen while a project starts; pressing it leaves the start for the prompt.
-    data.starting?.leave();
-    sidebar.leave();
-    nav.navigate("projects", selected);
   };
   const selectedTab = nav.view === "project" ? selected : null;
   const closeTab = (projectId: string) => {
@@ -458,13 +453,23 @@ export function useApp(): AppScreen {
     sidebar.leave();
     data.nav.openSettings(data.selected, "preferences");
   });
-  // New project in the desktop app's tray: where a project starts, in this window.
-  useDesktopCommand("newProject", () => {
-    if (early !== null) return;
+  const goHome = () => {
+    // Home is already on screen while a project starts; pressing it leaves the start for the prompt.
     data.starting?.leave();
     sidebar.leave();
     data.nav.navigate("projects", data.selected);
+  };
+  // New project in the desktop app's tray: Home is where a project starts.
+  useDesktopCommand("newProject", () => {
+    if (early === null) goHome();
   });
   if (early !== null) return early;
-  return assembleShellScreen(data, sidebar, projectTabs, feedback, states);
+  return assembleShellScreen(
+    data,
+    sidebar,
+    projectTabs,
+    feedback,
+    states,
+    goHome,
+  );
 }

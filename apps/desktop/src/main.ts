@@ -151,10 +151,18 @@ function openNewWindow(): void {
   if (origin !== undefined) openWindow(origin);
 }
 
-/** Brings the window in front forward. None when every window is closed. */
+/** The window the person last used, which a tray's menu acts on while another app is in front. */
+let lastUsed: BrowserWindow | undefined;
+app.on("browser-window-focus", (_event, window) => {
+  lastUsed = window;
+});
+
+/** Brings that window forward. None when every window is closed. */
 function frontWindow(): BrowserWindow | undefined {
   const window =
-    BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+    lastUsed?.isDestroyed() === false
+      ? lastUsed
+      : BrowserWindow.getAllWindows()[0];
   if (window?.isMinimized()) window.restore();
   window?.show();
   return window;
@@ -176,10 +184,11 @@ function openSettings(): void {
       COMMAND_CHANNEL,
       "openPreferences" satisfies DesktopCommand,
     );
-  else if (origin !== undefined) openWindow(`${origin}/?view=settings`);
+  else if (origin !== undefined)
+    openWindow(`${origin}/?view=settings&tab=preferences`);
 }
 
-/** Starts a project the same way: a window opens where one starts. */
+/** Shows the New project page the same way; a new window opens on it. */
 function newProject(): void {
   const window = frontWindow();
   if (window)
@@ -258,13 +267,6 @@ async function serverStopped(detail: string): Promise<void> {
   else app.quit();
 }
 
-/** Asks the window in front, or else any open window, to run a command. */
-function sendCommand(command: DesktopCommand): void {
-  const target =
-    BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
-  target?.webContents.send(COMMAND_CHANNEL, command);
-}
-
 async function chooseOnQuit(choice: OnQuit): Promise<void> {
   onQuit = choice;
   // The app's menu names what Cmd+Q does.
@@ -319,7 +321,7 @@ function installMenu(): void {
   const settings: MenuItemConstructorOptions = {
     label: "Settings…",
     accelerator: "CmdOrCtrl+,",
-    click: () => sendCommand("openPreferences"),
+    click: openSettings,
   };
   const appMenu: MenuItemConstructorOptions = {
     role: "appMenu",

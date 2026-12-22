@@ -54,7 +54,7 @@ export function installNotifications(app: {
     tray.setContextMenu(Menu.buildFromTemplate(menu));
     // Beside the glyph the menu bar shows the count alone.
     if (mac) tray.setTitle(count === 0 ? "" : String(count));
-    else tray.setToolTip(trayTitle(latest));
+    else tray.setToolTip(trayTitle(count));
   };
   drawTray();
   // "Open Builder" is in the menu only while every window is closed.
