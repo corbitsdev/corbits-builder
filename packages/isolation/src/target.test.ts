@@ -230,6 +230,8 @@ describeSandboxed("Linux loopback policy in the sandbox proxy", () => {
     const options = optionsIn(root, {
       hostPort: bridge.port,
       allowLocalPorts: [forwarder.port],
+      // As a session denies its data folder, which holds the target's own.
+      denyRead: [root],
       ...extra,
     });
     const proxied = hostLoopbackPorts(options);
@@ -239,6 +241,7 @@ describeSandboxed("Linux loopback policy in the sandbox proxy", () => {
       settings: join(state, "sandbox.json"),
       config: join(state, "bunfig.toml"),
       state,
+      tmp: dirname(options.paths.socket),
     };
     prepareSandboxRunner(files);
     await writeFile(
