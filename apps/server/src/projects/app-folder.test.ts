@@ -1693,6 +1693,23 @@ describe("making a project in a folder", () => {
     expect(await versions.json()).toMatchObject({ versions: [{ version: 1 }] });
   });
 
+  test("takes a folder holding a directory the server cannot read, and files the rest", async () => {
+    await place(join(root, "own", "index.html"), "<p>Hi</p>");
+    await place(join(root, "own", "secret.txt"), "mine");
+    await chmod(join(root, "own", "secret.txt"), 0o000);
+    await mkdir(join(root, "own", "pgdata"));
+    await chmod(join(root, "own", "pgdata"), 0o000);
+    const sessions = openedSessions();
+    const { status } = await create(join(root, "own"));
+    await chmod(join(root, "own", "pgdata"), 0o755);
+    expect(status).toBe(200);
+    const app = sessions[0]?.project.artifact("app");
+    const saved = app && (await sessions[0]?.project.content(app));
+    expect(JSON.parse(saved?.content ?? "")).toEqual({
+      files: { "index.html": "<p>Hi</p>" },
+    });
+  });
+
   test("takes back a folder Builder worked in, emptying only its own working folders", async () => {
     await place(join(root, "own", ".inputs", ".gitignore"), BOOKKEEPING_MARK);
     await place(join(root, "own", ".inputs", "old", "brief.md"), "# Old");

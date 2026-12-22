@@ -141,10 +141,15 @@ function declaredAddress(
 
 /**
  * How an app folder is read. A folder someone else works in while it is read, such as a person's own
- * repository, sets `gitignore`: the listing then honours each .gitignore it passes, and a file that
- * vanishes on the way is left out rather than failing the read.
+ * repository, sets `gitignore`: the listing then honours each .gitignore it passes, and a file or
+ * folder that vanishes on the way, or that this process may not read, is left out rather than failing
+ * the read.
  */
 export type AppFolderReading = { gitignore?: boolean };
+
+const leavesOut = (reading: AppFolderReading, cause: unknown) =>
+  reading.gitignore === true &&
+  ["ENOENT", "EACCES", "EPERM"].some((code) => isErrnoCode(cause, code));
 
 /** The app's files, with when each last changed, leaving out installs, builds, Builder's folders and secrets. */
 export async function appFiles(
@@ -162,7 +167,7 @@ export async function appFiles(
       entries = await readdir(directory, { withFileTypes: true });
     } catch (cause) {
       // An app folder no agent has written yet holds nothing.
-      if (isErrnoCode(cause, "ENOENT")) return;
+      if (isErrnoCode(cause, "ENOENT") || leavesOut(reading, cause)) return;
       throw cause;
     }
     let gitignores = above;
@@ -171,7 +176,7 @@ export async function appFiles(
       reading.gitignore === true &&
       entries.some((entry) => entry.name === ".gitignore" && entry.isFile())
     ) {
-      const text = await readGitignore(directory);
+      const text = await readGitignore(directory, reading);
       gitignores = [...above, { base: relative(folder, directory), text }];
       ignored = gitignoreRules(gitignores);
     }
@@ -198,8 +203,7 @@ export async function appFiles(
         try {
           changedAt = (await stat(path)).mtimeMs;
         } catch (cause) {
-          if (reading.gitignore === true && isErrnoCode(cause, "ENOENT"))
-            return;
+          if (leavesOut(reading, cause)) return;
           throw cause;
         }
         found.push({ path: relative(folder, path), changedAt });
@@ -210,11 +214,14 @@ export async function appFiles(
   return found.sort((a, b) => a.path.localeCompare(b.path));
 }
 
-async function readGitignore(directory: string): Promise<string> {
+async function readGitignore(
+  directory: string,
+  reading: AppFolderReading,
+): Promise<string> {
   try {
     return await Bun.file(join(directory, ".gitignore")).text();
   } catch (cause) {
-    if (!isErrnoCode(cause, "ENOENT")) throw cause;
+    if (!leavesOut(reading, cause)) throw cause;
     return "";
   }
 }
@@ -232,7 +239,7 @@ export async function appBundle(
     try {
       bytes = await Bun.file(join(folder, path)).bytes();
     } catch (cause) {
-      if (reading.gitignore === true && isErrnoCode(cause, "ENOENT")) continue;
+      if (leavesOut(reading, cause)) continue;
       throw cause;
     }
     addBundleFile(bundle, path, bytes);
