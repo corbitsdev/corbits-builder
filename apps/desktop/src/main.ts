@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -25,6 +23,7 @@ import {
 import { COMMAND_CHANNEL, type DesktopCommand } from "./commands.ts";
 import { FOLDER_CHANNEL } from "./folder.ts";
 import { bunExecutable, interfaceOverride } from "./environment.ts";
+import { keptChoice } from "./background/kept-choice.ts";
 import { allowsPermission, isAppURL, opensExternally } from "./navigation.ts";
 import { startSidecar, type Sidecar } from "./sidecar.ts";
 import { WINDOW_RADIUS_SWITCH, windowCornerRadius } from "./window-corner.ts";
@@ -50,6 +49,17 @@ const PAGE_COLOR = "#fbf9f9";
 const TRAFFIC_LIGHT_INSET = (44 - 14) / 2;
 const TRAFFIC_LIGHTS = { x: TRAFFIC_LIGHT_INSET, y: TRAFFIC_LIGHT_INSET };
 
+// The pick is the app's own, so it stays in the app's folder: the server's data folder is not the
+// app's to write.
+const keptAppIcon = keptChoice({
+  file: () => join(app.getPath("userData"), "app-icon.json"),
+  key: "icon",
+  isChoice: isAppIcon,
+  fallback: DEFAULT_APP_ICON,
+  name: "The app icon",
+  log,
+});
+
 /** The server this app started, from the moment it spawns; unset for a server someone else runs. */
 let sidecar: Sidecar | undefined;
 /** The origin the windows load, kept while the server restarts so same-origin links stay in the app. */
@@ -59,28 +69,6 @@ let appIcon: AppIcon = DEFAULT_APP_ICON;
 
 function log(line: string): void {
   process.stdout.write(`${line}\n`);
-}
-
-// The pick is the app's own, so it stays in the app's folder: the server's data folder is not the
-// app's to write.
-function appIconFile(): string {
-  return join(app.getPath("userData"), "app-icon.json");
-}
-
-function readAppIcon(): AppIcon {
-  try {
-    const stored: unknown = JSON.parse(readFileSync(appIconFile(), "utf8"));
-    if (
-      typeof stored === "object" &&
-      stored !== null &&
-      "icon" in stored &&
-      isAppIcon(stored.icon)
-    )
-      return stored.icon;
-  } catch {
-    // Nothing picked yet.
-  }
-  return DEFAULT_APP_ICON;
 }
 
 /** The picked icon in the system's appearance, as the Dock draws its own icons. */
@@ -102,12 +90,7 @@ ipcMain.handle(APP_ICON_CHANNEL.set, async (_event, icon: unknown) => {
     throw new Error(`There is no app icon named ${String(icon)}.`);
   appIcon = icon;
   showAppIcon();
-  try {
-    await writeFile(appIconFile(), JSON.stringify({ icon }));
-  } catch (cause) {
-    // The icon still shows until the app quits.
-    log(`The app icon could not be kept: ${String(cause)}`);
-  }
+  await keptAppIcon.write(icon);
 });
 
 // The page gets the path the person chose and nothing else, never a way to name one itself.
@@ -373,7 +356,7 @@ if (app.requestSingleInstanceLock()) {
   });
   // Not a top-level await: Electron emits ready only once the ESM entry has finished evaluating.
   app.on("ready", () => {
-    appIcon = readAppIcon();
+    appIcon = keptAppIcon.read();
     showAppIcon();
     nativeTheme.on("updated", showAppIcon);
     installPermissions();
