@@ -458,6 +458,13 @@ export function useApp(): AppScreen {
     sidebar.leave();
     data.nav.openSettings(data.selected, "preferences");
   });
+  // New project in the desktop app's tray: where a project starts, in this window.
+  useDesktopCommand("newProject", () => {
+    if (early !== null) return;
+    data.starting?.leave();
+    sidebar.leave();
+    data.nav.navigate("projects", data.selected);
+  });
   if (early !== null) return early;
   return assembleShellScreen(data, sidebar, projectTabs, feedback, states);
 }
