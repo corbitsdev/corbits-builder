@@ -28,7 +28,8 @@ const APP = {
   }),
   "README.md": "# Habit tracker\n",
   ".gitignore": "*.log\nbuild-output/\n",
-  "src/.gitignore": "generated/\n",
+  "src/.gitignore": "generated/\n!keep.log\n",
+  "src/keep.log": "kept",
   "src/main.ts": "console.log('hi');\n",
   "src/generated/types.ts": "ignored by the nested file\n",
   "build-output/bundle.js": "ignored\n",
@@ -71,6 +72,7 @@ describe("readRepository", () => {
       "docs/problem_brief.md",
       "package.json",
       "src/.gitignore",
+      "src/keep.log",
       "src/main.ts",
     ]);
     expect(Object.keys(bundle.binary ?? {})).toEqual(["assets/dot.png"]);
@@ -79,7 +81,7 @@ describe("readRepository", () => {
     ]);
     expect(report.app).toEqual({
       root: ".",
-      files: 10,
+      files: 11,
       bytes: report.app!.bytes,
     });
     expect(report.warnings).toEqual([]);

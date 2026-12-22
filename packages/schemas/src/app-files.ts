@@ -1,4 +1,5 @@
 import { type } from "arktype";
+import ignore from "ignore";
 import { AppBundle } from "./artifact.ts";
 
 // The rules for which of a workspace's or a repository's files are the app's, and how they are
@@ -216,4 +217,41 @@ export function bundleContent(collected: Required<AppBundle>) {
   if (bundle instanceof type.errors)
     throw new Error("invalid_app: " + bundle.summary);
   return { bundle, content: JSON.stringify(bundle) };
+}
+
+/** A .gitignore's text and the folder that holds it, from the root the paths are given from ("" for the root itself). */
+export type GitignoreFile = { base: string; text: string };
+
+// A nested .gitignore's line as the root's would say it.
+function fromRoot(line: string, base: string): string {
+  const negated = line.startsWith("!");
+  const pattern = (negated ? line.slice(1) : line).replace(/^\\(?=[!#])/, "");
+  const folder = base.replace(/[\\*[]/g, "\\$&");
+  // A slash before the end ties a pattern to its .gitignore's folder; any other matches at any depth.
+  const place = /\/(?!\s*$)/.test(pattern) ? "" : "**/";
+  return `${negated ? "!" : ""}/${folder}/${place}${pattern.replace(/^\//, "")}`;
+}
+
+/**
+ * Whether a folder's .gitignore files leave out a path, or a folder on the way to it, as git would:
+ * the deepest file with a matching rule decides, by its last one, and nothing inside a folder left
+ * out is taken back.
+ */
+export function gitignoreRules(
+  files: readonly GitignoreFile[],
+): (path: string) => boolean {
+  // One list, a folder's rules after those of the folders above it, since the last match decides.
+  const rules = ignore();
+  for (const { base, text } of files.toSorted(
+    (a, b) => a.base.length - b.base.length,
+  ))
+    rules.add(
+      base === ""
+        ? text
+        : text
+            .split(/\r?\n/)
+            .filter((line) => !/^(#|!?\s*$)/.test(line))
+            .map((line) => fromRoot(line, base)),
+    );
+  return (path) => rules.ignores(path);
 }

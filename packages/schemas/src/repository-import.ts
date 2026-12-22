@@ -1,4 +1,3 @@
-import ignore, { type Ignore } from "ignore";
 import { type } from "arktype";
 import { ApproachesMeta } from "./approaches.ts";
 import { AppBundle, DesignBundle } from "./artifact.ts";
@@ -8,7 +7,9 @@ import {
   addBundleFile,
   bundleContent,
   excludedFile,
+  gitignoreRules,
   holdsApp,
+  type GitignoreFile,
   utf8Length,
 } from "./app-files.ts";
 
@@ -235,30 +236,17 @@ class Files {
   }
 }
 
-// Which paths the directory's own .gitignore files leave out, as git would: each file's rules
-// apply beneath its directory, to the path and to every directory on the way to it.
+// Which paths the directory's own .gitignore files leave out.
 async function gitignored(files: Files): Promise<(path: string) => boolean> {
-  const rules: { base: string; rules: Ignore }[] = [];
+  const gitignores: GitignoreFile[] = [];
   for (const path of files.paths()) {
     if (basename(path) !== ".gitignore") continue;
     const text = await files.text(path);
     if (text === undefined) continue;
     const base = path.slice(0, -".gitignore".length).replace(/\/$/, "");
-    rules.push({ base, rules: ignore().add(text) });
+    gitignores.push({ base, text });
   }
-  return (path: string) => {
-    for (const { base, rules: scoped } of rules) {
-      if (!under(base, path)) continue;
-      const relativeParts = within(base, path).split("/");
-      for (let depth = 1; depth <= relativeParts.length; depth++) {
-        const candidate = relativeParts.slice(0, depth).join("/");
-        const isDirectory = depth < relativeParts.length;
-        if (scoped.ignores(isDirectory ? candidate + "/" : candidate))
-          return true;
-      }
-    }
-    return false;
-  };
+  return gitignoreRules(gitignores);
 }
 
 const excludedPath = (path: string) =>
