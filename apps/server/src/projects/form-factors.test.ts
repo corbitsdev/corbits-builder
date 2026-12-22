@@ -612,6 +612,66 @@ test("a written form factor sent again for another platform keeps the one it has
   );
 });
 
+test("a call drops only what the project had, in any order and when it is sent again", async () => {
+  const whole = (is: string) => ({
+    is,
+    label: is,
+    rules: `# ${is}`,
+    sizes: [{ name: "window", width: 1280, height: 800 }],
+  });
+  const on = (is: string, platform: string) => ({
+    ...whole(is),
+    platform,
+    platforms: { [platform]: `# ${platform}` },
+  });
+  const drop = (is: string) => ({ is, drop: true });
+  const mac = (is: string) => ({ is, platform: "macos" });
+  const cases = [
+    {
+      had: [on("window", "macos"), on("window", "windows"), whole("panel")],
+      call: [on("panel", "macos"), drop("panel"), WEB],
+      stays: [mac("panel"), WEB],
+    },
+    {
+      had: [on("window", "windows"), whole("tray")],
+      call: [on("window", "macos"), on("tray", "macos"), drop("tray")],
+      stays: [mac("window"), mac("tray")],
+    },
+  ];
+  for (const { had, call, stays } of cases)
+    for (const dropsFirst of [false, true]) {
+      const project = await open("proj-again");
+      await project.mockup(had);
+      await project.stop();
+      const reply = await project.mockup(call);
+      const drops = (reply.match(/\{ "is": [^}]+\}/g) ?? []).map((each) =>
+        JSON.parse(each),
+      );
+      const again = dropsFirst ? [...drops, ...call] : [...call, ...drops];
+      for (const sent of [again, again]) {
+        await project.stop();
+        await project.mockup(sent);
+        expect(project.values()["design.form-factor"]).toEqual(stays);
+      }
+      await need(cleanups.pop())();
+    }
+
+  // What the call names stays, though the same call drops one of its platforms.
+  const android = drop("phone-app-android");
+  for (const call of [
+    ["phone-app", android],
+    [android, "phone-app"],
+  ]) {
+    const project = await open("proj-both-named");
+    await project.mockup(call);
+    expect(project.values()["design.form-factor"]).toEqual([
+      { is: "phone-app", platform: "android" },
+      PHONE,
+    ]);
+    await need(cleanups.pop())();
+  }
+});
+
 test("a phone app is built while the watch app waits for its design, and the pass that makes the watch may change the phone", async () => {
   const project = await open("proj-add");
   await project.mockup([PHONE, WATCH]);
@@ -636,7 +696,7 @@ test("a phone app is built while the watch app waits for its design, and the pas
 
   // Only the watch is named, and the phone stays, its files as they were.
   expect(await project.mockup([WATCH])).toContain(
-    'The project is for: Phone app, iOS; Watch app. Kept from before: Phone app, iOS. The whole list is saved: if the person no longer wants one, stop this designer and start again with only its drop in formFactors: { "is": "phone-app-ios", "drop": true }).',
+    'The project is for: Phone app, iOS; Watch app. Kept from before: Phone app, iOS. If the person no longer wants one, stop this designer and start again with { "is": "phone-app-ios", "drop": true } added to formFactors).',
   );
   const kept = await project.designed({});
   expect(kept).toContain("Phone app, iOS (phone-app-ios): as in version 1");

@@ -28,17 +28,20 @@ const byKey = (entries: readonly FormFactorEntry[]) =>
   new Map(entries.map((entry) => [formFactorKey(entry), entry]));
 
 /**
- * The project values a mockup's formFactors save, or why they save nothing: the ones it is for already
- * with those added and the dropped ones gone. An entry with more than a name and a platform is one the
- * project writes, kept with the others it wrote. adds holds the keys of those the call adds.
+ * The project values a mockup's formFactors save, or why they save nothing. Drops take from what the
+ * project had and what the call names is then added, so order does not matter, nor sending it twice.
+ * An entry with more than a name and a platform is one the project writes, kept with the others it
+ * wrote. adds holds those the call names, by key.
  */
 export function formFactorValues(
   given: FormFactorsGiven | undefined,
   values: Readonly<Record<string, unknown>>,
   designed: boolean,
-): { save: Record<string, unknown>; adds: ReadonlySet<string> } | string {
-  const adds = new Set<string>();
-  if (given === undefined || given.length === 0) return { save: {}, adds };
+):
+  | { save: Record<string, unknown>; adds: ReadonlyMap<string, unknown> }
+  | string {
+  if (given === undefined || given.length === 0)
+    return { save: {}, adds: new Map() };
   const entries = given.map((entry) =>
     typeof entry === "string" ? { is: entry } : entry,
   );
@@ -75,24 +78,20 @@ export function formFactorValues(
   // A project with a design and nothing saved is for the web, as every one was.
   const web = designed ? [{ is: WEB_APP }] : [];
   const list = byKey(saved instanceof type.errors ? web : saved);
-  for (const { is, platform, drop } of entries) {
-    const key = formFactorKey({ is, platform });
-    const named = exact.get(key);
-    if (drop && list.delete(key)) continue;
-    // A name without a platform stands for every one it has.
-    const each =
-      named !== undefined
-        ? [named]
-        : platform === undefined
-          ? onEach(is)
-          : [{ is, platform }];
-    for (const [at, one] of byKey(each))
-      if (drop) list.delete(at);
-      else {
-        list.set(at, one);
-        adds.add(at);
-      }
-  }
+  // The ones an entry names: without a platform, every one it has.
+  const named = ({ is, platform }: FormFactorEntry) => {
+    const one = exact.get(formFactorKey({ is, platform }));
+    if (one !== undefined) return [one];
+    return platform === undefined ? onEach(is) : [{ is, platform }];
+  };
+  const adds = byKey(entries.filter(({ drop }) => !drop).flatMap(named));
+  // One saved before it had platforms goes by its name alone.
+  const drops = entries
+    .filter(({ drop }) => drop)
+    .flatMap((entry) => [entry, ...named(entry)]);
+  for (const key of drops.map(formFactorKey))
+    if (!adds.has(key)) list.delete(key);
+  for (const [key, one] of adds) list.set(key, one);
   const save = {
     [FORM_FACTOR]: [...list.values()],
     ...(wrote.length === 0 ? {} : { [WRITTEN_FORM_FACTORS]: written }),
@@ -211,7 +210,7 @@ const idea = (formFactors: readonly ProjectFormFactor[]) =>
  */
 export function projectIsFor(
   formFactors: readonly ProjectFormFactor[],
-  adds: ReadonlySet<string>,
+  adds: ReadonlyMap<string, unknown>,
 ) {
   if (formFactors.length === 0) return "";
   const list = (each: readonly ProjectFormFactor[]) =>
@@ -219,7 +218,7 @@ export function projectIsFor(
   const all = `. The project is for: ${list(formFactors)}`;
   const kept = formFactors.filter(({ key }) => adds.size > 0 && !adds.has(key));
   if (kept.length === 0) return all;
-  return `${all}. Kept from before: ${list(kept)}. The whole list is saved: if the person no longer wants one, stop this designer and start again with only its drop in formFactors: ${kept.map(({ key }) => `{ "is": "${key}", "drop": true }`).join(" or ")}`;
+  return `${all}. Kept from before: ${list(kept)}. If the person no longer wants one, stop this designer and start again with ${kept.map(({ key }) => `{ "is": "${key}", "drop": true }`).join(" or ")} added to formFactors`;
 }
 
 /**
