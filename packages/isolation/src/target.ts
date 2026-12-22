@@ -16,6 +16,7 @@ import {
   relative,
   resolve,
 } from "node:path";
+import type { AppFolderIsolation } from "@corbits-builder/schemas/project";
 import type { Subprocess } from "bun";
 import { atInside, isErrnoCode } from "./safe-files.ts";
 
@@ -39,6 +40,11 @@ export type TargetPaths = {
   socket: string;
 };
 
+/** The variables an unrestricted command takes from the person's login shell. */
+export type LoginEnvironment = Readonly<
+  { HOME: string; PATH: string } & Record<string, string>
+>;
+
 export type TargetOptions = {
   paths: TargetPaths;
   /** Names of the executables to put on PATH; each calls the host with its own name. */
@@ -60,14 +66,12 @@ export type TargetOptions = {
    * "none" runs commands without the sandbox, as the server's user: on machines without the
    * sandbox's tools, and for an agent the person lets run as themselves.
    */
-  isolation?: "sandbox" | "none";
+  isolation?: AppFolderIsolation;
   /**
    * The person's variables from their login shell, for commands run without the sandbox. Their
    * HOME replaces the agent's home, and their PATH sits between the target's commands and bun.
    */
-  loginEnvironment?: Readonly<
-    { HOME: string; PATH: string } & Record<string, string>
-  >;
+  loginEnvironment?: LoginEnvironment;
   /** Optional host URL for container/microVM targets that call the host over HTTP instead of a Unix socket. */
   hostUrl?: string;
   /** Optional ephemeral host HTTP port from serveTargetHttp, combined with the target's bridge hostname. */

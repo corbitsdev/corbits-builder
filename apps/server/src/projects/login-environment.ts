@@ -1,10 +1,6 @@
 import { homedir, userInfo } from "node:os";
+import type { LoginEnvironment } from "@corbits-builder/isolation/target";
 import { readEnv } from "../db/environment.ts";
-
-/** The variables an unsandboxed command takes from the person's login shell. */
-export type LoginEnvironment = Readonly<
-  { HOME: string; PATH: string } & Record<string, string>
->;
 
 const KEPT = ["HOME", "PATH", "USER", "LOGNAME", "LANG"] as const;
 const BEGIN = "--- builder login environment ---";

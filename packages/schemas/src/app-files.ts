@@ -124,6 +124,14 @@ export const AppFolderAdmissionRefusal = type.enumerated(
 );
 export type AppFolderAdmissionRefusal = typeof AppFolderAdmissionRefusal.infer;
 
+// Why the server refuses to import a folder as a project: its documents hold no project file, or the
+// project file holds two documents of one kind.
+export const FolderImportRefusal = type.enumerated(
+  "project_file_missing",
+  "duplicate_document_kind",
+);
+export type FolderImportRefusal = typeof FolderImportRefusal.infer;
+
 // The directories that are no part of the app: installs and builds are rebuilt by setup and
 // check-app, and the rest are git's and Builder's.
 export const EXCLUDED_DIRECTORIES: ReadonlySet<string> = new Set([

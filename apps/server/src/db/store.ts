@@ -2,6 +2,7 @@ import {
   currentProfile,
   StoredModelChoice,
 } from "@corbits-builder/schemas/models";
+import type { AppFolderIsolation } from "@corbits-builder/schemas/project";
 import { type } from "arktype";
 import { readDoc, writeDoc } from "./db.ts";
 import { createSerialQueue } from "./serial-queue.ts";
@@ -47,7 +48,7 @@ export type ProjectRecord = {
    * how its coder runs its commands: sandboxed unless it says otherwise. Creation sets the folder
    * for good; the person can change the mode.
    */
-  appFolder?: { path: string; isolation?: "sandbox" | "none" };
+  appFolder?: { path: string; isolation?: AppFolderIsolation };
   createdAt: string;
   updatedAt: string;
 };
