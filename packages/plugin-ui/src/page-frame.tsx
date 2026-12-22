@@ -3,7 +3,6 @@ import type {
   FilesAddress,
   FormFactorSize,
 } from "@corbits-builder/schemas/artifact";
-import type { ReactNode } from "react";
 import styles from "./page-frame.module.css";
 import { sizeText } from "./form-factors.ts";
 
@@ -30,41 +29,23 @@ export function PageFrame(
   );
 }
 
-/**
- * A form factor's own live page in a plain box of one of its sizes, under its name. A room smaller
- * than the box scrolls to the rest of it. Children lie over the page, as comment pins do.
- */
-export function SizedPage({
+/** A form factor's own live page, filling the box it is given. */
+export function FormFactorPage({
   files,
   factor,
   size,
   route,
-  children,
 }: {
   files: FilesAddress;
   factor: DesignFormFactor;
   size: FormFactorSize;
-  route?: string;
-  children?: ReactNode;
+  route?: string | undefined;
 }) {
-  const url = `${files.url}form-factors/${factor.key}/index.html${route === undefined ? "" : `#/${route}`}`;
+  const url = `${files.url}form-factors/${factor.key}/index.html${route ? `#/${route}` : ""}`;
   return (
-    <div className={styles.room} data-slot="sized-page">
-      <div className={styles.sized}>
-        <p className={styles.caption}>
-          <strong>{factor.label}</strong> {sizeText(size)}
-        </p>
-        <div
-          className={styles.box}
-          style={{ width: size.width, height: size.height }}
-        >
-          <PageFrame
-            files={{ ...files, url }}
-            title={`${factor.label}, ${sizeText(size)}`}
-          />
-          {children}
-        </div>
-      </div>
-    </div>
+    <PageFrame
+      files={{ ...files, url }}
+      title={`${factor.label}, ${sizeText(size)}`}
+    />
   );
 }

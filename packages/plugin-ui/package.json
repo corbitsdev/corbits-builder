@@ -14,6 +14,7 @@
     "./comparison": "./src/comparison.tsx",
     "./composer-bridge": "./src/composer-bridge.tsx",
     "./credential-form": "./src/credential-form.tsx",
+    "./device": "./src/device.tsx",
     "./form-factors": "./src/form-factors.ts",
     "./markdown": "./src/markdown.tsx",
     "./menu-panel": "./src/menu-panel.tsx",

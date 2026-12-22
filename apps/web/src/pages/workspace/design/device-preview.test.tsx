@@ -94,7 +94,7 @@ describe("DevicePreview and Files design pins", () => {
     expect(shotHtml).not.toContain('data-slot="page-frame"');
   });
 
-  test("a design for form factors offers their sizes by name and shows the picked one at its exact size", () => {
+  test("a design for form factors offers their sizes by name and shows each on its device, or the picked one alone", () => {
     const files = {
       ...FOLDER_WITH_SHOTS,
       shots: [".shots/watch-app__today/paused.png"],
@@ -118,7 +118,11 @@ describe("DevicePreview and Files design pins", () => {
     const all = renderPreview({ page, onDevice: picked });
     const sizes = bar.mock.lastCall?.[0].groups[0]?.[0]?.row;
     bar.mockRestore();
-    expect(all).toContain(`src="${files.url}"`);
+    expect(
+      [...all.matchAll(/data-device="(\w+)"/g)].map(([, on]) => on),
+    ).toEqual(["desktop", "phone", "watch"]);
+    for (const { key } of files.formFactors)
+      expect(all).toContain(`src="${files.url}form-factors/${key}/index.html"`);
     expect(all).not.toContain(`aria-label="${wording.preview.phone}"`);
     expect(sizes?.map(({ text }) => text)).toEqual([
       wording.preview.everySize,
@@ -129,13 +133,15 @@ describe("DevicePreview and Files design pins", () => {
     sizes?.at(-1)?.onSelect?.();
     const device = picked.mock.lastCall?.[0] ?? "desktop";
     const watch = renderPreview({ page, device });
-    expect(watch).toContain('style="width:198px;height:242px"');
+    expect(watch).toContain("--page-width:198px;--page-height:242px");
+    expect(watch).not.toContain('data-device="phone"');
     expect(watch).toContain(
       `src="${files.url}form-factors/watch-app/index.html"`,
     );
 
     const picture = renderPreview({ page, shot: files.shots[0] ?? null });
     expect(picture).toContain('alt="Watch app · Today · Paused"');
+    expect(picture).toContain('data-device="watch"');
   });
 
   test("a screenshot takes comments at once, while the live page and a screenshot without pins do not", () => {
