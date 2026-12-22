@@ -1,6 +1,4 @@
-import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { join } from "node:path";
 import type { Model } from "@corbits-builder/ai";
 import { holdsApp } from "@corbits-builder/schemas/app-files";
 import type { AppSnapshotState } from "@corbits-builder/schemas/artifact";
@@ -493,9 +491,6 @@ export class Projects {
 
   private view(record: ProjectRecord): ProjectView {
     const folder = record.appFolder;
-    const available =
-      folder !== undefined &&
-      appFolderIfAvailable(this.dataDirectory, record) !== undefined;
     return {
       projectId: record.projectId,
       tenantId: record.tenantId,
@@ -507,8 +502,8 @@ export class Projects {
             appFolder: {
               path: folder.path,
               isolation: isolationOf(record),
-              available,
-              git: available && existsSync(join(folder.path, ".git")),
+              available:
+                appFolderIfAvailable(this.dataDirectory, record) !== undefined,
             },
           }
         : {}),

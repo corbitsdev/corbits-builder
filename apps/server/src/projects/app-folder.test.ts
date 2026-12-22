@@ -1587,7 +1587,6 @@ describe("making a project in a folder", () => {
         path: join(root, "own"),
         isolation: "sandbox",
         available: true,
-        git: true,
       },
     });
     const versions = await router.fetch(

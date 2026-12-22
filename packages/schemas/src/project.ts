@@ -80,14 +80,13 @@ export const ProjectView = type({
   title: text,
   status: ProjectLifecycleStatus,
   "versionOf?": { "+": "reject", projectId: ProjectId, title: text },
-  // The folder a folder project works in: where it is, how its coder runs, whether the server finds
-  // it now, and whether it holds a .git.
+  // The folder a folder project works in: where it is, how its coder runs and whether the server
+  // finds it now.
   "appFolder?": {
     "+": "reject",
     path: "string > 0",
     isolation: AppFolderIsolation,
     available: "boolean",
-    git: "boolean",
   },
 });
 export type ProjectView = typeof ProjectView.infer;
