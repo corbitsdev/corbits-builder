@@ -6,6 +6,8 @@ import type { ProjectCover } from "./project-cover.types.ts";
 import { useState } from "react";
 import { projectArtifactsQuery } from "../../queries/project-artifacts.ts";
 
+const COVER_STALE_MS = 5 * 60_000;
+
 /** The design the person chose, else the first concept filed, of those with a page to show. */
 function mockupFiles(artifacts: readonly ProjectArtifact[]) {
   const filesOf = (kind: string) =>
@@ -50,6 +52,8 @@ export function useProjectCovers(
     queries: projectIds.map((projectId) => ({
       ...projectCoverQuery(projectId),
       enabled: wanted && near.has(projectId),
+      staleTime: COVER_STALE_MS,
+      refetchOnWindowFocus: false,
     })),
   });
   return {
