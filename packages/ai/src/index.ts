@@ -77,6 +77,7 @@ export {
   promptTokens,
   summarizeDropped,
 } from "./compaction.ts";
+export { completeText } from "./complete-text.ts";
 export {
   AMAZON_FAMILY,
   ANTHROPIC_FAMILY,

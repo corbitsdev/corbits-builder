@@ -47,6 +47,7 @@ import {
   TIERS,
   type Effort,
   type Profile,
+  type Tier,
 } from "@corbits-builder/ai/catalog";
 import {
   allProfiles,
@@ -253,16 +254,17 @@ export class Settings {
     };
   }
 
-  /** The model, endpoint and key the agent loop calls for a profile. */
+  /** The model, endpoint and key a profile has for a tier, by default the agent loop's. */
   async modelFor(
     tenantId: string,
     profileId: string,
     userId?: string,
+    tier: Tier = AGENT_TIER,
   ): Promise<Model | undefined> {
     const profile = this.profiles(tenantId, userId).find(
       (candidate) => candidate.id === profileId,
     );
-    const binding = profile?.tiers[AGENT_TIER];
+    const binding = profile?.tiers[tier];
     if (!binding) return undefined;
     const customs = customProviders(this.store, tenantId);
     const custom = customs.find(
