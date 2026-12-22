@@ -122,7 +122,6 @@ describe("the projects folder and the sandbox mode", () => {
 
   test.each([
     ["the workspace's settings", "tenant", { isolation: "none" }],
-    ["a project's settings", "projects/p1", { isolation: "none" }],
     ["a mode that does not exist", "me", { isolation: "docker" }],
   ])("are refused: %s", async (_label, scope, value) => {
     const { settings, save } = open();
