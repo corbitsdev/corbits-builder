@@ -29,7 +29,7 @@ import {
 import { bunExecutable, interfaceOverride } from "./environment.ts";
 import { allowsPermission, isAppURL, opensExternally } from "./navigation.ts";
 import { installNotifications } from "./notifications.ts";
-import { isOnQuit, ON_QUIT_CHANNEL, type OnQuit } from "./on-quit.ts";
+import { cmdQ, isOnQuit, ON_QUIT_CHANNEL, type OnQuit } from "./on-quit.ts";
 import { readOnQuit, writeOnQuit } from "./on-quit-file.ts";
 import { startSidecar, type Sidecar } from "./sidecar.ts";
 import { WINDOW_RADIUS_SWITCH, windowCornerRadius } from "./window-corner.ts";
@@ -168,7 +168,7 @@ function frontWindow(): BrowserWindow | undefined {
   return window;
 }
 
-/** Shows a project in the window in front, or in a new one when every window is closed. */
+/** Shows a project in the last used window, or in a new one when every window is closed. */
 function openProject(projectId: string): void {
   const window = frontWindow();
   if (window) window.webContents.send(OPEN_PROJECT_CHANNEL, projectId);
@@ -176,7 +176,7 @@ function openProject(projectId: string): void {
     openWindow(`${origin}/project/${encodeURIComponent(projectId)}`);
 }
 
-/** Asks that window to run a command, or opens a new one at the path when every window is closed. */
+/** Asks the last used window to run a command, or opens a new one at the path when every window is closed. */
 function sendCommand(command: DesktopCommand, path: string): void {
   const window = frontWindow();
   if (window) window.webContents.send(COMMAND_CHANNEL, command);
@@ -284,29 +284,23 @@ ipcMain.handle(ON_QUIT_CHANNEL.set, async (_event, choice: unknown) => {
  * working and it can still tell the person they are needed, then does what was chosen.
  */
 async function quitOrKeep(): Promise<void> {
-  // With no window left there is nothing to close: the person means to quit.
-  if (BrowserWindow.getAllWindows().length === 0) {
-    app.quit();
-    return;
-  }
-  if (onQuit === "ask") {
+  const does = () => cmdQ(onQuit, BrowserWindow.getAllWindows().length);
+  if (does() === "ask") {
     const { response } = await dialog.showMessageBox({
       type: "question",
       message: "Keep Builder running in the menu bar?",
       detail:
         "Your projects go on working, and Builder tells you when one needs you. You can change this in Settings.",
       buttons: ["Keep Running", "Quit", "Cancel"],
-      defaultId: 0,
+      // Return quits, as Cmd+Q did before there was a choice.
+      defaultId: 1,
       cancelId: 2,
     });
     if (response === 2) return;
     await chooseOnQuit(response === 0 ? "keep" : "quit");
   }
-  if (onQuit === "quit") {
-    app.quit();
-    return;
-  }
-  for (const window of BrowserWindow.getAllWindows()) window.close();
+  if (does() === "quit") app.quit();
+  else for (const window of BrowserWindow.getAllWindows()) window.close();
 }
 
 function installMenu(): void {

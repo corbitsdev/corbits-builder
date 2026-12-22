@@ -252,8 +252,6 @@ function useKeepRunning(): BuilderPreferencesViewProps["keepRunning"] {
     queryKey: ON_QUIT_QUERY_KEY,
     queryFn: async () => (await bridge?.get()) ?? null,
     enabled: bridge !== undefined,
-    // The app asks on Cmd+Q and keeps the answer itself, so what was read may be old.
-    staleTime: 0,
     meta: { persist: false },
   });
   const choice = query.data ?? null;

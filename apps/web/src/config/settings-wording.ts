@@ -439,8 +439,8 @@ export const settingsWording = {
         },
         browserHint: `Your browser must allow notifications from ${productName}.`,
         away: "Only when I am away",
-        keepRunning: `Keep ${productName} running when I quit`,
-        keepRunningHint: `Cmd+Q closes the windows. ${productName} stays in the menu bar and tells you when a project needs you.`,
+        keepRunning: `Keep ${productName} in the menu bar on ⌘Q`,
+        keepRunningHint: `Projects go on working and ${productName} tells you when one needs you. Quit ${productName} still ends it.`,
       },
     },
     plugins: {
