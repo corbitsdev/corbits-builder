@@ -181,6 +181,7 @@ describe("Preview", () => {
         folder,
         root,
         readable: () => [documents],
+        gitignore: true,
         values: () => ({
           "stack.run": {
             command: `(echo x > ${DOCUMENTS_DIRECTORY}/brief.md && echo changed || echo refused) > written; ${JSON.stringify(process.execPath)} -e ${JSON.stringify(script)}`,
@@ -200,15 +201,60 @@ describe("Preview", () => {
           const served = await fetch(`${url}/${directory}/brief.md`);
           expect(served.status).toBe(404);
         }
-        expect((await appFiles(folder)).map(({ path }) => path).sort()).toEqual(
-          ["index.txt", "written"],
-        );
+        expect(
+          (await appFiles(folder, { gitignore: true }))
+            .map(({ path }) => path)
+            .sort(),
+        ).toEqual(["index.txt", "written"]);
       } finally {
         await preview.close();
         await rm(root, { recursive: true, force: true });
       }
     },
     30_000,
+  );
+
+  test.each([
+    { of: "a folder project", gitignore: true, status: 404 },
+    { of: "any other app", gitignore: false, status: 200 },
+  ])(
+    "answers $status for builder-documents in $of",
+    async ({ gitignore, status }) => {
+      const { root, folder } = await createPreviewFixture();
+      const preview = new Preview({
+        folder,
+        root,
+        gitignore,
+        values: () => ({
+          "stack.run": {
+            command: serverCommand("served"),
+            port: "PORT",
+            extraPorts: [],
+          },
+        }),
+        createTarget: unsandboxedTarget,
+      });
+      try {
+        await preview.keepAlive();
+        const { url } = await waitForRunning(preview);
+        for (const path of [
+          "/builder-documents/brief.md",
+          "//builder-documents/brief.md",
+          "/@fs/app/builder-documents/brief.md",
+          "/%62uilder-documents/brief.md",
+        ])
+          expect((await fetch(`${url}${path}`)).status).toBe(status);
+        await mkdir(join(folder, DOCUMENTS_DIRECTORY));
+        await writeFile(join(folder, DOCUMENTS_DIRECTORY, "brief.md"), "");
+        const listed = await appFiles(folder, { gitignore });
+        expect(
+          listed.some(({ path }) => path.startsWith(DOCUMENTS_DIRECTORY)),
+        ).toBe(!gitignore);
+      } finally {
+        await preview.close();
+        await rm(root, { recursive: true, force: true });
+      }
+    },
   );
 
   test("starts revision at 1 when the app answers and increments to 2 after a restart", async () => {

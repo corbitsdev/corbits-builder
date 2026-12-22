@@ -9,6 +9,7 @@ import {
   EXCLUDED_DIRECTORIES,
   excludedFile,
   gitignoreRules,
+  inDocuments,
   type GitignoreFile,
 } from "@corbits-builder/schemas/app-files";
 import type { LiveApp } from "@corbits-builder/schemas/artifact";
@@ -86,10 +87,7 @@ const IDLE_MS = 60_000;
 const STARTUP_TIMEOUT_MS = 45_000;
 const LOG_DRAIN_MS = 200;
 const LOG_LINES = 40;
-const BUILDER_FOLDERS: ReadonlySet<string> = new Set([
-  ...BOOKKEEPING_DIRECTORIES,
-  DOCUMENTS_DIRECTORY,
-]);
+const BUILDER_FOLDERS: ReadonlySet<string> = new Set(BOOKKEEPING_DIRECTORIES);
 const COOKIE_PREFIX_START = "__cb_";
 // Previews are served on localhost, the workspace's own site, so browsers keep an app's session cookies in its iframe.
 // Browsers share cookies across every port of localhost or 127.0.0.1, so each preview namespaces app cookies and drops Builder auth cookies.
@@ -180,8 +178,11 @@ export async function appFiles(
       gitignores = [...above, { base: relative(folder, directory), text }];
       ignored = gitignoreRules(gitignores);
     }
-    const leftOut = (path: string, isDirectory: boolean) =>
-      ignored(relative(folder, path), isDirectory);
+    const leftOut = (path: string, isDirectory: boolean) => {
+      if (reading.gitignore !== true) return false;
+      const inside = relative(folder, path);
+      return inDocuments(inside) || ignored(inside, isDirectory);
+    };
     const subdirs: string[] = [];
     const files: string[] = [];
     for (const entry of entries) {
@@ -682,7 +683,13 @@ export class Preview {
       return new Response("Bad Request", { status: 400 });
     }
     // Builder's folders hold agent inputs, skills and documents outside the app's public files.
-    if (parts.some((part) => BUILDER_FOLDERS.has(part)))
+    if (
+      parts.some(
+        (part) =>
+          BUILDER_FOLDERS.has(part) ||
+          (this.options.gitignore === true && part === DOCUMENTS_DIRECTORY),
+      )
+    )
       return new Response("Not found", { status: 404 });
     const upstream = this.upstream();
     if (!upstream)
