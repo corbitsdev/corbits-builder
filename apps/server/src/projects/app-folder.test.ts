@@ -39,6 +39,7 @@ import { MAX_PROJECT_FILE_BYTES } from "@corbits-builder/schemas/project";
 import * as appFolderModule from "./app-folder.ts";
 import {
   acceptsAppFolder,
+  documentsIn,
   projectRoot,
   protectedIn,
 } from "./app-folder.ts";
@@ -1889,6 +1890,45 @@ describe("making a project in a folder", () => {
     expect(existsSync(join(root, "elsewhere", "deck", "index.html"))).toBe(
       true,
     );
+  });
+
+  test("files the documents again once builder-documents is Builder's, whatever git and Finder left in it", async () => {
+    const own = join(root, "own");
+    const documents = join(own, DOCUMENTS_DIRECTORY);
+    const sessions = openedSessions();
+    await create(own);
+    const project = sessions[0]?.project;
+    if (!project) throw new Error("The project did not open.");
+    const written = (kind: string) => async () =>
+      existsSync(join(documents, "planning", `${kind}.md`));
+    const file = (kind: string) =>
+      project.file({ kind, title: kind, content: `# ${kind}` });
+    await file("problem_brief");
+    await until(written("problem_brief"));
+
+    // A branch without the documents keeps the ignored attachments.
+    await rm(join(documents, "project.json"));
+    await rm(join(documents, "planning"), { recursive: true });
+    await place(join(documents, ".DS_Store"), "finder");
+    await place(join(documents, "project.json.tmp"), "{");
+    expect(await documentsIn(own)).toEqual({});
+    await file("constraints");
+    await until(written("constraints"));
+    expect(await written("problem_brief")()).toBe(true);
+
+    // A filing that wrote nothing is not taken for one that did.
+    await rm(documents, { recursive: true });
+    await place(join(documents, "mine.md"), "mine");
+    const log = spyOn(process.stderr, "write").mockReturnValue(true);
+    spies.push(log);
+    await file("approaches");
+    await until(async () =>
+      log.mock.calls.some(([text]) => String(text).includes("not Builder's")),
+    );
+    expect(await textsIn(documents)).toEqual({ "mine.md": "mine" });
+    await rm(documents, { recursive: true });
+    project.live({ type: "records.changed" });
+    await until(written("approaches"));
   });
 
   test("writes nothing through a builder-documents that became a link", async () => {

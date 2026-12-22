@@ -36,11 +36,13 @@ import { deleteProjectData } from "../db/db.ts";
 import type { ProjectRecord, Store } from "../db/store.ts";
 import type { Settings } from "../settings/settings.ts";
 import {
+  ATTACHMENTS_DIRECTORY,
   checkAppFolder,
   documentsIn,
   namesGit,
   projectRoot,
   refuseFolder,
+  STAGED_PROJECT_FILE,
 } from "./app-folder.ts";
 import { fileContents, readFiled } from "./files.ts";
 import {
@@ -73,9 +75,6 @@ type AttachedMaterial = {
 };
 
 const APPROVAL_PACKAGE_KIND = "approval_package";
-// In a folder project the person's attached files are kept apart from the documents, so git tracks
-// the documents alone.
-const ATTACHMENTS_DIRECTORY = "attachments";
 const ATTACHMENTS_MARK = `${ATTACHMENTS_DIRECTORY}/.gitignore`;
 const PackageManifest = type("string.json.parse").to(
   ApprovalPackageManifest.onDeepUndeclaredKey("ignore"),
@@ -381,20 +380,21 @@ async function fileDocuments(
     )),
   ]);
   const folder = appFolder();
-  if ((await documentsIn(folder)) === undefined) return;
   const root = join(folder, DOCUMENTS_DIRECTORY);
+  if ((await documentsIn(folder)) === undefined)
+    throw new Error(`${root} is not Builder's`);
   // First, so a name that changed only in case is not removed after it is written.
   await removeOthers(root, "", files);
   const projectJson = Buffer.from(files.get(PROJECT_FILE) ?? "");
   files.delete(PROJECT_FILE);
   if (!(await holds(root, PROJECT_FILE, projectJson))) {
-    // The project file is what shows the folder is Builder's, so it is never there half written.
-    const staged = `${PROJECT_FILE}.tmp`;
+    // The project file is what shows the folder is Builder's, so it goes before the documents and is
+    // never there half written.
     try {
-      await safeWriteInside(root, staged, projectJson);
-      await rename(join(root, staged), join(root, PROJECT_FILE));
+      await safeWriteInside(root, STAGED_PROJECT_FILE, projectJson);
+      await rename(join(root, STAGED_PROJECT_FILE), join(root, PROJECT_FILE));
     } catch (cause) {
-      await safeRemoveInside(root, staged);
+      await safeRemoveInside(root, STAGED_PROJECT_FILE);
       throw cause;
     }
   }

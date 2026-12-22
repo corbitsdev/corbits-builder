@@ -22,6 +22,7 @@ import {
   BOOKKEEPING_DIRECTORIES,
   BOOKKEEPING_MARK,
   DOCUMENTS_DIRECTORY,
+  PROJECT_FILE,
   PROTECTED_PATHS,
   type AppFolderAdmissionRefusal,
 } from "@corbits-builder/schemas/app-files";
@@ -194,10 +195,27 @@ export async function isBuildersFolder(path: string): Promise<boolean> {
 
 const ProjectFile = type("string.json.parse").to(ProjectExport);
 
+// In a folder project the person's attached files are kept apart from the documents, so git tracks
+// the documents alone.
+export const ATTACHMENTS_DIRECTORY = "attachments";
+/** Where the project file is written before it takes its name, so it is never there half written. */
+export const STAGED_PROJECT_FILE = `${PROJECT_FILE}.tmp`;
+
+// What stays in builder-documents when git switches to a branch without the documents or a write is
+// cut short.
+async function isLeftover(documents: string, name: string): Promise<boolean> {
+  return (
+    name === ".DS_Store" ||
+    name === STAGED_PROJECT_FILE ||
+    (name === ATTACHMENTS_DIRECTORY &&
+      (await isBuildersFolder(join(documents, name))))
+  );
+}
+
 /**
  * The builder-documents in a folder, with the project file it holds: none when it is missing or
- * empty. Undefined when it is not Builder's, which only its project file shows, as a clone of the
- * folder carries no mark. Nothing is read through a link.
+ * holds only what Builder or Finder left there. Undefined when it is not Builder's, which only its
+ * project file shows, as a clone of the folder carries no mark. Nothing is read through a link.
  */
 export async function documentsIn(
   folder: string,
@@ -209,9 +227,13 @@ export async function documentsIn(
     return isErrnoCode(cause, "ENOENT") ? {} : undefined;
   }
   try {
-    if ((await readdir(documents)).length === 0) return {};
+    const names = await readdir(documents);
+    const leftovers = await Promise.all(
+      names.map((name) => isLeftover(documents, name)),
+    );
+    if (leftovers.every(Boolean)) return {};
     const handle = await open(
-      join(documents, "project.json"),
+      join(documents, PROJECT_FILE),
       constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
     );
     try {
