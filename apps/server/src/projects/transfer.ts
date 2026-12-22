@@ -348,12 +348,13 @@ export async function projectArchive(
   return files;
 }
 
-// An attached .gitignore would take the place of the mark that keeps git out of the folder. No
-// attached file is ever named this way, since a name keeps no stem without a letter or digit.
+// An attached .gitignore would take the place of the mark that keeps git out of the folder, and a
+// .git would name a repository. No attached file is ever named this way, since a name keeps no stem
+// without a letter or digit.
 const besideMark = (name: string) =>
-  name.toLowerCase() === ".gitignore" ? `_${name}` : name;
+  /^\.git(ignore)?$/i.test(name) ? `_${name}` : name;
 const withoutMark = (name: string) =>
-  name.toLowerCase() === "_.gitignore" ? name.slice(1) : name;
+  /^_\.git(ignore)?$/i.test(name) ? name.slice(1) : name;
 
 /**
  * Writes a folder project's documents into the folder it works in, laid out as its export lays them

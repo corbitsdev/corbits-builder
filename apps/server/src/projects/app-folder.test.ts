@@ -1803,7 +1803,7 @@ describe("making a project in a folder", () => {
     });
     const deck = await fileDeck(session);
     await project.file({ kind: "design", title: "Look", content: "# Look" });
-    for (const title of ["notes.txt", ".gitignore"])
+    for (const title of ["notes.txt", ".gitignore", ".git"])
       await project.attach(
         { title, bytes: Buffer.from("!notes.txt") },
         async () => {},
@@ -1830,11 +1830,12 @@ describe("making a project in a folder", () => {
     const { materials, ...withoutAttachments } = JSON.parse(
       exported["project.json"] ?? "",
     ) as { materials: unknown[] };
-    expect(materials).toHaveLength(2);
+    expect(materials).toHaveLength(3);
     expect(await textsIn(documents)).toEqual({
       ...exported,
       "project.json": JSON.stringify(withoutAttachments, null, 2),
       "attachments/.gitignore": BOOKKEEPING_MARK,
+      "attachments/_.git": "!notes.txt",
       "attachments/_.gitignore": "!notes.txt",
       "attachments/notes.txt": "!notes.txt",
     });
@@ -1878,6 +1879,7 @@ describe("making a project in a folder", () => {
     await until(async () => !(await textsIn(documents))["planning/mine/a.md"]);
     expect(Object.keys(await textsIn(documents)).sort()).toEqual([
       "attachments/.gitignore",
+      "attachments/_.git",
       "attachments/_.gitignore",
       "attachments/notes.txt",
       "design/DESIGN.md",
