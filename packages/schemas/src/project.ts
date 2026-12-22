@@ -4,7 +4,6 @@ import { ProfileId } from "./models.ts";
 
 export const ProjectId = type(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/);
 export const text = type("string > 0").atMostLength(2000);
-const opening = type("string > 0").atMostLength(64 * 1024);
 export const ProjectMutation = type.or(
   {
     "+": "reject",
@@ -17,7 +16,7 @@ export const ProjectMutation = type.or(
       "+": "reject",
       title: text,
       "profile?": ProfileId,
-      "problemStatement?": opening,
+      "problemStatement?": "string > 0",
     },
   },
   {
@@ -162,13 +161,47 @@ export const AskedScreen = type({
 });
 export type AskedScreen = typeof AskedScreen.infer;
 
+/** Whether a path names something inside the folder it is read from. */
+export const isContainedPath = (path: string) =>
+  path !== "" &&
+  !path.startsWith("/") &&
+  !path.includes("\\") &&
+  !path.includes("\0") &&
+  !path.split("/").includes("..");
+
 // A portable project: every filed document at its current version. approved
 // says a person approved exactly that version; importing the file is the
 // importing person's own approval of each document marked approved.
+// files holds a document saved as a folder, such as a slide deck: UTF-8 text by path, anything else
+// base64-encoded under binary. Its content may then be empty. filedAs is the id and version it had in
+// the project it comes from, by which another document's files may name it.
+const ProjectExportFiles = type({
+  "+": "reject",
+  files: { "[string]": "string" },
+  "binary?": { "[string]": "string" },
+}).narrow(({ files, binary }, ctx) => {
+  const paths = [...Object.keys(files), ...Object.keys(binary ?? {})];
+  return (
+    (paths.length > 0 && paths.every(isContainedPath)) ||
+    ctx.mustBe("files, each by a path inside the document's folder")
+  );
+});
 const ProjectExportDocument = ArtifactKindWrite.merge({
   "+": "reject",
+  content: "string",
   approved: "boolean",
-});
+  "files?": ProjectExportFiles,
+  "filedAs?": {
+    "+": "reject",
+    artifactId: "string > 0",
+    version: "number.integer > 0",
+  },
+}).narrow(
+  ({ content, files }, ctx) =>
+    content !== "" ||
+    files !== undefined ||
+    ctx.mustBe("a document with content or files"),
+);
 // A file is filed as a base64 data: URL, as an uploaded one is, up to the bytes an upload takes per
 // file (PER_ATTACHMENT_LIMIT_BYTES); a text material keeps a document's limit.
 const MATERIAL_FILE_MAX_BYTES = 10 * 1024 * 1024;
@@ -197,6 +230,8 @@ export const ProjectExport = type({
   "materials?": ProjectExportMaterial.array(),
 });
 export type ProjectExport = typeof ProjectExport.infer;
+// Files embedded in a project file can take it far past the default limit of a JSON body.
+export const MAX_PROJECT_FILE_BYTES = 128 * 1024 * 1024;
 // A project zip's parts: the planning documents and materials, the design with its options and
 // mockups, and the built app.
 export const ExportSection = type("'planning' | 'design' | 'build'");

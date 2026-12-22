@@ -56,12 +56,14 @@ test("excluded directories, secrets, and malformed manifests are filtered while 
     "dist",
     ".git",
     ".builder",
+    ".skills",
   ])
     await fs.mkdir(join(ws, dir), { recursive: true });
   await Promise.all([
     fs.writeFile(join(ws, "client/node_modules/react/x.js"), ""),
     fs.writeFile(join(ws, "dist/index.js"), ""),
     fs.writeFile(join(ws, ".git/HEAD"), ""),
+    fs.writeFile(join(ws, ".skills/SKILL.md"), ""),
     fs.writeFile(join(ws, ".env"), "SECRET=1"),
     fs.writeFile(join(ws, ".env.example"), "SECRET="),
     fs.writeFile(join(ws, "cert.pem"), "PRIVATE"),
@@ -104,6 +106,7 @@ test("excluded directories, secrets, and malformed manifests are filtered while 
     "client/node_modules/react/x.js",
     "dist/index.js",
     ".git/HEAD",
+    ".skills/SKILL.md",
     "### client/package.json",
     "### server/package.json",
   ])

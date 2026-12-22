@@ -8,7 +8,7 @@ export default defineDirector({
   describe: {
     says: { doing: "Changing the code", done: "Changed the code" },
     summary:
-      "Starts a coder on a change to the project's code, built here or imported, from the code as last saved. It starts at once, with no documents to file.",
+      "Starts a coder on a change to the project's code, built here or imported, from the code as it is now. It starts at once, with no documents to file.",
     when: "The person wants the project's code changed: a fix, an addition or a correction.",
     unless:
       "The project has no code yet: use coder build. When the person wants to compare looks first, use designer mockup.",

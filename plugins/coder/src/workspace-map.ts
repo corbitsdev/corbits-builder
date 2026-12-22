@@ -22,6 +22,7 @@ const MAX_CSS_FILES = 6;
 const MAP = "workspace-map.md";
 const DESIGN_STYLES = ".builder/tokens.css";
 const SCHEMES = [":root", ".dark"];
+const GUIDES = ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "README.md"];
 
 const StringRecord = type({ "[string]": "string" });
 const PackageManifest = type({
@@ -176,8 +177,22 @@ async function listWorkspaceFiles(workspaceReal: string): Promise<FileList> {
   return { files: files.sort(), truncated };
 }
 
+function settingSections(list: FileList): string[][] {
+  const sections: string[][] = [];
+  const guides = GUIDES.filter((name) => list.files.includes(name));
+  if (guides.length > 0)
+    sections.push([
+      "## Read first",
+      "",
+      "The guides to this code. Read them before you change it.",
+      ...guides.map((name) => `- ${name}`),
+    ]);
+  return sections;
+}
+
 function formatWorkspaceMap(
   list: FileList,
+  sections: readonly string[][],
   packages: readonly PackageInfo[],
   tokenSources: readonly TokenSource[],
 ): string {
@@ -186,6 +201,7 @@ function formatWorkspaceMap(
     "",
     "Paths are relative to the workspace root.",
   ];
+  for (const section of sections) lines.push("", ...section);
   if (list.files.length > 0 || list.truncated) {
     lines.push("", "## Files", ...list.files.map(singleLine));
     if (list.truncated) lines.push("... (truncated)");
@@ -270,6 +286,13 @@ export default defineWorkspaceInputs(
       list.files.length + packages.length + tokenSources.length === 0
     )
       return {};
-    return { [MAP]: formatWorkspaceMap(list, packages, tokenSources) };
+    return {
+      [MAP]: formatWorkspaceMap(
+        list,
+        settingSections(list),
+        packages,
+        tokenSources,
+      ),
+    };
   },
 );

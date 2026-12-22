@@ -25,7 +25,8 @@ import { migrate } from "../db/db.ts";
 import { env } from "../db/environment.ts";
 import { Store, type ProjectRecord } from "../db/store.ts";
 import { PLUGINS_FOLDER } from "../plugins/catalog.ts";
-import { Project, projectRoot } from "../projects/project.ts";
+import { projectRoot } from "../projects/app-folder.ts";
+import { Project } from "../projects/project.ts";
 import { Settings } from "../settings/settings.ts";
 import { mountDiagnostics } from "./diagnostics.ts";
 

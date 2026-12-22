@@ -1,4 +1,5 @@
 import { type } from "arktype";
+import ignore from "ignore";
 import { AppBundle } from "./artifact.ts";
 
 // The rules for which of a workspace's or a repository's files are the app's, and how they are
@@ -82,16 +83,29 @@ export type AppFolderRefusal = typeof AppFolderRefusal.infer;
 // A warmed designer or coder workspace holds the filed documents it works from here.
 export const INPUTS_DIRECTORY = ".inputs";
 export const SCRATCH_DIRECTORY = ".scratch";
+// The design an app is built to, written from filed documents.
+export const BUILDER_DIRECTORY = ".builder";
+// An agent's skills, beside its inputs.
+export const SKILLS_DIRECTORY = ".skills";
 
-// Installs and builds are rebuilt by setup and check-app, .builder and the inputs come from filed
-// documents, and .scratch holds the coder's throwaway files, such as the screenshots it takes.
+// The folders Builder writes into an app's workspace for its own work; none is part of the app.
+export const BOOKKEEPING_DIRECTORIES = [
+  BUILDER_DIRECTORY,
+  INPUTS_DIRECTORY,
+  SCRATCH_DIRECTORY,
+  SKILLS_DIRECTORY,
+] as const;
+
+// A project as one file: an export has it at its root.
+export const PROJECT_FILE = "project.json";
+
+// The directories that are no part of the app: installs and builds are rebuilt by setup and
+// check-app, and the rest are git's and Builder's.
 export const EXCLUDED_DIRECTORIES: ReadonlySet<string> = new Set([
   "node_modules",
   "dist",
   ".git",
-  ".builder",
-  SCRATCH_DIRECTORY,
-  INPUTS_DIRECTORY,
+  ...BOOKKEEPING_DIRECTORIES,
 ]);
 
 const NON_APP_DOCS: ReadonlySet<string> = new Set([
@@ -133,10 +147,10 @@ export const excludedFile = (name: string) => {
 };
 
 // An app repository begins with a commit holding only a .gitignore, which a fresh workspace checks
-// out, so a workspace or a repository holds an app once it holds any other path, whatever the app
-// is written in.
+// out, and Finder leaves a .DS_Store in any folder it shows, so a workspace or a repository holds an
+// app once it holds any other path, whatever the app is written in.
 export const holdsApp = (paths: readonly string[]) =>
-  paths.some((path) => path !== ".gitignore");
+  paths.some((path) => !/^\.gitignore$|(^|\/)\.DS_Store$/.test(path));
 
 // Byte-order marks stay in the text, so a file reads back exactly as it was.
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -206,4 +220,41 @@ export function bundleContent(collected: Required<AppBundle>) {
   if (bundle instanceof type.errors)
     throw new Error("invalid_app: " + bundle.summary);
   return { bundle, content: JSON.stringify(bundle) };
+}
+
+/** A .gitignore's text and the folder that holds it, from the root the paths are given from ("" for the root itself). */
+export type GitignoreFile = { base: string; text: string };
+
+// A nested .gitignore's line as the root's would say it.
+function fromRoot(line: string, base: string): string {
+  const negated = line.startsWith("!");
+  const pattern = (negated ? line.slice(1) : line).replace(/^\\(?=[!#])/, "");
+  const folder = base.replace(/[\\*[]/g, "\\$&");
+  // A slash before the end ties a pattern to its .gitignore's folder; any other matches at any depth.
+  const place = /\/(?!\s*$)/.test(pattern) ? "" : "**/";
+  return `${negated ? "!" : ""}/${folder}/${place}${pattern.replace(/^\//, "")}`;
+}
+
+/**
+ * Whether a folder's .gitignore files leave out a path, or a folder on the way to it, as git would:
+ * the deepest file with a matching rule decides, by its last one, and nothing inside a folder left
+ * out is taken back.
+ */
+export function gitignoreRules(
+  files: readonly GitignoreFile[],
+): (path: string) => boolean {
+  // One list, a folder's rules after those of the folders above it, since the last match decides.
+  const rules = ignore();
+  for (const { base, text } of files.toSorted(
+    (a, b) => a.base.length - b.base.length,
+  ))
+    rules.add(
+      base === ""
+        ? text
+        : text
+            .split(/\r?\n/)
+            .filter((line) => !/^(#|!?\s*$)/.test(line))
+            .map((line) => fromRoot(line, base)),
+    );
+  return (path) => rules.ignores(path);
 }

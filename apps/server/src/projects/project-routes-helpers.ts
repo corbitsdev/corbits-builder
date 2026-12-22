@@ -69,7 +69,8 @@ export type ConversationSnapshot = {
 
 export type RouteContext = {
   core: () => Core;
-  projectRoot: (projectId: string) => string;
+  /** The project's app folder, for routes that read it without opening a session. */
+  appFolder: (record: ProjectRecord) => string;
   guarded: (handler: RouteHandler) => RouteHandler;
   withRecord: (
     handler: (
@@ -140,11 +141,11 @@ export function redactGrantUrls(text: string): string {
 /** A file of the project's app as it stands in the app folder, else as the app was last saved. */
 export async function appFile(
   read: ArtifactReader,
-  root: string,
+  appFolder: string,
   data: ProjectData,
   path: string,
 ): Promise<Uint8Array | undefined> {
-  const live = await safeReadInside(join(root, "app"), path);
+  const live = await safeReadInside(appFolder, path);
   if (live !== undefined) return live;
   const app = findArtifact(data, "app");
   const saved = app && (await read(app));
@@ -164,7 +165,7 @@ export async function appFile(
 /** The manual's pictures under docs/manual/, keyed as the manual names them, as data URLs. */
 export async function manualPictures(
   read: ArtifactReader,
-  root: string,
+  appFolder: string,
   data: ProjectData,
   markdown: string,
 ): Promise<UserManual["pictures"]> {
@@ -187,11 +188,9 @@ export async function manualPictures(
       !mimeType.startsWith("image/")
     )
       continue;
-    const liveBytes = await safeReadInside(
-      join(root, "app"),
-      join("docs", ref),
-    );
-    const bytes = liveBytes ?? (await appFile(read, root, data, `docs/${ref}`));
+    const liveBytes = await safeReadInside(appFolder, join("docs", ref));
+    const bytes =
+      liveBytes ?? (await appFile(read, appFolder, data, `docs/${ref}`));
     if (bytes)
       pictures[ref] =
         `data:${mimeType};base64,${Buffer.from(bytes).toString("base64")}`;

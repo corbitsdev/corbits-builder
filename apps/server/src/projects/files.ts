@@ -18,6 +18,7 @@ import { BlobDescriptor, bytes } from "../core/attachment.ts";
 import { builderModule, type Core } from "../core/runtime.ts";
 import { drizzleDb, folderVersions } from "../db/db.ts";
 import { env, readEnv, readPort } from "../db/environment.ts";
+import { namesGit } from "./app-folder.ts";
 import { readProjectBytes, readRunBytes } from "./project.ts";
 import {
   isLexicallyInside,
@@ -340,7 +341,10 @@ export async function readFiled(
   );
 }
 
-/** Writes one version's files into the folder `at` below `root`, as an agent's workspace starts. */
+/**
+ * Writes one version's files into the folder `at` below `root`, as an agent's workspace starts. An
+ * imported document's .git is left out, since git in the workspace would take it for a repository.
+ */
 export async function unpackFolder(
   core: Core,
   filed: FiledFolder,
@@ -348,7 +352,12 @@ export async function unpackFolder(
   at: string,
   options?: { excludeShots?: boolean },
 ) {
-  await writeBundle(root, await readFiled(core, filed, options), at);
+  const files = Object.entries(await readFiled(core, filed, options));
+  await writeBundle(
+    root,
+    Object.fromEntries(files.filter(([path]) => !namesGit(path))),
+    at,
+  );
 }
 
 /**
@@ -383,6 +392,22 @@ export async function editFolder(
       await safeWriteInside(scratch, path, after);
     }
     return await fileFolder(core, projectId, scratch, saved.id);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
+
+/** Files these files, each by its path, as version 1 of a new output. */
+export async function fileContents(
+  core: Core,
+  projectId: string,
+  files: Readonly<Record<string, string | Uint8Array>>,
+): Promise<FiledFolder> {
+  const scratch = await mkdtemp(join(tmpdir(), "builder-files-"));
+  try {
+    for (const [path, data] of Object.entries(files))
+      await safeWriteInside(scratch, path, data);
+    return await fileFolder(core, projectId, scratch);
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }

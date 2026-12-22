@@ -3,10 +3,12 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import {
   addBundleFile,
+  BUILDER_DIRECTORY,
   bundleContent,
   EXCLUDED_DIRECTORIES,
   excludedFile,
   INPUTS_DIRECTORY,
+  SKILLS_DIRECTORY,
 } from "@corbits-builder/schemas/app-files";
 import type { LiveApp } from "@corbits-builder/schemas/artifact";
 import { AppRun } from "@corbits-builder/schemas/installed-workflows";
@@ -70,8 +72,6 @@ export type PreviewOptions = {
   ports?: { from: number; to: number };
 };
 
-// An agent's skills sit beside its inputs; neither is part of the app.
-const SKILLS = ".skills";
 // The page keeps the app alive every 15 seconds; a minute without that means no one is looking.
 const IDLE_MS = 60_000;
 // A started app that never binds its port is wedged; fail and stop it instead of spinning forever.
@@ -80,8 +80,8 @@ const LOG_DRAIN_MS = 200;
 const LOG_LINES = 40;
 const BUILDER_FOLDERS: ReadonlySet<string> = new Set([
   INPUTS_DIRECTORY,
-  SKILLS,
-  ".builder",
+  SKILLS_DIRECTORY,
+  BUILDER_DIRECTORY,
 ]);
 const COOKIE_PREFIX_START = "__cb_";
 // Previews are served on localhost, the workspace's own site, so browsers keep an app's session cookies in its iframe.
@@ -132,10 +132,6 @@ function declaredAddress(
   return isAllowedPreviewUrl(url, blockedPorts) ? url : undefined;
 }
 
-function hidden(name: string) {
-  return EXCLUDED_DIRECTORIES.has(name) || name === SKILLS;
-}
-
 /** The app's files, with when each last changed, leaving out installs, builds, Builder's folders and secrets. */
 export async function appFiles(
   folder: string,
@@ -154,7 +150,8 @@ export async function appFiles(
     const files: string[] = [];
     for (const entry of entries) {
       const path = join(directory, entry.name);
-      if (entry.isDirectory() && !hidden(entry.name)) subdirs.push(path);
+      if (entry.isDirectory() && !EXCLUDED_DIRECTORIES.has(entry.name))
+        subdirs.push(path);
       else if (entry.isFile() && !excludedFile(entry.name)) files.push(path);
     }
     await Promise.all([

@@ -18,7 +18,8 @@ import { Store, type ProjectRecord } from "../db/store.ts";
 import { Settings } from "../settings/settings.ts";
 import { mountArtifactRoutes } from "./artifact-routes.ts";
 import { editFolder, fileFolder, readFiled } from "./files.ts";
-import { Project, projectRoot, readExistingProjectData } from "./project.ts";
+import { appFolderOf, projectRoot } from "./app-folder.ts";
+import { Project, readExistingProjectData } from "./project.ts";
 import type { RouteContext } from "./project-routes-helpers.ts";
 import { mountTransfer } from "./transfer.ts";
 
@@ -86,7 +87,7 @@ async function makeFixture() {
   const router = new Router(store);
   const ctx: RouteContext = {
     core: () => core,
-    projectRoot: (id) => projectRoot(dir, id),
+    appFolder: (record) => appFolderOf(dir, record),
     guarded: (h) => h,
     changes: (h) => h,
     withRecord: (h) => (req, params, url) => h(record, req, url, params),

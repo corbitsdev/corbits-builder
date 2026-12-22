@@ -1,4 +1,7 @@
-import { attachedNote } from "@corbits-builder/schemas/conversation";
+import {
+  attachedNote,
+  IMPORTED_PROJECT_LEAD,
+} from "@corbits-builder/schemas/conversation";
 
 export const WORDING = {
   noModel:
@@ -20,8 +23,7 @@ export const WORDING = {
     decision: (decision: string) => `**Decision needed:** ${decision}`,
     contents: "## Package contents",
   },
-  imported:
-    "I imported this project from a file. Tell me in a few plain sentences what its documents establish and what comes next.",
+  imported: IMPORTED_PROJECT_LEAD,
   roles: {
     owner: "everything, including inviting owners",
     admin: "builds and invites admins and members",

@@ -1,10 +1,10 @@
 import { rm } from "node:fs/promises";
-import { join } from "node:path";
 import type { Model } from "@corbits-builder/ai";
+import { holdsApp } from "@corbits-builder/schemas/app-files";
 import type { AppSnapshotState } from "@corbits-builder/schemas/artifact";
 import { deliveredText } from "@corbits-builder/schemas/conversation";
 import type { PlanView } from "@corbits-builder/schemas/plan";
-import { ProjectId } from "@corbits-builder/schemas/project";
+import { ProjectId, ProjectMutation } from "@corbits-builder/schemas/project";
 import { type } from "arktype";
 import { mayChange, personOf, requireWorkspaceChange } from "../auth/auth.ts";
 import {
@@ -25,7 +25,7 @@ import { deleteProjectData } from "../db/db.ts";
 import { env } from "../db/environment.ts";
 import { rolesIn, type ProjectRecord, type Store } from "../db/store.ts";
 import { askedScreens, projectRead, shownScreens } from "../plugins/screens.ts";
-import { appBundle, appFiles } from "@corbits-builder/isolation/preview-runner";
+import { appFiles } from "@corbits-builder/isolation/preview-runner";
 import type { Settings } from "../settings/settings.ts";
 import { editFolder } from "./files.ts";
 import { mountArtifactRoutes } from "./artifact-routes.ts";
@@ -45,31 +45,25 @@ import {
   type RouteHandler,
 } from "./project-routes-helpers.ts";
 import { CATALOG } from "../plugins/catalog.ts";
+import { appFolderOf, projectRoot } from "./app-folder.ts";
 import { cardsFromLog, effectiveApprovalGates, planFor } from "./plan.ts";
 import {
   artifactReader,
   findArtifact,
   projectDataFromModuleState,
-  projectRoot,
   wakingUnhandled,
   type ProjectData,
   type ProjectEvent,
   type Stamped,
 } from "./project.ts";
+import { fileAppFolder } from "./session-files.ts";
 import { projectValues, Session } from "./session.ts";
 import { WORDING } from "./wording.ts";
 
 const PROJECT_PREFIX = "/api/tenants/:tenantId/projects/:projectId";
 
-const MutateProjectBody = type({
-  mutationId: "string > 0",
-  command: "'create_project' | 'rename_project' | 'version_project'",
-  payload: {
-    title: "string",
-    "profile?": "string",
-    "problemStatement?": "string",
-    "sourceProjectId?": "string",
-  },
+const MutateProjectBody = ProjectMutation.merge({
+  "idempotencyKey?": ProjectId,
 });
 const PluginActionBody = type({ "input?": "unknown" });
 
@@ -368,13 +362,13 @@ export class Projects {
     if (session)
       return {
         session,
-        root: session.project.root,
+        appFolder: session.appFolder,
         data: session.project.data,
       };
     const { data } = await this.snapshotDataAndLog(record);
     return {
       session: undefined,
-      root: projectRoot(this.dataDirectory, record.projectId),
+      appFolder: appFolderOf(this.dataDirectory, record),
       data,
     };
   }
@@ -388,10 +382,10 @@ export class Projects {
   ): Promise<AppSnapshotState> {
     if (record.status === "archived" || !this.mayChange(request, tenantId))
       return { ready: false, code: "forbidden" };
-    const root = session
-      ? session.project.root
-      : projectRoot(this.dataDirectory, record.projectId);
-    if ((await appFiles(join(root, "app"))).length === 0)
+    const appFolder = session
+      ? session.appFolder
+      : appFolderOf(this.dataDirectory, record);
+    if (!holdsApp((await appFiles(appFolder)).map(({ path }) => path)))
       return { ready: false, code: "coder_run_not_found" };
     return session
       ? { ready: true }
@@ -502,7 +496,7 @@ export class Projects {
       };
     return {
       core: () => this.core(),
-      projectRoot: (projectId) => projectRoot(this.dataDirectory, projectId),
+      appFolder: (record) => appFolderOf(this.dataDirectory, record),
       guarded,
       withRecord,
       withSession,
@@ -531,6 +525,8 @@ export class Projects {
       record.title = body.payload.title;
       record.updatedAt = now;
     } else {
+      const asked =
+        body.command === "create_project" ? body.payload : undefined;
       if (
         this.store.state.projects.some(
           (record) => record.projectId === validProjectId,
@@ -544,13 +540,14 @@ export class Projects {
       const profile = this.settings.profileFor(
         tenantId,
         person?.id,
-        body.payload.profile,
+        asked?.profile,
       );
       if (!profile)
         return refuse(409, "model_provider_missing", WORDING.noModel);
-      const source = body.payload.sourceProjectId
-        ? this.record(tenantId, body.payload.sourceProjectId)
-        : undefined;
+      const source =
+        body.command === "version_project"
+          ? this.record(tenantId, body.payload.sourceProjectId)
+          : undefined;
       const record: ProjectRecord = {
         projectId: validProjectId,
         tenantId,
@@ -566,19 +563,11 @@ export class Projects {
         updatedAt: now,
       };
       this.store.state.projects.push(record);
-      await this.store.save();
-      let session: Session;
-      try {
-        session = await this.open(record, person?.id);
-      } catch (cause) {
-        this.store.state.projects = this.store.state.projects.filter(
-          (candidate) => candidate !== record,
-        );
-        await this.store.save().catch(() => {});
-        throw cause;
-      }
-      const opening = body.payload.problemStatement?.trim();
-      if (opening) await session.tell(deliveredText(opening));
+      await this.finishCreation(
+        record,
+        person?.id,
+        asked?.problemStatement?.trim(),
+      );
     }
     await this.store.save();
     return json({
@@ -586,6 +575,31 @@ export class Projects {
       mutationId: body.mutationId,
       projectId: validProjectId,
     });
+  }
+
+  /** Opens a project just recorded and sends its first message. One that fails leaves no record. */
+  private async finishCreation(
+    record: ProjectRecord,
+    userId: string | undefined,
+    firstMessage: string | undefined,
+  ): Promise<void> {
+    let session: Session;
+    try {
+      await this.store.save();
+      session = await this.open(record, userId);
+    } catch (cause) {
+      this.store.state.projects = this.store.state.projects.filter(
+        (candidate) => candidate !== record,
+      );
+      await this.store.save().catch(() => {});
+      throw cause;
+    }
+    try {
+      if (firstMessage) await session.tell(deliveredText(firstMessage));
+    } catch (cause) {
+      await this.remove(record);
+      throw cause;
+    }
   }
 
   private mountLifecycleRoutes(router: Router, ctx: RouteContext) {
@@ -698,24 +712,7 @@ export class Projects {
           }
           this.deleting.add(record.projectId);
           try {
-            await this.close(record.projectId);
-            const { state } = await this.core().readSnapshotByProject(
-              record.projectId,
-            );
-            await this.deleteCoreRuns(record.projectId, state);
-            await deleteProjectData(record.projectId);
-            await rm(projectRoot(this.dataDirectory, record.projectId), {
-              recursive: true,
-              force: true,
-            });
-            this.store.state.projects = this.store.state.projects.filter(
-              (candidate) =>
-                !(
-                  candidate.projectId === record.projectId &&
-                  candidate.tenantId === record.tenantId
-                ),
-            );
-            await this.store.save();
+            await this.remove(record);
             return json({ ok: true, projectId: record.projectId });
           } finally {
             this.deleting.delete(record.projectId);
@@ -723,6 +720,29 @@ export class Projects {
         }),
       ),
     );
+  }
+
+  /**
+   * Removes a project: its session, Core runs, data and folder under the data directory, then its
+   * record.
+   */
+  private async remove(record: ProjectRecord) {
+    await this.close(record.projectId);
+    const { state } = await this.core().readSnapshotByProject(record.projectId);
+    await this.deleteCoreRuns(record.projectId, state);
+    await deleteProjectData(record.projectId);
+    await rm(projectRoot(this.dataDirectory, record.projectId), {
+      recursive: true,
+      force: true,
+    });
+    this.store.state.projects = this.store.state.projects.filter(
+      (candidate) =>
+        !(
+          candidate.projectId === record.projectId &&
+          candidate.tenantId === record.tenantId
+        ),
+    );
+    await this.store.save();
   }
 
   /** Removes persisted Core runs (logs and blobs in core.db) when a project is deleted. */
@@ -804,25 +824,17 @@ export class Projects {
       `${P}/app/snapshot`,
       ctx.changes(
         ctx.withSession(async (session) => {
-          const folder = join(session.project.root, "app");
-          const files = await appFiles(folder);
-          if (files.length === 0)
+          const filing = await fileAppFolder(session);
+          if (filing.outcome === "empty")
             return refuse(
               404,
               "coder_run_not_found",
               "The app folder is empty, so there is nothing to save.",
             );
-          const app = session.project.artifact("app");
-          const before = app?.versions.at(-1)?.version;
-          const { artifactId, kind, version, sha256 } =
-            await session.project.file({
-              kind: "app",
-              title: app?.title ?? "App",
-              content: await appBundle(folder, files),
-            });
+          const { artifactId, kind, version, sha256 } = filing.artifact;
           return json({
             artifact: { artifactId, kind, version, sha256 },
-            filed: version !== before,
+            filed: filing.changed,
           });
         }),
       ),
@@ -830,9 +842,9 @@ export class Projects {
     router.get(
       `${P}/acceptance`,
       ctx.withRecord(async (record, request) => {
-        const { root, data } = await this.readableProject(record, request);
+        const { appFolder, data } = await this.readableProject(record, request);
         const read = artifactReader(this.core(), record.projectId);
-        const markdown = await appFile(read, root, data, ACCEPTANCE);
+        const markdown = await appFile(read, appFolder, data, ACCEPTANCE);
         if (!markdown) return json(null);
         return json({ markdown: new TextDecoder().decode(markdown) });
       }),
@@ -840,9 +852,9 @@ export class Projects {
     router.get(
       `${P}/manual`,
       ctx.withRecord(async (record, request) => {
-        const { root, data } = await this.readableProject(record, request);
+        const { appFolder, data } = await this.readableProject(record, request);
         const read = artifactReader(this.core(), record.projectId);
-        const bytes = await appFile(read, root, data, MANUAL);
+        const bytes = await appFile(read, appFolder, data, MANUAL);
         let markdown =
           bytes !== undefined ? new TextDecoder().decode(bytes) : undefined;
         if (markdown === undefined) {
@@ -853,7 +865,7 @@ export class Projects {
         if (markdown === undefined) return json(null);
         return json({
           markdown,
-          pictures: await manualPictures(read, root, data, markdown),
+          pictures: await manualPictures(read, appFolder, data, markdown),
         });
       }),
     );

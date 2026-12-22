@@ -167,7 +167,7 @@ export function mountArtifactRoutes(
       if (artifact.kind === "user_manual" && filed === undefined) {
         const resolved = await manualPictures(
           artifactReader(ctx.core(), record.projectId),
-          ctx.projectRoot(record.projectId),
+          ctx.appFolder(record),
           data,
           read.content,
         );

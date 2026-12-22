@@ -128,6 +128,11 @@ function withoutTrailingBlanks(line: string) {
 // neither the coordinator nor the conversation takes it for words the person wrote.
 export const BUILDER_NOTE_LEAD = "Builder note, not from the person: ";
 
+// The lead of the opening message the server sends a newly imported project's coordinator on the
+// person's behalf; the conversation shows that message as a divider.
+export const IMPORTED_PROJECT_LEAD =
+  "I imported this project from a file. Tell me in a few plain sentences what its documents establish and what comes next.";
+
 // The server tells the coordinator where the person's attached files are on a line before their
 // words. The model reads the line; the conversation shows the files, not the line.
 const ATTACHED_LEAD = "[The person attached ";

@@ -19,6 +19,7 @@ import {
   isBundleKind,
   isDocumentKind,
 } from "@corbits-builder/schemas/artifact";
+import { holdsApp } from "@corbits-builder/schemas/app-files";
 import { AppRun } from "@corbits-builder/schemas/installed-workflows";
 import { type } from "arktype";
 import type { Catalog } from "../plugins/catalog.ts";
@@ -36,7 +37,12 @@ import { appBundle, appFiles } from "@corbits-builder/isolation/preview-runner";
 import type { ToolResult } from "@corbits-builder/isolation/tools";
 import { fileFolder } from "./files.ts";
 import { DESIGN_INPUTS, writeInputs } from "./inputs.ts";
-import { FILE_KIND, type Artifact, type RunRecord } from "./project.ts";
+import {
+  FILE_KIND,
+  type Artifact,
+  type FiledArtifact,
+  type RunRecord,
+} from "./project.ts";
 import {
   isErrnoCode,
   isLexicallyInside,
@@ -342,6 +348,38 @@ export async function saveCommand(
   return formatSaveReply(saved, valued);
 }
 
+export type AppFolderFiling =
+  | { readonly outcome: "empty" }
+  | {
+      readonly outcome: "filed";
+      readonly artifact: FiledArtifact;
+      /** False when the folder matched the latest app version, which then stands. */
+      readonly changed: boolean;
+    };
+
+/** Files the app folder as it stands as the next app version. Every app version is filed here. */
+export async function fileAppFolder(
+  session: SessionContext,
+  given: {
+    title?: string | undefined;
+    writtenFor?: { step: string } | undefined;
+  } = {},
+): Promise<AppFolderFiling> {
+  const files = await appFiles(session.appFolder);
+  if (!holdsApp(files.map(({ path }) => path))) return { outcome: "empty" };
+  const app = session.project.artifact("app");
+  const before = app?.versions.at(-1)?.version;
+  const artifact = await session.project.file(
+    {
+      kind: "app",
+      title: given.title ?? app?.title ?? "App",
+      content: await appBundle(session.appFolder, files),
+    },
+    given.writtenFor,
+  );
+  return { outcome: "filed", artifact, changed: artifact.version !== before };
+}
+
 function writtenFor(run: RunRecord | undefined) {
   return run?.step ? { step: run.step } : undefined;
 }
@@ -419,25 +457,15 @@ async function saveFolder(
   },
 ): Promise<Saved | string> {
   if ((await realpath(target)) === (await realpath(session.appFolder))) {
-    const files = await appFiles(session.appFolder);
-    if (files.length === 0) return "Nothing to save: the app folder is empty.";
-    const title =
-      given.title ?? session.project.artifact("app")?.title ?? "App";
-    const filed = await session.project.file(
-      {
-        kind: "app",
-        title,
-        content: await appBundle(session.appFolder, files),
-      },
-      writtenFor(given.run),
-    );
+    const filing = await fileAppFolder(session, {
+      title: given.title,
+      writtenFor: writtenFor(given.run),
+    });
+    if (filing.outcome === "empty")
+      return "Nothing to save: the app folder is empty.";
     session.preview.bumpRevision();
-    return {
-      artifactId: filed.artifactId,
-      kind: "app",
-      title: filed.title,
-      version: filed.version,
-    };
+    const { artifactId, title, version } = filing.artifact;
+    return { artifactId, kind: "app", title, version };
   }
   const kind = given.kind ?? FILE_KIND;
   if (kind === "design_option" || kind === "design") {

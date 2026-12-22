@@ -1,8 +1,9 @@
-import { IMPORTED_PROJECT_LEAD, wording } from "../../../config.ts";
+import { wording } from "../../../config.ts";
 import { DOCUMENT_LINK, Markdown } from "@corbits-builder/plugin-ui/markdown";
 import type { ConversationPart } from "@corbits/react-ui";
 import {
   BUILDER_NOTE_LEAD,
+  IMPORTED_PROJECT_LEAD,
   type AskedQuestion,
   type ConversationQuestion,
 } from "@corbits-builder/schemas/conversation";

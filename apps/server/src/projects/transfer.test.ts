@@ -14,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { unzip, zip, ZipError } from "@corbits/zip";
+import * as authModule from "../auth/auth.ts";
 import { SINGLE_USER } from "../auth/local-session.ts";
 import { Router } from "../auth/router.ts";
 import { openCore } from "../core/runtime.ts";
@@ -25,8 +26,9 @@ import { migrate } from "../db/db.ts";
 import { Store, type ProjectRecord } from "../db/store.ts";
 import { Settings } from "../settings/settings.ts";
 import { fileFolder } from "./files.ts";
+import { projectRoot } from "./app-folder.ts";
 import { writeProjectMap } from "./project-map.ts";
-import { Project, projectRoot } from "./project.ts";
+import { Project } from "./project.ts";
 import {
   safeMkdirInside,
   safeReadInside,
@@ -558,6 +560,156 @@ describe("ZIP export section filtering and ZIP bomb bounds", () => {
       expect(paths).toContain("index.html");
       expect(paths).toContain("documents/product_requirements.md");
     } finally {
+      await core.close();
+      await rm(dataDirectory, { recursive: true, force: true });
+    }
+  });
+
+  test("an export carries a document's own files, and importing it restores them", async () => {
+    const dataDirectory = await mkdtemp(join(tmpdir(), "builder-export-own-"));
+    const core = openCore({ dbPath: ":memory:" });
+    const record = (projectId: string): ProjectRecord => ({
+      projectId,
+      tenantId: TENANT_ID,
+      title: "Deck",
+      status: "active",
+      shippedAt: null,
+      profile: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const projectId = `own-files-${crypto.randomUUID()}`;
+    const { store, settings } = await makeTransferFixture([record(projectId)]);
+    const spies = [
+      spyOn(settings, "profileFor").mockReturnValue("test"),
+      spyOn(authModule, "requireWorkspaceChange").mockImplementation(() => {}),
+    ];
+    const router = new Router(store);
+    mountTransfer(router, store, settings, dataDirectory, core);
+    router.post(
+      "/api/tenants/:tenantId/projects/:projectId/mutations",
+      (_request, params) => {
+        store.state.projects.push(record(params["projectId"] ?? ""));
+        return Response.json({ ok: true });
+      },
+    );
+    const base = `http://localhost:8100/api/tenants/${TENANT_ID}/projects`;
+    const archive = async (path: string) => {
+      const response = await router.fetch(new Request(`${base}/${path}`));
+      expect(response.status).toBe(200);
+      return new Map(
+        (await unzip(new Uint8Array(await response.arrayBuffer()))).map(
+          ({ path, data }) => [path, Buffer.from(data)],
+        ),
+      );
+    };
+    try {
+      const project = await Project.open(
+        projectId,
+        projectRoot(dataDirectory, projectId),
+        core,
+        {
+          tenantId: TENANT_ID,
+          workspaceId: TENANT_ID,
+          principal: SINGLE_USER.id,
+        },
+      );
+      const fileOwn = async (
+        entry: { kind: string; title: string; content: string },
+        files: Record<string, string | Uint8Array>,
+      ) => {
+        const folder = await mkdtemp(join(dataDirectory, "own-"));
+        for (const [path, data] of Object.entries(files))
+          await safeWriteInside(folder, path, data);
+        return project.file({
+          ...entry,
+          files: await fileFolder(core, projectId, folder),
+        });
+      };
+      await project.file({
+        kind: "problem_brief",
+        title: "Brief",
+        content: "# First",
+      });
+      const brief = await project.file({
+        kind: "problem_brief",
+        title: "Brief",
+        content: "# Second",
+      });
+      const pdf = Buffer.from([0x25, 0x50, 0x44, 0x46, 0xff, 0x00]);
+      await fileOwn(
+        { kind: "approval_package", title: "Deck", content: "" },
+        {
+          "manifest.json": JSON.stringify({
+            audience: "CEO",
+            decisionNeeded: "Go",
+            tone: "plain",
+            length: "short",
+            sources: [
+              {
+                artifactId: brief.artifactId,
+                kind: "problem_brief",
+                title: "Brief",
+                version: brief.version,
+                sha256: brief.sha256,
+              },
+            ],
+          }),
+          "index.html": "<h1>Slides</h1>",
+          "deck.pdf": pdf,
+        },
+      );
+      await fileOwn(
+        { kind: "design", title: "Design", content: "# Design" },
+        { "DESIGN.md": "# Design", "tokens.css": ":root{}" },
+      );
+      for (const name of ["one.csv", "two.csv"])
+        await fileOwn(
+          { kind: "file", title: name, content: "" },
+          { [name]: name },
+        );
+
+      const exported = await archive(`${projectId}/export/archive`);
+      expect([...exported.keys()].sort()).toEqual([
+        "design/DESIGN.md",
+        "design/tokens.css",
+        "planning/approval_package/deck.pdf",
+        "planning/approval_package/index.html",
+        "planning/approval_package/manifest.json",
+        "planning/file-2/two.csv",
+        "planning/file/one.csv",
+        "planning/problem_brief.md",
+        "project.json",
+      ]);
+
+      const imported = await router.fetch(
+        new Request(`${base}/import`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: exported.get("project.json")?.toString() ?? "",
+        }),
+      );
+      expect(imported.status).toBe(200);
+      const again = (await imported.json()) as { projectId: string };
+      const restored = await archive(`${again.projectId}/export/archive`);
+      // These name the project's own ids, which the import gives anew.
+      for (const naming of [
+        "project.json",
+        "planning/approval_package/manifest.json",
+      ]) {
+        expect(restored.delete(naming)).toBe(true);
+        exported.delete(naming);
+      }
+      expect(Object.fromEntries(restored)).toEqual(
+        Object.fromEntries(exported),
+      );
+      const deck = await archive(`${again.projectId}/packages/1/zip`);
+      expect(deck.get("documents/problem_brief.md")?.toString()).toBe(
+        "# Second",
+      );
+      expect(deck.get("deck.pdf")).toEqual(pdf);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
       await core.close();
       await rm(dataDirectory, { recursive: true, force: true });
     }

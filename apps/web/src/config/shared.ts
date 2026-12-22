@@ -1,13 +1,5 @@
 export const productName = "Builder";
 
-/**
- * The lead of the opening message the server sends a newly imported project's
- * coordinator on the person's behalf. Matches WORDING.imported in
- * apps/server/src/projects/wording.ts; the thread shows it as a divider.
- */
-export const IMPORTED_PROJECT_LEAD =
-  "I imported this project from a file. Tell me in a few plain sentences what its documents establish and what comes next.";
-
 export const megabytes = (bytes: number) =>
   `${String(Math.floor(bytes / 1_048_576))} MB`;
 
