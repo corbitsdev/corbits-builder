@@ -1,4 +1,5 @@
 import { type, type Type } from "arktype";
+import type { DesignFormFactor } from "@corbits-builder/schemas/artifact";
 import type { ApprovalGates } from "@corbits-builder/schemas/plan";
 import type { DirectorActionBuilder, Fact } from "./manifest.ts";
 import type { AppStarter } from "./stack.ts";
@@ -54,12 +55,14 @@ export type Concept = { label: string; direction: string };
 
 /**
  * What a start keeps for a run before its assignment: a record of the run, of the shape the action's
- * definition declares, stored against the run for whatever reads it back by the run; and project
- * values the action writes, saved as the run's own report_values would save them.
+ * definition declares, stored against the run for whatever reads it back by the run; project values
+ * the action writes, saved as the run's own report_values would save them; and the form factors a
+ * designer is started for, which its design is filed for however the project's change meanwhile.
  */
 export type Kept = {
   record?: unknown;
   values?: Readonly<Record<string, unknown>>;
+  formFactors?: DesignFormFactor[];
 };
 
 /** What a starter may do in the project it starts work in, which only the host can do. */
@@ -98,6 +101,7 @@ export type StarterProject = {
     correlation: string;
     concepts: readonly Concept[];
     assignment(filed: Filed, concept: Concept): string;
+    keep?: ((filed: Filed) => Kept | Promise<Kept>) | undefined;
   }): Promise<
     readonly (
       | { concept: string; runId: string }

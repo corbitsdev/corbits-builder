@@ -1,10 +1,27 @@
 import { type } from "arktype";
-import { StartRefusal, defineStarter } from "@corbits-builder/plugin";
-import { DesignConcept } from "@corbits-builder/schemas/artifact";
+import {
+  defineStarter,
+  FORM_FACTOR,
+  isOneWebPage,
+  projectFormFactors,
+  StartRefusal,
+  WRITTEN_FORM_FACTORS,
+} from "@corbits-builder/plugin";
+import {
+  DesignConcept,
+  isDesignFolder,
+} from "@corbits-builder/schemas/artifact";
 import { readTokenSet } from "@corbits-builder/schemas/theme-tokens";
 import plugin from "../plugin.ts";
 import { conceptAssignment, DESIGNER_INPUTS, fullTheme } from "./contract.ts";
+import {
+  BUILT_IN,
+  formFactorPass,
+  formFactorValues,
+  projectIsFor,
+} from "./form-factors.ts";
 import { lookAnswers } from "./look-answers.ts";
+import { FormFactorsGiven } from "./mockup/definition.ts";
 
 const { design, actions } = plugin;
 
@@ -51,7 +68,11 @@ const Input = type({
   "idea?": "true",
   "audience?": "string",
   "screens?": "string[]",
+  "formFactors?": FormFactorsGiven,
 });
+
+const NO_FORM_FACTORS =
+  "Give formFactors: the kinds of screen the project is for, web-app, watch-app, phone-app-ios, phone-app-android, or phone-app for both, or a name of its own for a screen none of these fits, such as menu-bar-panel. Ask the person when it is unclear. It tells the designer what kind of screen to design for, so a phone app is not drawn as a web page.";
 
 /**
  * What a designer cannot start without, each with the ways to supply it: a theme for the concept,
@@ -97,22 +118,36 @@ function designChosen(values: Readonly<Record<string, unknown>>) {
 }
 
 // One designer for the call's concept, from whatever documents the project has filed, once the call
-// has a theme and guidance.
+// has a theme and guidance and the project says what screens it is for.
 export default defineStarter(
   type({ "+": "reject", workflow: "'designer'" }),
   Input,
   async ({ workflow }, input, project, skills) => {
-    const values = await project.values([
+    const stored = await project.values([
       ...actions.mockup.reads,
       TOKENS,
       THEME,
       SLIDERS,
       OVERRIDES,
+      FORM_FACTOR,
+      WRITTEN_FORM_FACTORS,
     ]);
     const { facts, artifacts } = await project.state();
+    const designed = artifacts?.some(({ kind }) => isDesignFolder(kind));
+    const given = formFactorValues(
+      input.formFactors,
+      stored,
+      designed === true,
+    );
+    if (typeof given === "string")
+      throw new StartRefusal(`No designer was started: ${given}`);
+    const values = { ...stored, ...given.save };
     const [concept] = input.concepts;
     if (concept === undefined)
       throw new StartRefusal("No designer was started.");
+    const formFactors = projectFormFactors(values, BUILT_IN);
+    if (typeof formFactors === "string")
+      throw new StartRefusal(`No designer was started: ${formFactors}`);
     const chosen = designChosen(values);
     const missing = lacking(
       input,
@@ -121,6 +156,7 @@ export default defineStarter(
       values,
       chosen !== undefined,
     );
+    if (!values[FORM_FACTOR]) missing.push(NO_FORM_FACTORS);
     if (missing.length > 0)
       throw new StartRefusal(
         `No designer was started. ${missing.join("\n\n")}`,
@@ -149,6 +185,17 @@ export default defineStarter(
       !onFile.has(concept.label)
     )
       throw new StartRefusal(notOnFile(concept.label, [...onFile]));
+    const pass = isOneWebPage(formFactors)
+      ? undefined
+      : formFactorPass(formFactors, {
+          label: concept.label,
+          filed: (artifacts ?? []).some(
+            ({ kind, title }) =>
+              kind === "design_option" && title === concept.label,
+          ),
+          chosen: chosen !== undefined,
+          idea: input.idea === true,
+        });
     const [outcome] = await project.startConcepts({
       workflow,
       correlation: "designer",
@@ -156,14 +203,24 @@ export default defineStarter(
       assignment: (filed, item) =>
         (filed.startHere(DESIGNER_INPUTS, false) ?? "") +
         skills +
-        conceptAssignment(item, input, chosen),
+        conceptAssignment(item, input, chosen, pass?.assignment),
+      // A call that gives none leaves the project's saved ones as they are.
+      keep: () => ({
+        ...(input.formFactors?.length ? { values: given.save } : {}),
+        formFactors: pass?.formFactors ?? [],
+      }),
     });
     if (outcome === undefined)
       throw new StartRefusal("No designer was started.");
     if ("error" in outcome)
       throw new StartRefusal(`No designer was started: ${outcome.error}`);
     return {
-      runs: [{ runId: outcome.runId, concept: outcome.concept }],
+      runs: [
+        {
+          runId: outcome.runId,
+          concept: `${pass?.said ?? outcome.concept}${projectIsFor(formFactors, given.adds)}`,
+        },
+      ],
       notStarted: [],
     };
   },

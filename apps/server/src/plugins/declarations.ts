@@ -81,6 +81,7 @@ export type StarterFiles = AppStarter & {
 
 type AgentPackage = {
   prompt: string;
+  formFactorPrompt?: string | undefined;
   files: string | undefined;
   skills: Readonly<Record<string, Readonly<Record<string, string>>>>;
   workspace: Workspace | null;
@@ -108,9 +109,11 @@ const isStarter = (value: unknown): value is Starter =>
 const NonEmptyPrompt = type("string").narrow(
   (value) => value.trim().length > 0,
 );
+// formFactors is the prompt for a run that designs for form factors, when the agent brings one.
 const AgentPromptModule = NonEmptyPrompt.or({
   "+": "reject",
   default: NonEmptyPrompt,
+  "formFactors?": NonEmptyPrompt,
 });
 
 export const startedBy = (start: DirectorActionBuilder["start"]) =>
@@ -608,14 +611,17 @@ async function agentPrompt(
   handle: string,
   name: string,
   { prompt }: AgentBuilder,
-): Promise<string> {
-  if (prompt.endsWith(".md")) return (await found.text(prompt)).trim();
+): Promise<Pick<AgentPackage, "prompt" | "formFactorPrompt">> {
+  if (prompt.endsWith(".md"))
+    return { prompt: (await found.text(prompt)).trim() };
   const parsed = AgentPromptModule(await found.module(prompt));
   if (parsed instanceof type.errors)
     throw new Error(
       `${handle}'s agent ${name} names ${prompt} as its prompt, whose default export is invalid: ${parsed.summary}`,
     );
-  return typeof parsed === "string" ? parsed : parsed.default;
+  return typeof parsed === "string"
+    ? { prompt: parsed }
+    : { prompt: parsed.default, formFactorPrompt: parsed.formFactors };
 }
 
 async function loadAgent(
@@ -662,7 +668,7 @@ async function loadAgent(
       `${starting.map(({ action }) => `${builder.handle} ${action}`).join(", ")} start ${name} but present different screens`,
     );
   const agent: AgentPackage = {
-    prompt: await agentPrompt(found, builder.handle, name, declared),
+    ...(await agentPrompt(found, builder.handle, name, declared)),
     files: declared.files,
     skills:
       declared.skills !== undefined
