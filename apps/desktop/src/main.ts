@@ -415,6 +415,18 @@ if (app.requestSingleInstanceLock()) {
       openProject,
       newProject: openNewWindow,
       openSettings,
+      // Template glyphs take the menu's text color on macOS alone; elsewhere they would stay black.
+      ...(process.platform === "darwin" && {
+        marks: {
+          question: nativeImage.createFromPath(
+            join(ICONS, "markQuestionTemplate.png"),
+          ),
+          approval: nativeImage.createFromPath(
+            join(ICONS, "markApprovalTemplate.png"),
+          ),
+          error: nativeImage.createFromPath(join(ICONS, "markError.png")),
+        },
+      }),
     });
     void launch();
   });

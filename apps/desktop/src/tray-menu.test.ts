@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { MenuItemConstructorOptions } from "electron";
+import type { MenuItemConstructorOptions, NativeImage } from "electron";
 import {
   DEFAULT_NOTIFICATIONS,
   type NotificationFeed,
@@ -59,6 +59,34 @@ test("a section with no project is left out", () => {
   ]);
   expect(labels(trayMenu(feed(), false, ignore))).toEqual(FOOTER);
   expect(labels(trayMenu(undefined, false, ignore))).toEqual(FOOTER);
+});
+
+test("a row says where its project stands, and long words are cut", () => {
+  const long = feed("question", "approval", "working", "done");
+  long.projects[0] = {
+    projectId: "p-question",
+    title:
+      "i would love to create an app to help me track taking care of my dog",
+    state: "question",
+    text: "What kind of app would you like for tracking the care of your dog every day?",
+  };
+  long.projects[1] = { ...long.projects[1]!, text: "Product brief" };
+  const mark = {} as NativeImage;
+  const rows = trayMenu(long, false, ignore, { question: mark }).filter(
+    ({ id }) => id !== undefined,
+  );
+  expect(
+    rows.map(({ label, sublabel, icon }) => [label, sublabel, icon]),
+  ).toEqual([
+    [
+      "i would love to create an app to help me track…",
+      "What kind of app would you like for tracking the care of your d…",
+      mark,
+    ],
+    ["The approval project", "Approve Product brief", undefined],
+    ["The working project", undefined, undefined],
+    ["The done project", undefined, undefined],
+  ]);
 });
 
 test("Open Builder comes first while every window is closed", () => {

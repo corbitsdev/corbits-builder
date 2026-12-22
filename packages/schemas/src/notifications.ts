@@ -93,20 +93,22 @@ const BODY: Record<ProjectState, (text: string) => string> = {
   working: (text) => `${text} is done`,
 };
 
-/** What to tell the person now: at most one notice a project. Work under way says nothing until a step completes. */
+/** What a project's standing says in a line. Work under way says nothing until a step completes. */
+export function said({
+  state,
+  text = "",
+}: Pick<ProjectStanding, "state" | "text">): string | undefined {
+  return state === "working" && text === "" ? undefined : BODY[state](text);
+}
+
+/** What to tell the person now: at most one notice a project. */
 export function notices(feed: NotificationFeed): Notice[] {
-  return wanted(feed).flatMap(({ projectId, title, state, text = "" }) =>
-    state === "working" && text === ""
+  return wanted(feed).flatMap(({ projectId, title, state, text = "" }) => {
+    const body = said({ state, text });
+    return body === undefined
       ? []
-      : [
-          {
-            id: `${projectId}:${state}:${text}`,
-            projectId,
-            title,
-            body: BODY[state](text),
-          },
-        ],
-  );
+      : [{ id: `${projectId}:${state}:${text}`, projectId, title, body }];
+  });
 }
 
 /**

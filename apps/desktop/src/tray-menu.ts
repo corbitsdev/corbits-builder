@@ -1,6 +1,7 @@
-import type { MenuItemConstructorOptions } from "electron";
+import type { MenuItemConstructorOptions, NativeImage } from "electron";
 import {
   needsYou,
+  said,
   wanted,
   type NotificationFeed,
   type ProjectState,
@@ -15,9 +16,15 @@ const SECTIONS: readonly [
   ["Done", (state) => state === "done"],
 ];
 
+/** A menu is as wide as its longest row, so a long title or question ends in an ellipsis. */
+function short(words: string, most: number): string {
+  return words.length > most ? `${words.slice(0, most - 1).trimEnd()}…` : words;
+}
+
 /**
- * The tray menu: Open Builder while every window is closed, each project under where it stands,
- * New project, Settings and Quit.
+ * The tray menu: Open Builder while every window is closed, each project under where it stands
+ * with what it says in a second line, New project, Settings and Quit. A project that needs the
+ * person carries its mark where the system gave one.
  */
 export function trayMenu(
   feed: NotificationFeed | undefined,
@@ -28,6 +35,7 @@ export function trayMenu(
     openSettings: () => void;
     quit: () => void;
   },
+  marks: Partial<Record<ProjectState, NativeImage>> = {},
 ): MenuItemConstructorOptions[] {
   const menu: MenuItemConstructorOptions[] = closed
     ? [
@@ -41,11 +49,18 @@ export function trayMenu(
     if (projects.length === 0) continue;
     menu.push(
       { label, enabled: false },
-      ...projects.map(({ projectId, title }) => ({
-        id: projectId,
-        label: title,
-        click: () => actions.openProject(projectId),
-      })),
+      ...projects.map(({ projectId, title, state, text }) => {
+        // Under "Done" the line would say Done again.
+        const line = state === "done" ? undefined : said({ state, text });
+        const mark = marks[state];
+        return {
+          id: projectId,
+          label: short(title, 48),
+          ...(line !== undefined && { sublabel: short(line, 64) }),
+          ...(mark !== undefined && { icon: mark }),
+          click: () => actions.openProject(projectId),
+        };
+      }),
     );
   }
   if (menu.length > before) menu.push({ type: "separator" });

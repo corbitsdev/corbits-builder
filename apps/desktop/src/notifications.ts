@@ -11,6 +11,7 @@ import {
 import {
   place,
   type NotificationFeed,
+  type ProjectState,
 } from "@corbits-builder/schemas/notifications";
 import { FOLLOW_WORKSPACE_CHANNEL } from "./commands.ts";
 import { followFeed } from "./feed.ts";
@@ -23,6 +24,8 @@ export function installNotifications(app: {
   openProject: (projectId: string) => void;
   newProject: () => void;
   openSettings: () => void;
+  /** The mark a menu row carries for a project that needs the person. */
+  marks?: Partial<Record<ProjectState, NativeImage>>;
 }): void {
   const mac = process.platform === "darwin";
   const actions = { ...app, quit: () => electronApp.quit() };
@@ -41,7 +44,7 @@ export function installNotifications(app: {
     const closed = BrowserWindow.getAllWindows().every((window) =>
       window.isDestroyed(),
     );
-    const menu = trayMenu(latest, closed, actions);
+    const menu = trayMenu(latest, closed, actions, app.marks);
     const count = trayCount(latest);
     // A click is lost when its menu is replaced at that moment, and on Linux a tooltip
     // replaces the menu too, so only a changed tray is drawn.
