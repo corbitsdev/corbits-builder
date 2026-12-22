@@ -12,6 +12,7 @@ import {
   ownValue,
   PluginSettingsValue,
 } from "@corbits-builder/schemas/plugin-settings";
+import { NotificationPreferences } from "@corbits-builder/schemas/notifications";
 import {
   AppFolderSettings,
   QuestionsPreference,
@@ -73,6 +74,7 @@ export const BuilderPreferences = type({
   "questions?": QuestionsPreference,
   "askBeforeDesign?": "boolean",
   "askBeforeBuild?": "boolean",
+  "notifications?": NotificationPreferences,
 });
 export type BuilderPreferences = typeof BuilderPreferences.infer;
 
