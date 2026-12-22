@@ -6,11 +6,14 @@ import {
   type Tray,
 } from "electron";
 import { TRAY_PANEL_CHANNEL } from "./commands.ts";
+import { glassBehind } from "./glass.ts";
 import { panelPosition, panelRequest } from "./tray-panel-rules.ts";
 
 const WIDTH = 360;
 /** The height until the page has measured itself. */
 const FIRST_HEIGHT = 320;
+/** The corner of a menu on macOS 26, in points. */
+const RADIUS = 16;
 /** How long after the panel closed a press on the tray item still counts as the press that closed it. */
 const SAME_PRESS_MS = 200;
 
@@ -49,8 +52,6 @@ function createPanel(url: string, preload: string): BrowserWindow {
     show: false,
     frame: false,
     transparent: true,
-    vibrancy: "popover",
-    visualEffectState: "active",
     hasShadow: true,
     resizable: false,
     movable: false,
@@ -72,6 +73,12 @@ function createPanel(url: string, preload: string): BrowserWindow {
     visibleOnFullScreen: true,
     // Without this Electron turns Builder into an app with no Dock icon.
     skipTransformProcessType: true,
+  });
+  // The glass goes behind the page once the page is there. Where the system has no glass, the
+  // material that menus had before it stands in.
+  window.webContents.once("did-finish-load", () => {
+    if (glassBehind(window, RADIUS)) window.invalidateShadow();
+    else window.setVibrancy("popover");
   });
   void load(window, url);
   return window;
