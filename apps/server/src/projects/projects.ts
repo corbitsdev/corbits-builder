@@ -4,7 +4,7 @@ import { holdsApp } from "@corbits-builder/schemas/app-files";
 import type { AppSnapshotState } from "@corbits-builder/schemas/artifact";
 import { deliveredText } from "@corbits-builder/schemas/conversation";
 import type { PlanView } from "@corbits-builder/schemas/plan";
-import { ProjectId } from "@corbits-builder/schemas/project";
+import { ProjectId, ProjectMutation } from "@corbits-builder/schemas/project";
 import { type } from "arktype";
 import { mayChange, personOf, requireWorkspaceChange } from "../auth/auth.ts";
 import {
@@ -62,15 +62,8 @@ import { WORDING } from "./wording.ts";
 
 const PROJECT_PREFIX = "/api/tenants/:tenantId/projects/:projectId";
 
-const MutateProjectBody = type({
-  mutationId: "string > 0",
-  command: "'create_project' | 'rename_project' | 'version_project'",
-  payload: {
-    title: "string",
-    "profile?": "string",
-    "problemStatement?": "string",
-    "sourceProjectId?": "string",
-  },
+const MutateProjectBody = ProjectMutation.merge({
+  "idempotencyKey?": ProjectId,
 });
 const PluginActionBody = type({ "input?": "unknown" });
 
@@ -532,6 +525,8 @@ export class Projects {
       record.title = body.payload.title;
       record.updatedAt = now;
     } else {
+      const asked =
+        body.command === "create_project" ? body.payload : undefined;
       if (
         this.store.state.projects.some(
           (record) => record.projectId === validProjectId,
@@ -545,13 +540,14 @@ export class Projects {
       const profile = this.settings.profileFor(
         tenantId,
         person?.id,
-        body.payload.profile,
+        asked?.profile,
       );
       if (!profile)
         return refuse(409, "model_provider_missing", WORDING.noModel);
-      const source = body.payload.sourceProjectId
-        ? this.record(tenantId, body.payload.sourceProjectId)
-        : undefined;
+      const source =
+        body.command === "version_project"
+          ? this.record(tenantId, body.payload.sourceProjectId)
+          : undefined;
       const record: ProjectRecord = {
         projectId: validProjectId,
         tenantId,
@@ -578,7 +574,7 @@ export class Projects {
         await this.store.save().catch(() => {});
         throw cause;
       }
-      const opening = body.payload.problemStatement?.trim();
+      const opening = asked?.problemStatement?.trim();
       if (opening) await session.tell(deliveredText(opening));
     }
     await this.store.save();

@@ -4,7 +4,6 @@ import { ProfileId } from "./models.ts";
 
 export const ProjectId = type(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/);
 export const text = type("string > 0").atMostLength(2000);
-const opening = type("string > 0").atMostLength(64 * 1024);
 export const ProjectMutation = type.or(
   {
     "+": "reject",
@@ -17,7 +16,7 @@ export const ProjectMutation = type.or(
       "+": "reject",
       title: text,
       "profile?": ProfileId,
-      "problemStatement?": opening,
+      "problemStatement?": "string > 0",
     },
   },
   {
