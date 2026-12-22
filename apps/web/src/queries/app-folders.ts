@@ -27,9 +27,8 @@ export function useAppFolders(enabled: boolean) {
 }
 
 /** The mode a new project's coder runs in unless the person chooses another for it. */
-export const defaultIsolation = (
-  field: AppFoldersField | undefined,
-): AppFolderIsolation => field?.value?.isolation ?? "sandbox";
+export const defaultIsolation = (field: AppFoldersField): AppFolderIsolation =>
+  field.value?.isolation ?? "sandbox";
 
 /**
  * What creating a project would find in the folder at `path`, or in the projects folder. Read again

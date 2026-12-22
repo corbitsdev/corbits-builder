@@ -31,7 +31,7 @@ export type ProjectPlace = {
   path: string | null;
   /** Import the project file the folder holds rather than start afresh in it. */
   asProject: boolean;
-  /** How the project's coder runs; undefined where the server takes no folders. */
+  /** The mode the person chose for this project; undefined leaves it to their saved default. */
   isolation: AppFolderIsolation | undefined;
 };
 
@@ -174,7 +174,8 @@ export function useProjectFolder({
     enabled: takesFolders,
   });
   const appFolders = useAppFolders(takesFolders);
-  const isolation = chosenIsolation ?? defaultIsolation(appFolders.data);
+  const savedIsolation =
+    appFolders.data === undefined ? null : defaultIsolation(appFolders.data);
 
   const choose = (path: string | null) => {
     // What was read of it before may no longer hold, and a pick is how the person asks again.
@@ -203,7 +204,7 @@ export function useProjectFolder({
     label: reading.label,
     path: picked,
     sandbox: {
-      isolation,
+      isolation: chosenIsolation ?? savedIsolation,
       onChange: setChosenIsolation,
       sandboxedHint: null,
     },
@@ -235,7 +236,7 @@ export function useProjectFolder({
   const place: ProjectPlace = {
     path: picked,
     asProject: offersImport && asProject,
-    isolation: takesFolders ? isolation : undefined,
+    isolation: chosenIsolation ?? undefined,
   };
   return {
     row: takesFolders ? row : null,

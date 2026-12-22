@@ -1,10 +1,15 @@
 import { describe, expect, test } from "bun:test";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { AppFolderInspection } from "@corbits-builder/schemas/project";
 import { ApiFailure } from "../../api/types.ts";
+import { keys } from "../../queries/keys.ts";
 import {
   readFolder,
   startRefusal,
   startRequest,
+  useProjectFolder,
   type FolderReading,
   type ProjectPlace,
 } from "./project-folder.model.ts";
@@ -119,7 +124,19 @@ describe("which request a send makes", () => {
     });
   });
 
-  test("a server that takes no folders is sent none", () => {
+  test("a picked folder goes without a mode when the person chose none", () => {
+    expect(
+      startRequest({
+        opening: "Sell bread",
+        title: "Sell bread",
+        hasFiles: false,
+        profile: undefined,
+        place: { path: PICKED, asProject: false, isolation: undefined },
+      }).payload.appFolder,
+    ).toEqual({ path: PICKED });
+  });
+
+  test("a new folder in the default mode leaves both to the server", () => {
     expect(
       startRequest({
         opening: "Sell bread",
@@ -177,4 +194,31 @@ test("only a failure about the folder is said on its row", () => {
   });
   expect(failed("project_file_missing")?.ofFolder).toBe(false);
   expect(failed("model_provider_missing")).toBeNull();
+});
+
+test("the saved default mode is shown and not taken for the person's choice", () => {
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(keys.serverFeatures, {
+    collaborators: false,
+    singleUser: true,
+    appFolder: true,
+  });
+  queryClient.setQueryData(keys.appFolders, {
+    value: { isolation: "none" },
+    version: 1,
+  });
+  let folder: ReturnType<typeof useProjectFolder> | undefined;
+  function Probe() {
+    folder = useProjectFolder({ busy: false, resumes: () => false });
+    return null;
+  }
+  renderToStaticMarkup(
+    createElement(
+      QueryClientProvider,
+      { client: queryClient },
+      createElement(Probe),
+    ),
+  );
+  expect(folder?.row?.sandbox.isolation).toBe("none");
+  expect(folder?.place.isolation).toBeUndefined();
 });

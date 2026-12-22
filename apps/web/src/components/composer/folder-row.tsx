@@ -120,9 +120,10 @@ function SandboxControl({
   isolation,
   onChange,
   sandboxedHint,
-  disabled,
-}: SandboxChoice & { disabled: boolean }) {
-  const { labels, unrestrictedWarning, menu } = text.sandbox;
+  disabled = false,
+}: SandboxChoice & { disabled?: boolean }) {
+  const { labels, defaultMode, unrestrictedWarning, menu } = text.sandbox;
+  const shownMode = isolation === null ? defaultMode : labels[isolation];
   const unrestricted = isolation === "none";
   const hints = { sandbox: sandboxedHint, none: unrestrictedWarning };
   return (
@@ -137,11 +138,11 @@ function SandboxControl({
             label={unrestricted ? unrestrictedWarning : null}
             delay={INFO_DELAY}
           >
-            <QuietButton aria-label={menu(labels[isolation])}>
+            <QuietButton aria-label={menu(shownMode)}>
               {unrestricted ? (
                 <TriangleAlert aria-hidden="true" className={uiIconClass} />
               ) : null}
-              {labels[isolation]}
+              {shownMode}
               <ChevronDown aria-hidden="true" className={uiIconClass} />
             </QuietButton>
           </MenuTooltip>

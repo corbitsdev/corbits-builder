@@ -2,7 +2,8 @@ import type { AppFolderIsolation } from "@corbits-builder/schemas/project";
 
 /** How the project's coder runs its commands, as the row shows it and the person changes it. */
 export type SandboxChoice = {
-  isolation: AppFolderIsolation;
+  /** Null while the default a new project would get is not known. */
+  isolation: AppFolderIsolation | null;
   onChange: (isolation: AppFolderIsolation) => void;
   /** What switching to Sandboxed does, said under it in the menu; null where it does nothing more. */
   sandboxedHint: string | null;

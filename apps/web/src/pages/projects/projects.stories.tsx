@@ -273,6 +273,14 @@ export const FolderUnrestricted: Story = {
   }),
 };
 
+/** The saved default is not read yet, or could not be. */
+export const FolderSandboxDefaultUnknown: Story = {
+  args: inFolder({
+    ...newFolder,
+    sandbox: { ...newFolder.sandbox, isolation: null },
+  }),
+};
+
 export const FolderSandboxMenuOpen: Story = {
   args: inFolder(newFolder),
   play: async ({ canvasElement }) => {
