@@ -4,6 +4,12 @@ import { type } from "arktype";
 import plugin from "../../plugin.ts";
 import { conceptsAbout } from "../default-looks.ts";
 
+// Each form factor by name, or whole when the project writes its own.
+export const FormFactorsGiven = type("string > 0")
+  .or({ is: "string > 0", "platform?": "string", "[string]": "unknown" })
+  .array();
+export type FormFactorsGiven = typeof FormFactorsGiven.infer;
+
 export default defineDirector({
   input: type({
     "+": "reject",
@@ -15,6 +21,7 @@ export default defineDirector({
     "idea?": "true",
     "audience?": "string > 0",
     "screens?": type("string > 0").array().atLeastLength(1),
+    "formFactors?": FormFactorsGiven,
   }),
   describe: {
     says: {
@@ -55,6 +62,10 @@ export default defineDirector({
       screens: {
         about:
           "Each screen to design and what it is for, one per entry, given with audience.",
+      },
+      formFactors: {
+        about:
+          "The kinds of screen the project is for, saved with it: web-app, phone-app (or phone-app-android, phone-app-ios), watch-app. Give all of them, web-app too, when none is saved or they change. For any other kind, give a name and the reply says how to write it.",
       },
     },
   },

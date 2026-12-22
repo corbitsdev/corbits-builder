@@ -15,12 +15,38 @@ const files = (root: string, directory = root): [string, string][] =>
         ],
   );
 
+const FORM_FACTORS = join(import.meta.dir, "..", "assets", "form-factors");
+
+// Every built-in form factor's files by path, under the folder named for it: FORM-FACTOR.md,
+// sizes.json, and when it has them its platforms/ and the start/ files a first design copies. Beside
+// them, create-form-factor/SKILL.md says how to write one.
+export const designFormFactors = (): Record<string, string> =>
+  Object.fromEntries(
+    files(FORM_FACTORS).sort(([a], [b]) => a.localeCompare(b)),
+  );
+
+// The web app form factor's starting files: what a design starts from when no form factor is saved.
 export const designStarterFiles = (): Record<string, string> =>
   Object.fromEntries(
-    files(join(import.meta.dir, "..", "assets", "starter")).sort(([a], [b]) =>
+    files(join(FORM_FACTORS, "web-app", "start")).sort(([a], [b]) =>
       a.localeCompare(b),
     ),
   );
+
+// The web app form factor's rules as the designer's instructions take them: its layout rules, and
+// what to look over besides the pictures. With no form factor saved, a design is for a web app.
+export const webAppRules = (): { layout: string[]; check: string } => {
+  const rules = readFileSync(
+    join(FORM_FACTORS, "web-app", "FORM-FACTOR.md"),
+    "utf8",
+  );
+  const section = (name: string) =>
+    (rules.split(`## ${name}\n`)[1] ?? "").split(/^## /m)[0]?.trim() ?? "";
+  return {
+    layout: section("Layout").split("\n"),
+    check: section("Check"),
+  };
+};
 
 const THEMES = join(import.meta.dir, "..", "assets", "themes");
 

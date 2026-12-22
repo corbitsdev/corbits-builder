@@ -1,5 +1,7 @@
 import { defineSurface, type Offer } from "@corbits-builder/plugin";
+import { COMMENT_PLACE, commentPlace } from "@corbits-builder/plugin-ui/parts";
 import type { ReviewedDesign } from "@corbits-builder/plugin-ui/screen";
+import type { DesignPartRecord } from "@corbits-builder/schemas/artifact";
 import { Input, Output } from "./schema.ts";
 
 type ParsedPin = {
@@ -14,8 +16,13 @@ type ParsedFeedback = {
   readonly words: string;
 };
 
-const PIN_SPLIT = /\n(?=\.shots\/\S+\.png \(\d+%, \d+%\): )/;
-const PIN_LINE = /^(\.shots\/\S+\.png) \((\d+)%, (\d+)%\): ([\s\S]*)$/;
+const PIN = String.raw`\.shots\/\S+\.png`;
+const PIN_SPLIT = new RegExp(
+  String.raw`\n(?=${PIN} \(\d+%, \d+%\)${COMMENT_PLACE}: )`,
+);
+const PIN_LINE = new RegExp(
+  String.raw`^(${PIN}) \((\d+)%, (\d+)%\)${COMMENT_PLACE}: ([\s\S]*)$`,
+);
 const TRAILING_WORDS = /\n\n(?!  )/;
 
 export const text = {
@@ -31,6 +38,8 @@ export const text = {
   back: "Back to all screens",
   desktop: "Try it on desktop",
   phone: "Try it on a phone",
+  showAt: (size: string) => `Show at ${size}`,
+  openPart: (label: string) => `Open ${label}`,
   noDesign: "There is no design to review yet.",
   approved: "You approved the design",
   commentOn: (route: string) => `Comment on ${route}`,
@@ -39,13 +48,19 @@ export const text = {
   comment: "Comment",
   commentTitle: "Leave a comment",
   commentDesktopOnly: "Switch to desktop to comment.",
+  commentAt: (size: string) => `Switch to ${size} to comment.`,
   commentHint: "Click anywhere on the design to comment…",
   cancel: "Cancel",
   remove: "Remove",
   commentsPlaceholder: "Add to your comments…",
   sendChanges: "Make changes",
-  commentLine: (shot: string, x: number, y: number, words: string) =>
-    `${shot} (${pct(x)}, ${pct(y)}): ${words}`,
+  commentLine: (
+    shot: string,
+    x: number,
+    y: number,
+    words: string,
+    part?: DesignPartRecord,
+  ) => `${shot} (${pct(x)}, ${pct(y)})${commentPlace(part)}: ${words}`,
 };
 
 function pct(fraction: number) {

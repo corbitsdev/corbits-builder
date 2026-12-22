@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ScreenshotPinsProps } from "@corbits-builder/plugin-ui/comment-layer";
@@ -9,6 +9,7 @@ import {
 } from "@corbits-builder/plugin-ui/comments";
 import { wording } from "../../../config.ts";
 import { buildDesignPins, designRoute } from "../pane/ready-document.tsx";
+import * as paneBar from "../pane-bar.tsx";
 import { DevicePreview, didSavePin } from "./device-preview.tsx";
 
 const FOLDER_WITH_SHOTS = {
@@ -91,6 +92,48 @@ describe("DevicePreview and Files design pins", () => {
     );
     expect(shotHtml).toContain('data-slot="comment-pin"');
     expect(shotHtml).not.toContain('data-slot="page-frame"');
+  });
+
+  test("a design for form factors offers their sizes by name and shows the picked one at its exact size", () => {
+    const files = {
+      ...FOLDER_WITH_SHOTS,
+      shots: [".shots/watch-app__today/paused.png"],
+      parts: [
+        {
+          key: "phone-app-ios",
+          label: "Phone app, iOS",
+          sizes: [{ name: "phone", width: 390, height: 844 }],
+        },
+        {
+          key: "watch-app",
+          label: "Watch app",
+          sizes: [{ name: "watch", width: 198, height: 242 }],
+        },
+      ],
+    };
+    const page = { files, title: "Design" };
+    // The sizes are in a closed menu, which static markup leaves out, so they are read off the bar.
+    const bar = spyOn(paneBar, "PaneBar");
+    const picked = mock<ComponentProps<typeof DevicePreview>["onDevice"]>();
+    const all = renderPreview({ page, onDevice: picked });
+    const sizes = bar.mock.lastCall?.[0].groups[0]?.[0]?.row;
+    bar.mockRestore();
+    expect(all).toContain(`src="${files.url}"`);
+    expect(all).not.toContain(`aria-label="${wording.preview.phone}"`);
+    expect(sizes?.map(({ text }) => text)).toEqual([
+      wording.preview.everySize,
+      "Phone app, iOS · Phone, 390 by 844",
+      "Watch app · Watch, 198 by 242",
+    ]);
+
+    sizes?.at(-1)?.onSelect?.();
+    const device = picked.mock.lastCall?.[0] ?? "desktop";
+    const watch = renderPreview({ page, device });
+    expect(watch).toContain('style="width:198px;height:242px"');
+    expect(watch).toContain(`src="${files.url}parts/watch-app/index.html"`);
+
+    const picture = renderPreview({ page, shot: files.shots[0] ?? null });
+    expect(picture).toContain('alt="Watch app · Today · Paused"');
   });
 
   test("a screenshot takes comments at once, while the live page and a screenshot without pins do not", () => {

@@ -120,7 +120,8 @@ function childEnv(
 ): Record<string, string> {
   const env: Record<string, string> = {
     PATH: readEnv("PATH") ?? "/usr/local/bin:/usr/bin:/bin",
-    HOME: readEnv("HOME") ?? tmpdir(),
+    // An agent's sandbox hides the home folder, and the checkout it runs from may be under the real one.
+    HOME: dataDir,
     TMPDIR: readEnv("TMPDIR") ?? tmpdir(),
     HOST: "127.0.0.1",
     PORT: String(port),

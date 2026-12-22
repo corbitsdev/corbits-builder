@@ -30,8 +30,15 @@ import {
   PageTop,
   usePageScroll,
 } from "@corbits-builder/plugin-ui/page";
-import { PageFrame } from "@corbits-builder/plugin-ui/page-frame";
+import { PageFrame, SizedPage } from "@corbits-builder/plugin-ui/page-frame";
+import {
+  partOfShot,
+  partsIn,
+  sizeText,
+  spoken,
+} from "@corbits-builder/plugin-ui/parts";
 import { ScreenSettledLine } from "@corbits-builder/plugin-ui/screen-card";
+import type { DesignPartRecord } from "@corbits-builder/schemas/artifact";
 import { StepHeading } from "../step-heading.tsx";
 import { parseFeedback, text } from "./definition.ts";
 import grid from "./grid.module.css";
@@ -56,6 +63,14 @@ type PinStyle = CSSProperties & {
   "--pin-y": string;
 };
 
+type PartStyle = CSSProperties & {
+  "--part-ratio": string;
+  "--part-width": string;
+};
+
+/** A design's form factors, as Builder recorded them; a design made without any has none. */
+type Parts = readonly DesignPartRecord[] | undefined;
+
 type ReviewView = "desktop" | "phone" | "comment";
 
 const DEVICES = [
@@ -74,12 +89,11 @@ const routeOf = (shot: string) => shot.slice(".shots/".length, -".png".length);
 
 const hashOf = (shot: string) => `#/${routeOf(shot)}`;
 
-const spoken = (name: string) => {
-  const words = name.replaceAll(/[-_]+/g, " ").trim();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-};
-
 const screenKeyOf = (shot: string) => routeOf(shot).replace(/\/.*$/, "");
+
+/** A screen's own name, without the form factor its picture's path starts with. */
+const screenOf = (shot: string, parts: Parts) =>
+  spoken((partOfShot(parts, shot)?.route ?? routeOf(shot)).split("/")[0] ?? "");
 
 const stateOf = (shot: string) => {
   const route = routeOf(shot);
@@ -87,15 +101,19 @@ const stateOf = (shot: string) => {
   return slash === -1 ? text.defaultState : spoken(route.slice(slash + 1));
 };
 
-const nameOf = (shot: string) => {
-  const screen = spoken(screenKeyOf(shot));
+const nameOf = (shot: string, parts: Parts) => {
+  const screen = screenOf(shot, parts);
   const state = stateOf(shot);
-  return state === text.defaultState ? screen : text.enlarged(screen, state);
+  const name =
+    state === text.defaultState ? screen : text.enlarged(screen, state);
+  const at = partOfShot(parts, shot);
+  return at === undefined ? name : text.enlarged(at.part.label, name);
 };
 
 export function feedbackMessage(
   pins: readonly Comment[],
   words: string,
+  parts?: Parts,
 ): string {
   const lines = pins.map(({ target, at, text: note }) =>
     text.commentLine(
@@ -103,6 +121,7 @@ export function feedbackMessage(
       at.x,
       at.y,
       note.trim().replace(/\r\n?/g, "\n").replace(/\n/g, "\n  "),
+      partOfShot(parts, target)?.part,
     ),
   );
   const typed = words.trim();
@@ -176,6 +195,7 @@ function ReviewSettled({
   if (pins.length === 0)
     return <ScreenSettledLine>{words || text.sendChanges}</ScreenSettledLine>;
   const base = reviewedFolderUrl(design, answer.version, answer.option);
+  const parts = partsIn(design?.files);
   return (
     <>
       <ul className={styles.pinned}>
@@ -194,7 +214,7 @@ function ReviewSettled({
                     // so the dot marks the spot whatever the screenshot's shape.
                     style={pinStyle}
                     data={{
-                      name: nameOf(pin.target),
+                      name: nameOf(pin.target, parts),
                       mediaType: "image/png",
                       url: base + pin.target,
                     }}
@@ -205,7 +225,7 @@ function ReviewSettled({
                 </Attachments>
               )}
               <div className={styles.pinBody}>
-                <p className={styles.pinScreen}>{nameOf(pin.target)}</p>
+                <p className={styles.pinScreen}>{nameOf(pin.target, parts)}</p>
                 <p className={styles.pinText}>{pin.text}</p>
               </div>
             </li>
@@ -254,6 +274,7 @@ function MockupReview(props: Props) {
 export function ShotStage({
   fileUrl,
   picture,
+  parts,
   comments,
   submitting,
   onComment,
@@ -261,27 +282,28 @@ export function ShotStage({
 }: {
   fileUrl: string;
   picture: string;
+  parts?: Parts;
   comments: Comments;
   submitting: boolean;
   onComment: (comments: Comments) => void;
   onError: () => void;
 }) {
+  const label =
+    partOfShot(parts, picture) === undefined
+      ? routeOf(picture)
+      : nameOf(picture, parts);
   return (
     <div className={grid.shotScroll}>
       <div className={grid.shotStage} data-slot="review-shot-stage">
         <ScreenshotPins
           target={picture}
-          label={routeOf(picture)}
+          label={label}
           words={text}
           value={comments}
           onChange={onComment}
           disabled={submitting}
         >
-          <img
-            src={fileUrl + picture}
-            alt={routeOf(picture)}
-            onError={onError}
-          />
+          <img src={fileUrl + picture} alt={label} onError={onError} />
         </ScreenshotPins>
       </div>
     </div>
@@ -295,10 +317,12 @@ export function ShotStage({
  */
 export function EnlargedHeader({
   shot,
+  parts,
   live,
   onBack,
 }: {
   shot: string;
+  parts?: Parts;
   live: boolean;
   onBack: (() => void) | undefined;
 }) {
@@ -311,68 +335,141 @@ export function EnlargedHeader({
       }
       middle={
         <h2 className={styles.enlargedName}>
-          {live ? text.title : nameOf(shot)}
+          {live ? text.title : nameOf(shot, parts)}
         </h2>
       }
     />
   );
 }
 
-/** Every screen's pictures under its name. The parent keeps the scroll position for Back. */
-function Gallery({
-  fileUrl,
-  shots,
-  failed,
-  scrollRef,
-  onOpen,
-  onFail,
-}: {
+type Pictures = {
   fileUrl: string;
   shots: readonly string[];
+  parts: Parts;
   failed: ReadonlySet<string>;
-  scrollRef: RefObject<number>;
-  onOpen: (shot: string) => void;
+  onOpen: (hash: string) => void;
   onFail: (shot: string) => void;
-}) {
+};
+
+/** Every screen's pictures under its name. */
+function Screens({
+  fileUrl,
+  shots,
+  parts,
+  failed,
+  onOpen,
+  onFail,
+  heading: Heading = "h3",
+}: Pictures & { heading?: "h3" | "h4" }) {
+  return [...Map.groupBy(shots, screenKeyOf)].map(([key, states]) => (
+    <section key={key} className={grid.screen}>
+      <Heading className={grid.screenName}>
+        {screenOf(states[0] ?? key, parts)}
+        <span className={grid.count}>{text.states(states.length)}</span>
+      </Heading>
+      <ul className={grid.tiles}>
+        {states.map((shot) => (
+          <li key={shot}>
+            <button
+              type="button"
+              className={grid.tile}
+              onClick={() => onOpen(hashOf(shot))}
+            >
+              {failed.has(shot) ? (
+                <span className={grid.tileFallback} aria-hidden="true">
+                  <Monitor size={20} />
+                </span>
+              ) : (
+                <img
+                  src={fileUrl + shot}
+                  alt=""
+                  loading="lazy"
+                  onError={() => onFail(shot)}
+                />
+              )}
+              <span className={grid.tileName}>{stateOf(shot)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  ));
+}
+
+/** One form factor's screens under its name and sizes, each picture whole in the first size's shape. */
+function PartSection({
+  part,
+  ...pictures
+}: Pictures & { part: DesignPartRecord }) {
+  const [size] = part.sizes;
+  const shape: PartStyle | undefined = size && {
+    "--part-ratio": `${String(size.width)} / ${String(size.height)}`,
+    "--part-width": `${String(size.width)}px`,
+  };
+  return (
+    <section
+      className={grid.part}
+      style={shape}
+      data-slot="review-part"
+      aria-label={part.label}
+    >
+      <h3 className={grid.partName}>
+        {part.label}
+        <span className={grid.count}>
+          {part.sizes.map(sizeText).join("; ")}
+        </span>
+      </h3>
+      {pictures.shots.length === 0 ? (
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => pictures.onOpen(`#/${part.key}__`)}
+        >
+          {text.openPart(part.label)}
+        </Button>
+      ) : (
+        <Screens {...pictures} heading="h4" />
+      )}
+    </section>
+  );
+}
+
+/**
+ * Every screen, under its form factor when the design was made for some. The parent keeps the
+ * scroll position for Back.
+ */
+function Gallery({
+  scrollRef,
+  ...pictures
+}: Pictures & { scrollRef: RefObject<number> }) {
   usePageScroll(scrollRef);
+  const { shots, parts } = pictures;
   return (
     <div className={grid.gallery} data-slot="review-grid">
       <StepHeading title={text.title} intro={text.intro} />
-      {[...Map.groupBy(shots, screenKeyOf)].map(([key, states]) => (
-        <section key={key} className={grid.screen}>
-          <h3 className={grid.screenName}>
-            {spoken(key)}
-            <span className={grid.count}>{text.states(states.length)}</span>
-          </h3>
-          <ul className={grid.tiles}>
-            {states.map((shot) => (
-              <li key={shot}>
-                <button
-                  type="button"
-                  className={grid.tile}
-                  onClick={() => onOpen(shot)}
-                >
-                  {failed.has(shot) ? (
-                    <span className={grid.tileFallback} aria-hidden="true">
-                      <Monitor size={20} />
-                    </span>
-                  ) : (
-                    <img
-                      src={fileUrl + shot}
-                      alt=""
-                      loading="lazy"
-                      onError={() => onFail(shot)}
-                    />
-                  )}
-                  <span className={grid.tileName}>{stateOf(shot)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
+      {parts?.map((part) => (
+        <PartSection
+          key={part.key}
+          {...pictures}
+          part={part}
+          shots={shots.filter((shot) => partOfShot([part], shot))}
+        />
       ))}
+      <Screens
+        {...pictures}
+        shots={shots.filter((shot) => !partOfShot(parts, shot))}
+      />
     </div>
   );
+}
+
+/** The picture to open at once: a lone one, unless a form factor would then go unseen. */
+function loneShot(shots: readonly string[] | undefined, parts: Parts) {
+  const [lone, second] = shots ?? [];
+  if (lone === undefined || second !== undefined) return undefined;
+  return (parts?.every((part) => partOfShot([part], lone)) ?? true)
+    ? lone
+    : undefined;
 }
 
 /** Each screen opens live on desktop, with a toggle to pin comments on its picture; without pictures, the live page alone. */
@@ -390,8 +487,10 @@ function Review({
   submitting: boolean;
 }) {
   const { files, version } = design;
+  const parts = partsIn(files);
   const [hash, setHash] = useState("");
   const [view, setView] = useState<ReviewView>("desktop");
+  const [sizeShown, setSizeShown] = useState(0);
   const [failed, setFailed] = useState<ReadonlySet<string>>(EMPTY_FAILED);
   const scrollRef = useRef(0);
   const pins = withWriting(comments);
@@ -402,7 +501,7 @@ function Review({
       ...("option" in design.approval
         ? { option: design.approval.option }
         : {}),
-      message: feedbackMessage(pins, words),
+      message: feedbackMessage(pins, words, parts),
     });
     if (sent) onComment(NO_COMMENTS);
     return sent;
@@ -413,17 +512,26 @@ function Review({
     );
   const listed = files.shots?.length ? files.shots : undefined;
   const shots = listed?.some((shot) => !failed.has(shot)) ? listed : undefined;
-  const onlyShot = listed?.length === 1 ? listed[0] : undefined;
+  const onlyShot = loneShot(listed, parts);
   const effectiveHash = onlyShot === undefined ? hash : hashOf(onlyShot);
   const opened = listed?.find((shot) => hashOf(shot) === effectiveHash);
   const picture =
     opened === undefined || failed.has(opened) ? undefined : opened;
-  const inGrid = shots !== undefined && effectiveHash === "";
+  const hasGrid =
+    onlyShot === undefined && (shots !== undefined || parts !== undefined);
+  const inGrid = hasGrid && effectiveHash === "";
+  // Pictures are taken at a form factor's first size, so comments are pinned at that one.
+  const at = partOfShot(parts, effectiveHash.slice("#/".length));
+  const sizes = at?.part.sizes ?? [];
+  const [firstSize] = sizes;
+  const size = sizes[sizeShown] ?? firstSize;
   const commenting = view === "comment" && picture !== undefined;
-  const canComment = view !== "phone" && picture !== undefined;
+  const canComment =
+    view !== "phone" && picture !== undefined && size === firstSize;
   const open = (next: string) => {
     setHash(next);
     setView("desktop");
+    setSizeShown(0);
   };
   // Showing the comments opens the first one's picture and its box, which scrolls into view. A second
   // open on the same pin would close it, so a box already open there stays as it is.
@@ -431,6 +539,7 @@ function Review({
     const first = comments.comments[0];
     if (submitting || first === undefined) return;
     setHash(hashOf(first.target));
+    setSizeShown(0);
     setView(
       shots?.includes(first.target) && !failed.has(first.target)
         ? "comment"
@@ -455,10 +564,11 @@ function Review({
   const page = inGrid ? (
     <Gallery
       fileUrl={files.url}
-      shots={shots}
+      shots={listed ?? []}
+      parts={parts}
       failed={failed}
       scrollRef={scrollRef}
-      onOpen={(shot) => open(hashOf(shot))}
+      onOpen={open}
       onFail={markFailed}
     />
   ) : (
@@ -467,6 +577,7 @@ function Review({
         <ShotStage
           fileUrl={files.url}
           picture={picture}
+          parts={parts}
           comments={comments}
           submitting={submitting}
           onComment={onComment}
@@ -475,6 +586,8 @@ function Review({
             setView("desktop");
           }}
         />
+      ) : at !== undefined && size !== undefined ? (
+        <SizedPage files={files} part={at.part} size={size} route={at.route} />
       ) : (
         <div
           className={
@@ -491,20 +604,21 @@ function Review({
   );
   return (
     <section data-slot="mockup-review" aria-label={text.title}>
-      {opened === undefined ? null : (
+      {opened === undefined && at === undefined ? null : (
         <EnlargedHeader
-          shot={opened}
+          shot={opened ?? ""}
+          parts={parts}
           live={!commenting}
-          onBack={
-            shots !== undefined && shots.length > 1 ? () => open("") : undefined
-          }
+          onBack={hasGrid ? () => open("") : undefined}
         />
       )}
       {page}
-      {view === "phone" && picture !== undefined && (
+      {(view === "phone" || size !== firstSize) && picture !== undefined && (
         <PageFoot>
           <p className={styles.footNote} role="status">
-            {text.commentDesktopOnly}
+            {firstSize === undefined
+              ? text.commentDesktopOnly
+              : text.commentAt(sizeText(firstSize))}
           </p>
         </PageFoot>
       )}
@@ -533,7 +647,27 @@ function Review({
             </div>
           )}
           <div className={styles.toolbar}>
+            {sizes.length > 1 &&
+              sizes.map((each, index) => (
+                <Button
+                  key={each.name}
+                  type="button"
+                  size="md"
+                  className={`${styles.toolButton} ${grid.sizeButton}`}
+                  variant={each === size ? "secondary" : "ghost"}
+                  aria-label={text.showAt(sizeText(each))}
+                  title={text.showAt(sizeText(each))}
+                  aria-pressed={each === size}
+                  onClick={() => {
+                    setSizeShown(index);
+                    setView("desktop");
+                  }}
+                >
+                  {spoken(each.name)}
+                </Button>
+              ))}
             {!inGrid &&
+              at === undefined &&
               DEVICES.map(({ id, icon }) => (
                 <Button
                   key={id}

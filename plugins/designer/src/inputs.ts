@@ -1,6 +1,7 @@
-import { lookOf } from "@corbits-builder/plugin";
+import { lookOf, savedFormFactors } from "@corbits-builder/plugin";
 import { readTokenSet } from "@corbits-builder/schemas/theme-tokens";
 import plugin from "../plugin.ts";
+import { BUILT_IN, formFactorInputs } from "./form-factors.ts";
 import { CREATE_THEME_GUIDE, THEMES_GUIDE } from "./prompt.ts";
 import {
   designStarterFiles,
@@ -43,6 +44,17 @@ function fileOf(files: Readonly<Record<string, string>>, name: string) {
  * foundations and an example page in it; and the guides to the themes and to making one.
  */
 export default async function designInputs(
+  workspace: string,
+  seed: DesignSeed,
+): Promise<Record<string, string>> {
+  const plain = await designInputsOf(workspace, seed);
+  const parts = savedFormFactors(seed.values, BUILT_IN);
+  // The designer's start refused form factors it cannot read.
+  if (typeof parts === "string") throw new Error(parts);
+  return parts.length === 0 ? plain : formFactorInputs(plain, parts);
+}
+
+async function designInputsOf(
   _workspace: string,
   seed: DesignSeed,
 ): Promise<Record<string, string>> {

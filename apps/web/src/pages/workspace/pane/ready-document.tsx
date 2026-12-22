@@ -7,12 +7,19 @@ import {
   CommentPoint,
   type Comments,
 } from "@corbits-builder/plugin-ui/comments";
+import {
+  COMMENT_PLACE,
+  commentPlace,
+  partOfShot,
+  partsIn,
+} from "@corbits-builder/plugin-ui/parts";
 import { wording } from "../../../config.ts";
 import { documentDrafts } from "../documents/comments.ts";
 import { ComparisonView } from "../documents/comparison-view.tsx";
 import {
   DevicePreview,
   shotRoute,
+  sizedAt,
   type PreviewDevice,
   type PreviewPage,
 } from "../design/device-preview.tsx";
@@ -58,15 +65,20 @@ export type ReadyDocumentProps = {
 };
 
 // A draft keeps no point of its own, so its quote carries the pin's spot to the designer and back.
-const PIN_QUOTE = /^Design opened at (\S+), pin at ([\d.]+)% x ([\d.]+)%$/;
+const PIN_QUOTE = new RegExp(
+  String.raw`^Design opened at (\S+), pin at ([\d.]+)% x ([\d.]+)%${COMMENT_PLACE}$`,
+);
 
 export function designRoute(
   folder: LoadedDeliverable["files"],
   shot: string | null,
+  device: PreviewDevice = "desktop",
 ): string {
   if (folder === undefined) return "#/";
   if (shot !== null && folder.shots?.includes(shot) === true)
     return `#/${shotRoute(shot)}`;
+  const sized = sizedAt(partsIn(folder), device);
+  if (sized !== undefined) return `#/${sized.part.key}__`;
   return new URL(folder.url, "http://x").hash || "#/";
 }
 
@@ -76,6 +88,7 @@ export function buildDesignPins({
   title,
   version,
   shot,
+  device,
   open,
   onOpen,
 }: {
@@ -84,13 +97,20 @@ export function buildDesignPins({
   title: string;
   version: number;
   shot: string | null;
+  device?: PreviewDevice;
   open: [string, Comments["writing"]];
   onOpen: (next: [string, Comments["writing"]]) => void;
 }): ScreenshotPinsProps | undefined {
   if (comments === undefined || folder === undefined) return undefined;
   if (!/^design(_option(:.+)?)?$/.test(comments.document)) return undefined;
   const { document, drafts, onSave, onDelete } = comments;
-  const route = designRoute(folder, shot);
+  const route = designRoute(folder, shot, device);
+  const place = commentPlace(
+    partOfShot(partsIn(folder), route.slice("#/".length))?.part,
+    shot === null
+      ? sizedAt(partsIn(folder), device ?? "desktop")?.size
+      : undefined,
+  );
   const target = `${document}:v${String(version)}:${route}`;
   const saved = documentDrafts(drafts, document).flatMap((draft) => {
     const match =
@@ -118,7 +138,7 @@ export function buildDesignPins({
       for (const { id, at, text: comment } of next.comments) {
         if (saved.some((pin) => pin.id === id && pin.text === comment))
           continue;
-        const quote = `Design opened at ${route}, pin at ${(at.x * 100).toFixed(1)}% x ${(at.y * 100).toFixed(1)}%`;
+        const quote = `Design opened at ${route}, pin at ${(at.x * 100).toFixed(1)}% x ${(at.y * 100).toFixed(1)}%${place}`;
         onSave({ id, document, title, version, quote, occurrence: 0, comment });
       }
       for (const { id } of saved)
@@ -360,6 +380,7 @@ export function ReadyDocument(props: ReadyDocumentProps) {
     title,
     version: viewing,
     shot,
+    device,
     open: openPin,
     onOpen: setOpenPin,
   });

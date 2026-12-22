@@ -18,6 +18,7 @@
     "./menu-panel": "./src/menu-panel.tsx",
     "./page": "./src/page.tsx",
     "./page-frame": "./src/page-frame.tsx",
+    "./parts": "./src/parts.ts",
     "./password-input": "./src/password-input.tsx",
     "./screen": "./src/screen.ts",
     "./screen-actions": "./src/screen-actions.tsx",

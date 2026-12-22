@@ -21,6 +21,7 @@ import {
   workIn,
 } from "./agent-output.ts";
 import { usageCommand } from "../coordinator/command-handlers.ts";
+import { savedParts } from "./design-form-factors.ts";
 import { filed, seed, startApp } from "./inputs.ts";
 import { agentStartApprovalRefusal } from "./plan.ts";
 import type { RunRecord } from "./project.ts";
@@ -102,6 +103,7 @@ function agentOf(session: SessionContext, workflow: string) {
   if (workflow === GENERIC.workflow)
     return {
       prompt: GENERIC_PROMPT,
+      partPrompt: undefined,
       skills: {},
       inputs: null,
       inApp: false,
@@ -118,6 +120,7 @@ function agentOf(session: SessionContext, workflow: string) {
   const { agent } = installed;
   return {
     prompt: agent.prompt,
+    partPrompt: agent.partPrompt,
     skills: agent.skills,
     inputs: agent.inputs,
     inApp: agent.workspace?.kind === "app",
@@ -429,8 +432,13 @@ async function launch(
       signal: () => stopAbort.signal,
       onOutOfTime: markOutOfTime,
     });
+    // With form factors saved, a designer's rules come from each of them in its inputs.
+    const ownPrompt =
+      (await savedParts(session)).length === 0
+        ? agent.prompt
+        : (agent.partPrompt ?? agent.prompt);
     const systemPrompt = () =>
-      subagentPrompt(agent.prompt, toolsForModel(), session.project.data.rules);
+      subagentPrompt(ownPrompt, toolsForModel(), session.project.data.rules);
     const savedCoreRunId = session.coreRunIdOf(runId);
     const prior =
       savedCoreRunId !== undefined

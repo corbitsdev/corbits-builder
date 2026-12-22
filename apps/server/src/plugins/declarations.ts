@@ -8,6 +8,7 @@ import {
   notNeededWhileOf,
   DirectorActionBuilder,
   DirectorPlugin,
+  formFactorsIn,
   IntentActionBuilder,
   SurfaceActionBuilder,
   Workspace,
@@ -16,6 +17,7 @@ import {
   type CredentialDeclaration,
   type Director,
   type Fact,
+  type FormFactor,
   type HttpCredentialDeclaration,
   type Intent,
   type SignIn,
@@ -81,6 +83,7 @@ export type StarterFiles = AppStarter & {
 
 type AgentPackage = {
   prompt: string;
+  partPrompt: string | undefined;
   files: string | undefined;
   skills: Readonly<Record<string, Readonly<Record<string, string>>>>;
   workspace: Workspace | null;
@@ -108,9 +111,11 @@ const isStarter = (value: unknown): value is Starter =>
 const NonEmptyPrompt = type("string").narrow(
   (value) => value.trim().length > 0,
 );
+// part is the prompt for a run that designs for form factors, when the agent brings one.
 const AgentPromptModule = NonEmptyPrompt.or({
   "+": "reject",
   default: NonEmptyPrompt,
+  "part?": NonEmptyPrompt,
 });
 
 export const startedBy = (start: DirectorActionBuilder["start"]) =>
@@ -608,14 +613,17 @@ async function agentPrompt(
   handle: string,
   name: string,
   { prompt }: AgentBuilder,
-): Promise<string> {
-  if (prompt.endsWith(".md")) return (await found.text(prompt)).trim();
+): Promise<{ prompt: string; partPrompt: string | undefined }> {
+  if (prompt.endsWith(".md"))
+    return { prompt: (await found.text(prompt)).trim(), partPrompt: undefined };
   const parsed = AgentPromptModule(await found.module(prompt));
   if (parsed instanceof type.errors)
     throw new Error(
       `${handle}'s agent ${name} names ${prompt} as its prompt, whose default export is invalid: ${parsed.summary}`,
     );
-  return typeof parsed === "string" ? parsed : parsed.default;
+  return typeof parsed === "string"
+    ? { prompt: parsed, partPrompt: undefined }
+    : { prompt: parsed.default, partPrompt: parsed.part };
 }
 
 async function loadAgent(
@@ -662,7 +670,7 @@ async function loadAgent(
       `${starting.map(({ action }) => `${builder.handle} ${action}`).join(", ")} start ${name} but present different screens`,
     );
   const agent: AgentPackage = {
-    prompt: await agentPrompt(found, builder.handle, name, declared),
+    ...(await agentPrompt(found, builder.handle, name, declared)),
     files: declared.files,
     skills:
       declared.skills !== undefined
@@ -732,4 +740,24 @@ export async function loadAssets(manifests: readonly Manifested[]) {
     }
   }
   return { starters, packages, appStarters, skills };
+}
+
+/** The form factors the installed plugins bring, by name. */
+export type FormFactors = Readonly<Record<string, FormFactor>>;
+
+/** Reads the form factors the first time they are asked for; undefined when no plugin brings any. */
+export function formFactorsOf(manifests: readonly Manifested[]) {
+  const folders = manifests.flatMap(({ found, builder }) => {
+    const folder = builder.design?.formFactors;
+    return folder === undefined ? [] : [{ found, folder }];
+  });
+  if (folders.length === 0) return undefined;
+  const read = async (): Promise<FormFactors> => {
+    const files: Record<string, string> = {};
+    for (const { found, folder } of folders)
+      Object.assign(files, await found.files(join("assets", folder)));
+    return formFactorsIn(files);
+  };
+  let once: Promise<FormFactors> | undefined;
+  return () => (once ??= read());
 }

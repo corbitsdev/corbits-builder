@@ -6,6 +6,7 @@ export type {
 } from "@corbits-builder/schemas/project";
 export * from "./credentials.ts";
 export * from "./definitions.ts";
+export * from "./form-factors.ts";
 export * from "./manifest.ts";
 export {
   guidanceText,

@@ -16,19 +16,59 @@ import {
   Smartphone,
 } from "lucide-react";
 import { useId, useState, type ReactNode, type Ref } from "react";
-import type { FilesAddress } from "@corbits-builder/schemas/artifact";
+import type {
+  DesignPartRecord,
+  FilesAddress,
+} from "@corbits-builder/schemas/artifact";
 import {
   ScreenshotPins,
   type ScreenshotPinsProps,
 } from "@corbits-builder/plugin-ui/comment-layer";
 import type { Comments } from "@corbits-builder/plugin-ui/comments";
-import { PageFrame } from "@corbits-builder/plugin-ui/page-frame";
+import { PageFrame, SizedPage } from "@corbits-builder/plugin-ui/page-frame";
+import {
+  partOfShot,
+  partsIn,
+  sizeText,
+  spoken,
+  type PartSize,
+} from "@corbits-builder/plugin-ui/parts";
 import { wording } from "../../../config.ts";
 import { PaneBar, type PaneBarGroup } from "../pane-bar.tsx";
 import styles from "./device-preview.module.css";
 import { uiIconClass } from "../../../components/primitives.tsx";
 
-export type PreviewDevice = "desktop" | "phone";
+/** Desktop or phone width, or a form factor of the design at one of its sizes. */
+export type PreviewDevice =
+  | "desktop"
+  | "phone"
+  | `${string} ${number}x${number}`;
+
+type Parts = readonly DesignPartRecord[];
+
+type SizedPart = { part: DesignPartRecord; size: PartSize };
+
+const sizedDevice = ({ part, size }: SizedPart): PreviewDevice =>
+  `${part.key} ${size.width}x${size.height}`;
+
+const sizedParts = (parts: Parts): SizedPart[] =>
+  parts.flatMap((part) => part.sizes.map((size) => ({ part, size })));
+
+/**
+ * The form factor and size the preview stands at: the one picked, or the only form factor's first.
+ * With several and none picked, the design's own page shows them all.
+ */
+export function sizedAt(
+  parts: Parts | undefined,
+  device: PreviewDevice,
+): SizedPart | undefined {
+  if (parts === undefined) return undefined;
+  const all = sizedParts(parts);
+  return (
+    all.find((item) => sizedDevice(item) === device) ??
+    (parts.length === 1 ? all[0] : undefined)
+  );
+}
 
 /** The running app at its own origin, a filed folder's page, or a standalone HTML document. */
 export type PreviewPage =
@@ -56,8 +96,10 @@ export function shotRoute(shot: string): string {
   return shot;
 }
 
-function shotLabel(shot: string): string {
-  return shotRoute(shot).replaceAll("/", " · ");
+function shotLabel(shot: string, parts?: Parts): string {
+  const at = partOfShot(parts, shot);
+  if (at === undefined) return shotRoute(shot).replaceAll("/", " · ");
+  return [at.part.label, ...at.route.split("/").map(spoken)].join(" · ");
 }
 
 export function didSavePin(before: Comments, after: Comments): boolean {
@@ -106,6 +148,45 @@ function AppFrame({
   );
 }
 
+/** The control a design for form factors has in place of the desktop and phone switch: its own sizes. */
+function sizeGroup(
+  parts: Parts,
+  shown: SizedPart | undefined,
+  onDevice: (device: PreviewDevice) => void,
+): PaneBarGroup {
+  const sizes = sizedParts(parts).map((item) => {
+    const label = `${item.part.label} · ${sizeText(item.size)}`;
+    const id = sizedDevice(item);
+    return {
+      id,
+      label,
+      text: label,
+      active: shown !== undefined && sizedDevice(shown) === id,
+      onSelect: () => onDevice(id),
+    };
+  });
+  return [
+    {
+      id: "sizes",
+      label: wording.preview.sizes,
+      icon: <Monitor className={uiIconClass} aria-hidden="true" />,
+      row:
+        parts.length === 1
+          ? sizes
+          : [
+              {
+                id: "every",
+                label: wording.preview.everySize,
+                text: wording.preview.everySize,
+                active: shown === undefined,
+                onSelect: () => onDevice("desktop"),
+              },
+              ...sizes,
+            ],
+    },
+  ];
+}
+
 function Page({ page, allow }: { page: PreviewPage; allow: string }) {
   if ("app" in page)
     return (
@@ -127,6 +208,7 @@ function Stage({
   pins,
   placing,
   shot,
+  sized,
   onShotError,
   slot,
 }: {
@@ -135,6 +217,7 @@ function Stage({
   pins: ScreenshotPinsProps | undefined;
   placing: boolean;
   shot: string | null;
+  sized: SizedPart | undefined;
   onShotError: (shot: string) => void;
   slot?: string;
 }) {
@@ -143,7 +226,7 @@ function Stage({
       <div className={styles.shotStage} data-slot="preview-shot-stage">
         <img
           src={page.files.url + shot}
-          alt={shotLabel(shot)}
+          alt={shotLabel(shot, partsIn(page.files))}
           onError={() => onShotError(shot)}
         />
       </div>
@@ -152,6 +235,7 @@ function Stage({
       <div className={styles.stage} data-slot={slot}>
         <div
           className={styles.shotScroll}
+          style={sized && { maxWidth: sized.size.width, marginInline: "auto" }}
           data-placing={placing ? "" : undefined}
           role={placing ? "group" : undefined}
           aria-label={placing ? wording.preview.commentHint : undefined}
@@ -167,25 +251,36 @@ function Stage({
       </div>
     );
   }
+  // Beside the page, not around it, so placing a pin never reloads the frame.
+  const pinLayer = pins !== undefined && (
+    <div
+      className={styles.pins}
+      data-placing={placing ? "" : undefined}
+      role={placing ? "group" : undefined}
+      aria-label={placing ? wording.preview.commentHint : undefined}
+    >
+      <ScreenshotPins {...pins} disabled={!placing} />
+    </div>
+  );
   return (
     <div className={styles.stage} data-slot={slot}>
-      <Page page={page} allow={allow} />
-      {/* Beside the page, not around it, so placing a pin never reloads the frame. */}
-      {pins !== undefined && (
-        <div
-          className={styles.pins}
-          data-placing={placing ? "" : undefined}
-          role={placing ? "group" : undefined}
-          aria-label={placing ? wording.preview.commentHint : undefined}
-        >
-          <ScreenshotPins {...pins} disabled={!placing} />
-        </div>
+      {sized !== undefined && "files" in page ? (
+        <SizedPage files={page.files} {...sized}>
+          {pinLayer}
+        </SizedPage>
+      ) : (
+        <>
+          <Page page={page} allow={allow} />
+          {pinLayer}
+        </>
       )}
     </div>
   );
 }
 
 function previewBarGroups(params: {
+  parts: Parts | undefined;
+  sized: SizedPart | undefined;
   device: PreviewDevice;
   onDevice: (device: PreviewDevice) => void;
   shots: readonly string[];
@@ -199,6 +294,8 @@ function previewBarGroups(params: {
   trailing: readonly PaneBarGroup[];
 }): PaneBarGroup[] {
   const {
+    parts,
+    sized,
     device,
     onDevice,
     shots,
@@ -228,7 +325,7 @@ function previewBarGroups(params: {
                 onSelect: () => onSelectShot(null),
               },
               ...shots.map((shot) => {
-                const label = shotLabel(shot);
+                const label = shotLabel(shot, parts);
                 return {
                   id: shot,
                   label,
@@ -266,23 +363,30 @@ function previewBarGroups(params: {
             onSelect: onPermissions,
           },
         ];
+  const deviceGroup: PaneBarGroup =
+    parts !== undefined
+      ? sizeGroup(parts, sized, (next) => {
+          onSelectShot(null);
+          onDevice(next);
+        })
+      : [
+          {
+            id: "desktop",
+            label: wording.preview.desktop,
+            icon: <Monitor className={uiIconClass} aria-hidden="true" />,
+            active: device !== "phone",
+            onSelect: () => onDevice("desktop"),
+          },
+          {
+            id: "phone",
+            label: wording.preview.phone,
+            icon: <Smartphone className={uiIconClass} aria-hidden="true" />,
+            active: device === "phone",
+            onSelect: () => onDevice("phone"),
+          },
+        ];
   return [
-    [
-      {
-        id: "desktop",
-        label: wording.preview.desktop,
-        icon: <Monitor className={uiIconClass} aria-hidden="true" />,
-        active: device === "desktop",
-        onSelect: () => onDevice("desktop"),
-      },
-      {
-        id: "phone",
-        label: wording.preview.phone,
-        icon: <Smartphone className={uiIconClass} aria-hidden="true" />,
-        active: device === "phone",
-        onSelect: () => onDevice("phone"),
-      },
-    ],
+    deviceGroup,
     routeGroup,
     commentGroup,
     permissionGroup,
@@ -346,10 +450,25 @@ export function DevicePreview({
     "files" in page && page.files.shots?.length
       ? page.files.shots.filter((item) => !failedShots.has(fileUrl + item))
       : [];
-  const [firstShot = null] = availableShots;
+  const parts = "files" in page ? partsIn(page.files) : undefined;
+  const picked = sizedAt(parts, device);
+  // A design for form factors stands in boxes of its own sizes, so the frame keeps its full width.
+  const deviceWidth = parts === undefined ? device : "desktop";
+  const [firstShot = null] =
+    picked === undefined
+      ? availableShots
+      : availableShots.filter((item) => partOfShot([picked.part], item));
   const pickedShot =
     shot !== null && availableShots.includes(shot) ? shot : null;
   const shownShot = pickedShot ?? (placing ? firstShot : null);
+  // A picture is its own form factor's, at the first size, whatever size was picked before it.
+  const shotPart =
+    shownShot === null ? undefined : partOfShot(parts, shownShot)?.part;
+  const [shotSize] = shotPart?.sizes ?? [];
+  const sized =
+    shotPart !== undefined && shotSize !== undefined
+      ? { part: shotPart, size: shotSize }
+      : picked;
   // A screenshot has nothing to click through to, so it always takes comments.
   const commenting = pins !== undefined && (placing || shownShot !== null);
 
@@ -390,7 +509,7 @@ export function DevicePreview({
     <figure
       className={styles.preview}
       data-slot="device-preview"
-      data-device={device}
+      data-device={deviceWidth}
       data-fill={fill ? "" : undefined}
       data-expanded={expanded ? "" : undefined}
       aria-label={wording.preview.device}
@@ -402,6 +521,7 @@ export function DevicePreview({
           pins={wrappedPins}
           placing={commenting && !expanded}
           shot={shownShot}
+          sized={sized}
           onShotError={handleShotError}
           slot="preview-stage"
         />
@@ -413,6 +533,8 @@ export function DevicePreview({
         popover={popover}
         popoverRef={popoverRef}
         groups={previewBarGroups({
+          parts,
+          sized,
           device,
           onDevice,
           shots: availableShots,
@@ -468,13 +590,14 @@ export function DevicePreview({
           <DialogHeader>
             <DialogTitle>{wording.preview.expandedTitle}</DialogTitle>
           </DialogHeader>
-          <div className={styles.bezel} data-device={device}>
+          <div className={styles.bezel} data-device={deviceWidth}>
             <Stage
               page={page}
               allow={allow}
               pins={wrappedPins}
               placing={commenting}
               shot={shownShot}
+              sized={sized}
               onShotError={handleShotError}
             />
           </div>

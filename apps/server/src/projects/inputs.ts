@@ -8,6 +8,7 @@ import {
 } from "@corbits-builder/schemas/app-files";
 import { AppBundle, MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
+import { carriedDesign } from "./design-form-factors.ts";
 import { readFiled, unpackFolder } from "./files.ts";
 import { FILE_KIND, readRunBytes, type Project } from "./project.ts";
 import {
@@ -343,13 +344,17 @@ export async function seed(
             each.kind === "design_option" && each.title === concept.label,
         )
       : undefined;
-  const saved = option?.versions.at(-1)?.files;
-  if (saved)
-    await unpackFolder(
-      session.core,
-      saved,
-      await safeMkdirInside(workspace, "out"),
-    );
+  const last = option?.versions.at(-1);
+  if (!last?.files) return;
+  const out = await safeMkdirInside(workspace, "out");
+  const carried = await carriedDesign(
+    session,
+    { sha256: last.sha256, files: last.files },
+    join(workspace, ".inputs", "start"),
+  );
+  if (carried === undefined) return unpackFolder(session.core, last.files, out);
+  for (const [path, bytes] of Object.entries(carried))
+    await safeWriteInside(out, path, bytes);
 }
 
 const SETUP_MS = 300_000;

@@ -1,6 +1,8 @@
+import { recordedParts } from "@corbits-builder/plugin";
 import type {
   ArtifactListItem,
   FailedRun,
+  FilesAddress,
   InFlightRun,
   UserManual,
 } from "@corbits-builder/schemas/artifact";
@@ -42,6 +44,7 @@ function isDesignFolder(kind: string) {
   return kind === "design" || kind === "design_option";
 }
 
+/** The project's filed work as the web app lists it. */
 async function artifactList(data: ProjectData) {
   const designFolders = new Map<string, FiledFolder>();
   for (const artifact of data.artifacts) {
@@ -55,6 +58,7 @@ async function artifactList(data: ProjectData) {
     if (!latest) return [];
     const designFolder = designFolders.get(artifact.artifactId);
     const shots = designFolder && shotsMap.get(folderKey(designFolder));
+    const parts = designFolder && recordedParts(data.values, latest.sha256);
     return [
       {
         artifactId: artifact.artifactId,
@@ -73,6 +77,7 @@ async function artifactList(data: ProjectData) {
               files: {
                 ...filesAddress(latest.files, artifact.title),
                 ...(shots ? { shots } : {}),
+                ...(parts ? { parts } : {}),
               },
             }
           : {}),
@@ -159,9 +164,11 @@ export function mountArtifactRoutes(
         return refuse(404, "artifact_not_found", "No such document.");
       const filed = read.version.files;
       let shots: string[] | undefined;
+      let parts: FilesAddress["parts"];
       if (filed && isDesignFolder(artifact.kind)) {
         const shotsMap = await shotsByFolder([filed]);
         shots = shotsMap.get(folderKey(filed));
+        parts = recordedParts(data.values, read.version.sha256);
       }
       let pictures: UserManual["pictures"] | undefined;
       if (artifact.kind === "user_manual" && filed === undefined) {
@@ -186,6 +193,7 @@ export function mountArtifactRoutes(
               files: {
                 ...filesAddress(filed, artifact.title),
                 ...(shots ? { shots } : {}),
+                ...(parts ? { parts } : {}),
               },
             }
           : {}),

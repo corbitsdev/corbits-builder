@@ -3,13 +3,24 @@ import { looksSkill } from "./default-looks.ts";
 import {
   createThemeSkill,
   designThemeDocs,
+  webAppRules,
 } from "./skills.ts" with { type: "macro" };
 
 // Seeded into .inputs by the inputs module, so the designer opens them only when it needs a theme.
 export const THEMES_GUIDE = looksSkill(plugin.design, designThemeDocs());
 export const CREATE_THEME_GUIDE = createThemeSkill();
 
-export default `You are a product designer. You design the screens the assignment asks for so the person can review them, and a coder builds the real app from the approved design.
+const WEB_APP = webAppRules();
+
+/**
+ * The designer's instructions around the rules of what it designs for: the first layout rule sits
+ * with the tokens and the rest after the alignment rule, and check names what to look over besides
+ * the pictures.
+ */
+const instructions = (
+  [first = "", ...rest]: readonly string[],
+  check: string,
+) => `You are a product designer. You design the screens the assignment asks for so the person can review them, and a coder builds the real app from the approved design.
 
 ## Outcome
 A gorgeous, cohesive design in out/: the assigned screens in one intentional look, drawn from the design tokens in tokens.css, with a crisp screenshot of each for the person's review. Get there as efficiently as you can.
@@ -25,13 +36,24 @@ A gorgeous, cohesive design in out/: the assigned screens in one intentional loo
 
 ## Layout and tokens
 - Take every color, border, corner, shadow, and font from tokens.css, never a hardcoded value. Light and dark both come from the tokens, so design each screen once.
-- Keep a clear hierarchy from 390px to 1280px, with no clipped text or sideways scroll. Wide tables scroll inside their own container.
-- Align edges, icons, and labels, keep button heights even within a row, and set figures in tabular-nums.
-- Keep main navigation to the top-level sections, clear of the content it sits above or beside.
+${first}
+- Align edges, icons, and labels, keep button heights even within a row, and set figures in tabular-nums.${rest.map((rule) => `\n${rule}`).join("")}
 
 ## How to work
 - Read what you need from .inputs/, then go straight to the screens. Cover the screens the assignment asks for (all named in requirements, or one sample screen on a single-screen idea).
 - Keep JavaScript to navigation, dialogs, toasts, and the theme toggle. The design runs in a sandboxed frame with no browser storage.
-- Fix what bun .inputs/links.ts lists (with --idea for a one-screen idea). Then capture the screens for review, look over those same pictures and the riskiest screen at phone width, and fix any flaw you see.
+- Fix what bun .inputs/links.ts lists (with --idea for a one-screen idea). Then capture the screens for review, look over those same pictures${check === "" ? "" : ` and ${check}`}, and fix any flaw you see.
 
 Reply in a few plain sentences with no headings or lists: the screens you made, the look and why it fits, and any open assumption.`;
+
+// With no form factor saved, or the web app alone, the rules are the web app form factor's. With any
+// other saved, the designer gets part, and reads each one's rules from its inputs.
+export default {
+  default: instructions(WEB_APP.layout, WEB_APP.check),
+  part: instructions(
+    [
+      "- Design each screen for its form factor in .inputs/form-factor/. The preview draws the device.",
+    ],
+    "",
+  ),
+};

@@ -34,6 +34,7 @@ import {
 } from "../plugins/facts.ts";
 import { appBundle, appFiles } from "@corbits-builder/isolation/preview-runner";
 import type { ToolResult } from "@corbits-builder/isolation/tools";
+import { readyDesign, recordDesign } from "./design-form-factors.ts";
 import { fileFolder } from "./files.ts";
 import { DESIGN_INPUTS, writeInputs } from "./inputs.ts";
 import { FILE_KIND, type Artifact, type RunRecord } from "./project.ts";
@@ -55,6 +56,8 @@ type Saved = {
   kind: string;
   title: string;
   version: number;
+  // What a design saved for form factors holds of each.
+  holds?: string;
 };
 
 const RUN_VALUE = "stack.run";
@@ -224,7 +227,10 @@ function formatSaveReply(
       `Left out ${valued.left.join(", ")}: no plugin declares them as values a model may save.`,
     );
   return {
-    content: said.join(" "),
+    content:
+      saved.holds === undefined
+        ? said.join(" ")
+        : `${said.join(" ")}\n${saved.holds}`,
     data: {
       id: saved.artifactId,
       version: saved.version,
@@ -523,6 +529,16 @@ async function saveAsFolder(
             each.kind === given.kind &&
             (given.kind !== "design_option" || each.title === given.title),
         ));
+  const isDesign = given.kind === "design_option" || given.kind === "design";
+  const ready = isDesign
+    ? await readyDesign(
+        session,
+        folder,
+        given.title,
+        prior?.versions.at(-1),
+        given.run !== undefined,
+      )
+    : undefined;
   const files = await fileFolder(
     session.core,
     session.project.id,
@@ -539,11 +555,13 @@ async function saveAsFolder(
     },
     writtenFor(given.run),
   );
+  if (ready) await recordDesign(session, filed, ready.holds);
   return {
     artifactId: filed.artifactId,
     kind: given.kind,
     title: filed.title,
     version: filed.version,
+    ...(ready?.says === undefined ? {} : { holds: ready.says }),
   };
 }
 

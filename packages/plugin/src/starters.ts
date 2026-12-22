@@ -1,4 +1,5 @@
 import { type, type Type } from "arktype";
+import type { DesignedFormFactors } from "./form-factors.ts";
 import type { ApprovalGates } from "@corbits-builder/schemas/plan";
 import type { DirectorActionBuilder, Fact } from "./manifest.ts";
 import type { AppStarter } from "./stack.ts";
@@ -68,12 +69,13 @@ export type StarterProject = {
   appStarters: ReadonlyMap<string, AppStarter>;
   // What is true of the project, from what the host stores; the go-ahead facts that the person's own
   // answers made true, not counting approvals left to Builder; which optional approval gates are on;
-  // and each filed artifact's kind and title.
+  // each filed artifact's kind and title; and with form factors saved, which the design holds.
   state(): Promise<{
     facts: ReadonlySet<Fact>;
     personFacts: ReadonlySet<Fact>;
     approvalGates: ApprovalGates;
     artifacts?: readonly { readonly kind: string; readonly title: string }[];
+    formFactors?: DesignedFormFactors | undefined;
   }>;
   // Each named project value as stored, null where the project has none yet.
   values(names: readonly string[]): Promise<Readonly<Record<string, unknown>>>;
@@ -98,6 +100,7 @@ export type StarterProject = {
     correlation: string;
     concepts: readonly Concept[];
     assignment(filed: Filed, concept: Concept): string;
+    keep?: ((filed: Filed) => Kept | Promise<Kept>) | undefined;
   }): Promise<
     readonly (
       | { concept: string; runId: string }

@@ -90,11 +90,16 @@ export function conceptAssignment(
   concept: { label: string; direction: string },
   { instruction, lookIdeas, idea, audience, screens }: DesignTask,
   chosen: ChosenDesign | undefined,
+  // What a design for form factors says of its folder, and of its look when it keeps the one it has.
+  own: { folder: string; idea: string; look?: string | undefined } = {
+    folder: FOLDER,
+    idea: IDEA,
+  },
 ) {
   return [
-    `The design: ${concept.label}. ${look(concept, chosen !== undefined)}`,
-    FOLDER,
-    ...(idea === true ? [IDEA] : []),
+    `The design: ${concept.label}. ${own.look ?? look(concept, chosen !== undefined)}`,
+    own.folder,
+    ...(idea === true ? [own.idea] : []),
     ...chosenDesign(chosen),
     `The person's ideas for the look, in their words: ${lookIdeas.trim()}`,
     ...(audience === undefined ? [] : [`Who it is for: ${audience.trim()}`]),

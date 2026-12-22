@@ -10,6 +10,7 @@ import {
   type Comments,
 } from "@corbits-builder/plugin-ui/comments";
 import { PageLayersProvider } from "@corbits-builder/plugin-ui/page";
+import type { DesignPartRecord } from "@corbits-builder/schemas/artifact";
 import reviewDefinition, { parseFeedback, text } from "./definition.ts";
 import { Output } from "./schema.ts";
 import MockupReview, {
@@ -81,12 +82,14 @@ function toolButtonsIn(node: ReactNode): ToolButton[] {
 
 function renderReview({
   shots,
+  parts,
   answer,
   version = 1,
   approval = { option: "opt-1" },
   onAside,
 }: {
   shots?: string[];
+  parts?: DesignPartRecord[];
   answer?: typeof Output.infer;
   version?: number;
   approval?: { option: string } | { unavailable: string };
@@ -104,6 +107,7 @@ function renderReview({
               url: `http://127.0.0.1:8101/opt/${String(version)}/`,
               download: `http://127.0.0.1:8101/opt/${String(version)}.zip`,
               ...(shots === undefined ? {} : { shots }),
+              ...(parts === undefined ? {} : { parts }),
             },
             version,
             approval,
@@ -353,6 +357,65 @@ describe("designer review screen", () => {
     expect(html).not.toContain(text.pin(2, "items/detail"));
     expect(html).toContain("left:42%");
     expect(html).toContain("top:19%");
+  });
+
+  test("a design for form factors is reviewed in a section for each, under names a person can read", () => {
+    const parts: DesignPartRecord[] = [
+      {
+        key: "phone-app-ios",
+        label: "Phone app, iOS",
+        sizes: [{ name: "phone", width: 390, height: 844 }],
+      },
+      {
+        key: "watch-app",
+        label: "Watch app",
+        sizes: [{ name: "watch", width: 198, height: 242 }],
+      },
+    ];
+    const watchPause = ".shots/watch-app__today/paused.png";
+    const html = renderReview({
+      shots: [".shots/phone-app-ios__today.png", watchPause],
+      parts,
+    });
+    const sections = html.split('data-slot="review-part"').slice(1);
+    expect(sections.map(wordsIn)).toEqual([
+      ["Phone app, iOS", "Phone, 390 by 844", "Today", "1 state", "Default"],
+      ["Watch app", "Watch, 198 by 242", "Today", "1 state", "Paused"],
+    ]);
+    expect(sections[1]).toContain(
+      `src="http://127.0.0.1:8101/opt/1/${watchPause}"`,
+    );
+
+    // One opened alone is its own live page at its exact size, not a web page's two widths.
+    const watch = renderWithToolbar({
+      shots: [watchPause],
+      parts: parts.slice(1),
+    });
+    expect(watch.html).toContain('style="width:198px;height:242px"');
+    expect(watch.html).toContain(
+      'src="http://127.0.0.1:8101/opt/1/parts/watch-app/index.html#/today/paused"',
+    );
+    expect(watch.buttons.map(({ label }) => label)).toEqual([
+      text.commentTitle,
+    ]);
+
+    // A pin tells the designer which form factor it is on, and the person sees only its name.
+    const message = feedbackMessage(
+      [{ ...PIN_HOME, target: watchPause }],
+      "",
+      parts,
+    );
+    expect(message).toBe(
+      `${watchPause} (42%, 19%) on Watch app (198x242, parts/watch-app/): Darker header`,
+    );
+    const settled = renderReview({
+      answer: { ...CHANGES, option: "opt-1", message },
+      parts,
+    });
+    expect(wordsIn(settled)).toEqual([
+      "Watch app — Today — Paused",
+      "Darker header",
+    ]);
   });
 
   test("composer bridge stays untouched with no comments, hints while commenting, and shows the saved ones as the comments chip", () => {
