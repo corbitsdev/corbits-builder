@@ -8,7 +8,7 @@ Each contract is a subpath export (for example, `@corbits-builder/schemas/projec
 
 - Projects and files: `project`, `project-import`, `repository-import`, `app-files`, `artifact`, `download-name`.
 - Plans and conversations: `plan`, `conversation`, `activity`, `in-short`, `invitation`.
-- Models, settings, and UI: `models`, `settings`, `plugin-settings`, `stylesheet`, `theme-tokens`.
+- Models, settings, and UI: `models`, `settings`, `plugin-settings`, `notifications`, `stylesheet`, `theme-tokens`.
 - Plugin internals: `described-schema`, `installed-workflows`.
 
 ## Connection
