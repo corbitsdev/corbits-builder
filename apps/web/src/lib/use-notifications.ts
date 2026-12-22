@@ -49,11 +49,7 @@ export function useNotifications(
       stop = followNotifications(id, (next) => {
         setFollowed({ tenantId: id, feed: next });
         // The server may not have heard yet that this page is being looked at.
-        sync?.(
-          next.preferences.where.includes("browser")
-            ? { ...next, here: next.here || document.hasFocus() }
-            : undefined,
-        );
+        sync?.({ ...next, here: next.here || document.hasFocus() });
       });
     };
     void follow();

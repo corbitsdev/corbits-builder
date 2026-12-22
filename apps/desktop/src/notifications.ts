@@ -44,9 +44,6 @@ export function installNotifications(app: {
   const tray = new Tray(
     mac ? app.icon : app.icon.resize({ width: 32, height: 32 }),
   );
-  // Windows opens a tray menu on the right button only.
-  if (process.platform === "win32")
-    tray.on("click", () => tray.popUpContextMenu());
   const currentMenu = () =>
     trayMenu(latest, appWindows().length === 0, actions, app.marks);
   if (mac) {
@@ -81,6 +78,7 @@ export function installNotifications(app: {
   });
 
   const sync = place(
+    "computer",
     ({ title, body, projectId }) => {
       const shown = new Notification({ title, body });
       shown.on("click", () => app.openProject(projectId));
@@ -108,11 +106,7 @@ export function installNotifications(app: {
         drawTray();
         // The server may not have heard yet that a window is being looked at.
         const here = feed.here || focusedAppWindow() !== undefined;
-        sync(
-          feed.preferences.where.includes("computer")
-            ? { ...feed, here }
-            : undefined,
-        );
+        sync({ ...feed, here });
       },
     });
   });

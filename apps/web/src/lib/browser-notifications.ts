@@ -5,6 +5,7 @@ export function browserPlace(
   open: (projectId: string) => void,
 ): ReturnType<typeof place> {
   return place(
+    "browser",
     ({ id, projectId, title, body }) => {
       if (
         typeof Notification === "undefined" ||

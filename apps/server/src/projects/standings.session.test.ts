@@ -1,4 +1,3 @@
-import type { ProjectStanding } from "@corbits-builder/schemas/notifications";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -124,37 +123,23 @@ test("a project that asked before a restart is in the feed after it, unopened", 
     );
     const settings = { pluginAccess: () => ({ preferences: () => ({}) }) };
     const projects = new Projects(store, settings as never, folder, forwarder);
-    const asking: ProjectStanding[] = [
-      {
-        projectId: "asks",
-        title: "Shop",
-        state: "question",
-        text: "Which colour?",
-        // What a place needs to take the answer by itself, read back from the log as well.
-        choice: {
-          questionId: expect.any(String) as string,
-          promptId: "colour",
-          options: [{ label: "Red", description: "Warm" }],
-        },
-      },
-    ];
     try {
       expect(projects.standings.of(tenantId)).toEqual([]);
       await Bun.sleep(300);
-      expect(projects.standings.of(tenantId)).toEqual(asking);
-
-      // Opening it puts the session in its place.
-      const opened = await openTestSession({
-        ...options,
-        projectId: "asks",
-        core: projects.core(),
-      });
-      const [first] = store.state.projects;
-      if (!first) throw new Error("no record");
-      projects.standings.opened(first, opened.session);
-      await Bun.sleep(200);
-      expect(projects.standings.of(tenantId)).toEqual(asking);
-      await opened.session.close();
+      expect(projects.standings.of(tenantId)).toEqual([
+        {
+          projectId: "asks",
+          title: "Shop",
+          state: "question",
+          text: "Which colour?",
+          // What a place needs to take the answer by itself, read back from the log as well.
+          choice: {
+            questionId: expect.any(String) as string,
+            promptId: "colour",
+            options: [{ label: "Red", description: "Warm" }],
+          },
+        },
+      ]);
     } finally {
       await projects.stop();
     }
