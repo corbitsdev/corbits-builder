@@ -6,7 +6,7 @@ import {
   type Position,
   type SliderValues,
 } from "./schema.ts";
-import { commentsOnCards, scorecard, SLIDERS } from "./traits.ts";
+import { commentsOnCards, scorecard, sharedLook, SLIDERS } from "./traits.ts";
 
 const at = (position: Position): SliderValues => ({
   "friendly-authority": position,
@@ -45,6 +45,46 @@ describe("scorecard", () => {
     const firstKeys = keys[0];
     if (firstKeys === undefined) throw new Error("expected keys");
     expect(new Set(firstKeys).size).toBe(firstKeys.length);
+  });
+});
+
+describe("cards that would contradict another slider", () => {
+  const depth = (values: SliderValues) =>
+    scorecard(values)
+      .flatMap((section) => section.cards)
+      .find((card) => card.look.kind === "decoration");
+
+  test("Modern panels keep their color until surfaces are gray", () => {
+    const modern = { ...at(1), "young-mature": 1 } as const;
+    for (const stop of [1, 2, 3] as const)
+      expect(depth({ ...modern, "playful-serious": stop })?.title).toBe(
+        "Bold tinted panels",
+      );
+    expect(depth({ ...modern, "playful-serious": 4 })).toMatchObject({
+      title: "Bold gray panels",
+      not: "Not plain, flat panels",
+    });
+  });
+
+  test("no decoration does not rule out color the accent card asks for", () => {
+    const classic = { ...at(4), "young-mature": 4 } as const;
+    expect(depth({ ...classic, "playful-serious": 1 })?.not).toBe(
+      "Not extra lines or effects",
+    );
+    expect(depth(classic)?.not).toBe("Not extra lines or color");
+  });
+
+  test("the person's own words for a card still win", () => {
+    const values = { ...at(4), "young-mature": 1 } as const;
+    const cards = scorecard(values, {
+      "young-mature/decoration": { title: "Glassy panels" },
+    }).flatMap((section) => section.cards);
+    expect(cards.map((card) => card.title)).toContain("Glassy panels");
+  });
+
+  test("pictures take a corner only at the crisp and sharp stops", () => {
+    const corners = STOPS.map((stop) => sharedLook(at(stop)).corner);
+    expect(corners).toEqual([undefined, undefined, 10, 0]);
   });
 });
 

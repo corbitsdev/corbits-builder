@@ -2,10 +2,10 @@ import { ImageIcon, Inbox } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import { text } from "../design-application/definition.ts";
 import type { InspirationCard } from "./schema.ts";
-import type { Look } from "./traits.ts";
+import type { Look, SharedLook } from "./traits.ts";
 import styles from "./graphic.module.css";
 
-type Vars = CSSProperties & Record<`--${string}`, string>;
+type Vars = CSSProperties & Record<`--${string}`, string | undefined>;
 
 const TONES = ["okay", "warn", "late"] as const;
 const TRAIL = ["faint", "half", "full"] as const;
@@ -103,7 +103,7 @@ function TypefaceScene({ heading, body }: Extract<Look, { kind: "typeface" }>) {
   );
 }
 
-function Scene({ look }: { look: Look }) {
+function Scene({ look, sample }: { look: Look; sample: string }) {
   switch (look.kind) {
     case "corners":
       return (
@@ -159,7 +159,7 @@ function Scene({ look }: { look: Look }) {
           data-style={look.style}
           style={{ height: look.height, fontSize: look.label }}
         >
-          {text.pictures.button}
+          {sample}
         </span>
       );
     case "vocabulary":
@@ -183,21 +183,36 @@ function Scene({ look }: { look: Look }) {
 function Panel({
   children,
   decorative = true,
+  shared,
 }: {
   children: ReactNode;
   decorative?: boolean;
+  shared?: SharedLook;
 }) {
+  let corner: string | undefined;
+  if (shared?.corner !== undefined) corner = px(shared.corner);
   return (
-    <span className={styles.graphic} aria-hidden={decorative || undefined}>
+    <span
+      className={styles.graphic}
+      data-gray={shared?.gray === true || undefined}
+      style={{ "--look-corner": corner } as Vars}
+      aria-hidden={decorative || undefined}
+    >
       {children}
     </span>
   );
 }
 
-export function TraitGraphic({ look }: { look: Look }) {
+export function TraitGraphic({
+  look,
+  shared,
+}: {
+  look: Look;
+  shared: SharedLook;
+}) {
   return (
-    <Panel>
-      <Scene look={look} />
+    <Panel shared={shared}>
+      <Scene look={look} sample={shared.sample} />
     </Panel>
   );
 }

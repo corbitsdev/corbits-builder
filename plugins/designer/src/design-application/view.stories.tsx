@@ -29,6 +29,24 @@ export const Scorecard: Story = {
   args: { draft: { path: "guided", step: "scorecard" } },
 };
 
+/** Sliders at opposite ends, where one card's picture could contradict another card. */
+export const ScorecardOpposites: Story = {
+  args: {
+    draft: {
+      path: "guided",
+      step: "scorecard",
+      sliders: {
+        values: {
+          "friendly-authority": 4,
+          "playful-serious": 4,
+          "young-mature": 1,
+          "mass-elite": 1,
+        },
+      },
+    },
+  },
+};
+
 /** Nothing picked yet: the preview keeps its place above the cards. */
 export const ColorUnpicked: Story = {
   args: { draft: { path: "inspiration", step: "color" } },

@@ -373,6 +373,11 @@
           {
             "title": "Bold tinted panels",
             "not": "Not plain, flat panels",
+            "onAccent": {
+              "stops": [4],
+              "title": "Bold gray panels",
+              "not": "Not plain, flat panels"
+            },
             "look": {
               "kind": "decoration",
               "decoration": "glow"
@@ -381,6 +386,11 @@
           {
             "title": "Soft tinted surfaces",
             "not": "Not glowing effects",
+            "onAccent": {
+              "stops": [4],
+              "title": "Soft gray surfaces",
+              "not": "Not glowing effects"
+            },
             "look": {
               "kind": "decoration",
               "decoration": "gradient"
@@ -397,6 +407,11 @@
           {
             "title": "No decoration",
             "not": "Not extra lines or color",
+            "onAccent": {
+              "stops": [1, 2],
+              "title": "No decoration",
+              "not": "Not extra lines or effects"
+            },
             "look": {
               "kind": "decoration",
               "decoration": "none"

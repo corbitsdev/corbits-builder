@@ -10,7 +10,12 @@ import {
   type SliderValues,
 } from "./schema.ts";
 import { TraitCard, type TraitCardProps } from "./trait-card.tsx";
-import { commentsOnCards, inspirationKey, scorecard } from "./traits.ts";
+import {
+  commentsOnCards,
+  inspirationKey,
+  scorecard,
+  sharedLook,
+} from "./traits.ts";
 import styles from "./scorecard.module.css";
 
 type Part = {
@@ -98,6 +103,7 @@ export function Scorecard({
   disabled = false,
 }: Props) {
   const sections = scorecard(sliders, value.cardOverrides);
+  const shared = sharedLook(sliders);
   const parts: Part[] = sections.map((section, index) => ({
     id: section.id,
     heading: (
@@ -117,7 +123,7 @@ export function Scorecard({
     summary: section.summary,
     cards: section.cards.map((card) => ({
       target: card.key,
-      graphic: <TraitGraphic look={card.look} />,
+      graphic: <TraitGraphic look={card.look} shared={shared} />,
       title: card.title,
       not: card.not,
     })),

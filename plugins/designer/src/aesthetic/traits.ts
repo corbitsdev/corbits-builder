@@ -63,7 +63,22 @@ export type Look = typeof Look.infer;
 export type Kind = Look["kind"];
 export type LookOf<K extends Kind> = Extract<Look, { kind: K }>;
 
-const Stop = type({ "+": "reject", title: Words, not: Words, look: Look });
+// Words that take over while the accent card is at one of these stops, because the stop's own words
+// would contradict it.
+const OnAccent = type({
+  "+": "reject",
+  stops: Position.array().atLeastLength(1),
+  title: Words,
+  not: Words,
+});
+
+const Stop = type({
+  "+": "reject",
+  title: Words,
+  not: Words,
+  look: Look,
+  "onAccent?": OnAccent,
+});
 
 const Card = type({
   "+": "reject",
@@ -118,6 +133,28 @@ export function lookAt<K extends Kind>(kind: K, position: Position): LookOf<K> {
 
 export function stopOf(values: SliderValues, kind: Kind): Position {
   return values[cardOf(kind).slider];
+}
+
+/** What the other sliders decide about a picture, so it contradicts none of their cards. */
+export type SharedLook = {
+  /** The corner in px, once the person leans away from rounded shapes. */
+  corner: number | undefined;
+  /** Whether surfaces hold no accent color. */
+  gray: boolean;
+  /** The words on a button, as the wording card says them. */
+  sample: string;
+};
+
+export function sharedLook(values: SliderValues): SharedLook {
+  const corners = stopOf(values, "corners");
+  let corner: number | undefined;
+  if (atStop(LEADS, corners) === "right")
+    corner = lookAt("corners", corners).radius;
+  return {
+    corner,
+    gray: lookAt("accent", stopOf(values, "accent")).tint === 0,
+    sample: lookAt("vocabulary", stopOf(values, "vocabulary")).sample,
+  };
 }
 
 type Side = "left" | "right";
@@ -190,6 +227,7 @@ export function commentsOnCards({
  * Computed from the slider values every time, never saved.
  */
 export function scorecard(values: SliderValues, overrides: CardOverrides = {}) {
+  const accent = stopOf(values, "accent");
   return SLIDERS.map((slider) => {
     const position = values[slider.id];
     const lead = atStop(LEADS, position);
@@ -202,7 +240,12 @@ export function scorecard(values: SliderValues, overrides: CardOverrides = {}) {
       summary: atStop(slider.summaries, position),
       cards: slider.cards.map(({ stops }) => {
         const key = cardKey(slider.id, stops[0].look.kind);
-        return { key, ...atStop(stops, position), ...overrides[key] };
+        const { onAccent, ...stop } = atStop(stops, position);
+        if (onAccent?.stops.includes(accent) === true) {
+          stop.title = onAccent.title;
+          stop.not = onAccent.not;
+        }
+        return { key, ...stop, ...overrides[key] };
       }),
     };
   });

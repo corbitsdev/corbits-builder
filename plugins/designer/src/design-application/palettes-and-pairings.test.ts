@@ -5,7 +5,7 @@ import {
   type Scheme,
 } from "@corbits-builder/schemas/theme-tokens";
 import type { Position, SliderValues } from "../aesthetic/schema.ts";
-import { scorecard } from "../aesthetic/traits.ts";
+import { scorecard, sharedLook } from "../aesthetic/traits.ts";
 import { lookAnswers } from "../look-answers.ts";
 import { GUIDED_START, NO_OVERRIDES, openingOn, pathChange } from "./guided.ts";
 import { homeOf, lookOf } from "./looks.ts";
@@ -55,6 +55,25 @@ test("every palette tile shows four distinct colors from its home scheme", () =>
     expect(new Set(swatches).size).toBe(4);
     for (const color of swatches) expect(values.has(color)).toBe(true);
   }
+});
+
+test("crisp and sharp pictures use the corner the app's controls get", () => {
+  for (const stop of [3, 4] as const) {
+    const values = { ...allAt(2), "friendly-authority": stop };
+    const { light } = fromTokenFile(
+      composeSet(GLASS, pairingById("quiet"), values),
+    );
+    expect(light["radius-control"]).toBe(
+      `${String(sharedLook(values).corner)}px`,
+    );
+  }
+});
+
+test("the designer is not told to tint panels when surfaces are gray", () => {
+  const values = { ...allAt(1), "playful-serious": 4 };
+  const prose = lookAnswers({ values }, NO_OVERRIDES);
+  expect(prose).toContain("Bold gray panels");
+  expect(prose).not.toContain("tinted");
 });
 
 test("every quick design's composed set is a valid ThemeTokenFile keeping non-card tokens", () => {

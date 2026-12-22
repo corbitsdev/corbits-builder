@@ -170,7 +170,6 @@ export const text = {
     specimen: "Aa",
     body: "Body text",
     figure: "42",
-    button: "Pay now",
     quote: (words: string) => `“${words}”`,
   },
 };
