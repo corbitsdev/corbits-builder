@@ -241,3 +241,42 @@ export function projectFormFactors(
  */
 export const isOneWebPage = (formFactors: readonly ProjectFormFactor[]) =>
   formFactors.every(({ key }) => key === WEB_APP);
+
+/**
+ * The form factors the project is for, set against one version of its design: held are those the
+ * version has screens for, at the sizes it was made for and in that folder of it, and lacking the
+ * others. One the project is no longer for is in neither.
+ */
+export type HeldAndLacking = {
+  held: readonly (DesignFormFactor & { folder: string })[];
+  lacking: readonly ProjectFormFactor[];
+};
+
+/** Undefined when the project saved no form factor, or none that is usable. */
+export function heldAndLacking(
+  values: Readonly<Record<string, unknown>>,
+  builtIn: Readonly<Record<string, FormFactor>>,
+  design: { formFactors?: readonly DesignFormFactor[] } | undefined,
+): HeldAndLacking | undefined {
+  const formFactors = projectFormFactors(values, builtIn);
+  if (typeof formFactors === "string" || formFactors.length === 0)
+    return undefined;
+  // A version that names no form factors, such as every one filed before Builder had them, is one web
+  // page at the design's root.
+  const designed: HeldAndLacking["held"] =
+    design === undefined
+      ? []
+      : (design.formFactors?.map((factor) => ({
+          ...factor,
+          folder: `form-factors/${factor.key}/`,
+        })) ??
+        formFactors
+          .filter(({ key }) => key === WEB_APP)
+          .map((factor) => ({ ...factor, folder: "" })));
+  const among = (list: readonly { key: string }[], key: string) =>
+    list.some((each) => each.key === key);
+  return {
+    held: designed.filter(({ key }) => among(formFactors, key)),
+    lacking: formFactors.filter(({ key }) => !among(designed, key)),
+  };
+}

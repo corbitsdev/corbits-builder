@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { sizesText, WEB_APP } from "@corbits-builder/plugin";
+import { heldAndLacking, sizesText, WEB_APP } from "@corbits-builder/plugin";
 import type { DesignFormFactor } from "@corbits-builder/schemas/artifact";
 import type { Core } from "../core/runtime.ts";
 import { readFiled } from "./files.ts";
@@ -16,6 +16,16 @@ import type { SessionContext } from "./shared.ts";
 // filed version names the form factors it holds.
 
 type Files = Record<string, Uint8Array>;
+
+/** The project's form factors set against its design; undefined when it saved none. */
+export async function heldAndLackingOf(session: SessionContext) {
+  const { values } = session.project.data;
+  const known = await session.catalog.builtInFormFactors?.();
+  const design = session.project.data.artifacts
+    .find(({ kind }) => kind === "design")
+    ?.versions.at(-1);
+  return known && heldAndLacking(values, known, design && (design.files ?? {}));
+}
 
 const pageOf = (key: string) => `form-factors/${key}/index.html`;
 
