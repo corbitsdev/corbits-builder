@@ -329,23 +329,10 @@
 .button {
   display: inline-flex;
   align-items: center;
-  max-width: 100%;
   padding: 0 1.2em;
   border-radius: var(--look-corner, 999px);
   font-weight: 600;
-  line-height: 1.15;
-  text-align: center;
-}
-
-/* A narrow card gives the longest label room for two lines, which every button's height holds. */
-.graphic:has(> .button) {
-  padding-inline: var(--space-1);
-}
-
-@container (width < 860px) {
-  .button {
-    padding-inline: 0.6em;
-  }
+  white-space: nowrap;
 }
 
 .button[data-style="filled"] {

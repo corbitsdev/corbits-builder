@@ -103,7 +103,7 @@ function TypefaceScene({ heading, body }: Extract<Look, { kind: "typeface" }>) {
   );
 }
 
-function Scene({ look, sample }: { look: Look; sample: string }) {
+function Scene({ look }: { look: Look }) {
   switch (look.kind) {
     case "corners":
       return (
@@ -159,7 +159,7 @@ function Scene({ look, sample }: { look: Look; sample: string }) {
           data-style={look.style}
           style={{ height: look.height, fontSize: look.label }}
         >
-          {sample}
+          {text.pictures.button}
         </span>
       );
     case "vocabulary":
@@ -212,7 +212,7 @@ export function TraitGraphic({
 }) {
   return (
     <Panel shared={shared}>
-      <Scene look={look} sample={shared.sample} />
+      <Scene look={look} />
     </Panel>
   );
 }

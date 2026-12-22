@@ -141,8 +141,6 @@ export type SharedLook = {
   corner: number | undefined;
   /** Whether surfaces hold no accent color. */
   gray: boolean;
-  /** The words on a button, as the wording card says them. */
-  sample: string;
 };
 
 export function sharedLook(values: SliderValues): SharedLook {
@@ -153,7 +151,6 @@ export function sharedLook(values: SliderValues): SharedLook {
   return {
     corner,
     gray: lookAt("accent", stopOf(values, "accent")).tint === 0,
-    sample: lookAt("vocabulary", stopOf(values, "vocabulary")).sample,
   };
 }
 
