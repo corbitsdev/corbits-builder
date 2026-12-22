@@ -68,9 +68,10 @@ describe("cards that would contradict another slider", () => {
 
   test("no decoration does not rule out color the accent card asks for", () => {
     const classic = { ...at(4), "young-mature": 4 } as const;
-    expect(depth({ ...classic, "playful-serious": 1 })?.not).toBe(
-      "Not extra lines or effects",
-    );
+    for (const stop of [1, 2, 3] as const)
+      expect(depth({ ...classic, "playful-serious": stop })?.not).toBe(
+        "Not extra lines or effects",
+      );
     expect(depth(classic)?.not).toBe("Not extra lines or color");
   });
 

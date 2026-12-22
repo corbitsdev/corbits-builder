@@ -408,7 +408,7 @@
             "title": "No decoration",
             "not": "Not extra lines or color",
             "onAccent": {
-              "stops": [1, 2],
+              "stops": [1, 2, 3],
               "title": "No decoration",
               "not": "Not extra lines or effects"
             },
