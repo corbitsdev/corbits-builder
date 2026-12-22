@@ -873,6 +873,13 @@ describe("Builder's bookkeeping in a folder of the person's", () => {
       expect((await save()).isError).toBeUndefined();
       expect(git("status", "--porcelain")).toBe("");
 
+      const theirs = join(folder, "out", "values.json");
+      await mkdir(join(folder, "out"), { recursive: true });
+      await writeFile(theirs, '{"currency":"USD"}');
+      expect((await save()).isError).toBeUndefined();
+      expect(await Bun.file(theirs).text()).toBe('{"currency":"USD"}');
+      await rm(join(folder, "out"), { recursive: true });
+
       await rm(join(folder, ".scratch"), { recursive: true });
       await symlink(elsewhere, join(folder, ".scratch"));
       const refused = await save();

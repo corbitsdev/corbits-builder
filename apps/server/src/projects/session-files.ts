@@ -718,7 +718,9 @@ async function saveValues(
     await session.project.record({ type: "values.saved", values: recorded });
   } else if (blocked.length > 0)
     return `${blocked.join(", ")} can only be recorded by a person's decision on screen.`;
-  if (session.worksInPlace) await dropValuesFile(session, realPath);
+  // One that names anything else is the app's own file.
+  if (session.worksInPlace && left.length === 0)
+    await dropValuesFile(session, realPath);
   return { saved, left, blocked };
 }
 
