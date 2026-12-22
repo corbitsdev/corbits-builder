@@ -91,6 +91,7 @@ Open **Settings -> Preferences** to set defaults for new projects. What you say 
 - **Reviews and approvals**: choose whether you approve each document or let Builder proceed automatically, whether open questions must be answered first, and whether reviews raise real problems only or polish as well.
 - **Building the app**: control whether new packages install freely or require approval, and whether sandbox internet access allows any host or npm registry only.
 - **Projects** (single-user server on a Mac): choose the default **Sandbox** mode for new projects and, in the desktop app, the **Projects folder**. See [Project folders](#project-folders).
+- **Notifications**: choose what you hear about (a decision that is needed, an answer that arrived, an error, a completed step), where (on the project's tab, this browser, or this computer in the desktop app), and whether only when you are away.
 - **Appearance and account**: switch between **Light**, **System**, and **Dark** themes, or sign out.
 
 ## 6. Start a project

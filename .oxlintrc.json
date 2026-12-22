@@ -171,7 +171,7 @@
           "error",
           {
             "name": "EventSource",
-            "message": "Use useProjectStream from api/project-stream.ts instead of opening a new EventSource."
+            "message": "Use useProjectStream from api/project-stream.ts or followNotifications from api/notifications.ts instead of opening a new EventSource."
           },
           {
             "name": "WebSocket",
@@ -214,6 +214,7 @@
     },
     {
       "files": [
+        "apps/web/src/api/notifications.ts",
         "apps/web/src/api/project-stream.ts",
         "apps/web/**/*.test.ts",
         "apps/web/**/*.test.tsx",

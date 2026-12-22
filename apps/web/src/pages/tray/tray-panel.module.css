@@ -1,0 +1,187 @@
+/* The window's own material shows through, so nothing on the page paints a ground. The window is
+   resized a moment after the panel, so the page never shows a scroll bar of its own meanwhile. */
+:global(body):has(.panel) {
+  overflow: hidden;
+  background: transparent;
+}
+
+.panel {
+  /* Estimates of macOS 26's own menu, not values Apple publishes: tune them on a real Mac. */
+  --menu-font: -apple-system, system-ui, sans-serif;
+  --menu-font-size: 13px;
+  --menu-line-height: 16px;
+  --menu-small-font-size: 11px;
+  --menu-small-line-height: 14px;
+  --menu-header-weight: 600;
+  --menu-row-height: 24px;
+  --menu-text-inset: 14px;
+  --menu-option-inset: 28px;
+  --menu-highlight-inset: 5px;
+  --menu-highlight-radius: 8px;
+  --menu-highlight: Highlight;
+  --menu-highlight-text: HighlightText;
+  --menu-separator-gap: 5px;
+  --menu-padding: 5px;
+  --menu-text: color-mix(in srgb, CanvasText 85%, transparent);
+  --menu-secondary: color-mix(in srgb, CanvasText 60%, transparent);
+  --menu-stopped: light-dark(#d70015, #ff6961);
+  --menu-separator: color-mix(in srgb, CanvasText 10%, transparent);
+
+  --text-start: var(--menu-text-inset);
+  --row-padding: calc((var(--menu-row-height) - var(--menu-line-height)) / 2);
+
+  display: flex;
+  flex-direction: column;
+  /* As wide as its window; the window grows with it up to this height. */
+  max-height: 520px;
+  padding-block: var(--menu-padding);
+  /* The system's appearance, since the material behind the page follows it and not Builder's theme. */
+  color-scheme: light dark;
+  color: var(--menu-text);
+  font: var(--menu-font-size) / var(--menu-line-height) var(--menu-font);
+}
+
+/* Not every Chromium build knows the accent color; without it a highlight would have no fill. */
+@supports (color: AccentColor) {
+  .panel {
+    --menu-highlight: AccentColor;
+    --menu-highlight-text: AccentColorText;
+  }
+}
+
+.commands,
+.separator {
+  flex: none;
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-color: auto;
+}
+
+.separator {
+  height: 1px;
+  margin: var(--menu-separator-gap) var(--menu-text-inset);
+  border: 0;
+  background: var(--menu-separator);
+}
+
+/* Before the projects are read, one separator stands between the commands and not two. */
+.list:empty,
+.list:empty + .separator {
+  display: none;
+}
+
+.label,
+.note {
+  margin: 0;
+  padding: var(--row-padding) var(--menu-text-inset) var(--row-padding)
+    var(--text-start);
+  color: var(--menu-secondary);
+}
+
+.label,
+.detail,
+.tag,
+.options .note {
+  font-size: var(--menu-small-font-size);
+  line-height: var(--menu-small-line-height);
+}
+
+.label {
+  font-weight: var(--menu-header-weight);
+  letter-spacing: normal;
+}
+
+.row {
+  display: block;
+  width: calc(100% - 2 * var(--menu-highlight-inset));
+  margin: 0 var(--menu-highlight-inset);
+  padding: var(--row-padding)
+    calc(var(--menu-text-inset) - var(--menu-highlight-inset))
+    var(--row-padding) calc(var(--text-start) - var(--menu-highlight-inset));
+  border: 0;
+  border-radius: var(--menu-highlight-radius);
+  background: none;
+  text-align: start;
+}
+
+/* The pointer moves the focus, so one row is highlighted at a time, as in a menu. */
+.row:focus {
+  --menu-secondary: var(--menu-highlight-text);
+
+  outline: none;
+  background: var(--menu-highlight);
+  color: var(--menu-highlight-text);
+}
+
+/* An answer on its way: the options stay where they are and their words go quiet. */
+.row[aria-disabled="true"] {
+  color: var(--menu-secondary);
+}
+
+.title,
+.detail {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail,
+.tag {
+  color: var(--menu-secondary);
+}
+
+/* After the title, as on a tab: which of the three ways a project needs the person. */
+.row:has(.mark) {
+  position: relative;
+}
+
+.row:has(.mark) .title {
+  padding-inline-end: 20px;
+}
+
+.mark {
+  position: absolute;
+  inset-block-start: calc(var(--row-padding) + 1px);
+  inset-inline-end: calc(var(--menu-text-inset) - var(--menu-highlight-inset));
+  display: flex;
+}
+
+/* The mark's own colors are the app's theme; here it takes the menu's, the row's name in the
+   selector so this rule wins over the mark's own. */
+.row .mark svg {
+  color: inherit;
+}
+
+/* Read aloud and not drawn. */
+.spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Not hidden: a screen reader must already know the line to hear its words arrive. */
+.note:empty {
+  padding: 0;
+}
+
+.row:not(:focus) .mark svg[data-mark="error"] {
+  color: var(--menu-stopped);
+}
+
+.options {
+  --text-start: var(--menu-option-inset);
+}
+
+/* A question answered here is read whole, and so are its options. */
+.detail[data-whole="true"],
+.options :is(.title, .detail) {
+  white-space: normal;
+}

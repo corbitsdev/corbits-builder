@@ -1,3 +1,4 @@
+import type { NotificationPreferences } from "@corbits-builder/schemas/notifications";
 import type { QuestionsPreference } from "@corbits-builder/schemas/settings";
 
 export type BuilderPersonality = "warm" | "direct" | "playful" | "formal";
@@ -13,6 +14,8 @@ export type BuilderPreferencesValue = {
   questions: QuestionsPreference;
   askBeforeDesign: boolean;
   askBeforeBuild: boolean;
+  /** Not saved until the person changes one, so an older Builder still reads what was saved. */
+  notifications?: NotificationPreferences;
 };
 
 export type PreferencesSaveState = "idle" | "saving" | "saved" | "failed";
@@ -22,6 +25,9 @@ export type BuilderPreferencesViewProps = {
   fault: string | null;
   saveState: PreferencesSaveState;
   saveError: string | null;
+  desktop: boolean;
+  /** Whether Cmd+Q leaves the desktop app in the menu bar; null where the app has no such choice. */
+  keepRunning: { on: boolean; onChange: (on: boolean) => void } | null;
   onRetryRead: () => void;
   onChangePersonality: (value: BuilderPersonality) => void;
   onChangeVerbosity: (value: BuilderVerbosity) => void;
@@ -29,4 +35,5 @@ export type BuilderPreferencesViewProps = {
   onChangeQuestions: (value: QuestionsPreference) => void;
   onToggleAskBeforeDesign: (value: boolean) => void;
   onToggleAskBeforeBuild: (value: boolean) => void;
+  onChangeNotifications: (next: NotificationPreferences) => void;
 };
