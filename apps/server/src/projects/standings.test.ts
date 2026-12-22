@@ -161,6 +161,33 @@ describe("where a session stands", () => {
       state: "question",
     });
   });
+
+  test("a question too long to tell whole is not answered where it is told", () => {
+    const { now, session } = fake();
+    const ask = (question: string): Question => ({
+      id: "q",
+      asked: {
+        questions: [
+          {
+            id: "send",
+            header: "Send",
+            question,
+            options: [{ label: "Submit report", description: "" }],
+            multiple: false,
+            custom: true,
+          },
+        ],
+      },
+    });
+    now.questions = [ask("Send it?")];
+    expect(
+      sessionStanding(session, { status: "question" })?.choice,
+    ).toMatchObject({ questionId: "q", promptId: "send" });
+    now.questions = [ask(`Send it?${" The whole report.".repeat(20)}`)];
+    const long = sessionStanding(session, { status: "question" });
+    expect(long?.text).toHaveLength(200);
+    expect(long?.choice).toBeUndefined();
+  });
 });
 
 describe("the standings", () => {

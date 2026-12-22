@@ -108,6 +108,30 @@ export const NeedsYou: Story = {
   },
 };
 
+/** After an option is pressed: the options wait until the feed says the question is answered. */
+export const Sending: Story = {
+  args: { ...NeedsYou.args, sent: { q1: "sending" } },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("status")).toHaveTextContent("Sending…");
+    await expect(
+      canvas.getByRole("button", { name: /^Web app/ }),
+    ).toBeDisabled();
+  },
+};
+
+/** An answer the server refused: the person can press again or open the project. */
+export const NotSent: Story = {
+  args: { ...NeedsYou.args, sent: { q1: "failed" } },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("status")).toHaveTextContent(
+      "That answer was not sent.",
+    );
+    await expect(
+      canvas.getByRole("button", { name: /^Web app/ }),
+    ).toBeEnabled();
+  },
+};
+
 export const NeedsYouDark: Story = {
   ...NeedsYou,
   globals: { mode: "dark" },

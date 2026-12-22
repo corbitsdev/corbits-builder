@@ -59,7 +59,6 @@ function createPanel(url: string, preload: string): BrowserWindow {
     fullscreenable: false,
     skipTaskbar: true,
     hiddenInMissionControl: true,
-    alwaysOnTop: true,
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -106,7 +105,7 @@ export function installTrayPanel(
     const created = createPanel(`${origin}/?view=tray`, app.preload);
     created.on("blur", hide);
     created.on("closed", () => {
-      if (panel === created) panel = undefined;
+      panel = undefined;
     });
     created.webContents.on("before-input-event", (_event, input) => {
       if (input.type === "keyDown" && input.key === "Escape") hide();

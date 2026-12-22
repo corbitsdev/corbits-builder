@@ -58,12 +58,14 @@ export function sessionStanding(
     // A screen has no words of its own to repeat.
     const { asked, id: questionId } = question;
     const [prompt, ...more] = "plugin" in asked ? [] : asked.questions;
-    // One pick from a few options is answered whole by naming the option.
+    // One pick from a few options is answered whole by naming the option. Not a question too
+    // long to be told whole: the person must read all of it before they answer.
     const choice =
       prompt &&
       more.length === 0 &&
       !prompt.multiple &&
-      prompt.options.length > 0
+      prompt.options.length > 0 &&
+      prompt.question.length <= TEXT_LIMIT
         ? { questionId, promptId: prompt.id, options: prompt.options }
         : undefined;
     return {
