@@ -1,4 +1,11 @@
-import { constants, existsSync, realpathSync, statSync } from "node:fs";
+import {
+  constants,
+  existsSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import {
   lstat,
   mkdir,
@@ -9,7 +16,7 @@ import {
   rmdir,
   stat,
 } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { isErrnoCode } from "@corbits-builder/isolation/safe-files";
 import {
   BOOKKEEPING_DIRECTORIES,
@@ -36,9 +43,60 @@ export const projectRoot = (dataDirectory: string, id: string) =>
 /** The app folder Builder makes and owns inside a project's folder. */
 export const managedAppFolder = (root: string) => join(root, "app");
 
-/** What every sandboxed command may read but not change in a folder of the person's. */
-export const protectedIn = (folder: string) =>
-  PROTECTED_PATHS.map((name) => join(folder, name));
+const holdsPath = (outer: string, inner: string) =>
+  inner === outer ||
+  inner.startsWith(outer.endsWith("/") ? outer : `${outer}/`);
+
+const orUndefined = <T>(read: () => T): T | undefined => {
+  try {
+    return read();
+  } catch {
+    return undefined;
+  }
+};
+
+// Where a folder's repository is kept when that is not its .git: what .git links to, the directory a
+// .git file names, and the one a linked worktree shares with its repository. Each is given as it is
+// named and by its real path, and need not exist yet, since git would use one made there later.
+function gitDirectoriesOf(folder: string): string[] {
+  const entry = join(folder, ".git");
+  const named: string[] = [];
+  const name = (from: string, path: string) => {
+    const directory = resolve(from, path);
+    named.push(
+      directory,
+      orUndefined(() => realpathSync(directory)) ?? directory,
+    );
+    return directory;
+  };
+  const link = orUndefined(() => readlinkSync(entry));
+  if (link !== undefined) name(folder, link);
+  let directory = entry;
+  if (orUndefined(() => statSync(entry).isFile())) {
+    const text = orUndefined(() => readFileSync(entry, "utf8")) ?? "";
+    const target = /^gitdir: (.+)/.exec(text)?.[1];
+    if (target === undefined) return named;
+    directory = name(folder, target);
+  }
+  const common = orUndefined(() =>
+    readFileSync(join(directory, "commondir"), "utf8").trim(),
+  );
+  if (common) name(directory, common);
+  return named;
+}
+
+/**
+ * What every sandboxed command may read but not change in a folder of the person's, as the folder is
+ * now: the protected paths, and wherever in it its repository is kept.
+ */
+export const protectedIn = (folder: string): string[] => [
+  ...new Set([
+    ...PROTECTED_PATHS.map((name) => join(folder, name)),
+    ...gitDirectoriesOf(folder).filter(
+      (path) => path !== folder && holdsPath(folder, path),
+    ),
+  ]),
+];
 
 /** Whether a path has a .git in it at any depth, by which a file could plant repository settings. */
 export const namesGit = (path: string): boolean =>
@@ -186,10 +244,6 @@ async function placeOf(path: string): Promise<string[] | undefined> {
     return undefined;
   }
 }
-
-const holdsPath = (outer: string, inner: string) =>
-  inner === outer ||
-  inner.startsWith(outer.endsWith("/") ? outer : `${outer}/`);
 
 type Folder = { path: string; place: readonly string[] };
 

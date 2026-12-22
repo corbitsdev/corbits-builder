@@ -185,7 +185,7 @@ describe("Preview", () => {
       const preview = new Preview({
         folder,
         root,
-        readable: [documents],
+        readable: () => [documents],
         values: () => ({
           "stack.run": {
             command: `(echo x > ${DOCUMENTS_DIRECTORY}/brief.md && echo changed || echo refused) > written; ${JSON.stringify(process.execPath)} -e ${JSON.stringify(script)}`,

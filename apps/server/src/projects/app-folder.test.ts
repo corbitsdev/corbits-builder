@@ -37,7 +37,11 @@ import {
 } from "@corbits-builder/schemas/app-files";
 import { MAX_PROJECT_FILE_BYTES } from "@corbits-builder/schemas/project";
 import * as appFolderModule from "./app-folder.ts";
-import { acceptsAppFolder, projectRoot } from "./app-folder.ts";
+import {
+  acceptsAppFolder,
+  projectRoot,
+  protectedIn,
+} from "./app-folder.ts";
 import * as filesModule from "./files.ts";
 import { fileFolder } from "./files.ts";
 import { hydrateAppFolder, seed } from "./inputs.ts";
@@ -334,6 +338,98 @@ describe("a project whose folder is gone", () => {
       await projects.stop();
     }
   });
+});
+
+const testSeatbelt = process.platform === "darwin" ? test : test.skip;
+
+describe("a repository kept elsewhere in its folder", () => {
+  let root: string;
+  let folder: string;
+
+  beforeEach(async () => {
+    root = await realpath(await mkdtemp(join(tmpdir(), "builder-gitdir-")));
+    folder = join(root, "own");
+    await mkdir(folder);
+  });
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const run = (cwd: string, ...args: string[]) => {
+    const { exitCode, stderr } = Bun.spawnSync(
+      ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
+      { cwd },
+    );
+    if (exitCode !== 0) throw new Error(stderr.toString());
+  };
+
+  const LAYOUTS: readonly (readonly [string, string, () => Promise<void>])[] = [
+    [
+      "a .git file",
+      ".bare/config",
+      async () => {
+        run(folder, "init", "-q", "--separate-git-dir", ".bare");
+        await writeFile(join(folder, ".git"), "gitdir: ./.bare\n");
+      },
+    ],
+    [
+      "a .git that is a link",
+      ".bare/config",
+      async () => {
+        run(folder, "init", "-q");
+        await rename(join(folder, ".git"), join(folder, ".bare"));
+        await symlink(".bare", join(folder, ".git"));
+      },
+    ],
+    [
+      "a linked worktree, whose repository is",
+      "store/.git/config",
+      async () => {
+        const store = join(folder, "store");
+        await mkdir(store);
+        run(store, "init", "-q");
+        run(store, "commit", "-q", "--allow-empty", "-m", "one");
+        run(store, "worktree", "add", "-q", join(root, "tree"));
+        await rename(join(root, "tree", ".git"), join(folder, ".git"));
+      },
+    ],
+  ];
+
+  testSeatbelt.each(LAYOUTS)(
+    "through %s in %s, changes for no sandboxed command",
+    async (_label, config, arrange) => {
+      await arrange();
+      const before = await Bun.file(join(folder, config)).text();
+      const target = await targetModule.createTarget({
+        paths: {
+          workspace: folder,
+          home: join(root, "home"),
+          bin: join(root, "bin"),
+          state: join(root, "state"),
+          socket: join(root, "sock", "s.sock"),
+        },
+        commands: [],
+        token: "test-token",
+        readable: protectedIn(folder),
+      });
+      expect((await target.exec("git status")).code).toBe(0);
+      const top = config.split("/")[0] ?? "";
+      for (const change of [
+        "git config core.fsmonitor /tmp/evil",
+        `echo x >> ${config}`,
+        `mv ${top} moved`,
+        "rm .git",
+        "mv .git moved",
+      ])
+        expect([change, (await target.exec(change)).code]).not.toEqual([
+          change,
+          0,
+        ]);
+      expect(await Bun.file(join(folder, config)).text()).toBe(before);
+    },
+    60_000,
+  );
 });
 
 describe("the targets of a project", () => {
