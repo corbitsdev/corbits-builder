@@ -10,6 +10,7 @@ import {
   bundleContent,
   excludedFile,
   gitignoreRules,
+  inDocuments,
   holdsApp,
   type GitignoreFile,
   utf8Length,
@@ -77,8 +78,9 @@ const TEXT_KINDS = Object.keys(TEXT_PATHS) as TextKind[];
 const DESIGN_DIRECTORIES = ["design", ".builder"];
 // Where a directory may keep its project file, and where its app's source is then: a folder project
 // has its code at the root, and an unpacked Builder export under build/.
+const DOCUMENTS_PROJECT_FILE = `${DOCUMENTS_DIRECTORY}/${PROJECT_FILE}`;
 const PROJECT_FILES = [
-  { path: `${DOCUMENTS_DIRECTORY}/${PROJECT_FILE}`, appRoot: "" },
+  { path: DOCUMENTS_PROJECT_FILE, appRoot: "" },
   { path: PROJECT_FILE, appRoot: "build" },
 ] as const;
 const TITLE_MAX = 512;
@@ -254,12 +256,9 @@ async function gitignored(files: Files): Promise<(path: string) => boolean> {
   return gitignoreRules(gitignores);
 }
 
-/**
- * Whether to list a directory of a picked folder for an import, by its path from the root. None of
- * the app is in a folder project's documents, but its project file is.
- */
+/** Whether to list a directory of a picked folder for an import, by its path from the root. */
 export const readsDirectory = (path: string) =>
-  path === DOCUMENTS_DIRECTORY || !EXCLUDED_DIRECTORIES.has(basename(path));
+  !EXCLUDED_DIRECTORIES.has(basename(path));
 
 const excludedPath = (path: string) =>
   path.split("/").some((segment) => EXCLUDED_DIRECTORIES.has(segment)) ||
@@ -465,6 +464,7 @@ async function readApp(
         under(root, path) &&
         !exclude.has(path) &&
         !excludedPath(within(root, path)) &&
+        !(projectFile?.path === DOCUMENTS_PROJECT_FILE && inDocuments(path)) &&
         !ignored(path),
     );
   const overlayPaths = drafts.paths().filter((path) => under("app", path));

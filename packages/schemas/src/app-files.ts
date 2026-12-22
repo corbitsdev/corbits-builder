@@ -134,15 +134,19 @@ export const FolderImportRefusal = type.enumerated(
 );
 export type FolderImportRefusal = typeof FolderImportRefusal.infer;
 
-// The directories that are no part of the app: installs and builds are rebuilt by setup and
-// check-app, and the rest are git's and Builder's.
+// The directories that are no part of any app: installs and builds are rebuilt by setup and
+// check-app, and the rest are git's and Builder's. A folder project's documents are left out by
+// `inDocuments`, since any other app may have a folder of that name.
 export const EXCLUDED_DIRECTORIES: ReadonlySet<string> = new Set([
   "node_modules",
   "dist",
   ".git",
   ...BOOKKEEPING_DIRECTORIES,
-  DOCUMENTS_DIRECTORY,
 ]);
+
+/** Whether a path from a folder project's root is in the documents Builder keeps there. */
+export const inDocuments = (path: string) =>
+  path === DOCUMENTS_DIRECTORY || path.startsWith(`${DOCUMENTS_DIRECTORY}/`);
 
 const NON_APP_DOCS: ReadonlySet<string> = new Set([
   "ACCEPTANCE.md",
