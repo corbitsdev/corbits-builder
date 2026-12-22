@@ -1,8 +1,8 @@
 import { EventEmitter } from "node:events";
-import { constants } from "node:fs";
-import { chmod, lstat, mkdir, open, rm } from "node:fs/promises";
+import { chmod, rm } from "node:fs/promises";
 import { connect, createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
+import { HOST_FOLDER } from "@corbits-builder/isolation/target";
 import {
   credentialProvider,
   isProvisioned,
@@ -19,6 +19,7 @@ import { type } from "arktype";
 import type { Subprocess } from "bun";
 import { readEnv } from "../db/environment.ts";
 import { CATALOG, isDirectorPlugin, isReadyPlan } from "../plugins/catalog.ts";
+import { safeWriteInside } from "../projects/safe-files.ts";
 import {
   pinnedHostKey,
   Refused,
@@ -180,38 +181,19 @@ async function closeSsh(grant: Grant, name: string) {
   await writeSshConfig(grant.home, [...grant.ssh.values()]);
 }
 
-// Opens for writing without following a link at the file itself.
-const WRITE_UNLINKED =
-  constants.O_WRONLY |
-  constants.O_CREAT |
-  constants.O_TRUNC |
-  constants.O_NOFOLLOW;
+// In the agent's home, where its commands may read but not write.
+const SSH_FOLDER = `${HOST_FOLDER}/ssh`;
 
-/**
- * Writes the SSH configuration into an agent's home. Sandboxed commands write that home too, so a
- * linked `.ssh`, `config` or `known_hosts` there would make the host write wherever it points.
- */
+/** Writes the SSH configuration that an agent's commands name with ssh -F. */
 export async function writeSshConfig(
   home: string,
   relays: readonly Pick<Ssh, "entry" | "knownHost">[],
 ): Promise<void> {
-  const folder = join(home, ".ssh");
-  await mkdir(folder, { recursive: true, mode: 0o700 });
-  if ((await lstat(folder)).isSymbolicLink())
-    throw new Error(
-      `${folder} is a link; SSH access writes only into a folder`,
-    );
   for (const [name, text] of [
     ["config", `${relays.map(({ entry }) => entry).join("\n\n")}\n`],
     ["known_hosts", `${relays.map(({ knownHost }) => knownHost).join("\n")}\n`],
-  ] as const) {
-    const file = await open(join(folder, name), WRITE_UNLINKED, 0o600);
-    try {
-      await file.writeFile(text);
-    } finally {
-      await file.close();
-    }
-  }
+  ] as const)
+    await safeWriteInside(home, join(SSH_FOLDER, name), text, 0o600);
 }
 
 // An ssh-agent holding only this key, on a socket the sandbox may reach. ssh-add reads the key from
@@ -385,7 +367,7 @@ export class Forwarder {
       : "not connected";
     if (each.sends !== "ssh")
       return `- ${each.name} (${each.about}), ${state}: send what you would send to ${each.origin} to ${at} instead, same path and query. Builder adds the credential unless you send that header yourself.`;
-    const open = `curl -sX POST ${at}/ssh opens it and answers the server's address; then ssh -F "$HOME/.ssh/config" ${each.name} '<command>', rsync -e "ssh -F $HOME/.ssh/config" to ${each.name}:<path>, or scp -F "$HOME/.ssh/config" to ${each.name}:<path>.`;
+    const open = `curl -sX POST ${at}/ssh opens it and answers the server's address; then ssh -F "$HOME/${SSH_FOLDER}/config" ${each.name} '<command>', rsync -e "ssh -F $HOME/${SSH_FOLDER}/config" to ${each.name}:<path>, or scp -F "$HOME/${SSH_FOLDER}/config" to ${each.name}:<path>.`;
     if (!isProvisioned(each))
       return `- ${each.name} (${each.about}), ${state}: ${open}`;
     return `- ${each.name} (${each.about}), ${state}: curl -sX POST ${at}/key answers the public key to put on a server you make. Once it is up, curl -sX POST ${at}/bind -d '{"host":"<its IPv4 address>"}' connects it and opens it. ${open} curl -sX DELETE ${at} forgets it once the server is deleted.`;
@@ -661,7 +643,7 @@ export class Forwarder {
       `  IdentityAgent "${grant.modelText(socket)}"`,
       `  HostKeyAlias ${name}`,
       // ssh reads ~ as the account's home, not the sandbox's HOME, so the variable names it.
-      "  UserKnownHostsFile ${HOME}/.ssh/known_hosts",
+      `  UserKnownHostsFile \${HOME}/${SSH_FOLDER}/known_hosts`,
       "  GlobalKnownHostsFile /dev/null",
       "  StrictHostKeyChecking yes",
       "  BatchMode yes",
@@ -680,7 +662,7 @@ export class Forwarder {
     return {
       host: name,
       address: held.host,
-      ssh: `ssh -F "$HOME/.ssh/config" ${name}`,
+      ssh: `ssh -F "$HOME/${SSH_FOLDER}/config" ${name}`,
     };
   }
 }
