@@ -455,7 +455,7 @@ export class Session implements SessionContext {
   readonly catalog: Catalog = CATALOG;
   readonly cacheDir: string;
   readonly coordinatorWorkspace: string;
-  readonly preview: Preview;
+  preview: Preview;
   readonly previewTool: HostTool;
 
   private constructor(
@@ -471,7 +471,13 @@ export class Session implements SessionContext {
     this.currentModel = options.model;
     this.cacheDir = join(project.root, ".cache");
     this.coordinatorWorkspace = join(project.root, "coordinator", "workspace");
-    this.preview = new Preview({
+    this.preview = this.previewIn(appFolder);
+    this.previewTool = previewCommand(this);
+  }
+
+  private previewIn(appFolder: string): Preview {
+    const { options, project } = this;
+    return new Preview({
       folder: appFolder,
       root: project.root,
       values: () => project.data.values,
@@ -488,7 +494,21 @@ export class Session implements SessionContext {
           }
         : {}),
     });
-    this.previewTool = previewCommand(this);
+  }
+
+  private coordinatorReadable(): readonly string[] {
+    return [join(this.project.root, "runs"), this.appFolder];
+  }
+
+  /** Points what was opened on the project's folder at the name it has now. */
+  async followAppFolder(): Promise<void> {
+    const readable = this.coordinatorReadable();
+    await this.coordinatorTarget.setReadable?.(
+      this.readableIn(this.coordinatorWorkspace, { readable }) ?? readable,
+    );
+    await this.coordinatorTarget.link("app", this.appFolder);
+    await this.preview.close();
+    this.preview = this.previewIn(this.appFolder);
   }
 
   /**
@@ -611,9 +631,7 @@ export class Session implements SessionContext {
       root,
       () => coordinatorTools(this),
       this.coordinatorWorkspace,
-      {
-        readable: [runs, this.appFolder],
-      },
+      { readable: this.coordinatorReadable() },
     );
     this.coordinatorTarget = target;
     this.closeCoordinator = close;

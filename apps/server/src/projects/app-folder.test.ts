@@ -2347,6 +2347,8 @@ describe("making a project in a folder", () => {
     const { projectId } = await mutate("create_project", {
       nameFrom: "Track my plants\nand water them",
     });
+    const prompted = join(projectsFolder, "track-my-plants-and-water-them");
+    expect(recordOf(projectId)?.appFolder?.path).toBe(prompted);
     const offered = setTitle(0);
     const call = { cwd: root, signal: new AbortController().signal };
     const session = sessions[0];
@@ -2367,12 +2369,13 @@ describe("making a project in a folder", () => {
     expect(await offered?.run({ title: "Run Club" }, call)).toMatchObject({
       data: { title: "Run Club" },
     });
+    // Its empty folder takes the name too.
+    const named = join(projectsFolder, "run-club");
     expect(recordOf(projectId)).toMatchObject({
       title: "Run Club",
-      appFolder: {
-        path: join(projectsFolder, "track-my-plants-and-water-them"),
-      },
+      appFolder: { path: named },
     });
+    expect(existsSync(prompted)).toBe(false);
     expect(setTitle(0)).toBeUndefined();
     expect(await told()).toContain('\nTitle: "Run Club"\n');
     expect(await told()).toBe("");
@@ -2386,8 +2389,22 @@ describe("making a project in a folder", () => {
     expect(recordOf(projectId)?.title).toBe("New Project");
     await mutate("rename_project", { title: "Runs\n## Rules" }, projectId);
     expect(await told()).toContain('\nTitle: "Runs ## Rules"\n');
+    expect(recordOf(projectId)?.appFolder?.path).toBe(named);
     await createNew("Named");
     expect(setTitle(1)).toBeUndefined();
+  });
+
+  test("a folder that holds files keeps its name when its project gets one", async () => {
+    answering(undefined);
+    const { projectId } = await mutate("create_project", { nameFrom: "hi" });
+    const path = join(projectsFolder, "hi");
+    await writeFile(join(path, "notes.txt"), "Mondays");
+    await mutate("rename_project", { title: "Run Club" }, projectId);
+    expect(recordOf(projectId)).toMatchObject({
+      title: "Run Club",
+      appFolder: { path },
+    });
+    expect((await readdir(projectsFolder)).includes("run-club")).toBe(false);
   });
 
   test("a folder of the person's names its project, and a title that is given stays", async () => {

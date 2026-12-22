@@ -68,6 +68,7 @@ import {
   makeAppFolder,
   projectRoot,
   refuseFolder,
+  renameAppFolder,
 } from "./app-folder.ts";
 import { nameProject } from "./project-name.ts";
 import { cardsFromLog, effectiveApprovalGates, planFor } from "./plan.ts";
@@ -250,7 +251,7 @@ export class Projects {
               ? {
                   state: "unnamed",
                   set: async (title) => {
-                    this.retitle(record, title);
+                    await this.retitle(record, title);
                     await this.store.save();
                   },
                 }
@@ -678,7 +679,10 @@ export class Projects {
     const now = new Date().toISOString();
     const person = personOf(this.store, request);
     if (body.command === "rename_project") {
-      this.retitle(this.record(tenantId, validProjectId), body.payload.title);
+      await this.retitle(
+        this.record(tenantId, validProjectId),
+        body.payload.title,
+      );
     } else {
       const asked =
         body.command === "create_project" ? body.payload : undefined;
@@ -801,12 +805,33 @@ export class Projects {
     });
   }
 
-  private retitle(record: ProjectRecord, title: string) {
+  private async retitle(record: ProjectRecord, title: string) {
+    const first = record.unnamed === true;
     record.title = title;
     delete record.unnamed;
     record.updatedAt = new Date().toISOString();
+    if (first) await this.renameFolder(record);
     void this.filers.get(record.projectId)?.();
     void this.announceChange(record.projectId);
+  }
+
+  /** Gives a project's folder its first name, while no agent works there and it holds no files of the person's. */
+  private async renameFolder(record: ProjectRecord) {
+    const { appFolder } = record;
+    if (appFolder === undefined) return;
+    const session = await this.activeSession(record.projectId);
+    const renamed = await this.admitting(() =>
+      renameAppFolder(
+        appFolder,
+        record.title,
+        this.store.state.projects,
+        this.dataDirectory,
+        async () =>
+          (await holdsPersonsFiles(appFolder.path)) ||
+          session?.activeAppWriter() !== undefined,
+      ),
+    );
+    if (renamed) await session?.followAppFolder();
   }
 
   private async announceChange(projectId: string) {

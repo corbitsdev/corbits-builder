@@ -135,7 +135,7 @@ Also in a folder project:
 - Agents can read every file in the folder, `.env` included. Saved versions leave secrets out. Files that the folder's `.gitignore` covers are not saved, nor are those covered by one above it in the same repository, unless that one leaves out the whole folder. Other build output, such as `.build`, is saved with the code.
 - A native app has no web preview. The coder builds it, runs it in a simulator and returns screenshots; TestFlight, notarization and devices stay with you in Xcode.
 - If the folder is moved or deleted, the project opens read-only and says where it looked. Move the folder back and choose **Try again**.
-- Deleting or archiving a project leaves its folder. Renaming a project does not move its folder.
+- Deleting or archiving a project leaves its folder. Renaming a project does not move its folder, except that a project without a name gives its first one to the folder too while the folder is still empty.
 
 On any other server, projects have no folder. There, and in any browser, **Import a folder** copies one into a new project.
 

@@ -4,6 +4,7 @@ import {
   readFileSync,
   readlinkSync,
   realpathSync,
+  renameSync,
   statSync,
 } from "node:fs";
 import {
@@ -507,6 +508,35 @@ export async function makeAppFolder(
       return admitted;
     await rmdir(path);
   }
+}
+
+/**
+ * Names the folder Builder made for a project after `title`. The folder keeps its name when it already
+ * has that one, or when `inUse` says so once the new name is free. Says whether it was renamed.
+ */
+export async function renameAppFolder(
+  appFolder: { path: string },
+  title: string,
+  records: readonly Pick<ProjectRecord, "appFolder">[],
+  dataDirectory: string,
+  inUse: () => Promise<boolean>,
+): Promise<boolean> {
+  if (basename(appFolder.path) === folderName(title)) return false;
+  const made = await makeAppFolder(
+    dirname(appFolder.path),
+    title,
+    records,
+    dataDirectory,
+  );
+  if ("refused" in made) return false;
+  if (await inUse()) {
+    await rmdir(made.path);
+    return false;
+  }
+  // Both at once, so nothing looks for the folder in between.
+  renameSync(appFolder.path, made.path);
+  appFolder.path = made.path;
+  return true;
 }
 
 /**
