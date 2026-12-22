@@ -35,6 +35,7 @@ import { askedScreens, projectRead, shownScreens } from "../plugins/screens.ts";
 import { appFiles } from "@corbits-builder/isolation/preview-runner";
 import type { Settings } from "../settings/settings.ts";
 import { editFolder } from "./files.ts";
+import { holdsPersonsFiles } from "./inputs.ts";
 import { mountArtifactRoutes } from "./artifact-routes.ts";
 import {
   ACCEPTANCE,
@@ -749,12 +750,19 @@ export class Projects {
             })
           : created();
       if ("refused" in admitted) return refuseFolder(admitted);
+      const record = admitted;
       try {
         await this.finishCreation(
-          admitted,
+          record,
           person?.id,
           asked?.problemStatement?.trim(),
         );
+      } catch (cause) {
+        // A folder made for this project alone goes with it, so a retry gets the same name.
+        const made = chosen?.path === undefined && record.appFolder?.path;
+        if (made && !(await holdsPersonsFiles(made)))
+          await rm(made, { recursive: true, force: true });
+        throw cause;
       } finally {
         this.creating.delete(validProjectId);
       }

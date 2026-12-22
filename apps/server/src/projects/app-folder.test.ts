@@ -1752,6 +1752,24 @@ describe("making a project in a folder", () => {
     });
   });
 
+  test.each([
+    ["takes the folder it made with it", undefined, "retry"],
+    ["leaves a folder the person has put a file in", "mine.txt", "retry-2"],
+  ])("a creation that fails %s", async (_label, file, next) => {
+    const open = spyOn(Session, "open").mockImplementationOnce(
+      async (_id, options) => {
+        const folder = options.appFolder?.path() ?? "";
+        expect(existsSync(join(folder, ".git"))).toBe(true);
+        if (file) await place(join(folder, file), "mine");
+        throw new Error("no session");
+      },
+    );
+    spies.push(open);
+    await rejects(createNew("Retry"), /no session/);
+    expect(existsSync(join(projectsFolder, "retry"))).toBe(file !== undefined);
+    expect((await createNew("Retry")).path).toBe(join(projectsFolder, next));
+  });
+
   test("takes back a folder Builder worked in, emptying only its own working folders", async () => {
     await place(join(root, "own", ".inputs", ".gitignore"), BOOKKEEPING_MARK);
     await place(join(root, "own", ".inputs", "old", "brief.md"), "# Old");
