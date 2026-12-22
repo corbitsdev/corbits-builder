@@ -8,6 +8,7 @@ import { isBundleKind } from "@corbits-builder/schemas/artifact";
 import { mergeOrigins } from "../core/project-module.ts";
 import type { Change, RunRecord } from "./project.ts";
 import { isErrnoCode } from "@corbits-builder/isolation/safe-files";
+import { appFolderReading } from "./app-folder.ts";
 import { AGENTS_FOLDER, type SessionContext } from "./shared.ts";
 
 /** Where the coordinator finds an agent's work in its own workspace. */
@@ -44,7 +45,7 @@ export async function made(
   const workspace = session.workspaceOf(run);
   if (session.inApp(run)) {
     const since = Date.parse(run.stretchAt);
-    return (await appFiles(workspace, { gitignore: session.worksInPlace }))
+    return (await appFiles(workspace, appFolderReading(session.options)))
       .filter(({ changedAt }) => changedAt > since)
       .map(({ path }) => path);
   }

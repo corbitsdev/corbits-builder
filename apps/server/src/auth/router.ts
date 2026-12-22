@@ -25,14 +25,14 @@ export const json = (
 };
 
 /**
- * A refusal in the server's error shape, which the interface reads its code and message from, and
- * whatever else the code's own sentence there names.
+ * A refusal in the server's error shape, which the interface reads its code and message from, with
+ * whatever else that code carries.
  */
 export const refuse = (
   status: number,
   code: string,
   message: string,
-  names: { found?: string } = {},
+  details: Readonly<Record<string, unknown>> = {},
 ) =>
   json(
     {
@@ -40,7 +40,7 @@ export const refuse = (
       message,
       correlationId: crypto.randomUUID(),
       retryable: status >= 500,
-      ...names,
+      ...details,
     },
     status,
   );

@@ -40,6 +40,7 @@ import {
   VALUES_FILE,
 } from "@corbits-builder/isolation/preview-runner";
 import type { ToolResult } from "@corbits-builder/isolation/tools";
+import { appFolderReading } from "./app-folder.ts";
 import { fileFolder } from "./files.ts";
 import {
   DESIGN_INPUTS,
@@ -419,7 +420,7 @@ export async function fileAppFolder(
 ): Promise<AppFolderFiling> {
   const held = () => given.force !== true && appFolderHeld(session);
   if (held()) return { outcome: "held" };
-  const reading = { gitignore: session.worksInPlace };
+  const reading = appFolderReading(session.options);
   if (session.worksInPlace)
     await markWorkingFolders(
       session.appFolder,

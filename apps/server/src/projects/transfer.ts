@@ -7,6 +7,7 @@ import {
   bundleFiles,
   DOCUMENTS_DIRECTORY,
   PROJECT_FILE,
+  type FolderImportRefusal,
 } from "@corbits-builder/schemas/app-files";
 import {
   APP_KIND,
@@ -662,7 +663,7 @@ async function folderSource(
   if (!project)
     return refuse(
       409,
-      "project_file_missing",
+      "project_file_missing" satisfies FolderImportRefusal,
       "This folder holds no Builder project file.",
     );
   return {
@@ -923,7 +924,7 @@ async function importProjectResponse(
   if (new Set(kinds).size !== kinds.length)
     return refuse(
       400,
-      "duplicate_document_kind",
+      "duplicate_document_kind" satisfies FolderImportRefusal,
       "The file has two documents of one kind.",
     );
   const person = personOf(store, request);

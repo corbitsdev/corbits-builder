@@ -6,9 +6,9 @@ import { deliveredText } from "@corbits-builder/schemas/conversation";
 import type { PlanView } from "@corbits-builder/schemas/plan";
 import {
   AppFolderInspect,
-  type AppFolderIsolation,
   ProjectId,
   ProjectMutation,
+  type AppFolderIsolation,
   type ProjectView,
 } from "@corbits-builder/schemas/project";
 import { type } from "arktype";
@@ -58,6 +58,7 @@ import {
   admitAppFolder,
   appFolderIfAvailable,
   appFolderOf,
+  appFolderReading,
   initRepository,
   inspectAppFolder,
   isolationOf,
@@ -476,11 +477,9 @@ export class Projects {
     if (
       appFolder === undefined ||
       !holdsApp(
-        (
-          await appFiles(appFolder, {
-            gitignore: record.appFolder !== undefined,
-          })
-        ).map(({ path }) => path),
+        (await appFiles(appFolder, appFolderReading(record))).map(
+          ({ path }) => path,
+        ),
       )
     )
       return { ready: false, code: "coder_run_not_found" };

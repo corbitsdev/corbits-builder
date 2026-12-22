@@ -63,7 +63,13 @@ import {
   type Cards,
 } from "./plan.ts";
 import { DOCUMENTS_DIRECTORY } from "@corbits-builder/schemas/app-files";
-import { managedAppFolder, projectRoot, protectedIn } from "./app-folder.ts";
+import type { AppFolderIsolation } from "@corbits-builder/schemas/project";
+import {
+  appFolderOf,
+  appFolderReading,
+  projectRoot,
+  protectedIn,
+} from "./app-folder.ts";
 import { loginEnvironment } from "./login-environment.ts";
 import { buildProjectMap, writeProjectMap } from "./project-map.ts";
 import {
@@ -96,6 +102,10 @@ type InferenceFailure = Extract<
   Awaited<ReturnType<Inference["complete"]>>,
   { ok: false }
 >;
+
+const appFolderIn = (projectId: string, options: SessionOptions) =>
+  options.appFolder?.path() ??
+  appFolderOf(options.dataDirectory, { projectId });
 
 const FeedbackResumeCall = type({
   command: "'feedback'",
@@ -466,9 +476,8 @@ export class Session implements SessionContext {
       root: project.root,
       values: () => project.data.values,
       denyRead: projectDenyRead(options.dataDirectory, project.root),
-      ...(options.appFolder
-        ? { readable: () => protectedIn(appFolder), gitignore: true }
-        : {}),
+      ...(options.appFolder ? { readable: () => protectedIn(appFolder) } : {}),
+      ...appFolderReading(options),
       cacheDir: this.cacheDir,
       // Bind previews to HOST only when LIVE_APP_PORTS is set (Docker published loopback range),
       // so non-Docker HOST=0.0.0.0 servers never expose unfinished apps on the network.
@@ -487,9 +496,7 @@ export class Session implements SessionContext {
    * `app_folder_unavailable` when the person's folder the project works in is gone.
    */
   get appFolder(): string {
-    return this.options.appFolder
-      ? this.options.appFolder.path()
-      : managedAppFolder(this.project.root);
+    return appFolderIn(this.project.id, this.options);
   }
 
   /** Whether the project works in a folder of the person's rather than one Builder owns. */
@@ -504,9 +511,7 @@ export class Session implements SessionContext {
 
   static async open(id: string, options: SessionOptions): Promise<Session> {
     // A folder that is gone opens nothing, so the project is read from what it saved.
-    const appFolder =
-      options.appFolder?.path() ??
-      managedAppFolder(projectRoot(options.dataDirectory, id));
+    const appFolder = appFolderIn(id, options);
     let core: Core;
     let ownsCore = false;
     if (options.core) {
@@ -899,7 +904,7 @@ export class Session implements SessionContext {
   isolationOf(
     workspace: string,
     reach: Pick<TargetOptions, "network">,
-  ): "sandbox" | "none" {
+  ): AppFolderIsolation {
     return this.options.appFolder?.isolation() === "none" &&
       workspace === this.appFolder &&
       reach.network !== "none"

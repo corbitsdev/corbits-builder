@@ -18,6 +18,7 @@ import {
   stat,
 } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import type { AppFolderReading } from "@corbits-builder/isolation/preview-runner";
 import { isErrnoCode } from "@corbits-builder/isolation/safe-files";
 import {
   BOOKKEEPING_DIRECTORIES,
@@ -126,6 +127,13 @@ export function acceptsAppFolder(
 /** How a project's coder runs its commands: sandboxed unless the person chose otherwise for it. */
 export const isolationOf = ({ appFolder }: Pick<ProjectRecord, "appFolder">) =>
   appFolder?.isolation ?? "sandbox";
+
+/** How a project's app folder is read: one of the person's by its .gitignore files. */
+export const appFolderReading = ({
+  appFolder,
+}: {
+  appFolder?: object;
+}): AppFolderReading => ({ gitignore: appFolder !== undefined });
 
 // A folder renamed or replaced by a link since it was chosen is no longer the one the person chose.
 function isChosenFolder(path: string): boolean {
@@ -313,8 +321,13 @@ type Admission =
   | FolderRefusal;
 
 /** The server's answer to a project that asked for a folder it cannot have. */
-export const refuseFolder = ({ refused, ...names }: FolderRefusal) =>
-  refuse(409, refused, "This folder can't be used for a project.", names);
+export const refuseFolder = ({ refused, found }: FolderRefusal) =>
+  refuse(
+    409,
+    refused,
+    "This folder can't be used for a project.",
+    found === undefined ? {} : { found },
+  );
 
 /**
  * Whether a new project may work in the folder at `path`, which the person chose: its real path when
