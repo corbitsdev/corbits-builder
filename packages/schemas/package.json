@@ -19,6 +19,7 @@
     "./invitation": "./src/invitation.ts",
     "./settings": "./src/settings.ts",
     "./models": "./src/models.ts",
+    "./notifications": "./src/notifications.ts",
     "./app-files": "./src/app-files.ts",
     "./download-name": "./src/download-name.ts",
     "./repository-import": "./src/repository-import.ts",

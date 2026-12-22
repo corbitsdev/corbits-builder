@@ -34,6 +34,7 @@ const SERVER_FOLDERS = [
   "credentials",
   "db",
   "diagnostics",
+  "notifications",
   "plugins",
   "projects",
   "settings",
@@ -362,7 +363,7 @@ module.exports = {
       to: {
         path: "^packages/schemas/src/",
         pathNot:
-          "^packages/schemas/src/(activity|app-files|artifact|conversation|diagnostics|invitation|models|plan|plugin-settings|preferences|project|project-import|project-status|questions|repository-import|settings)\\.ts$",
+          "^packages/schemas/src/(activity|app-files|artifact|conversation|diagnostics|invitation|models|notifications|plan|plugin-settings|preferences|project|project-import|project-status|questions|repository-import|settings)\\.ts$",
       },
     },
     {
