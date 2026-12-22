@@ -1,4 +1,5 @@
-/* Menus read as the system's: a raised sheet of the overlay surface with the lift's shadow and a
+/* Menus read as the system's: a raised sheet, half a step off white as a dialog is so it reads
+   apart from the white work under it, with the lift's shadow and a
    hairline, tight rows at the interface's size, and a soft fill for the row under the pointer. All
    spacing inside is one step: the sheet's padding, the room around a separator, and half an item's
    side padding, with each item's corner concentric to the sheet's. */
@@ -9,7 +10,9 @@
   padding: var(--menu-step);
   border: 0;
   border-radius: var(--menu-radius);
-  background: var(--surface-overlay);
+  background: var(--surface-half-step);
+  /* The sheet already lies half a step off, so the row under the pointer takes the fill. */
+  --surface-highlight: var(--surface-fill);
   box-shadow: var(--wb-floating-shadow);
 }
 

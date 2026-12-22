@@ -324,18 +324,14 @@ export type ServerFeatures = {
   singleUser: boolean;
 };
 
+/** What the server offers. A failed read throws, so the query keeps the last answer it had. */
 export async function getServerFeatures(): Promise<ServerFeatures> {
-  try {
-    const { response, text } = await serverAuth("/methods", { method: "GET" });
-    if (!response.ok) return { collaborators: false, singleUser: false };
-    const parsed = ServerMethods(text);
-    if (parsed instanceof type.errors)
-      return { collaborators: false, singleUser: false };
-    return {
-      collaborators: parsed.collaborators === true,
-      singleUser: parsed.singleUser === true,
-    };
-  } catch {
-    return { collaborators: false, singleUser: false };
-  }
+  const { response, text } = await serverAuth("/methods", { method: "GET" });
+  if (!response.ok)
+    throw new Error(`server features: HTTP ${String(response.status)}`);
+  const parsed = ServerMethods.assert(text);
+  return {
+    collaborators: parsed.collaborators === true,
+    singleUser: parsed.singleUser === true,
+  };
 }

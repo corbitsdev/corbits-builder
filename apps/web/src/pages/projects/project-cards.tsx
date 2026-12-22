@@ -1,10 +1,10 @@
 import { wording } from "../../config.ts";
 import { Badge, Button, type BadgeTone } from "@corbits/react-ui";
 import { Ellipsis } from "lucide-react";
-import type { CSSProperties, ReactElement, ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import type { ProjectStage } from "@corbits-builder/schemas/project";
-import type { FilesAddress } from "@corbits-builder/schemas/artifact";
 import type { ViewMode } from "../../lib/library-view-setting.ts";
+import type { ProjectCover } from "./project-cover.types.ts";
 import { ProjectCoverView } from "./project-cover.view.tsx";
 import styles from "./project-library.module.css";
 
@@ -19,8 +19,7 @@ export type LibraryProject = {
   /** When it was last worked on, as an ISO time and as the card words it ("2 hours ago"). */
   lastActivityAt: string;
   lastActive: string;
-  /** Where its design's page is served, which a tile shows as its cover; null leaves the cover its pattern. */
-  mockup: FilesAddress | null;
+  cover: ProjectCover;
 };
 
 const STAGE_TONE: Record<LibraryFilter, BadgeTone> = {
@@ -30,26 +29,15 @@ const STAGE_TONE: Record<LibraryFilter, BadgeTone> = {
   archived: "neutral",
 };
 
-const COVER_TOKENS = [
+const COVER_TINTS = [
   "--chart-1",
   "--chart-2",
   "--chart-3",
   "--chart-4",
   "--chart-5",
-  "--primary",
-  "--secondary",
-  "--success",
 ] as const;
 
-const COVER_PATTERNS = [
-  "linear",
-  "radial",
-  "stripes",
-  "rings",
-  "mesh",
-] as const;
-
-/** FNV-1a: the same id always draws the same cover. */
+/** FNV-1a: the same id always takes the same tint. */
 function hash(text: string): number {
   let value = 0x811c9dc5;
   for (let index = 0; index < text.length; index++) {
@@ -59,30 +47,15 @@ function hash(text: string): number {
   return value >>> 0;
 }
 
-/** A cover drawn from the theme's tokens, so it follows light and dark. */
-function coverOf(projectId: string) {
-  const seed = hash(projectId);
-  const first = seed % COVER_TOKENS.length;
-  const second =
-    (first + 1 + ((seed >>> 3) % (COVER_TOKENS.length - 1))) %
-    COVER_TOKENS.length;
-  return {
-    pattern: COVER_PATTERNS[(seed >>> 6) % COVER_PATTERNS.length]!,
-    style: {
-      "--cover-a": `var(${COVER_TOKENS[first]!})`,
-      "--cover-b": `var(${COVER_TOKENS[second]!})`,
-      "--cover-angle": `${String((seed >>> 9) % 360)}deg`,
-      "--cover-x": `${String(15 + ((seed >>> 17) % 70))}%`,
-      "--cover-y": `${String(15 + ((seed >>> 24) % 70))}%`,
-    } as CSSProperties,
-  };
-}
+/** One of the theme's colours, so it follows light and dark. */
+const tintOf = (projectId: string) =>
+  `var(${COVER_TINTS[hash(projectId) % COVER_TINTS.length]!})`;
 
 export type ProjectCardsProps = {
   projects: readonly LibraryProject[];
   layout: ViewMode;
   onOpen: (projectId: string) => void;
-  /** A card's cover has come within a screen of the viewport, which is when its mockup is worth reading. */
+  /** A card's cover has come within a screen of the viewport, which is when it is worth reading. */
   onCoverNear: (projectId: string) => void;
   /** A card's options menu, opened by the trigger given; without it a card has no menu. */
   menu?: ((projectId: string, trigger: ReactElement) => ReactNode) | undefined;
@@ -109,52 +82,49 @@ export function ProjectCards({
       data-view={layout}
       data-menu={menu === undefined ? undefined : ""}
     >
-      {projects.map((project) => {
-        const cover = coverOf(project.id);
-        return (
-          <li key={project.id} className={styles.card}>
-            <button
-              type="button"
-              className={styles.cardOpen}
-              data-card-open=""
-              onClick={() => onOpen(project.id)}
-            >
-              <ProjectCoverView
-                pattern={cover.pattern}
-                style={cover.style}
-                mockup={project.mockup}
-                onNear={() => onCoverNear(project.id)}
-              />
-              <span className={styles.cardBody}>
-                <span className={styles.cardTitle} data-overflow="fade">
-                  {project.title}
-                </span>
-                <span className={styles.cardMeta}>
-                  {stages ? (
-                    <Badge tone={STAGE_TONE[project.stage]}>
-                      {wording.library.filter[project.stage]}
-                    </Badge>
-                  ) : null}
-                  <time dateTime={project.lastActivityAt}>
-                    {wording.library.lastActivity(project.lastActive)}
-                  </time>
-                </span>
+      {projects.map((project) => (
+        <li key={project.id} className={styles.card}>
+          <button
+            type="button"
+            className={styles.cardOpen}
+            data-card-open=""
+            onClick={() => onOpen(project.id)}
+          >
+            <ProjectCoverView
+              cover={project.cover}
+              title={project.title}
+              tint={tintOf(project.id)}
+              onNear={() => onCoverNear(project.id)}
+            />
+            <span className={styles.cardBody}>
+              <span className={styles.cardTitle} data-overflow="fade">
+                {project.title}
               </span>
-            </button>
-            {menu?.(
-              project.id,
-              <Button
-                variant="ghost"
-                size="icon"
-                className={styles.cardMenu}
-                aria-label={wording.shell.projectOptions(project.title)}
-              >
-                <Ellipsis aria-hidden="true" />
-              </Button>,
-            )}
-          </li>
-        );
-      })}
+              <span className={styles.cardMeta}>
+                {stages ? (
+                  <Badge tone={STAGE_TONE[project.stage]}>
+                    {wording.library.filter[project.stage]}
+                  </Badge>
+                ) : null}
+                <time dateTime={project.lastActivityAt}>
+                  {wording.library.lastActivity(project.lastActive)}
+                </time>
+              </span>
+            </span>
+          </button>
+          {menu?.(
+            project.id,
+            <Button
+              variant="ghost"
+              size="icon"
+              className={styles.cardMenu}
+              aria-label={wording.shell.projectOptions(project.title)}
+            >
+              <Ellipsis aria-hidden="true" />
+            </Button>,
+          )}
+        </li>
+      ))}
     </ul>
   );
 }

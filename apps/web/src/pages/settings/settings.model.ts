@@ -2,7 +2,7 @@ import { wording, type SettingsTab } from "../../config.ts";
 import { useTheme } from "@corbits/react-ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { getServerFeatures, type ServerUser } from "../../api/auth.ts";
+import type { ServerUser } from "../../api/auth.ts";
 import type { FeedbackDialogViewProps } from "../../components/feedback-dialog/feedback-dialog.types.ts";
 import {
   desktopBridge,
@@ -13,6 +13,7 @@ import {
   usePointerCursorsSetting,
   writePointerCursors,
 } from "../../lib/pointer-cursors-setting.ts";
+import { useServerFeatures } from "../../queries/server-features.ts";
 import type {
   AppIconProps,
   SettingsSlots,
@@ -125,12 +126,7 @@ export function useSettings({
   const { mode, setMode } = useTheme();
   const appIcon = useAppIcon();
   const pointerCursors = usePointerCursorsSetting();
-  const features = useQuery({
-    queryKey: ["server-features"],
-    queryFn: getServerFeatures,
-    staleTime: 60_000,
-    meta: { persist: false },
-  });
+  const features = useServerFeatures();
   const showCollaborators = features.data?.collaborators === true;
   const showAccount = features.data?.singleUser !== true;
   let resolvedTab = activeTab;

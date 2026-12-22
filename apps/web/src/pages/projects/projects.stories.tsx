@@ -31,6 +31,14 @@ const profiles: readonly PromptInputModelOption[] = [
   },
 ];
 
+const habitPage = `data:text/html,${encodeURIComponent(`<!doctype html>
+<html>
+  <body style="margin:0;padding:48px;font-family:system-ui;background:#f4f7f2;color:#1f2a1c">
+    <h1 style="font-size:56px;margin:0 0 24px">Today</h1>
+    <p style="font-size:32px;margin:0">Read, stretch, water the plants.</p>
+  </body>
+</html>`)}`;
+
 const recentProjects: readonly LibraryProject[] = [
   {
     id: "proj-habit-tracker",
@@ -38,7 +46,7 @@ const recentProjects: readonly LibraryProject[] = [
     stage: "building",
     lastActivityAt: "2026-12-14T05:30:00Z",
     lastActive: "2 hours ago",
-    mockup: null,
+    cover: { kind: "mockup", files: { url: habitPage, download: habitPage } },
   },
   {
     id: "proj-bakery-menu",
@@ -46,7 +54,7 @@ const recentProjects: readonly LibraryProject[] = [
     stage: "shipped",
     lastActivityAt: "2026-12-13T18:15:00Z",
     lastActive: "Yesterday",
-    mockup: null,
+    cover: { kind: "document", title: "Problem brief" },
   },
   {
     id: "proj-invoice-desk",
@@ -54,7 +62,7 @@ const recentProjects: readonly LibraryProject[] = [
     stage: "idea",
     lastActivityAt: "2026-12-11T10:00:00Z",
     lastActive: "3 days ago",
-    mockup: null,
+    cover: { kind: "nothing" },
   },
 ];
 
@@ -118,7 +126,7 @@ const meta = {
     onProfileChange: fn(),
     recent: recentProjects,
     onCoverNear: fn(),
-    onOpenLibrary: fn() as ProjectsViewProps["onOpenLibrary"],
+    onOpenLibrary: fn(),
     onOpenProject: fn(),
     menu: (_projectId, trigger) => trigger,
     renderStarting: ({ title, status }) => (
@@ -127,10 +135,9 @@ const meta = {
       </div>
     ),
     onImportFile: fn(),
-    onPickFolder: fn(),
-    onImportFolderFiles: fn(),
-    approvals: null,
-    folder: null,
+    folderImport: { onPick: fn(), onFiles: fn() },
+    importReview: null,
+    onDropExport: null,
   },
   render: (args) => <Host {...args} />,
 } satisfies Meta<typeof ProjectsView>;
@@ -143,7 +150,6 @@ export const WithRecentProjects: Story = {};
 export const EmptyNoRecentProjects: Story = {
   args: {
     recent: [],
-    onOpenLibrary: undefined,
   },
 };
 
@@ -151,7 +157,6 @@ export const WithDraftIdea: Story = {
   args: {
     idea: "Build a neighborhood tool library where members reserve drills, ladders, and saws for the weekend.",
     recent: recentProjects.slice(0, 2),
-    onOpenLibrary: undefined,
   },
 };
 
@@ -177,34 +182,5 @@ export const WithStagedAttachments: Story = {
       onRemove: fn(),
     },
     recent: recentProjects.slice(0, 2),
-    onOpenLibrary: undefined,
-  },
-};
-
-export const ImportingFolderReview: Story = {
-  args: {
-    recent: [],
-    onOpenLibrary: undefined,
-    folder: {
-      reading: {
-        title: "Bakery storefront",
-        folderName: "bakery-storefront",
-        code: { files: 24, size: "148 KB" },
-        found: ["Brief", "Design notes"],
-        toWrite: ["Plan"],
-        empty: false,
-        warnings: ["Skipped node_modules/ automatically."],
-        leaveOut: [
-          {
-            path: ".env.local",
-            reason: "looks like local secrets",
-            leftOut: true,
-          },
-        ],
-      },
-      onLeaveOut: fn(),
-      onImport: fn(),
-      onCancel: fn(),
-    },
   },
 };

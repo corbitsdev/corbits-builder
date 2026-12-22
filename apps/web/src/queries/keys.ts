@@ -57,11 +57,6 @@ export const keys = {
       sha256: string,
     ) => ["artifactBody", projectId, artifactId, version, sha256] as const,
   },
-  /** A project tile's cover: the first page of its chosen or first mockup. */
-  projectCover: {
-    all: ["projectCover"] as const,
-    of: (projectId: string) => ["projectCover", projectId] as const,
-  },
   /** A project: its lifecycle status and the tenant its runs live under. */
   project: {
     all: ["project"] as const,
@@ -74,6 +69,8 @@ export const keys = {
   modelLogin: (loginId: string) => ["modelLogin", loginId] as const,
   /** The person's versioned model choice field ({ value, version }). */
   modelChoiceField: ["modelChoice", "field"] as const,
+  /** What the server offers, such as collaborators. */
+  serverFeatures: ["serverFeatures"] as const,
   /** The workspace's roles, open invitations, and the caller's own membership. */
   collaborators: ["collaborators"] as const,
   /** The workspace's plugin settings, with what each installed plugin declares. */

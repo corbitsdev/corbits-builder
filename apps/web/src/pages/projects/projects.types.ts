@@ -32,6 +32,23 @@ export type FolderReading = {
   leaveOut: readonly { path: string; reason: string; leftOut: boolean }[];
 };
 
+export type ImportReview =
+  /** An export that marks documents approved, their titles, and whether the person keeps that. */
+  | {
+      source: "export";
+      fileName: string;
+      documents: readonly string[];
+      onImport: (approve: boolean) => void;
+      onCancel: () => void;
+    }
+  | {
+      source: "folder";
+      reading: FolderReading;
+      onLeaveOut: (path: string, leftOut: boolean) => void;
+      onImport: () => void;
+      onCancel: () => void;
+    };
+
 export type ProjectsViewProps = {
   /** What the page is busy with; the prompt and both imports wait until it is idle. */
   activity: "idle" | "starting" | "importing";
@@ -54,37 +71,30 @@ export type ProjectsViewProps = {
   followUp: string;
   onFollowUpChange: (followUp: string) => void;
   onStart: () => void;
+  /** Dropping what may be an export on the prompt box imports it; null in a browser. */
+  onDropExport: ((file: File) => void) | null;
   /** The model profiles a project can start on; the picker is absent when there are none. */
   profiles: readonly PromptInputModelOption[];
   profile: string | undefined;
   onProfileChange: (profile: string) => void;
   /** The projects last worked on, latest first, as their cards show them; empty, none are listed. */
   recent: readonly LibraryProject[];
-  /** A recent card's cover has come near the screen, so its mockup is read now. */
+  /** A recent card's cover has come near the screen, so it is read now. */
   onCoverNear: (projectId: string) => void;
-  /** Opens the Projects page; absent when the recent cards already show every project. */
-  onOpenLibrary: (() => void) | undefined;
+  /** Opens the Projects page, which also holds the archived projects the recent cards leave out. */
+  onOpenLibrary: () => void;
   onOpenProject: (projectId: string) => void;
   /** A recent card's options menu, opened by the trigger given. */
   menu: (projectId: string, trigger: ReactElement) => ReactNode;
   /** The room placeholder shown while a new project is starting. */
   renderStarting: (props: StartingRoomProps) => ReactNode;
   onImportFile: (file: File) => void;
-  /** Opens the browser's own folder picker; null where it has none, and the page lists a folder's files instead. */
-  onPickFolder: (() => void) | null;
-  onImportFolderFiles: (files: readonly File[]) => void;
-  /** A chosen project file that marks documents approved, their titles, and the person's answer. */
-  approvals: {
-    fileName: string;
-    documents: readonly string[];
-    onImport: (approve: boolean) => void;
-    onCancel: () => void;
-  } | null;
-  /** A chosen folder, read and waiting on the person's go-ahead. */
-  folder: {
-    reading: FolderReading;
-    onLeaveOut: (path: string, leftOut: boolean) => void;
-    onImport: () => void;
-    onCancel: () => void;
-  } | null;
+  /** Importing a copy of a folder. */
+  folderImport: {
+    /** Opens the browser's own folder picker; null where it has none, and the page lists a folder's files instead. */
+    onPick: (() => void) | null;
+    onFiles: (files: readonly File[]) => void;
+  };
+  /** A chosen import, read and waiting on the person's go-ahead. */
+  importReview: ImportReview | null;
 };

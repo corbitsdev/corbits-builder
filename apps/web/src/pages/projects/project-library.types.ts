@@ -16,7 +16,7 @@ export type ProjectLibraryViewProps = {
   onLayoutChange: (layout: ViewMode) => void;
   onOpen: (projectId: string) => void;
   onNewProject: () => void;
-  /** A card's cover has come within a screen of the viewport, which is when its mockup is worth reading. */
+  /** A card's cover has come within a screen of the viewport, which is when it is worth reading. */
   onCoverNear: (projectId: string) => void;
   /** A card's options menu, opened by the trigger the page draws for it. */
   menu: (projectId: string, trigger: ReactElement) => ReactNode;

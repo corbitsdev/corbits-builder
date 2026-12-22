@@ -18,7 +18,12 @@ import {
   readDirectory,
   type PickedDirectory,
 } from "../../api/repository.ts";
-import type { FolderReading, ProjectsViewProps } from "./projects.types.ts";
+import { desktopBridge } from "../../lib/desktop-bridge.ts";
+import type {
+  FolderReading,
+  ImportReview,
+  ProjectsViewProps,
+} from "./projects.types.ts";
 
 type PendingRepository = {
   picked: PickedDirectory;
@@ -66,7 +71,10 @@ function useRepositoryImport(params: {
     body: ProjectImport,
     withApprovals: boolean,
   ) => Promise<void>;
-}) {
+}): {
+  folderImport: ProjectsViewProps["folderImport"];
+  review: ImportReview | null;
+} {
   const { setActivity, clearFileImport, importFile } = params;
   const [pendingRepository, setPendingRepository] =
     useState<PendingRepository | null>(null);
@@ -108,25 +116,28 @@ function useRepositoryImport(params: {
   };
 
   return {
-    onPickFolder: canPickDirectory()
-      ? () =>
-          void (async () => {
-            const folder = await pickDirectory();
-            if (!folder) return;
-            clearFileImport();
-            await loadFolder(folder, new Set(), new Map());
-          })()
-      : null,
-    onImportFolderFiles: (files: readonly File[]) => {
-      const folder = listedDirectory(files);
-      if (!folder) return;
-      clearFileImport();
-      void loadFolder(folder, new Set(), new Map());
+    folderImport: {
+      onPick: canPickDirectory()
+        ? () =>
+            void (async () => {
+              const folder = await pickDirectory();
+              if (!folder) return;
+              clearFileImport();
+              await loadFolder(folder, new Set(), new Map());
+            })()
+        : null,
+      onFiles: (files: readonly File[]) => {
+        const folder = listedDirectory(files);
+        if (!folder) return;
+        clearFileImport();
+        void loadFolder(folder, new Set(), new Map());
+      },
     },
-    folder:
+    review:
       pendingRepository === null
         ? null
         : {
+            source: "folder",
             reading: folderReading(pendingRepository),
             onLeaveOut: (path: string, leftOut: boolean) => {
               const next = new Set(pendingRepository.excluded);
@@ -154,8 +165,10 @@ export function useProjectImports(params: {
   setActivity: (activity: ProjectsViewProps["activity"]) => void;
   onChanged: () => void;
   onOpen: (projectId: string) => void;
+  /** Takes a dropped file that turns out to be no export. */
+  onAttach: (files: readonly File[]) => void;
 }) {
-  const { profile, setActivity, onChanged, onOpen } = params;
+  const { profile, setActivity, onChanged, onOpen, onAttach } = params;
   const [pendingImport, setPendingImport] = useState<{
     name: string;
     body: ProjectImport;
@@ -197,15 +210,29 @@ export function useProjectImports(params: {
     }
   };
 
-  const chooseImport = async (file: File) => {
+  const reviewImport = async (name: string, body: ProjectImport) => {
+    if (body.file.documents.some((document) => document.approved))
+      setPendingImport({ name, body });
+    else await importFile(name, body, true);
+  };
+
+  const readImport = async (
+    file: File,
+    onUnreadable: (cause: unknown) => void,
+  ) => {
+    let body: ProjectImport;
+    // An export can take a while to read, and a start or a second import meanwhile would make
+    // another project.
+    setActivity("importing");
     try {
-      const body = await readImportFile(file);
-      if (body.file.documents.some((document) => document.approved))
-        setPendingImport({ name: file.name, body });
-      else await importFile(file.name, body, true);
+      body = await readImportFile(file);
     } catch (cause) {
-      toast.error(failure(cause));
+      onUnreadable(cause);
+      return;
+    } finally {
+      setActivity("idle");
     }
+    await reviewImport(file.name, body);
   };
 
   const repo = useRepositoryImport({
@@ -214,20 +241,28 @@ export function useProjectImports(params: {
     importFile,
   });
 
+  const approvals: ImportReview | null =
+    pendingImport === null
+      ? null
+      : {
+          source: "export",
+          fileName: pendingImport.name,
+          documents: pendingImport.body.file.documents
+            .filter((document) => document.approved)
+            .map((document) => document.title),
+          onImport: (approve) =>
+            void importFile(pendingImport.name, pendingImport.body, approve),
+          onCancel: () => setPendingImport(null),
+        };
+
   return {
-    onImportFile: (file: File) => void chooseImport(file),
-    ...repo,
-    approvals:
-      pendingImport === null
+    onImportFile: (file: File) =>
+      void readImport(file, (cause) => toast.error(failure(cause))),
+    onDropExport:
+      desktopBridge === undefined
         ? null
-        : {
-            fileName: pendingImport.name,
-            documents: pendingImport.body.file.documents
-              .filter((document) => document.approved)
-              .map((document) => document.title),
-            onImport: (approve: boolean) =>
-              void importFile(pendingImport.name, pendingImport.body, approve),
-            onCancel: () => setPendingImport(null),
-          },
+        : (file: File) => void readImport(file, () => onAttach([file])),
+    folderImport: repo.folderImport,
+    importReview: approvals ?? repo.review,
   };
 }

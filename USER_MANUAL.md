@@ -101,7 +101,7 @@ Open **New project** from the sidebar:
 3. Choose a model profile if you want to override your default.
 4. Press Enter or click **Send** to start the project.
 
-You can also choose **Import project** (from a `project.json` export) or **Import a folder** (from an existing repository) on the home screen.
+You can also choose **Import project** (an export zip or `project.json`) or **Import a folder** (from an existing repository) on the home screen.
 
 ## 7. Workspace: chat, plan, approvals, and live preview
 

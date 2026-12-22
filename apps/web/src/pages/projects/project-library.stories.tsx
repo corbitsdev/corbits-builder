@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { fn } from "storybook/test";
-import type { FilesAddress } from "@corbits-builder/schemas/artifact";
 import type { ProjectMenuViewProps } from "../project-menu.types.ts";
 import { ProjectMenuView } from "../project-menu.view.tsx";
 import type { LibraryProject } from "./project-cards.tsx";
+import type { ProjectCover } from "./project-cover.types.ts";
 import type { ProjectLibraryViewProps } from "./project-library.types.ts";
 import { ProjectLibraryView } from "./project-library.view.tsx";
 
@@ -14,6 +14,15 @@ function Host(args: ProjectLibraryViewProps) {
   return (
     <ProjectLibraryView
       {...args}
+      projects={
+        // The page reads no covers for its list.
+        layout === "rows"
+          ? args.projects.map((project) => ({
+              ...project,
+              cover: { kind: "nothing" as const },
+            }))
+          : args.projects
+      }
       filter={filter}
       onFilterChange={setFilter}
       layout={layout}
@@ -22,7 +31,7 @@ function Host(args: ProjectLibraryViewProps) {
   );
 }
 
-function page(title: string, lines: readonly string[]): FilesAddress {
+function page(title: string, lines: readonly string[]): ProjectCover {
   const html = `<!doctype html>
 <html>
   <body style="margin:0;font-family:system-ui;background:#fbf7f1;color:#2b2118">
@@ -35,7 +44,7 @@ function page(title: string, lines: readonly string[]): FilesAddress {
   </body>
 </html>`;
   const url = `data:text/html,${encodeURIComponent(html)}`;
-  return { url, download: url };
+  return { kind: "mockup", files: { url, download: url } };
 }
 
 const bakery: LibraryProject = {
@@ -44,7 +53,7 @@ const bakery: LibraryProject = {
   stage: "building",
   lastActivityAt: "2026-12-14T08:12:00.000Z",
   lastActive: "2 hours ago",
-  mockup: page("Northside Bakery", [
+  cover: page("Northside Bakery", [
     "Saturday orders",
     "14 to bake, 3 to collect before noon.",
   ]),
@@ -55,7 +64,7 @@ const rota: LibraryProject = {
   stage: "shipped",
   lastActivityAt: "2026-12-12T17:40:00.000Z",
   lastActive: "2 days ago",
-  mockup: page("Garden rota", ["This week", "Watering: Sam, Priya, Jo"]),
+  cover: page("Garden rota", ["This week", "Watering: Sam, Priya, Jo"]),
 };
 const tracker: LibraryProject = {
   id: "reading-tracker",
@@ -63,7 +72,7 @@ const tracker: LibraryProject = {
   stage: "idea",
   lastActivityAt: "2026-12-09T10:00:00.000Z",
   lastActive: "5 days ago",
-  mockup: null,
+  cover: { kind: "document", title: "Problem brief" },
 };
 const invoices: LibraryProject = {
   id: "invoice-reminders",
@@ -71,7 +80,7 @@ const invoices: LibraryProject = {
   stage: "building",
   lastActivityAt: "2026-12-02T13:25:00.000Z",
   lastActive: "12 days ago",
-  mockup: null,
+  cover: { kind: "nothing" },
 };
 const archived: LibraryProject = {
   id: "old-landing-page",
@@ -79,7 +88,7 @@ const archived: LibraryProject = {
   stage: "archived",
   lastActivityAt: "2026-07-18T15:00:00.000Z",
   lastActive: "5 months ago",
-  mockup: null,
+  cover: { kind: "nothing" },
 };
 
 const menu: Omit<ProjectMenuViewProps, "trigger"> = {

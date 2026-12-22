@@ -58,11 +58,6 @@
   gap: var(--space-2);
 }
 
-.actions [role="status"] {
-  font-size: var(--font-size-ui);
-  color: var(--wb-muted-foreground);
-}
-
 /* The projects last worked on, as the Projects page's cards, in a row as wide as the prompt, with a
    link to the rest. */
 .recent {
@@ -78,6 +73,12 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
+}
+
+.recentActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 /* The row's heading is a heading: the words' own size and color, at the titles' weight. */
@@ -100,28 +101,4 @@
   .recent .recentCards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-}
-
-.importActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
-}
-
-.folderNotes {
-  margin: var(--space-2) 0 0;
-  padding-inline-start: 1.25em;
-  font-size: var(--font-size-ui);
-  color: var(--wb-muted-foreground);
-}
-
-.folderFiles {
-  display: grid;
-  gap: var(--space-1);
-  margin-top: var(--space-3);
-}
-
-.folderFiles > p {
-  margin: 0;
 }
