@@ -76,7 +76,6 @@ export function installNotifications(app: {
   ipcMain.on(FOLLOW_WORKSPACE_CHANNEL, (_event, tenantId: unknown) => {
     const origin = app.origin();
     stop?.();
-    stop = undefined;
     if (typeof tenantId !== "string" || origin === undefined) {
       // Signed out: a workspace the person left must not stay on show.
       latest = undefined;
@@ -84,10 +83,9 @@ export function installNotifications(app: {
       sync(undefined);
       return;
     }
-    const url = `${origin}/api/tenants/${encodeURIComponent(tenantId)}/notifications`;
     stop = followFeed({
       fetch: (address, init) => session.defaultSession.fetch(address, init),
-      url,
+      url: `${origin}/api/tenants/${encodeURIComponent(tenantId)}/notifications`,
       onFeed: (feed) => {
         latest = feed;
         drawTray();

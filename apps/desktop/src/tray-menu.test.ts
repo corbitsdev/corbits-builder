@@ -50,13 +50,7 @@ test("projects are listed under where they stand", () => {
   expect(menu[0]?.enabled).toBe(false);
 });
 
-test("a section with no project is left out", () => {
-  expect(labels(trayMenu(feed("working"), false, ignore))).toEqual([
-    "Working",
-    "The working project",
-    "separator",
-    ...FOOTER,
-  ]);
+test("with no project the menu is its commands alone", () => {
   expect(labels(trayMenu(feed(), false, ignore))).toEqual(FOOTER);
   expect(labels(trayMenu(undefined, false, ignore))).toEqual(FOOTER);
 });

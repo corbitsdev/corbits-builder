@@ -17,9 +17,9 @@ export function isOnQuit(value: unknown): value is OnQuit {
 }
 
 /**
- * What Cmd+Q does now. Kept running, it closes the windows, and with none open it does nothing:
- * Quit stands beside it. Otherwise it quits, after asking the first time; with no window open
- * there is nothing to keep in view, so it quits as it did before there was a choice.
+ * What Cmd+Q does now. Kept running, it closes the windows, and with none open it does nothing.
+ * Otherwise it quits, after asking the first time; with no window open there is nothing to keep
+ * in view, so it quits as it did before there was a choice.
  */
 export function cmdQ(
   choice: OnQuit,
