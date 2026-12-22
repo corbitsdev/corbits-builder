@@ -317,11 +317,14 @@ export async function ensureWorkspace(): Promise<string> {
 const ServerMethods = type("string.json.parse").to({
   "collaborators?": "boolean",
   "singleUser?": "boolean",
+  "appFolder?": "boolean",
 });
 
 export type ServerFeatures = {
   collaborators: boolean;
   singleUser: boolean;
+  /** Whether a new project can work in a folder on the server's machine. */
+  appFolder: boolean;
 };
 
 /** What the server offers. A failed read throws, so the query keeps the last answer it had. */
@@ -333,5 +336,6 @@ export async function getServerFeatures(): Promise<ServerFeatures> {
   return {
     collaborators: parsed.collaborators === true,
     singleUser: parsed.singleUser === true,
+    appFolder: parsed.appFolder === true,
   };
 }

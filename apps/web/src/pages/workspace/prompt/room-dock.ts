@@ -1,3 +1,4 @@
+import type { SettledFolder } from "../../../components/composer/project-folder.ts";
 import { wording } from "../../../config.ts";
 import { composerPlaceholder } from "./composer-placeholder.ts";
 import type { BoxComments, PromptBox } from "./prompt-box.model.ts";
@@ -8,6 +9,12 @@ import type { RoomPhase } from "./room-status.ts";
 export type DockRoom = {
   archived: boolean;
   restore: { restoring: boolean; fault: string | null; onRestore: () => void };
+  /** A folder project's folder that the server cannot find, with the way to look again. */
+  folderMissing: {
+    path: string;
+    retrying: boolean;
+    onRetry: () => void;
+  } | null;
   providerMissing: boolean;
   phase: Pick<RoomPhase, "busy" | "composerWaits" | "streaming" | "thinking">;
   composer: {
@@ -29,6 +36,8 @@ export type DockRoom = {
     nothingFiled: boolean;
     promptBox: Pick<PromptBox, "facts" | "status" | "decides">;
     comments: BoxComments | null;
+    /** The folder a folder project works in, for the row under the box. */
+    folder: SettledFolder | null;
   };
 };
 
@@ -41,6 +50,8 @@ export function roomDock(room: DockRoom): RoomDock {
       fault: room.restore.fault,
       onRestore: room.restore.onRestore,
     };
+  if (room.folderMissing !== null)
+    return { kind: "folder_missing", ...room.folderMissing };
   const { box, promptBox, comments } = room.composer;
   const planRunning = promptBox.facts.plan.some((step) =>
     "steps" in step
@@ -80,6 +91,7 @@ export function roomDock(room: DockRoom): RoomDock {
     needsProvider: providerMissing,
     onEnableAi: room.composer.onEnableAi,
     status: promptBox.status,
+    folder: room.composer.folder,
     suggestedReplies: room.composer.suggestedReplies,
     onReply: room.composer.onReply,
     // Words typed or comments beside a screen asking to approve something ask for changes instead.

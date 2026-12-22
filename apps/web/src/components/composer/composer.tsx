@@ -13,6 +13,7 @@ export function Composer({
   notes,
   panel,
   around,
+  foot,
   children,
 }: {
   /** In a pane it keeps its own inset; on a page the page gives it a gutter. */
@@ -28,6 +29,8 @@ export function Composer({
   panel?: ReactNode | undefined;
   /** What grows around the box without moving it, such as the chat sheet; it is handed the box. */
   around?: ((box: ReactNode) => ReactNode) | undefined;
+  /** What holds for the whole project rather than the message, such as its folder, under the box. */
+  foot?: ReactNode;
   children: ReactNode;
 }) {
   const box = (
@@ -52,6 +55,11 @@ export function Composer({
         </div>
       )}
       {around === undefined ? box : around(box)}
+      {foot === undefined || foot === null ? null : (
+        <div className={styles.foot} data-slot="composer-foot">
+          {foot}
+        </div>
+      )}
     </div>
   );
 }

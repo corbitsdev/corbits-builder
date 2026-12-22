@@ -9,7 +9,9 @@ import {
   PageFoot,
   PageTop,
 } from "@corbits-builder/plugin-ui/page";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
+import type { AppFolderIsolation } from "@corbits-builder/schemas/project";
+import type { SettledFolder } from "../../../components/composer/project-folder.ts";
 import { ShellHeaderView } from "../../../components/shell-header/shell-header.view.tsx";
 import { wording } from "../../../config.ts";
 import { useSidebar } from "../../../lib/sidebar-setting.ts";
@@ -132,6 +134,36 @@ export const NewProject: Story = {
   args: {
     conversation: { thread: { turns: [] }, empty: "new" },
     sidebar: { ...sidebar, plan: { ...planTimeline.args, plan: [] } },
+  },
+};
+
+const folderRow = (isolation: AppFolderIsolation): SettledFolder => ({
+  path: "/Users/ada/src/shop",
+  sandbox: {
+    isolation,
+    onChange: fn(),
+    sandboxedHint: wording.projectFolder.sandbox.stopsCoder,
+  },
+});
+
+/** A folder project names its folder under the prompt box, its path on hover, and its sandbox mode. */
+export const FolderProject: Story = {
+  args: { dock: { ...composer, folder: folderRow("sandbox") } },
+};
+
+export const FolderProjectUnrestricted: Story = {
+  args: { dock: { ...composer, folder: folderRow("none") } },
+};
+
+/** The menu says what switching back does to a coder that is running. */
+export const FolderProjectSandboxMenuOpen: Story = {
+  ...FolderProjectUnrestricted,
+  play: async ({ canvasElement }) => {
+    const { labels, menu, stopsCoder } = wording.projectFolder.sandbox;
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: menu(labels.none) }),
+    );
+    await expect(await screen.findByText(stopsCoder)).toBeVisible();
   },
 };
 

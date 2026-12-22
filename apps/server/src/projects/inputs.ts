@@ -1,16 +1,24 @@
-import { join } from "node:path";
+import { lstat, readdir } from "node:fs/promises";
+import { join, relative, resolve, sep } from "node:path";
 import { appFiles } from "@corbits-builder/isolation/preview-runner";
 import type { Concept, Filed, FiledVersion } from "@corbits-builder/plugin";
 import {
+  BOOKKEEPING_DIRECTORIES,
+  DOCUMENTS_DIRECTORY,
+  PROTECTED_PATHS,
+  BOOKKEEPING_MARK,
   bundleFiles,
+  holdsApp,
   INPUTS_DIRECTORY,
 } from "@corbits-builder/schemas/app-files";
 import { AppBundle, MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
-import { namesGit } from "./app-folder.ts";
+import { documentsIn, isBuildersFolder, namesGit } from "./app-folder.ts";
 import { readFiled, unpackFolder } from "./files.ts";
 import { FILE_KIND, readRunBytes, type Project } from "./project.ts";
 import {
+  isErrnoCode,
+  safeReadInside,
   safeRemoveInside,
   safeWriteInside,
   writeBundle,
@@ -314,6 +322,10 @@ export async function seed(
   inputsModule: string | null,
   inApp: boolean,
 ) {
+  // Before, so a working folder replaced by a link is refused before stale inputs are removed from
+  // it; after, since that removal and the coder can both take a mark away.
+  const worksInPlace = inApp && session.worksInPlace;
+  if (worksInPlace) await markWorkingFolders(workspace, "fail");
   await writeInputs(
     session,
     workspace,
@@ -327,7 +339,14 @@ export async function seed(
     const made = InputsModule.assert(rawModule);
     const result: unknown = await Reflect.apply(made.default, undefined, [
       workspace,
-      { values: session.project.data.values, ...(concept ? { concept } : {}) },
+      {
+        values: session.project.data.values,
+        ...(concept ? { concept } : {}),
+        worksInPlace,
+        isolation:
+          (inApp ? session.options.appFolder?.isolation() : undefined) ??
+          "sandbox",
+      },
     ]);
     await writeBundle(workspace, StringRecord.assert(result), ".inputs");
   }
@@ -340,30 +359,172 @@ export async function seed(
       : undefined;
   const saved = option?.versions.at(-1)?.files;
   if (saved) await unpackFolder(session.core, saved, workspace, "out");
+  if (worksInPlace) await markWorkingFolders(workspace, "fail");
+}
+
+// Whether something other than what `is` asks for is at a path.
+async function isTaken(
+  path: string,
+  is: "isDirectory" | "isFile",
+): Promise<boolean> {
+  try {
+    return !(await lstat(path))[is]();
+  } catch {
+    return false;
+  }
+}
+
+/** A working folder of Builder's that it would have to write through a link or over another file. */
+export class WorkingFolderRefused extends Error {}
+
+/**
+ * Makes Builder's working folders in a folder of the person's, each holding the mark, so git leaves
+ * them out of the person's status. Nothing is written through a link: a working folder or mark that
+ * is one, or that cannot be written, fails the call, or with "skip" is left as it is.
+ */
+export async function markWorkingFolders(
+  folder: string,
+  refused: "fail" | "skip",
+): Promise<void> {
+  for (const name of BOOKKEEPING_DIRECTORIES) {
+    const mark = join(name, ".gitignore");
+    const held = await safeReadInside(folder, mark);
+    if (held && new TextDecoder().decode(held) === BOOKKEEPING_MARK) continue;
+    try {
+      await safeWriteInside(folder, mark, BOOKKEEPING_MARK);
+    } catch (cause) {
+      if (refused === "skip") continue;
+      if (
+        !(await isTaken(join(folder, name), "isDirectory")) &&
+        !(await isTaken(join(folder, mark), "isFile"))
+      )
+        throw cause;
+      throw new WorkingFolderRefused(
+        `Builder's working folder ${join(folder, name)} is a link or holds one, so nothing was written there. Remove it and try again.`,
+        { cause },
+      );
+    }
+  }
 }
 
 const SETUP_MS = 300_000;
 
+const BOOKKEEPING: ReadonlySet<string> = new Set(BOOKKEEPING_DIRECTORIES);
+
+/**
+ * Whether a folder holds anything besides its repository, Builder's marked working folders and
+ * documents, and what `holdsApp` counts as no app. It is read raw rather than through appFiles, so one
+ * holding only files the app listing leaves out, such as a .env, is never written over by a starter.
+ */
+export async function holdsPersonsFiles(folder: string): Promise<boolean> {
+  let entries;
+  try {
+    entries = await readdir(folder, { withFileTypes: true });
+  } catch (cause) {
+    if (isErrnoCode(cause, "ENOENT")) return false;
+    throw cause;
+  }
+  for (const entry of entries) {
+    if (entry.name === ".git" || !holdsApp([entry.name])) continue;
+    if (
+      BOOKKEEPING.has(entry.name) &&
+      (await isBuildersFolder(join(folder, entry.name)))
+    )
+      continue;
+    if (
+      entry.name === DOCUMENTS_DIRECTORY &&
+      (await documentsIn(folder)) !== undefined
+    )
+      continue;
+    return true;
+  }
+  return false;
+}
+
+// What a saved app may not write into in an app folder.
+const NOT_THE_APPS = [...PROTECTED_PATHS, ...BOOKKEEPING_DIRECTORIES] as const;
+
+/**
+ * Whether a saved app's file belongs to the app: an imported one could otherwise plant a git hook, a
+ * skill or an input. The volume says what a name refers to, since one that ignores case has several
+ * names for each folder. A .git at any depth is refused by its name, as it may not exist yet.
+ */
+async function appFileFilter(
+  appFolder: string,
+): Promise<(path: string) => Promise<boolean>> {
+  const identity = async (name: string) => {
+    try {
+      const { dev, ino } = await lstat(join(appFolder, name));
+      return `${String(dev)}:${String(ino)}`;
+    } catch (cause) {
+      if (isErrnoCode(cause, "ENOENT")) return undefined;
+      throw cause;
+    }
+  };
+  const reserved = new Set(await Promise.all(NOT_THE_APPS.map(identity)));
+  reserved.delete(undefined);
+  return async (path) => {
+    const inside = relative(appFolder, resolve(appFolder, path));
+    return (
+      !namesGit(inside) &&
+      !reserved.has(await identity(inside.split(sep)[0] ?? ""))
+    );
+  };
+}
+
+/**
+ * Whether the app folder holds an app, writing the last saved app into an empty one when
+ * `restore` is set. A folder of the person's is restored into only when Builder has just made it.
+ */
 export async function hydrateAppFolder(
   project: Project,
   appFolder: string,
+  restore: boolean,
 ): Promise<boolean> {
+  if (!restore) return holdsPersonsFiles(appFolder);
   if ((await appFiles(appFolder)).length > 0) return true;
   const app = project.artifact("app");
   const read = app && (await project.content(app));
   if (!read) return false;
+  const isAppFile = await appFileFilter(appFolder);
   for (const [path, data] of Object.entries(
     bundleFiles(AppBundle.assert(JSON.parse(read.content))),
   ))
-    if (!namesGit(path)) await safeWriteInside(appFolder, path, data);
+    if (await isAppFile(path)) await safeWriteInside(appFolder, path, data);
   return true;
+}
+
+// A starter's .gitignore adds its lines to the one the person already has.
+async function keepingOwnGitignore(
+  appFolder: string,
+  files: Readonly<Record<string, string>>,
+): Promise<Readonly<Record<string, string>>> {
+  const theirs = files[".gitignore"];
+  const own = await safeReadInside(appFolder, ".gitignore");
+  if (theirs === undefined || own === undefined) return files;
+  const text = new TextDecoder().decode(own);
+  const present = new Set(text.split("\n").map((line) => line.trim()));
+  const added = theirs
+    .split("\n")
+    .filter((line) => line.trim() !== "" && !present.has(line.trim()));
+  if (added.length === 0) return { ...files, ".gitignore": text };
+  const joined = text === "" || text.endsWith("\n") ? text : `${text}\n`;
+  return { ...files, ".gitignore": `${joined}${added.join("\n")}\n` };
 }
 
 export async function startApp(
   session: SessionContext,
+  runId: string,
   root: string,
 ): Promise<string> {
-  if (await hydrateAppFolder(session.project, session.appFolder)) return "";
+  if (
+    await hydrateAppFolder(
+      session.project,
+      session.appFolder,
+      !session.worksInPlace,
+    )
+  )
+    return "";
   const name = session.project.data.values["stack.starter"];
   const starterName = typeof name === "string" ? name : undefined;
   const starter =
@@ -371,13 +532,22 @@ export async function startApp(
       ? session.catalog.appStarters.get(starterName)
       : undefined;
   if (!starter || starterName === undefined) return "";
-  await writeBundle(session.appFolder, starter.files);
+  await writeBundle(
+    session.appFolder,
+    session.worksInPlace
+      ? await keepingOwnGitignore(session.appFolder, starter.files)
+      : starter.files,
+  );
+  const signal = session.renewAppWriterSignal(runId);
   const { target, close } = await session.sandbox(root, [], session.appFolder);
   try {
     const { code, output } = await target.exec(starter.setup, {
       timeoutMs: SETUP_MS,
+      signal,
     });
     if (code === 0) return "";
+    if (signal.aborted)
+      return `Builder wrote the ${starterName} starter into your workspace. Its setup, \`${starter.setup}\`, was stopped before it finished because the person turned the sandbox on. Your commands run sandboxed: run the setup again before you build.`;
     return `Builder wrote the ${starterName} starter into your workspace, but \`${starter.setup}\` failed with exit code ${String(code)}:\n${output.slice(-2000)}`;
   } finally {
     await close();

@@ -1,9 +1,39 @@
 import { type } from "arktype";
+import { AppFolderAdmissionRefusal } from "./app-files.ts";
 import { APP_KIND, ArtifactKindWrite, DocumentContent } from "./artifact.ts";
 import { ProfileId } from "./models.ts";
 
 export const ProjectId = type(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/);
 export const text = type("string > 0").atMostLength(2000);
+// How the coder of a folder project runs its commands: in the sandbox, or as the person.
+export const AppFolderIsolation = type("'sandbox' | 'none'");
+export type AppFolderIsolation = typeof AppFolderIsolation.infer;
+// The folder on the server's machine that a new project works in, a new one in the projects folder
+// without a path, and the mode its coder starts in, the person's default without one.
+export const AppFolderChoice = type({
+  "+": "reject",
+  "path?": "string > 0",
+  "isolation?": AppFolderIsolation,
+});
+export type AppFolderChoice = typeof AppFolderChoice.infer;
+// Asks what a new project would find in a folder, before one is made: the folder at `path`, or
+// without it the projects folder, which a new folder would be made in.
+export const AppFolderInspect = type({ "+": "reject", "path?": "string > 0" });
+export type AppFolderInspect = typeof AppFolderInspect.infer;
+// The folder, with the home folder written as ~ when it is the projects folder; why it is refused,
+// when it is, and the folder found in it that is not Builder's, when that is why; whether it holds a
+// .git and a project file of Builder's; and the mode a project made now would run in unless the
+// person chooses another.
+export const AppFolderInspection = type({
+  "+": "reject",
+  path: "string > 0",
+  "refused?": AppFolderAdmissionRefusal,
+  "found?": "string > 0",
+  git: "boolean",
+  project: "boolean",
+  isolation: AppFolderIsolation,
+});
+export type AppFolderInspection = typeof AppFolderInspection.infer;
 export const ProjectMutation = type.or(
   {
     "+": "reject",
@@ -17,6 +47,7 @@ export const ProjectMutation = type.or(
       title: text,
       "profile?": ProfileId,
       "problemStatement?": "string > 0",
+      "appFolder?": AppFolderChoice,
     },
   },
   {
@@ -25,6 +56,13 @@ export const ProjectMutation = type.or(
     idempotencyKey: ProjectId,
     command: "'rename_project'",
     payload: { "+": "reject", title: text },
+  },
+  {
+    "+": "reject",
+    mutationId: ProjectId,
+    idempotencyKey: ProjectId,
+    command: "'set_isolation'",
+    payload: { "+": "reject", isolation: AppFolderIsolation },
   },
   {
     "+": "reject",
@@ -44,6 +82,14 @@ export const ProjectView = type({
   title: text,
   status: ProjectLifecycleStatus,
   "versionOf?": { "+": "reject", projectId: ProjectId, title: text },
+  // The folder a folder project works in: where it is, how its coder runs and whether the server
+  // finds it now.
+  "appFolder?": {
+    "+": "reject",
+    path: "string > 0",
+    isolation: AppFolderIsolation,
+    available: "boolean",
+  },
 });
 export type ProjectView = typeof ProjectView.infer;
 export const ProjectMutationReceipt = type({
@@ -230,6 +276,18 @@ export const ProjectExport = type({
   "materials?": ProjectExportMaterial.array(),
 });
 export type ProjectExport = typeof ProjectExport.infer;
+// Imports the project file a folder holds, in place of an exported one: the new project works in that
+// folder, and the person's words follow the server's own line in its first message.
+export const ProjectFolderImport = type({
+  "+": "reject",
+  appFolder: {
+    "+": "reject",
+    path: "string > 0",
+    "isolation?": AppFolderIsolation,
+  },
+  problemStatement: "string > 0",
+});
+export type ProjectFolderImport = typeof ProjectFolderImport.infer;
 // Files embedded in a project file can take it far past the default limit of a JSON body.
 export const MAX_PROJECT_FILE_BYTES = 128 * 1024 * 1024;
 // A project zip's parts: the planning documents and materials, the design with its options and

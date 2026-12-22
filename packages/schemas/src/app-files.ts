@@ -96,8 +96,43 @@ export const BOOKKEEPING_DIRECTORIES = [
   SKILLS_DIRECTORY,
 ] as const;
 
-// A project as one file: an export has it at its root.
+// The .gitignore Builder writes into each of its working folders in a folder of the person's, so git
+// leaves the folder out wherever the repository's root is. Its exact text is also how Builder knows
+// a working folder is its own.
+export const BOOKKEEPING_MARK = "# Corbits Builder working folder\n*\n";
+
+// Where a folder project keeps a copy of its documents, for git to track with the code.
+export const DOCUMENTS_DIRECTORY = "builder-documents";
+// A project as one file: an export has it at its root, a folder project in its documents.
 export const PROJECT_FILE = "project.json";
+// What no sandboxed command may write in a folder of the person's.
+export const PROTECTED_PATHS = [".git", DOCUMENTS_DIRECTORY] as const;
+
+// Why the server refuses a folder as a new project's place of work: it does not take folders, the
+// path names no folder, the folder is the home folder or holds it, it overlaps the server's own data
+// or another project's folder, the server's user cannot write in it, or it holds a folder named like
+// one of Builder's that Builder did not make. A projects folder, which new folders are made in, is
+// also refused outside the home folder.
+export const AppFolderAdmissionRefusal = type.enumerated(
+  "unsupported_server",
+  "missing",
+  "not_directory",
+  "home_or_ancestor",
+  "outside_home",
+  "overlaps_data",
+  "overlaps_project",
+  "not_writable",
+  "not_builders",
+);
+export type AppFolderAdmissionRefusal = typeof AppFolderAdmissionRefusal.infer;
+
+// Why the server refuses to import a folder as a project: its documents hold no project file, or the
+// project file holds two documents of one kind.
+export const FolderImportRefusal = type.enumerated(
+  "project_file_missing",
+  "duplicate_document_kind",
+);
+export type FolderImportRefusal = typeof FolderImportRefusal.infer;
 
 // The directories that are no part of the app: installs and builds are rebuilt by setup and
 // check-app, and the rest are git's and Builder's.
@@ -106,6 +141,7 @@ export const EXCLUDED_DIRECTORIES: ReadonlySet<string> = new Set([
   "dist",
   ".git",
   ...BOOKKEEPING_DIRECTORIES,
+  DOCUMENTS_DIRECTORY,
 ]);
 
 const NON_APP_DOCS: ReadonlySet<string> = new Set([
@@ -238,11 +274,12 @@ function fromRoot(line: string, base: string): string {
 /**
  * Whether a folder's .gitignore files leave out a path, or a folder on the way to it, as git would:
  * the deepest file with a matching rule decides, by its last one, and nothing inside a folder left
- * out is taken back.
+ * out is taken back. A path is a file unless `directory` is set, since a rule such as `build/`
+ * leaves out only a folder.
  */
 export function gitignoreRules(
   files: readonly GitignoreFile[],
-): (path: string) => boolean {
+): (path: string, directory?: boolean) => boolean {
   // One list, a folder's rules after those of the folders above it, since the last match decides.
   const rules = ignore();
   for (const { base, text } of files.toSorted(
@@ -256,5 +293,6 @@ export function gitignoreRules(
             .filter((line) => !/^(#|!?\s*$)/.test(line))
             .map((line) => fromRoot(line, base)),
     );
-  return (path) => rules.ignores(path);
+  return (path, directory = false) =>
+    rules.ignores(directory ? `${path}/` : path);
 }

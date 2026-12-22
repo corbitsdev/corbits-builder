@@ -1,5 +1,5 @@
 import { expect } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { inflateRawSync } from "node:zlib";
@@ -9,7 +9,7 @@ export type ServerHandle = {
   proc: Bun.Subprocess<"ignore", "pipe", "pipe">;
   baseUrl: string;
   bootToken: string;
-  dataDir: string;
+  directory: string;
 };
 export type FakeLlmHandle = {
   server: ReturnType<typeof Bun.serve>;
@@ -115,18 +115,19 @@ export function startFakeLlmServer(): FakeLlmHandle {
 function childEnv(
   port: number,
   filesPort: number,
-  dataDir: string,
+  directory: string,
   singleUser: boolean,
 ): Record<string, string> {
   const env: Record<string, string> = {
     PATH: readEnv("PATH") ?? "/usr/local/bin:/usr/bin:/bin",
-    HOME: readEnv("HOME") ?? tmpdir(),
+    // On a Mac each new project makes a folder in the home folder, which is not the person's here.
+    HOME: join(directory, "home"),
     TMPDIR: readEnv("TMPDIR") ?? tmpdir(),
     HOST: "127.0.0.1",
     PORT: String(port),
     FILES_PORT: String(filesPort),
     SERVER_PUBLIC_URL: `http://127.0.0.1:${String(port)}`,
-    BUILDER_DATA: dataDir,
+    BUILDER_DATA: join(directory, "data"),
   };
   if (singleUser) {
     env.BUILDER_SINGLE_USER = "1";
@@ -174,14 +175,15 @@ export async function startBuilderServer(
   options: { singleUser?: boolean } = {},
 ): Promise<ServerHandle> {
   const singleUser = options.singleUser ?? true;
-  const [port, filesPort, dataDir] = await Promise.all([
+  const [port, filesPort, directory] = await Promise.all([
     reservePort(),
     reservePort(),
     mkdtemp(join(tmpdir(), "builder-e2e-")),
   ]);
+  await mkdir(join(directory, "home"));
   const proc = Bun.spawn(["bun", "run", "apps/server/src/main.ts"], {
     cwd: REPO_ROOT,
-    env: childEnv(port, filesPort, dataDir, singleUser),
+    env: childEnv(port, filesPort, directory, singleUser),
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -209,11 +211,11 @@ export async function startBuilderServer(
       proc,
       baseUrl: `http://127.0.0.1:${String(port)}`,
       bootToken,
-      dataDir,
+      directory,
     };
   } catch (cause) {
     proc.kill("SIGKILL");
-    await rm(dataDir, { recursive: true, force: true });
+    await rm(directory, { recursive: true, force: true });
     throw cause;
   }
 }
@@ -232,7 +234,7 @@ export async function stopBuilderServer(
       await handle.proc.exited;
     }
   } finally {
-    await rm(handle.dataDir, { recursive: true, force: true });
+    await rm(handle.directory, { recursive: true, force: true });
   }
 }
 

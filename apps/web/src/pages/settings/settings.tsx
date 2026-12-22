@@ -1,6 +1,8 @@
 import { ProvidersSection } from "./providers/providers.jsx";
 import { useBuilderPreferences } from "./preferences.model.ts";
 import { BuilderPreferencesView } from "./preferences.view.tsx";
+import { useProjectPreferences } from "./project-preferences.model.ts";
+import { ProjectPreferencesView } from "./project-preferences.view.tsx";
 import { usePluginSettings } from "./plugins/plugin-settings.model.ts";
 import { PluginSettingsView } from "./plugins/plugin-settings.view.tsx";
 import {
@@ -32,7 +34,13 @@ export function Settings(props: SettingsProps) {
 
 // Its own component, so each section reads the server only while its tab is open.
 function BuilderPreferencesSection() {
-  return <BuilderPreferencesView {...useBuilderPreferences()} />;
+  const projects = useProjectPreferences();
+  return (
+    <>
+      <BuilderPreferencesView {...useBuilderPreferences()} />
+      {projects === null ? null : <ProjectPreferencesView {...projects} />}
+    </>
+  );
 }
 
 function Secrets() {

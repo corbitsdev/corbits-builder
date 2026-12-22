@@ -337,4 +337,10 @@ export const workspaceWording = {
     conversationLead:
       "Restore the project to see its conversation and continue it.",
   },
+  folderProject: {
+    missing: (path: string) =>
+      `Can't find the folder at ${path}. Move it back, or start a new project from where it is now.`,
+    retry: "Try again",
+    retrying: "Trying again…",
+  },
 } as const;

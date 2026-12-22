@@ -10,6 +10,7 @@ import type { LiveApp } from "@corbits-builder/schemas/artifact";
 import { AppRun } from "@corbits-builder/schemas/installed-workflows";
 import { type } from "arktype";
 import { readPort } from "../db/environment.ts";
+import { appFolderReading } from "./app-folder.ts";
 import { isDigits, refused, type SessionContext } from "./shared.ts";
 
 const RUN_VALUE = "stack.run";
@@ -104,7 +105,10 @@ async function previewCall(
       extraPorts,
     });
     if (run instanceof type.errors) return refused(run.summary);
-    if ((await appFiles(session.appFolder)).length === 0)
+    if (
+      (await appFiles(session.appFolder, appFolderReading(session.options)))
+        .length === 0
+    )
       return refused(
         "app/ is empty; the run command runs there, so put the app in app/ first.",
       );

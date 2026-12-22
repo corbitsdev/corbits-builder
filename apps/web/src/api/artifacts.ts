@@ -182,8 +182,8 @@ export async function listAppVersions(
  * current. While the newest coder run's workspace is on disk, a viewer who can manage the project
  * files it first, so it carries the code whether or not a check passed. With no coder run, or no
  * app in its workspace on disk, there is nothing to file and the server serves the saved app, which is
- * current. A viewer who cannot manage the project, a workspace on another machine, or a snapshot
- * that fails leaves the saved app, labeled as not current.
+ * current. A viewer who cannot manage the project, a workspace on another machine, a folder whose
+ * coder's work is unfinished, or a snapshot that fails leaves the saved app, labeled as not current.
  */
 export async function currentAppVersion(
   projectId: string,
@@ -194,13 +194,15 @@ export async function currentAppVersion(
       return { note: versionText.forbidden, current: false };
     return { note: versionText.saved, current: true };
   }
+  if (snapshot.held) return { note: versionText.held, current: false };
   const tenantId = await workspaceTenantId();
   try {
-    const { artifact } = await apiRequest<AppSnapshotReceipt>(
+    const { artifact, held } = await apiRequest<AppSnapshotReceipt>(
       `${projectPath(tenantId, projectId)}/app/snapshot`,
       undefined,
       {},
     );
+    if (held) return { note: versionText.held, current: false };
     return {
       version: artifact.version,
       note: versionText.current(artifact.version),

@@ -35,4 +35,11 @@ export type RoomDock =
       fault: string | null;
       onRestore: () => void;
     }
+  | {
+      /** A folder project whose folder the server cannot find: read-only until it is back. */
+      kind: "folder_missing";
+      path: string;
+      retrying: boolean;
+      onRetry: () => void;
+    }
   | ({ kind: "composer" } & RoomComposer);

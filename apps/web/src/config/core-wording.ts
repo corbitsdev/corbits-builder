@@ -1,4 +1,9 @@
-import { productName, withSubject } from "./shared.ts";
+import {
+  DOCUMENTS_DIRECTORY,
+  type AppFolderAdmissionRefusal,
+  type FolderImportRefusal,
+} from "@corbits-builder/schemas/app-files";
+import { productName, sandboxModes, withSubject } from "./shared.ts";
 
 /** Tab labels by document kind; the document's own title is the tab's tooltip and heading. */
 const DOCUMENT_TABS: Record<string, string> & { user_manual: string } = {
@@ -11,6 +16,38 @@ const DOCUMENT_TABS: Record<string, string> & { user_manual: string } = {
   approval_package: "Approval",
   app: "App",
   user_manual: "User manual",
+};
+
+const AS_PROJECT = `Import as ${productName} project`;
+
+// Why a folder can't become a project's place of work or be imported as a project, one sentence per
+// refusal code, each naming the next move where there is one.
+const FOLDER_REFUSALS: Record<
+  AppFolderAdmissionRefusal | FolderImportRefusal,
+  string | ((found: string) => string)
+> = {
+  unsupported_server: `Working in a folder needs the ${productName} desktop app on a Mac.`,
+  missing: "Can't find that folder. Pick it again.",
+  not_directory: "That's a file, not a folder. Pick a folder.",
+  home_or_ancestor: `${productName} can't work in your home folder or one that contains it. Pick a folder inside it.`,
+  outside_home: "The projects folder must be inside your home folder.",
+  overlaps_data: `This folder holds, or is inside, ${productName}'s own data. Pick another folder.`,
+  overlaps_project:
+    "Another project already works in this folder, or in one inside or around it. Delete that project first; its folder stays.",
+  not_writable: `${productName} cannot write to this folder. Change its permissions or pick another folder.`,
+  not_builders: (found) =>
+    `This folder has a ${found} folder that ${productName} didn't make. Rename or move it, then try again.`,
+  project_file_missing: `This folder holds no ${productName} project file. Untick "${AS_PROJECT}" to start a new project in it.`,
+  duplicate_document_kind:
+    "The project file has two documents of one kind, so it can't be imported.",
+};
+/** The sentence for a refusal; `found` is the folder it names, when it names one. */
+const folderRefusal = (
+  code: AppFolderAdmissionRefusal | FolderImportRefusal,
+  found = "working",
+): string => {
+  const sentence = FOLDER_REFUSALS[code];
+  return typeof sentence === "string" ? sentence : sentence(found);
 };
 
 // Refusals of the app's code a person reads in plain words instead of by status and code.
@@ -276,6 +313,7 @@ export const coreWording = {
       "Downloaded the saved code. The working copy cannot be read from here, so its current code is not in it.",
     failed:
       "Downloaded the saved code. The latest changes could not be included.",
+    held: `Downloaded the saved code. The coder's work in this folder is unfinished, so changes since the last save aren't in it. Ask ${productName} to finish or save that work, then download again.`,
     refused: "Request failed. Try again.",
     refusals: CODE_REFUSALS,
     unreadable: "The saved code could not be read. Reload the page.",
@@ -296,6 +334,25 @@ export const coreWording = {
       build: "Code",
     },
     action: "Export",
+  },
+  /** The row under the prompt box: which folder a project works in, and how its coder runs. */
+  projectFolder: {
+    newFolder: "New folder",
+    newFolderIn: (path: string) => `New folder in ${path}`,
+    chooseFolder: "Choose folder…",
+    folderMenu: (label: string) => `Folder: ${label}`,
+    asProject: AS_PROJECT,
+    /** Said while the offer is unticked. */
+    asProjectHint: `The documents in \`${DOCUMENTS_DIRECTORY}/\` are replaced by the new project's.`,
+    noGit: `This folder is not a git repository. ${productName} cannot revert the coder's changes. Run \`git init\` and commit first.`,
+    folderRefusal,
+    notInspected: `${productName} could not inspect this folder. Pick it again.`,
+    sandbox: {
+      ...sandboxModes,
+      menu: (mode: string) => `Sandbox: ${mode}`,
+      stopsCoder: "Switching to Sandboxed stops a coder that is running.",
+      changeFailed: "The sandbox mode could not be changed. Try again.",
+    },
   },
   importProject: {
     action: "Import project",

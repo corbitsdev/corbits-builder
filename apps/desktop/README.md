@@ -48,6 +48,14 @@ process checks the name and keeps it in `app-icon.json` in the app's user data f
 `assets/icons` holds a 512px PNG per icon and appearance, and each icon's Icon Composer source
 (`*.icon`) for packaging.
 
+## Folder picker
+
+The page learns where a folder is through the same bridge, in two ways. `folder.pick` asks the main
+process to show the system's folder dialog, for the folder control under the prompt box and the
+**Projects folder** setting, and returns the path the person chose. `folder.pathOf` returns the path
+of a folder the person dropped on the page; the preload reads it from the dropped file, so the page
+can't name a path itself.
+
 ## Next step: packaging
 
 `bun build --compile` can't ship the server: it starts `.ts` files at run time, and plugins read

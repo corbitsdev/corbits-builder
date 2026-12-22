@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-query";
 import type { ProjectConversation } from "@corbits-builder/schemas/conversation";
 import type { PlanView } from "@corbits-builder/schemas/plan";
+import type { ProjectView } from "@corbits-builder/schemas/project";
 import { readProjectPlan } from "../../../api/artifacts.ts";
 import { mePrincipals } from "../../../api/auth.ts";
 import { readProjectConversation } from "../../../api/conversation.ts";
@@ -37,6 +38,8 @@ export type StageWorkspaceProps = {
 /** The decoupled Core-native room state once project and conversation are loaded. */
 export type LoadedRoom = {
   status: string;
+  /** The folder on this machine the project works in; absent for a project Builder keeps itself. */
+  appFolder?: ProjectView["appFolder"];
   runTenantId: string | undefined;
   conversation: ProjectConversation;
   plan: PlanView;
@@ -160,6 +163,7 @@ export function useRoomGate({
     state: "ready",
     room: {
       status,
+      appFolder: project?.appFolder,
       runTenantId: project?.tenantId,
       conversation: conversationRead.data,
       plan: planRead.data ?? EMPTY_PLAN,

@@ -3,12 +3,13 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import {
   addBundleFile,
-  BUILDER_DIRECTORY,
+  BOOKKEEPING_DIRECTORIES,
   bundleContent,
+  DOCUMENTS_DIRECTORY,
   EXCLUDED_DIRECTORIES,
   excludedFile,
-  INPUTS_DIRECTORY,
-  SKILLS_DIRECTORY,
+  gitignoreRules,
+  type GitignoreFile,
 } from "@corbits-builder/schemas/app-files";
 import type { LiveApp } from "@corbits-builder/schemas/artifact";
 import { AppRun } from "@corbits-builder/schemas/installed-workflows";
@@ -60,8 +61,15 @@ export type PreviewOptions = {
   blockedPorts?: readonly number[];
   /** Additional host folders the preview sandbox may not read. */
   denyRead?: readonly string[];
+  /**
+   * Host folders the preview may read but never change, such as a repository's .git in its folder.
+   * Asked for as each target is made.
+   */
+  readable?: () => readonly string[];
   /** Per-project package cache root, never shared across projects. */
   cacheDir?: string;
+  /** Whether the folder's .gitignore files say which of its files are the app's. */
+  gitignore?: boolean;
   /** Optional custom target factory; defaults to the local sandbox target. */
   createTarget?: TargetFactory;
   /** How long a started preview has to bind its port before failing. Defaults to 45_000 ms. */
@@ -79,9 +87,8 @@ const STARTUP_TIMEOUT_MS = 45_000;
 const LOG_DRAIN_MS = 200;
 const LOG_LINES = 40;
 const BUILDER_FOLDERS: ReadonlySet<string> = new Set([
-  INPUTS_DIRECTORY,
-  SKILLS_DIRECTORY,
-  BUILDER_DIRECTORY,
+  ...BOOKKEEPING_DIRECTORIES,
+  DOCUMENTS_DIRECTORY,
 ]);
 const COOKIE_PREFIX_START = "__cb_";
 // Previews are served on localhost, the workspace's own site, so browsers keep an app's session cookies in its iframe.
@@ -132,51 +139,111 @@ function declaredAddress(
   return isAllowedPreviewUrl(url, blockedPorts) ? url : undefined;
 }
 
+/**
+ * How an app folder is read. A folder someone else works in while it is read, such as a person's own
+ * repository, sets `gitignore`: the listing then honours each .gitignore it passes, and a file or
+ * folder that vanishes on the way, or that this process may not read, is left out rather than failing
+ * the read.
+ */
+export type AppFolderReading = { gitignore?: boolean };
+
+const leavesOut = (reading: AppFolderReading, cause: unknown) =>
+  reading.gitignore === true &&
+  ["ENOENT", "EACCES", "EPERM"].some((code) => isErrnoCode(cause, code));
+
 /** The app's files, with when each last changed, leaving out installs, builds, Builder's folders and secrets. */
 export async function appFiles(
   folder: string,
+  reading: AppFolderReading = {},
 ): Promise<{ path: string; changedAt: number }[]> {
   const found: { path: string; changedAt: number }[] = [];
-  const walk = async (directory: string) => {
+  const walk = async (
+    directory: string,
+    above: readonly GitignoreFile[],
+    ignoredAbove: ReturnType<typeof gitignoreRules>,
+  ) => {
     let entries;
     try {
       entries = await readdir(directory, { withFileTypes: true });
     } catch (cause) {
       // An app folder no agent has written yet holds nothing.
-      if (isErrnoCode(cause, "ENOENT")) return;
+      if (isErrnoCode(cause, "ENOENT") || leavesOut(reading, cause)) return;
       throw cause;
     }
+    let gitignores = above;
+    let ignored = ignoredAbove;
+    if (
+      reading.gitignore === true &&
+      entries.some((entry) => entry.name === ".gitignore" && entry.isFile())
+    ) {
+      const text = await readGitignore(directory, reading);
+      gitignores = [...above, { base: relative(folder, directory), text }];
+      ignored = gitignoreRules(gitignores);
+    }
+    const leftOut = (path: string, isDirectory: boolean) =>
+      ignored(relative(folder, path), isDirectory);
     const subdirs: string[] = [];
     const files: string[] = [];
     for (const entry of entries) {
       const path = join(directory, entry.name);
-      if (entry.isDirectory() && !EXCLUDED_DIRECTORIES.has(entry.name))
-        subdirs.push(path);
-      else if (entry.isFile() && !excludedFile(entry.name)) files.push(path);
+      if (entry.isDirectory()) {
+        if (!EXCLUDED_DIRECTORIES.has(entry.name) && !leftOut(path, true))
+          subdirs.push(path);
+      } else if (
+        entry.isFile() &&
+        !excludedFile(entry.name) &&
+        !leftOut(path, false)
+      )
+        files.push(path);
     }
     await Promise.all([
-      ...subdirs.map((dir) => walk(dir)),
+      ...subdirs.map((dir) => walk(dir, gitignores, ignored)),
       ...files.map(async (path) => {
-        found.push({
-          path: relative(folder, path),
-          changedAt: (await stat(path)).mtimeMs,
-        });
+        let changedAt;
+        try {
+          changedAt = (await stat(path)).mtimeMs;
+        } catch (cause) {
+          if (leavesOut(reading, cause)) return;
+          throw cause;
+        }
+        found.push({ path: relative(folder, path), changedAt });
       }),
     ]);
   };
-  await walk(folder);
+  await walk(folder, [], gitignoreRules([]));
   return found.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+async function readGitignore(
+  directory: string,
+  reading: AppFolderReading,
+): Promise<string> {
+  try {
+    return await Bun.file(join(directory, ".gitignore")).text();
+  } catch (cause) {
+    if (!leavesOut(reading, cause)) throw cause;
+    return "";
+  }
 }
 
 /** The app as an app document's content, the files an export ships. */
 export async function appBundle(
   folder: string,
   files: readonly { path: string }[],
+  reading: AppFolderReading = {},
 ) {
   const bundle = { files: {}, binary: {} };
-  for (const { path } of files)
-    if (path !== VALUES_FILE)
-      addBundleFile(bundle, path, await Bun.file(join(folder, path)).bytes());
+  for (const { path } of files) {
+    if (path === VALUES_FILE) continue;
+    let bytes;
+    try {
+      bytes = await Bun.file(join(folder, path)).bytes();
+    } catch (cause) {
+      if (leavesOut(reading, cause)) continue;
+      throw cause;
+    }
+    addBundleFile(bundle, path, bytes);
+  }
   return bundleContent(bundle).content;
 }
 
@@ -283,7 +350,10 @@ export class Preview {
         error: `stack.run is not a run command: ${run.summary}`,
         log: [],
       };
-    if (run === undefined || (await appFiles(this.options.folder)).length === 0)
+    if (
+      run === undefined ||
+      (await appFiles(this.options.folder, this.options)).length === 0
+    )
       return this.closed ? { state: "stopped" } : { state: "not_built" };
     return { state: "stopped" };
   }
@@ -412,7 +482,7 @@ export class Preview {
   }
 
   private async changedSinceEnd(declared: string) {
-    const files = await appFiles(this.options.folder);
+    const files = await appFiles(this.options.folder, this.options);
     if (files.length === 0) return false;
     return (
       this.ended === undefined ||
@@ -425,7 +495,7 @@ export class Preview {
   private async start(run: AppRun): Promise<void> {
     if (this.closed) return;
     const baselineChangeAt = latestChangeAt(
-      await appFiles(this.options.folder),
+      await appFiles(this.options.folder, this.options),
     );
     if (this.closed) return;
     const declared = JSON.stringify(run);
@@ -460,6 +530,7 @@ export class Preview {
         commands: [],
         token: crypto.randomUUID(),
         denyRead: this.options.denyRead ?? [dirname(this.options.root)],
+        ...(this.options.readable ? { readable: this.options.readable() } : {}),
         allowLocalBinding: true,
         ...(this.options.cacheDir ? { cacheDir: this.options.cacheDir } : {}),
       });
@@ -610,7 +681,7 @@ export class Preview {
     } catch {
       return new Response("Bad Request", { status: 400 });
     }
-    // Builder's workspace folders hold agent inputs and skills outside the app's public files.
+    // Builder's folders hold agent inputs, skills and documents outside the app's public files.
     if (parts.some((part) => BUILDER_FOLDERS.has(part)))
       return new Response("Not found", { status: 404 });
     const upstream = this.upstream();

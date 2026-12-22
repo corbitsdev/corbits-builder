@@ -24,14 +24,23 @@ export const json = (
   return Response.json(value, { status, headers: merged });
 };
 
-/** A refusal in the server's error shape, which the interface reads its code and message from. */
-export const refuse = (status: number, code: string, message: string) =>
+/**
+ * A refusal in the server's error shape, which the interface reads its code and message from, with
+ * whatever else that code carries.
+ */
+export const refuse = (
+  status: number,
+  code: string,
+  message: string,
+  details: Readonly<Record<string, unknown>> = {},
+) =>
   json(
     {
       code,
       message,
       correlationId: crypto.randomUUID(),
       retryable: status >= 500,
+      ...details,
     },
     status,
   );

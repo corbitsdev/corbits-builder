@@ -26,6 +26,7 @@ import { CATALOG, type Catalog } from "../plugins/catalog.ts";
 import { execute, executePause } from "../plugins/execute.ts";
 import { serveTarget, serveTargetHttp } from "@corbits-builder/isolation/host";
 import { Preview } from "@corbits-builder/isolation/preview-runner";
+import { safeMkdirInside } from "@corbits-builder/isolation/safe-files";
 import {
   targetSocketPath,
   type Target,
@@ -49,6 +50,7 @@ import {
   clearInputsCache,
   DESIGN_INPUTS,
   hydrateAppFolder,
+  markWorkingFolders,
   writeInputs,
 } from "./inputs.ts";
 import {
@@ -60,7 +62,15 @@ import {
   planFor,
   type Cards,
 } from "./plan.ts";
-import { managedAppFolder, projectRoot } from "./app-folder.ts";
+import { DOCUMENTS_DIRECTORY } from "@corbits-builder/schemas/app-files";
+import type { AppFolderIsolation } from "@corbits-builder/schemas/project";
+import {
+  appFolderOf,
+  appFolderReading,
+  projectRoot,
+  protectedIn,
+} from "./app-folder.ts";
+import { loginEnvironment } from "./login-environment.ts";
 import { buildProjectMap, writeProjectMap } from "./project-map.ts";
 import {
   Project,
@@ -77,6 +87,7 @@ import {
 } from "../coordinator/prompt.ts";
 import {
   AGENTS_FOLDER,
+  isStopAbort,
   json,
   need,
   newId,
@@ -91,6 +102,10 @@ type InferenceFailure = Extract<
   Awaited<ReturnType<Inference["complete"]>>,
   { ok: false }
 >;
+
+const appFolderIn = (projectId: string, options: SessionOptions) =>
+  options.appFolder?.path() ??
+  appFolderOf(options.dataDirectory, { projectId });
 
 const FeedbackResumeCall = type({
   command: "'feedback'",
@@ -260,13 +275,6 @@ async function approveShownArtifact(
   await project.approve(design.artifactId, design.version, "screen");
 }
 
-function isStopAbort(cause: unknown): boolean {
-  return (
-    cause instanceof Error &&
-    (cause.message === "session_stopping" || cause.message === "session_closed")
-  );
-}
-
 async function resumeQuestionAnswer(
   session: SessionContext,
   resume: NonNullable<Question["resume"]>,
@@ -417,8 +425,9 @@ export class Session implements SessionContext {
   async waitStopped(): Promise<void> {
     if (this.stopping) await this.stopping;
   }
-  // Single-writer lock for app/: at most one inApp agent may mutate app/ per session.
-  private appWriter: string | undefined;
+  // Single-writer lock for app/: at most one inApp agent may mutate app/ per session. Only what the
+  // writer runs can be outside the sandbox, so its abort is what ends that.
+  private appWriter: { runId: string; abort: AbortController } | undefined;
   // Question IDs currently being answered, preventing concurrent double-answer or double-rerun.
   private answering = new Set<string>();
   private lastSentMapHash = "";
@@ -444,8 +453,6 @@ export class Session implements SessionContext {
   coordinatorTarget!: Target;
   private closeCoordinator: (() => Promise<void>) | undefined;
   readonly catalog: Catalog = CATALOG;
-  // The project's code: the one folder every agent with an app workspace works in.
-  readonly appFolder: string;
   readonly cacheDir: string;
   readonly coordinatorWorkspace: string;
   readonly preview: Preview;
@@ -456,19 +463,21 @@ export class Session implements SessionContext {
     readonly options: SessionOptions,
     core: Core,
     ownsCore: boolean,
+    appFolder: string,
   ) {
     this._core = core;
     this.ownsCore = ownsCore;
     this._actingUserId = options.userId;
     this.currentModel = options.model;
-    this.appFolder = managedAppFolder(project.root);
     this.cacheDir = join(project.root, ".cache");
     this.coordinatorWorkspace = join(project.root, "coordinator", "workspace");
     this.preview = new Preview({
-      folder: this.appFolder,
+      folder: appFolder,
       root: project.root,
       values: () => project.data.values,
       denyRead: projectDenyRead(options.dataDirectory, project.root),
+      ...(options.appFolder ? { readable: () => protectedIn(appFolder) } : {}),
+      ...appFolderReading(options),
       cacheDir: this.cacheDir,
       // Bind previews to HOST only when LIVE_APP_PORTS is set (Docker published loopback range),
       // so non-Docker HOST=0.0.0.0 servers never expose unfinished apps on the network.
@@ -482,7 +491,27 @@ export class Session implements SessionContext {
     this.previewTool = previewCommand(this);
   }
 
+  /**
+   * The project's code: the one folder every agent with an app workspace works in. Throws
+   * `app_folder_unavailable` when the person's folder the project works in is gone.
+   */
+  get appFolder(): string {
+    return appFolderIn(this.project.id, this.options);
+  }
+
+  /** Whether the project works in a folder of the person's rather than one Builder owns. */
+  get worksInPlace(): boolean {
+    return this.options.appFolder !== undefined;
+  }
+
+  /** Whether nothing works in the project now: no coordinator turn and no running agent. */
+  idle(): boolean {
+    return !this.project.working() && this.working().length === 0;
+  }
+
   static async open(id: string, options: SessionOptions): Promise<Session> {
+    // A folder that is gone opens nothing, so the project is read from what it saved.
+    const appFolder = appFolderIn(id, options);
     let core: Core;
     let ownsCore = false;
     if (options.core) {
@@ -513,7 +542,7 @@ export class Session implements SessionContext {
           principal: options.userId,
         },
       );
-      session = new Session(project, options, core, ownsCore);
+      session = new Session(project, options, core, ownsCore, appFolder);
       // Initialize coordinator before marking recovery state so a failed startup leaves the log untouched.
       await session.startCoordinator();
       // The turns the server stopped in are lost; what they were handling comes back in one note.
@@ -567,7 +596,16 @@ export class Session implements SessionContext {
     const root = join(this.project.root, "coordinator");
     const runs = join(this.project.root, "runs");
     await mkdir(this.appFolder, { recursive: true });
-    await hydrateAppFolder(this.project, this.appFolder);
+    // A refused mark leaves that working folder as it is, so the project still opens.
+    if (this.worksInPlace) await markWorkingFolders(this.appFolder, "skip");
+    // The restore leaves out every name the volume has for this folder, which has to exist for that.
+    if (this.options.restoreApp === true)
+      await safeMkdirInside(this.appFolder, DOCUMENTS_DIRECTORY);
+    await hydrateAppFolder(
+      this.project,
+      this.appFolder,
+      !this.worksInPlace || this.options.restoreApp === true,
+    );
     await mkdir(runs, { recursive: true });
     const { target, close } = await this.sandbox(
       root,
@@ -766,7 +804,11 @@ export class Session implements SessionContext {
     return this.currentModel;
   }
 
-  /** A workspace, home and tool socket for one agent, sandboxed so it reaches only its own folder. */
+  /**
+   * A workspace, home and tool socket for one agent, sandboxed so it reaches only its own folder.
+   * While the person has the project's sandbox off, the target working in their folder runs as the
+   * person instead (`isolationOf`).
+   */
   async sandbox(
     root: string,
     tools: readonly HostTool[] | (() => readonly HostTool[]),
@@ -778,6 +820,17 @@ export class Session implements SessionContext {
   ): Promise<{ target: Target; close: () => Promise<void> }> {
     const resolveTools = typeof tools === "function" ? tools : () => tools;
     const create = resolveTargetFactory(ISOLATION_MODE);
+    const readable = this.readableIn(workspace, reach);
+    const isolation = this.isolationOf(workspace, reach);
+    // Every sandboxed target and the preview can write the project's package cache, and an install
+    // runs what it finds there, so a command run as the person uses the person's own caches.
+    const runs =
+      isolation === "none"
+        ? {
+            isolation,
+            loginEnvironment: await loginEnvironment(),
+          }
+        : { cacheDir: this.cacheDir };
     const paths = {
       workspace,
       home: join(root, "home"),
@@ -799,8 +852,9 @@ export class Session implements SessionContext {
             this.options.dataDirectory,
             this.project.root,
           ),
-          cacheDir: this.cacheDir,
+          ...runs,
           ...reach,
+          ...(readable ? { readable } : {}),
         },
         ISOLATION_MODE === "docker",
       );
@@ -824,8 +878,9 @@ export class Session implements SessionContext {
           this.options.dataDirectory,
           this.project.root,
         ),
-        cacheDir: this.cacheDir,
+        ...runs,
         ...reach,
+        ...(readable ? { readable } : {}),
       });
     } catch (cause) {
       await host.stop();
@@ -839,6 +894,43 @@ export class Session implements SessionContext {
         await rm(dirname(paths.socket), { recursive: true, force: true });
       },
     };
+  }
+
+  /**
+   * How a target's commands run, by the project's mode as the target is made. Only the target
+   * working in the person's folder ever runs without the sandbox; an offline one keeps it, since
+   * nothing else could hold it offline.
+   */
+  isolationOf(
+    workspace: string,
+    reach: Pick<TargetOptions, "network">,
+  ): AppFolderIsolation {
+    return this.options.appFolder?.isolation() === "none" &&
+      workspace === this.appFolder &&
+      reach.network !== "none"
+      ? "none"
+      : "sandbox";
+  }
+
+  /**
+   * What a sandbox may read but not change. One that reaches the person's folder also gets the
+   * folder's protected paths, whether or not they exist, so no sandboxed command commits, rewrites
+   * history, makes a repository there or changes the documents Builder keeps in it.
+   */
+  private readableIn(
+    workspace: string,
+    reach: Pick<TargetOptions, "readable" | "writable">,
+  ): readonly string[] | undefined {
+    if (!this.worksInPlace) return reach.readable;
+    const appFolder = this.appFolder;
+    const reached = [
+      workspace,
+      ...(reach.readable ?? []),
+      ...(reach.writable ?? []),
+    ].includes(appFolder);
+    return reached
+      ? [...(reach.readable ?? []), ...protectedIn(appFolder)]
+      : reach.readable;
   }
 
   private ensureTurnAbort(): void {
@@ -949,6 +1041,8 @@ export class Session implements SessionContext {
     this.closePromise = (async () => {
       this.closeAbort.abort();
       this.turnAbort?.abort();
+      // A starter's setup belongs to no run yet, so closing the runs below would leave it going.
+      this.appWriter?.abort.abort();
       const liveEntries = [...this.live.entries()];
       await Promise.all(liveEntries.map(([, run]) => run.close()));
       this.appWriter = undefined;
@@ -1252,7 +1346,7 @@ export class Session implements SessionContext {
 
   activeAppWriter(): string | undefined {
     return (
-      this.appWriter ??
+      this.appWriter?.runId ??
       this.project.data.runs.find(
         (run) => run.status === "running" && this.inApp(run),
       )?.runId
@@ -1264,12 +1358,36 @@ export class Session implements SessionContext {
     if (active !== undefined && active !== runId) {
       return `Cannot ${label}: agent ${active} is already editing app/. Wait for ${active} to report back, or stop it first with builder agents stop ${active}.`;
     }
-    this.appWriter = runId;
+    this.appWriter = { runId, abort: new AbortController() };
     return undefined;
   }
 
+  /**
+   * The signal that ends what the app writer runs next: its starter's setup, or its run. Each step
+   * takes a new one before its target is made, because a step begun after the person switched the
+   * sandbox on is sandboxed and need not stop. A run that no longer holds the folder gets a signal
+   * already aborted.
+   */
+  renewAppWriterSignal(runId: string): AbortSignal {
+    if (this.appWriter?.runId !== runId) return AbortSignal.abort();
+    this.appWriter.abort = new AbortController();
+    return this.appWriter.abort.signal;
+  }
+
+  /**
+   * Stops what the app writer runs now, as a person's stop of that agent does. A writer still
+   * setting up has no run to stop: its setup ends and its agent then starts sandboxed.
+   */
+  async stopAppWriter(): Promise<void> {
+    if (this.appWriter === undefined) return;
+    const { runId, abort } = this.appWriter;
+    abort.abort();
+    if (this.working().some((run) => run.runId === runId))
+      await this.stopRun(runId, { notify: true });
+  }
+
   releaseAppWriter(runId: string): void {
-    if (this.appWriter === runId) this.appWriter = undefined;
+    if (this.appWriter?.runId === runId) this.appWriter = undefined;
   }
 
   workspaceOf(run: RunRecord) {

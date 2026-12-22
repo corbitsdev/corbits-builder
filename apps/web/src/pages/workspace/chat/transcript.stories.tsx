@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import {
   IMPORTED_PROJECT_LEAD,
+  attachedNote,
   BUILDER_NOTE_LEAD,
   type PromptQuestion,
 } from "@corbits-builder/schemas/conversation";
@@ -154,12 +155,30 @@ export const ImportedProject: Story = {
     turns: [
       {
         role: "person",
-        text: `${IMPORTED_PROJECT_LEAD}\n\nFiled: Problem brief v2.`,
+        text: IMPORTED_PROJECT_LEAD,
         at: 1,
       },
       {
         role: "assistant",
         text: "The import brought the **Problem brief**: phone orders get lost on busy Saturdays. Next I'll draft the requirements.",
+        at: 2,
+      },
+    ],
+  },
+};
+
+/** A folder's own project file, imported with the person's first message. */
+export const ImportedFolder: Story = {
+  args: {
+    turns: [
+      {
+        role: "person",
+        text: `${IMPORTED_PROJECT_LEAD}\n${attachedNote([".inputs/attached/prices.csv"])}\n\nAdd a page for wholesale orders.`,
+        at: 1,
+      },
+      {
+        role: "assistant",
+        text: "The **Problem brief** covers counter orders only, so I'll add wholesale to it first.",
         at: 2,
       },
     ],

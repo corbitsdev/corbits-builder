@@ -15,13 +15,24 @@ import {
   type ProjectSummary,
 } from "../../api/types.ts";
 import { sendMessage } from "../../api/conversation.ts";
-import { createProject } from "../../api/projects.ts";
+import {
+  createProject,
+  importProjectFolder,
+  setProjectIsolation,
+} from "../../api/projects.ts";
 import { distinctlyNamed } from "../../lib/distinct-names.ts";
 import { humanFault } from "../../lib/human-fault.ts";
 import { useSidebar } from "../../lib/sidebar-setting.ts";
 import { composerKey, moveUnsent, useUnsent } from "../../lib/unsent.ts";
 import { useNewProjectProfiles } from "./new-project-profiles.model.ts";
 import { useProjectImports } from "./project-imports.model.ts";
+import {
+  startRefusal,
+  startRequest,
+  useProjectFolder,
+  type ProjectPlace,
+  type StartRefusal,
+} from "./project-folder.model.ts";
 import type { AddProviderDialogProps } from "../model-catalog.ts";
 import type { ProjectsViewProps } from "./projects.types.ts";
 import { useProjectCovers } from "./project-cover.model.ts";
@@ -160,6 +171,16 @@ function useStagedAttachments() {
   };
 }
 
+/** A project that was made and whose files then failed to upload; the next start goes on with it. */
+type UnsentProject = {
+  projectId: string;
+  /** The folder picked for it. A start with another folder is another project. */
+  path: string | null;
+  isolation: ProjectPlace["isolation"];
+  /** The opening it already has, if it was made with one. */
+  told: string | null;
+};
+
 type ProjectStartParams = {
   idea: string;
   setIdea: React.Dispatch<React.SetStateAction<string>>;
@@ -168,6 +189,13 @@ type ProjectStartParams = {
   activity: ProjectsViewProps["activity"];
   setActivity: (activity: ProjectsViewProps["activity"]) => void;
   profile: string | undefined;
+  place: ProjectPlace;
+  canStart: boolean;
+  onRefused: (refusal: StartRefusal) => void;
+  /** Goes back to a new folder and the default mode, once these are the started project's. */
+  resetPlace: () => void;
+  unsent: UnsentProject | null;
+  setUnsent: (unsent: UnsentProject | null) => void;
   needsProvider: boolean;
   onConnectProvider: () => void;
   onChanged: () => void;
@@ -178,8 +206,6 @@ type ProjectStartParams = {
 
 function useProjectStart(params: ProjectStartParams) {
   const shownStart = useRef<symbol | null>(null);
-  // A project whose files failed to upload; the next start goes on with it.
-  const unsentProject = useRef<string | null>(null);
   const { onStarting } = params;
   useEffect(
     () => () => {
@@ -191,9 +217,10 @@ function useProjectStart(params: ProjectStartParams) {
   );
   const leave = () => {
     shownStart.current = null;
-    unsentProject.current = null;
+    params.setUnsent(null);
     params.setIdea("");
     params.clearAttachments();
+    params.resetPlace();
     params.setActivity("idle");
     params.onStarting(null);
   };
@@ -207,6 +234,7 @@ function useProjectStart(params: ProjectStartParams) {
       toast.error(wording.message.projectEmpty);
       return;
     }
+    if (!params.canStart) return;
     const stagedFiles = params.attachments.flatMap((item) =>
       item.file === undefined ? [] : [item.file],
     );
@@ -230,33 +258,54 @@ function useProjectStart(params: ProjectStartParams) {
     const firstLine = opening.split("\n")[0]?.trim() ?? "";
     const title = firstLine.length > 0 ? firstLine : opening;
     params.onStarting({ title, leave });
-    const resumed = unsentProject.current;
-    let projectId = resumed;
+    const { path, isolation } = params.place;
+    let made = params.unsent?.path === path ? params.unsent : null;
     try {
-      projectId ??= (
-        await createProject({
-          ...(hasStagedFiles ? { title } : { problemStatement: opening }),
-          ...(params.profile === undefined ? {} : { profile: params.profile }),
-        })
-      ).projectId;
-      if (resumed === null) params.onCreated(projectId);
-      if (hasStagedFiles)
-        await attachMaterials(projectId, stagedFiles, opening);
-      else if (resumed !== null) await sendMessage(projectId, opening);
+      if (made === null) {
+        const request = startRequest({
+          opening,
+          title,
+          hasFiles: hasStagedFiles,
+          profile: params.profile,
+          place: params.place,
+        });
+        const { projectId: created } =
+          request.via === "import"
+            ? await importProjectFolder(request.payload)
+            : await createProject(request.payload);
+        made = {
+          projectId: created,
+          path,
+          isolation,
+          told: request.payload.problemStatement ?? null,
+        };
+        params.onCreated(created);
+      } else if (isolation !== undefined && made.isolation !== isolation) {
+        await setProjectIsolation(made.projectId, isolation);
+        made = { ...made, isolation };
+      }
+      const { projectId } = made;
+      const untold = made.told === opening ? undefined : opening;
+      if (hasStagedFiles) await attachMaterials(projectId, stagedFiles, untold);
+      else if (untold !== undefined) await sendMessage(projectId, untold);
       moveUnsent(STARTING_KEY, composerKey(projectId));
       params.onChanged();
       if (shownStart.current !== shown) return;
-      unsentProject.current = null;
+      params.setUnsent(null);
       params.setIdea("");
       params.clearAttachments();
+      params.resetPlace();
       params.onOpen(projectId, opening);
     } catch (cause) {
-      if (projectId !== null) params.onChanged();
+      if (made !== null) params.onChanged();
       const gone =
         cause instanceof ProductApiError && cause.response.status === 404;
-      if (shownStart.current === shown)
-        unsentProject.current = gone ? null : projectId;
-      toast.error(await failure(cause));
+      if (shownStart.current === shown) params.setUnsent(gone ? null : made);
+      const refusal = startRefusal(cause);
+      // The row it is said in shows this start's folder only until the person leaves the start.
+      if (refusal !== null && shownStart.current === shown)
+        params.onRefused(refusal);
+      else toast.error(await failure(cause));
       if (shownStart.current !== shown)
         params.setIdea((now) => (now === "" ? opening : now));
     } finally {
@@ -300,6 +349,11 @@ export function useProjects(props: ProjectsProps): ProjectsModelResult {
     recent.map((project) => project.id),
     true,
   );
+  const [unsent, setUnsent] = useState<UnsentProject | null>(null);
+  const folder = useProjectFolder({
+    busy: activity !== "idle",
+    resumes: (path) => unsent !== null && unsent.path === path,
+  });
   const { start } = useProjectStart({
     idea,
     setIdea,
@@ -308,6 +362,12 @@ export function useProjects(props: ProjectsProps): ProjectsModelResult {
     activity,
     setActivity,
     profile,
+    place: folder.place,
+    canStart: folder.canStart,
+    onRefused: folder.onRefused,
+    resetPlace: folder.reset,
+    unsent,
+    setUnsent,
     needsProvider: props.needsProvider,
     onConnectProvider: () => setConnecting(true),
     onChanged: props.onChanged,
@@ -337,6 +397,9 @@ export function useProjects(props: ProjectsProps): ProjectsModelResult {
       followUp,
       onFollowUpChange: setFollowUp,
       onStart: () => void start(),
+      canStart: folder.canStart,
+      projectFolder: folder.row,
+      onDropFolder: folder.onDropFolder,
       profiles: profiles.options,
       profile,
       onProfileChange: setPicked,

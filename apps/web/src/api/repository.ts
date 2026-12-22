@@ -1,6 +1,6 @@
-import { EXCLUDED_DIRECTORIES } from "@corbits-builder/schemas/app-files";
 import {
   readRepository,
+  readsDirectory,
   type RepositoryFile,
   type RepositoryImport,
 } from "@corbits-builder/schemas/repository-import";
@@ -37,8 +37,8 @@ async function walk(
   const files: RepositoryFile[] = [];
   for await (const entry of handle.values()) {
     if (entry.kind === "directory") {
-      if (!EXCLUDED_DIRECTORIES.has(entry.name))
-        files.push(...(await walk(entry, `${prefix}${entry.name}/`)));
+      const path = prefix + entry.name;
+      if (readsDirectory(path)) files.push(...(await walk(entry, `${path}/`)));
     } else files.push(lazily(await entry.getFile(), prefix + entry.name));
   }
   return files;
@@ -68,7 +68,7 @@ export type ListedFile = {
 
 /**
  * The files a folder input lists, with the chosen folder's name taken off each path and the
- * directories the app never keeps left out.
+ * directories an import never reads left out.
  */
 export function listedDirectory(
   listed: Iterable<ListedFile>,
@@ -80,7 +80,10 @@ export function listedDirectory(
     name ??= parts[0];
     const path = parts.slice(1);
     if (path.length === 0) continue;
-    if (path.some((part) => EXCLUDED_DIRECTORIES.has(part))) continue;
+    const directories = path
+      .slice(0, -1)
+      .map((_, at) => path.slice(0, at + 1).join("/"));
+    if (!directories.every(readsDirectory)) continue;
     files.push(lazily(file as unknown as File, path.join("/")));
   }
   return name === undefined ? undefined : { name, files };

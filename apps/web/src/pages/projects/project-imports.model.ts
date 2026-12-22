@@ -19,6 +19,7 @@ import {
   type PickedDirectory,
 } from "../../api/repository.ts";
 import { desktopBridge } from "../../lib/desktop-bridge.ts";
+import { useServerFeatures } from "../../queries/server-features.ts";
 import type {
   FolderReading,
   ImportReview,
@@ -76,6 +77,8 @@ function useRepositoryImport(params: {
   review: ImportReview | null;
 } {
   const { setActivity, clearFileImport, importFile } = params;
+  // Unknown until the server answers, so the desktop app does not offer the copy and then drop it.
+  const takesFolders = useServerFeatures().data?.appFolder;
   const [pendingRepository, setPendingRepository] =
     useState<PendingRepository | null>(null);
 
@@ -116,23 +119,26 @@ function useRepositoryImport(params: {
   };
 
   return {
-    folderImport: {
-      onPick: canPickDirectory()
-        ? () =>
-            void (async () => {
-              const folder = await pickDirectory();
+    folderImport:
+      desktopBridge === undefined || takesFolders === false
+        ? {
+            onPick: canPickDirectory()
+              ? () =>
+                  void (async () => {
+                    const folder = await pickDirectory();
+                    if (!folder) return;
+                    clearFileImport();
+                    await loadFolder(folder, new Set(), new Map());
+                  })()
+              : null,
+            onFiles: (files: readonly File[]) => {
+              const folder = listedDirectory(files);
               if (!folder) return;
               clearFileImport();
-              await loadFolder(folder, new Set(), new Map());
-            })()
+              void loadFolder(folder, new Set(), new Map());
+            },
+          }
         : null,
-      onFiles: (files: readonly File[]) => {
-        const folder = listedDirectory(files);
-        if (!folder) return;
-        clearFileImport();
-        void loadFolder(folder, new Set(), new Map());
-      },
-    },
     review:
       pendingRepository === null
         ? null

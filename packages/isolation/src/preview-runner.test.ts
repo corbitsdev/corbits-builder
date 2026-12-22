@@ -3,9 +3,13 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  DOCUMENTS_DIRECTORY,
+  SCRATCH_DIRECTORY,
+} from "@corbits-builder/schemas/app-files";
 import { LiveApp } from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
-import { Preview } from "./preview-runner.ts";
+import { appFiles, Preview } from "./preview-runner.ts";
 import { createTarget, type TargetFactory } from "./target.ts";
 
 type RunningPreview = LiveApp & { url: string };
@@ -126,7 +130,87 @@ async function createPreviewFixture() {
   return { root, folder };
 }
 
+describe("appFiles in a folder with .gitignore files", () => {
+  test("lists only what git would track, when told to follow them", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "builder-app-files-"));
+    try {
+      const files = {
+        ".gitignore": "build/\n*.log\n",
+        "index.html": "<p>Hi</p>",
+        "debug.log": "noise",
+        "build/out.js": "built",
+        "src/.gitignore": "generated\n!keep.log\n",
+        "src/keep.log": "taken back from the root's *.log",
+        "src/main.ts": "main",
+        "src/generated/types.ts": "made",
+        "src/build": "a file, which build/ does not name",
+      };
+      for (const [path, text] of Object.entries(files)) {
+        await mkdir(join(folder, path, ".."), { recursive: true });
+        await writeFile(join(folder, path), text);
+      }
+      const listed = async (gitignore: boolean) =>
+        (await appFiles(folder, { gitignore })).map(({ path }) => path);
+      expect(await listed(true)).toEqual([
+        ".gitignore",
+        "index.html",
+        "src/.gitignore",
+        "src/build",
+        "src/keep.log",
+        "src/main.ts",
+      ]);
+      expect(await listed(false)).toContain("src/generated/types.ts");
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+});
+
+const testSeatbelt = process.platform === "darwin" ? test : test.skip;
+
 describe("Preview", () => {
+  testSeatbelt(
+    "keeps Builder's folders out of the app and unchanged by its command",
+    async () => {
+      const { root, folder } = await createPreviewFixture();
+      const documents = join(folder, DOCUMENTS_DIRECTORY);
+      await mkdir(documents);
+      await writeFile(join(documents, "brief.md"), "# Brief");
+      const script = `Bun.serve({ hostname: "127.0.0.1", port: Number(process.env.PORT), fetch: () => new Response(Bun.file("written")) });`;
+      const preview = new Preview({
+        folder,
+        root,
+        readable: () => [documents],
+        values: () => ({
+          "stack.run": {
+            command: `(echo x > ${DOCUMENTS_DIRECTORY}/brief.md && echo changed || echo refused) > written; ${JSON.stringify(process.execPath)} -e ${JSON.stringify(script)}`,
+            port: "PORT",
+            extraPorts: [],
+          },
+        }),
+      });
+      try {
+        await preview.keepAlive();
+        const { url } = await waitForRunning(preview);
+        expect((await (await fetch(url)).text()).trim()).toBe("refused");
+        expect(await Bun.file(join(documents, "brief.md")).text()).toBe(
+          "# Brief",
+        );
+        for (const directory of [DOCUMENTS_DIRECTORY, SCRATCH_DIRECTORY]) {
+          const served = await fetch(`${url}/${directory}/brief.md`);
+          expect(served.status).toBe(404);
+        }
+        expect((await appFiles(folder)).map(({ path }) => path).sort()).toEqual(
+          ["index.txt", "written"],
+        );
+      } finally {
+        await preview.close();
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+    30_000,
+  );
+
   test("starts revision at 1 when the app answers and increments to 2 after a restart", async () => {
     const { root, folder } = await createPreviewFixture();
     let run = { command: serverCommand("v1"), port: "PORT", extraPorts: [] };

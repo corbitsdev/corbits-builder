@@ -1,7 +1,8 @@
 /// <reference lib="dom" />
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { APP_ICON_CHANNEL } from "./app-icon.ts";
 import { COMMAND_CHANNEL } from "./commands.ts";
+import { FOLDER_CHANNEL } from "./folder.ts";
 import { WINDOW_RADIUS_SWITCH } from "./window-corner.ts";
 
 // The window's corner radius, which main passes as an argument on macOS alone, where the window
@@ -34,6 +35,11 @@ contextBridge.exposeInMainWorld("builderDesktop", {
     get: (): Promise<unknown> => ipcRenderer.invoke(APP_ICON_CHANNEL.get),
     set: (icon: string): Promise<unknown> =>
       ipcRenderer.invoke(APP_ICON_CHANNEL.set, icon),
+  },
+  folder: {
+    pick: (): Promise<unknown> => ipcRenderer.invoke(FOLDER_CHANNEL.pick),
+    // Only a File the person dropped or picked has a path, so the page can't name one itself.
+    pathOf: (dropped: File): string => webUtils.getPathForFile(dropped),
   },
   /** Calls the listener with each command the app's menu sends; returns how to stop. */
   onCommand: (listener: (command: unknown) => void): (() => void) => {

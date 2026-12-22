@@ -14,6 +14,7 @@ import {
   shell,
   type MenuItemConstructorOptions,
   type NativeImage,
+  type OpenDialogOptions,
 } from "electron";
 import {
   APP_ICON_CHANNEL,
@@ -22,6 +23,7 @@ import {
   type AppIcon,
 } from "./app-icon.ts";
 import { COMMAND_CHANNEL, type DesktopCommand } from "./commands.ts";
+import { FOLDER_CHANNEL } from "./folder.ts";
 import { bunExecutable, interfaceOverride } from "./environment.ts";
 import { allowsPermission, isAppURL, opensExternally } from "./navigation.ts";
 import { startSidecar, type Sidecar } from "./sidecar.ts";
@@ -106,6 +108,19 @@ ipcMain.handle(APP_ICON_CHANNEL.set, async (_event, icon: unknown) => {
     // The icon still shows until the app quits.
     log(`The app icon could not be kept: ${String(cause)}`);
   }
+});
+
+// The page gets the path the person chose and nothing else, never a way to name one itself.
+ipcMain.handle(FOLDER_CHANNEL.pick, async (event) => {
+  const options: OpenDialogOptions = {
+    properties: ["openDirectory", "createDirectory"],
+  };
+  const window = BrowserWindow.fromWebContents(event.sender);
+  const { canceled, filePaths } = window
+    ? await dialog.showOpenDialog(window, options)
+    : await dialog.showOpenDialog(options);
+  if (canceled) return undefined;
+  return filePaths[0];
 });
 
 function openWindow(url: string): void {

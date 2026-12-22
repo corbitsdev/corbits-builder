@@ -3,6 +3,8 @@ import { lstat, open, opendir, realpath } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { defineWorkspaceInputs } from "@corbits-builder/plugin";
 import {
+  BOOKKEEPING_DIRECTORIES,
+  DOCUMENTS_DIRECTORY,
   EXCLUDED_DIRECTORIES,
   excludedFile,
 } from "@corbits-builder/schemas/app-files";
@@ -23,6 +25,28 @@ const MAP = "workspace-map.md";
 const DESIGN_STYLES = ".builder/tokens.css";
 const SCHEMES = [":root", ".dark"];
 const GUIDES = ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "README.md"];
+
+type Setting = Parameters<Parameters<typeof defineWorkspaceInputs>[0]>[1];
+
+const gitSection = (sandboxed: boolean) => [
+  "## Git",
+  "",
+  `This folder is a git repository. Read its history, status and diffs as you need, but commits, branches and staging are the person's, and they may edit files while you work. ${
+    sandboxed
+      ? "`.git` cannot be changed, so an install step that writes there fails. Never work around the refusal: run the install again with that step turned off"
+      : "Never change `.git`. Turn off an install step that writes there"
+  }, such as a hooks installer (for husky, \`HUSKY=0\`).`,
+];
+const foldersSection = (sandboxed: boolean) => [
+  "## Builder's folders",
+  "",
+  `${BOOKKEEPING_DIRECTORIES.map((name) => `\`${name}\``).join(", ")} are Builder's. Each one is ignored by git, so search them with \`rg --no-ignore\`. \`${DOCUMENTS_DIRECTORY}\` holds the project's documents, which Builder writes and git tracks; ${sandboxed ? "it cannot be changed" : "never change it"}.`,
+];
+const NATIVE_TOOLS_SECTION = [
+  "## Native tools",
+  "",
+  "This project is Sandboxed. Xcode, Swift Package Manager and simulators need it set to Unrestricted, which only the person can do. If the work needs them, stop and say so in your report.",
+];
 
 const StringRecord = type({ "[string]": "string" });
 const PackageManifest = type({
@@ -177,8 +201,22 @@ async function listWorkspaceFiles(workspaceReal: string): Promise<FileList> {
   return { files: files.sort(), truncated };
 }
 
-function settingSections(list: FileList): string[][] {
+async function present(path: string): Promise<boolean> {
+  try {
+    await lstat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function settingSections(
+  workspaceReal: string,
+  list: FileList,
+  { worksInPlace, isolation }: Setting,
+): Promise<string[][]> {
   const sections: string[][] = [];
+  const sandboxed = isolation === "sandbox";
   const guides = GUIDES.filter((name) => list.files.includes(name));
   if (guides.length > 0)
     sections.push([
@@ -187,6 +225,12 @@ function settingSections(list: FileList): string[][] {
       "The guides to this code. Read them before you change it.",
       ...guides.map((name) => `- ${name}`),
     ]);
+  if (worksInPlace) {
+    if (await present(join(workspaceReal, ".git")))
+      sections.push(gitSection(sandboxed));
+    sections.push(foldersSection(sandboxed));
+    if (sandboxed) sections.push(NATIVE_TOOLS_SECTION);
+  }
   return sections;
 }
 
@@ -240,7 +284,7 @@ function shallowFirst(a: string, b: string): number {
 }
 
 export default defineWorkspaceInputs(
-  async (workspace): Promise<Record<string, string>> => {
+  async (workspace, seed): Promise<Record<string, string>> => {
     let workspaceReal: string;
     try {
       workspaceReal = await realpath(workspace);
@@ -281,18 +325,18 @@ export default defineWorkspaceInputs(
     ]);
     const packages = rawPackages.filter((pkg) => pkg !== undefined);
     const tokenSources = rawTokenSources.filter((src) => src !== undefined);
+    const sections = await settingSections(workspaceReal, list, seed);
     if (
       !list.truncated &&
-      list.files.length + packages.length + tokenSources.length === 0
+      list.files.length +
+        sections.length +
+        packages.length +
+        tokenSources.length ===
+        0
     )
       return {};
     return {
-      [MAP]: formatWorkspaceMap(
-        list,
-        settingSections(list),
-        packages,
-        tokenSources,
-      ),
+      [MAP]: formatWorkspaceMap(list, sections, packages, tokenSources),
     };
   },
 );

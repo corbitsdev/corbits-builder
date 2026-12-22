@@ -27,6 +27,14 @@ export type SessionOptions = {
   coreAccess?: Access;
   coreDbPath?: string;
   core?: Core;
+  /**
+   * A folder of the person's that the project works in. `path` names it each time it is read, and
+   * throws `app_folder_unavailable` once it is gone. `isolation` is how its coder runs, as the
+   * project's record has it when it is called.
+   */
+  appFolder?: { path: () => string; isolation: () => "sandbox" | "none" };
+  /** Whether Builder has just made `appFolder`, so this open puts the saved app into it. */
+  restoreApp?: boolean;
 };
 
 export type Live = {
@@ -46,6 +54,7 @@ export type SessionContext = {
   readonly live: Map<string, Live>;
   readonly catalog: Catalog;
   readonly appFolder: string;
+  readonly worksInPlace: boolean;
   readonly coordinatorWorkspace: string;
   readonly coordinatorTarget: Target;
   readonly preview: Preview;
@@ -87,6 +96,7 @@ export type SessionContext = {
   activeAppWriter(): string | undefined;
   acquireAppWriter(runId: string, label: string): string | undefined;
   releaseAppWriter(runId: string): void;
+  renewAppWriterSignal(runId: string): AbortSignal;
   workspaceOf(run: RunRecord): string;
   usageOf(key: string): Promise<TokenUsage>;
   coreRunIdOf(key: string): string | undefined;
@@ -104,6 +114,14 @@ export const STATUS_WORD: Record<RunRecord["status"], string> = {
   failed: "failed",
   cancelled: "stopped",
 };
+
+/** Whether a start or a turn failed because it was stopped, not because its work went wrong. */
+export function isStopAbort(cause: unknown): boolean {
+  return (
+    cause instanceof Error &&
+    (cause.message === "session_stopping" || cause.message === "session_closed")
+  );
+}
 
 export const PlainRecord = type
   .Record("string", "unknown")

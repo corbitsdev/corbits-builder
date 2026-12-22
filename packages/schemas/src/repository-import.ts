@@ -3,6 +3,7 @@ import { ApproachesMeta } from "./approaches.ts";
 import { AppBundle, DesignBundle } from "./artifact.ts";
 import { ProjectExport } from "./project.ts";
 import {
+  DOCUMENTS_DIRECTORY,
   EXCLUDED_DIRECTORIES,
   PROJECT_FILE,
   addBundleFile,
@@ -74,8 +75,12 @@ const TEXT_KINDS = Object.keys(TEXT_PATHS) as TextKind[];
 // Where a directory may keep the design bundle: an unpacked export's design/ or a coder
 // workspace's .builder/. Drafts keep it under design/.
 const DESIGN_DIRECTORIES = ["design", ".builder"];
-// An unpacked Builder export keeps the app's source under build/, beside its project.json.
-const EXPORT_APP_DIRECTORY = "build";
+// Where a directory may keep its project file, and where its app's source is then: a folder project
+// has its code at the root, and an unpacked Builder export under build/.
+const PROJECT_FILES = [
+  { path: `${DOCUMENTS_DIRECTORY}/${PROJECT_FILE}`, appRoot: "" },
+  { path: PROJECT_FILE, appRoot: "build" },
+] as const;
 const TITLE_MAX = 512;
 // Markdown or plain text at the root: notes, not code.
 const ROOT_NOTE = /^[^/]+\.(md|txt)$/i;
@@ -249,6 +254,13 @@ async function gitignored(files: Files): Promise<(path: string) => boolean> {
   return gitignoreRules(gitignores);
 }
 
+/**
+ * Whether to list a directory of a picked folder for an import, by its path from the root. None of
+ * the app is in a folder project's documents, but its project file is.
+ */
+export const readsDirectory = (path: string) =>
+  path === DOCUMENTS_DIRECTORY || !EXCLUDED_DIRECTORIES.has(basename(path));
+
 const excludedPath = (path: string) =>
   path.split("/").some((segment) => EXCLUDED_DIRECTORIES.has(segment)) ||
   excludedFile(basename(path));
@@ -282,12 +294,19 @@ export function describeRepositoryImport(
 // each document Builder expects that the directory lacks, for the coordinator to write with the
 // person once the project exists, or for whoever runs the import to draft first.
 
-// A root project.json in Builder's own format, as a Builder export unpacked into a repository has.
-async function readProjectFile(
-  files: Files,
-): Promise<ProjectExport | undefined> {
-  const file = ProjectExport(parseJson(await files.text(PROJECT_FILE)));
-  return file instanceof type.errors ? undefined : file;
+type ProjectFile = {
+  path: string;
+  appRoot: string;
+  project: ProjectExport;
+};
+
+// The project file in Builder's own format that a folder project or an unpacked export has.
+async function readProjectFile(files: Files): Promise<ProjectFile | undefined> {
+  for (const place of PROJECT_FILES) {
+    const project = ProjectExport(parseJson(await files.text(place.path)));
+    if (!(project instanceof type.errors)) return { ...place, project };
+  }
+  return undefined;
 }
 
 async function textDocument(
@@ -345,7 +364,7 @@ async function designDocument(
 type Context = {
   files: Files;
   drafts: Files;
-  projectFile: ProjectExport | undefined;
+  projectFile: ProjectFile | undefined;
   options: RepositoryImportOptions;
 };
 
@@ -353,8 +372,11 @@ const fromProjectFile = (
   { projectFile }: Context,
   kind: RepositoryDocumentKind,
 ): Found | undefined => {
-  const document = projectFile?.documents.find((entry) => entry.kind === kind);
-  return document ? { document, source: PROJECT_FILE } : undefined;
+  if (!projectFile) return undefined;
+  const document = projectFile.project.documents.find(
+    (entry) => entry.kind === kind,
+  );
+  return document ? { document, source: projectFile.path } : undefined;
 };
 
 const asDraft = (found: Found | undefined) =>
@@ -432,7 +454,7 @@ async function readApp(
   isDocument: (path: string) => boolean,
 ): Promise<AppReading> {
   const { files, drafts, projectFile, options } = context;
-  const root = projectFile ? EXPORT_APP_DIRECTORY : "";
+  const root = projectFile?.appRoot ?? "";
   const ignored =
     options.gitignore === false ? () => false : await gitignored(files);
   const exclude = options.exclude ?? new Set<string>();
@@ -462,7 +484,7 @@ async function readApp(
     const bytes = utf8Length(filed.document.content);
     return {
       found: filed,
-      app: { root: PROJECT_FILE, files: count(bundle), bytes },
+      app: { root: filed.source, files: count(bundle), bytes },
       suggested: [],
     };
   }
@@ -505,7 +527,7 @@ async function readApp(
 function readTitle({ projectFile, options }: Context): string {
   const given = options.title?.trim();
   if (given) return given.slice(0, TITLE_MAX);
-  if (projectFile) return projectFile.title;
+  if (projectFile) return projectFile.project.title;
   return humanize(nonEmpty(options.name?.trim()) ?? "Project").slice(
     0,
     TITLE_MAX,

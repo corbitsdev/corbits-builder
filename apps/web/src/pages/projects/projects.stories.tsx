@@ -1,11 +1,13 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { fn } from "storybook/test";
+import { expect, fn, screen, userEvent, within } from "storybook/test";
 import {
   useAttachments,
   type AttachmentItem,
   type PromptInputModelOption,
 } from "@corbits/react-ui";
+import { wording } from "../../config.ts";
+import type { ProjectFolderRow } from "../../components/composer/project-folder.ts";
 import type { LibraryProject } from "./project-cards.tsx";
 import type { ProjectsViewProps } from "./projects.types.ts";
 import { ProjectsView } from "./projects.view.tsx";
@@ -137,6 +139,9 @@ const meta = {
     onImportFile: fn(),
     folderImport: { onPick: fn(), onFiles: fn() },
     importReview: null,
+    canStart: true,
+    projectFolder: null as ProjectFolderRow | null,
+    onDropFolder: null,
     onDropExport: null,
   },
   render: (args) => <Host {...args} />,
@@ -182,5 +187,131 @@ export const WithStagedAttachments: Story = {
       onRemove: fn(),
     },
     recent: recentProjects.slice(0, 2),
+  },
+};
+
+const IDEA = "Add a page where wholesale customers place standing orders.";
+const text = wording.projectFolder;
+
+const newFolder: ProjectFolderRow = {
+  label: text.newFolderIn("~/Builder"),
+  path: null,
+  sandbox: { isolation: "sandbox", onChange: fn(), sandboxedHint: null },
+  disabled: false,
+  choice: {
+    newFolder: text.newFolderIn("~/Builder"),
+    onNewFolder: fn(),
+    onPick: fn(),
+  },
+  asProject: null,
+  notes: [],
+  refusal: null,
+};
+
+const repository: ProjectFolderRow = {
+  ...newFolder,
+  label: "shop",
+  path: "/Users/ada/src/shop",
+};
+
+/** The home page in the desktop app, with its folder row. */
+const inFolder = (projectFolder: ProjectFolderRow) => ({
+  idea: IDEA,
+  folderImport: null,
+  canStart: projectFolder.refusal === null,
+  projectFolder,
+});
+
+export const FolderNothingPicked: Story = { args: inFolder(newFolder) };
+
+export const FolderPickedRepository: Story = { args: inFolder(repository) };
+
+export const FolderPickedWithoutGit: Story = {
+  args: inFolder({ ...repository, notes: [text.noGit] }),
+};
+
+export const FolderPickedWithProjectFile: Story = {
+  args: inFolder({
+    ...repository,
+    asProject: { checked: true, onChange: fn() },
+  }),
+};
+
+/** Starting afresh in it replaces the documents it holds, which the row then says. */
+export const FolderPickedProjectFileLeftOut: Story = {
+  args: inFolder({
+    ...repository,
+    asProject: { checked: false, onChange: fn() },
+    notes: [text.asProjectHint],
+  }),
+};
+
+export const FolderPickedRefused: Story = {
+  args: inFolder({
+    ...repository,
+    label: "ada",
+    path: "/Users/ada",
+    refusal: text.folderRefusal("home_or_ancestor"),
+  }),
+};
+
+export const ProjectsFolderRefused: Story = {
+  args: inFolder({
+    ...newFolder,
+    label: text.newFolderIn("/Volumes/Work/Builder"),
+    refusal: text.folderRefusal("outside_home"),
+  }),
+};
+
+/** The server takes no folders, so there is no row. */
+export const FoldersNotTaken: Story = { args: { idea: IDEA } };
+
+/** Only the import found that the folder's project file is gone. */
+export const FolderRefusedByImport: Story = {
+  args: inFolder({
+    ...repository,
+    asProject: { checked: true, onChange: fn() },
+    refusal: text.folderRefusal("project_file_missing"),
+  }),
+};
+
+export const FolderUnrestricted: Story = {
+  args: inFolder({
+    ...newFolder,
+    sandbox: { isolation: "none", onChange: fn(), sandboxedHint: null },
+  }),
+};
+
+export const FolderSandboxMenuOpen: Story = {
+  args: inFolder(newFolder),
+  play: async ({ canvasElement }) => {
+    const { labels, menu, unrestrictedWarning } = text.sandbox;
+    await userEvent.click(
+      within(canvasElement).getByRole("button", {
+        name: menu(labels.sandbox),
+      }),
+    );
+    await expect(await screen.findByText(unrestrictedWarning)).toBeVisible();
+  },
+};
+
+/** The picked folder's menu keeps the new folder, which is the way back to it. */
+export const FolderMenuOpen: Story = {
+  args: inFolder(repository),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", {
+        name: text.folderMenu(repository.label),
+      }),
+    );
+    await expect(await screen.findByText(text.chooseFolder)).toBeVisible();
+  },
+};
+
+/** A browser has no folder dialog that gives a path, so new projects get new folders. */
+export const FolderInBrowser: Story = {
+  args: {
+    ...inFolder({ ...newFolder, choice: null }),
+    folderImport: { onPick: fn(), onFiles: fn() },
   },
 };

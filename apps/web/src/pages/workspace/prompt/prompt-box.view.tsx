@@ -85,6 +85,30 @@ function ArchivedDock({
   );
 }
 
+function FolderMissingDock({
+  path,
+  retrying,
+  onRetry,
+}: Extract<RoomDock, { kind: "folder_missing" }>) {
+  return (
+    <div className={styles.archived}>
+      <div className={styles.caution}>
+        <p>{wording.folderProject.missing(path)}</p>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={retrying}
+          onClick={onRetry}
+        >
+          {retrying
+            ? wording.folderProject.retrying
+            : wording.folderProject.retry}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function RoomDockView({
   dock,
   waiting,
@@ -103,6 +127,7 @@ export function RoomDockView({
   chatStart?: ChatStart | undefined;
 }) {
   if (dock.kind === "archived") return <ArchivedDock {...dock} />;
+  if (dock.kind === "folder_missing") return <FolderMissingDock {...dock} />;
   return (
     <RoomComposerView
       {...dock}

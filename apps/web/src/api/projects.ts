@@ -19,12 +19,21 @@ import {
   listProjectArtifacts,
   readableFailure,
 } from "./artifacts.ts";
-import { PROJECT_FILE } from "@corbits-builder/schemas/app-files";
 import {
+  AppFolderAdmissionRefusal,
+  FolderImportRefusal,
+  PROJECT_FILE,
+} from "@corbits-builder/schemas/app-files";
+import {
+  type AppFolderChoice,
+  type AppFolderInspect,
+  type AppFolderInspection,
+  type AppFolderIsolation,
   type ExportSection,
   exportSection,
   MAX_PROJECT_FILE_BYTES,
   ProjectExport,
+  type ProjectFolderImport,
   ProjectImportReceipt,
   type ProjectLifecycleReceipt,
   type ProjectMutation,
@@ -73,12 +82,14 @@ function mutateProject(
 /**
  * Creates the project with one `create_project` mutation. The server deploys and
  * attaches the coordinator, then mails it `problemStatement` as the first chat
- * message, before this returns.
+ * message, before this returns. `appFolder` says which folder on the server's machine the project
+ * works in, and how its coder runs.
  */
 export async function createProject(payload: {
   title?: string;
   problemStatement?: string;
   profile?: string;
+  appFolder?: AppFolderChoice;
 }): Promise<{ projectId: string }> {
   const trimmedTitle = payload.title?.trim();
   const firstLine = payload.problemStatement?.trim().split("\n")[0]?.trim();
@@ -107,6 +118,9 @@ export async function createProject(payload: {
       payload: {
         title,
         ...(payload.profile === undefined ? {} : { profile: payload.profile }),
+        ...(payload.appFolder === undefined
+          ? {}
+          : { appFolder: payload.appFolder }),
         ...(payload.problemStatement?.trim()
           ? { problemStatement: payload.problemStatement.trim() }
           : {}),
@@ -118,16 +132,37 @@ export async function createProject(payload: {
   return { projectId };
 }
 
+/**
+ * What creating a project would find: in the folder at `path`, or without one in the projects
+ * folder. Only a server that takes folders answers. Nothing in the folder changes.
+ */
+export async function inspectAppFolder(
+  input: AppFolderInspect,
+  signal?: AbortSignal,
+): Promise<AppFolderInspection> {
+  const tenantId = await workspaceTenantId();
+  return apiRequest(
+    `${tenantPath(tenantId)}/projects/app-folder`,
+    signal,
+    input,
+  );
+}
+
 const JsonParse = type("string.json.parse");
+const FolderRefusal = AppFolderAdmissionRefusal.or(FolderImportRefusal);
 
 /** The server's refusal to create a project, with its code and message when it gave them. */
 async function creationFailure(cause: unknown): Promise<unknown> {
   if (!(cause instanceof ProductApiError)) return cause;
-  const { code, message } = parseRefusal(await refusalBody(cause));
+  const { code, message, found } = parseRefusal(await refusalBody(cause));
+  const folderRefusal = FolderRefusal(code);
   return new ApiFailure(
     {
       code: code ?? "project_create_failed",
-      message: message ?? wording.newProject.createFailed,
+      message:
+        folderRefusal instanceof type.errors
+          ? (message ?? wording.newProject.createFailed)
+          : wording.projectFolder.folderRefusal(folderRefusal, found),
       correlationId: "-",
       retryable: false,
     },
@@ -228,6 +263,19 @@ export async function renameProject(
     idempotencyKey: crypto.randomUUID(),
     command: "rename_project",
     payload: { title: trimmed },
+  });
+}
+
+/** Sets how a folder project's coder runs; sandboxing one also stops a coder that is running. */
+export async function setProjectIsolation(
+  projectId: string,
+  isolation: AppFolderIsolation,
+): Promise<void> {
+  await mutateProject(await workspaceTenantId(), projectId, {
+    mutationId: crypto.randomUUID(),
+    idempotencyKey: crypto.randomUUID(),
+    command: "set_isolation",
+    payload: { isolation },
   });
 }
 
@@ -386,10 +434,22 @@ export async function readImportFile(file: Blob): Promise<ProjectImport> {
 }
 
 /** Starts a new project from an exported file; the server files its documents first. */
-export async function importProject({
-  file,
+export const importProject = ({ file, profile }: ProjectImportOptions) =>
+  postImport(ProjectExport.assert(file), profile);
+
+/**
+ * Starts a new project that works in a folder holding a project file of Builder's; the server files
+ * the documents it finds there first, none of them approved.
+ */
+export const importProjectFolder = ({
   profile,
-}: ProjectImportOptions): Promise<{ projectId: string }> {
+  ...source
+}: ProjectFolderImport & { profile?: string }) => postImport(source, profile);
+
+async function postImport(
+  source: ProjectExport | ProjectFolderImport,
+  profile: string | undefined,
+): Promise<{ projectId: string }> {
   const tenantId = await workspaceTenantId();
   const search = new URLSearchParams();
   if (profile !== undefined) search.set("profile", profile);
@@ -399,7 +459,7 @@ export async function importProject({
       await apiRequest(
         `${tenantPath(tenantId)}/projects/import${qs ? `?${qs}` : ""}`,
         undefined,
-        ProjectExport.assert(file),
+        source,
       ),
     );
   } catch (cause) {

@@ -36,6 +36,8 @@ export type BuilderModuleState = {
   readonly following: readonly string[];
   readonly values: Readonly<Record<string, unknown>>;
   readonly rules: readonly Rule[];
+  // When the coordinator last saved the app folder by hand, which settles a coder's unfinished work.
+  readonly appSavedAt?: string;
   readonly pendingNotes: readonly PendingNote[];
   readonly turnOrigins: readonly TurnOriginEntry[];
   readonly children: readonly ChildMeta[];
@@ -131,6 +133,7 @@ export const builderInputs = {
   valuesSaved: type({ values: "Record<string, unknown>" }),
   ruleAdded: type({ rule: Rule }),
   ruleRemoved: type({ id: "string" }),
+  appSaved: type({ at: "string" }),
   noteRecorded: type({
     text: "string",
     wakes: "boolean",
@@ -378,6 +381,8 @@ export function reduceBuilderModuleState(
         ...state,
         rules: state.rules.filter((r) => r.id !== event.data.id),
       };
+    case "appSaved":
+      return { ...state, appSavedAt: event.data.at };
     case "noteRecorded":
       if (event.data.wakes) {
         return appendTurnOrigins(state, kernel, event.data.origins);

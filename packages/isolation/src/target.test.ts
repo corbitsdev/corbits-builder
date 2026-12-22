@@ -7,6 +7,7 @@ import {
   expect,
   test,
 } from "bun:test";
+import { DOCUMENTS_DIRECTORY } from "@corbits-builder/schemas/app-files";
 import { rejects } from "node:assert/strict";
 import { existsSync } from "node:fs";
 import {
@@ -21,6 +22,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { serveTarget } from "./host.ts";
 import { parseSandboxSettings } from "./sandbox-run.ts";
 import {
   checkSandboxRunner,
@@ -97,6 +99,58 @@ describe("command timeout", () => {
     expect(await target.exec("sleep 10", { timeoutMs: 100 })).toMatchObject({
       timedOut: true,
     });
+  });
+});
+
+describe("a target run as the person", () => {
+  let root: string;
+
+  beforeEach(async () => {
+    root = await realpath(await mkdtemp(join(tmpdir(), "target-login-")));
+  });
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  test("takes their HOME and PATH, keeps its own TMPDIR and commands, and nothing of the server's", async () => {
+    const home = join(root, "person");
+    await mkdir(home);
+    const options = optionsIn(root, {
+      isolation: "none",
+      loginEnvironment: { HOME: home, PATH: "/usr/bin:/bin", LANG: "C" },
+    });
+    const host = await serveTarget(
+      options.paths.socket,
+      options.token,
+      () => [{ name: "hello", description: "", run: async () => "hi" }],
+      (text) => text,
+    );
+    process.env["SERVER_ONLY"] = "secret";
+    try {
+      const target = await createTarget(options);
+      const { code, output } = await target.exec(
+        'printf "%s|%s|%s|%s|%s|" "$HOME" "$PATH" "$TMPDIR" "$LANG" "${SERVER_ONLY-unset}"; builder hello',
+      );
+      expect(code).toBe(0);
+      const [given, path, tmp, lang, server, said] = output.split("|");
+      expect([given, tmp, lang, server]).toEqual([
+        home,
+        options.paths.home,
+        "C",
+        "unset",
+      ]);
+      expect(target.modelText(`${home}/.ssh`)).toBe("~/.ssh");
+      expect(path?.split(":").slice(0, 3)).toEqual([
+        options.paths.bin,
+        "/usr/bin",
+        "/bin",
+      ]);
+      expect(said?.trim()).toBe("hi");
+    } finally {
+      delete process.env["SERVER_ONLY"];
+      await host.stop();
+    }
   });
 });
 
@@ -451,5 +505,103 @@ describeSeatbelt("the sandbox runner under Seatbelt", () => {
       expect((await lstat(folder)).isDirectory()).toBe(true);
       expect(existsSync(join(folder, "kept"))).toBe(true);
     }
+  }, 30_000);
+});
+
+describeSeatbelt("a readable path inside the workspace under Seatbelt", () => {
+  let root: string;
+  let workspace: string;
+  let gitPath: string;
+  const git = (...args: string[]) => {
+    const result = Bun.spawnSync(
+      ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
+      { cwd: workspace },
+    );
+    if (result.exitCode !== 0)
+      throw new Error(`git ${args.join(" ")}: ${result.stderr.toString()}`);
+    return result.stdout.toString().trim();
+  };
+  const target = () =>
+    createTarget(optionsIn(root, { commands: [], readable: [gitPath] }));
+
+  beforeEach(async () => {
+    root = await realpath(await mkdtemp(join(tmpdir(), "readable-git-")));
+    workspace = join(root, "workspace");
+    gitPath = join(workspace, ".git");
+    await mkdir(workspace);
+  });
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  test("a repository's .git reads, and refuses every change", async () => {
+    await writeFile(join(workspace, "a.txt"), "one\n");
+    git("init", "-q", "-b", "main");
+    git("add", "a.txt");
+    git("commit", "-q", "-m", "one");
+    const head = git("rev-parse", "HEAD");
+    const sandboxed = await target();
+    await writeFile(join(workspace, "a.txt"), "two\n");
+
+    for (const read of ["git status", "git log --oneline", "git diff"])
+      expect((await sandboxed.exec(read)).code).toBe(0);
+    for (const change of [
+      "git add a.txt",
+      "git -c user.name=t -c user.email=t@example.com commit -qam two",
+      "git checkout -q -b other",
+      "rm -rf .git",
+      "mv .git moved",
+    ])
+      expect((await sandboxed.exec(change)).code).not.toBe(0);
+
+    expect((await lstat(gitPath)).isDirectory()).toBe(true);
+    expect(git("rev-parse", "HEAD")).toBe(head);
+    expect(git("branch", "--format=%(refname:short)")).toBe("main");
+    expect(git("status", "--porcelain")).toBe("M a.txt");
+  }, 60_000);
+
+  test("a linked worktree's .git file reads, and cannot be rewritten, removed or moved", async () => {
+    const link = "gitdir: /nonexistent/worktrees/w\n";
+    await writeFile(gitPath, link);
+    const sandboxed = await target();
+
+    const read = await sandboxed.exec("cat .git");
+    expect(read.code).toBe(0);
+    expect(read.output).toContain("gitdir:");
+    for (const change of ["echo x > .git", "rm -f .git", "mv .git moved"])
+      expect((await sandboxed.exec(change)).code).not.toBe(0);
+
+    expect(await Bun.file(gitPath).text()).toBe(link);
+  }, 30_000);
+
+  test("Builder's documents read, and refuse every change", async () => {
+    const documents = join(workspace, DOCUMENTS_DIRECTORY);
+    const sandboxed = await createTarget(
+      optionsIn(root, { commands: [], readable: [documents] }),
+    );
+    for (const make of [
+      `mkdir ${DOCUMENTS_DIRECTORY}`,
+      `ln -s /tmp ${DOCUMENTS_DIRECTORY}`,
+    ])
+      expect((await sandboxed.exec(make)).code).not.toBe(0);
+    expect(existsSync(documents)).toBe(false);
+
+    await mkdir(documents);
+    await writeFile(join(documents, "brief.md"), "# Brief\n");
+    const read = await sandboxed.exec(`cat ${DOCUMENTS_DIRECTORY}/brief.md`);
+    expect(read.output).toContain("# Brief");
+    for (const change of [
+      `echo x > ${DOCUMENTS_DIRECTORY}/brief.md`,
+      `echo x > ${DOCUMENTS_DIRECTORY.toUpperCase()}/new.md`,
+      `rm ${DOCUMENTS_DIRECTORY}/brief.md`,
+      `mv ${DOCUMENTS_DIRECTORY} moved`,
+      `ln ${DOCUMENTS_DIRECTORY}/brief.md linked && echo x > linked`,
+    ])
+      expect((await sandboxed.exec(change)).code).not.toBe(0);
+    expect(await readdir(documents)).toEqual(["brief.md"]);
+    expect(await Bun.file(join(documents, "brief.md")).text()).toBe(
+      "# Brief\n",
+    );
   }, 30_000);
 });

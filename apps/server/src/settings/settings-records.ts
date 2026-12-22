@@ -12,7 +12,10 @@ import {
   ownValue,
   PluginSettingsValue,
 } from "@corbits-builder/schemas/plugin-settings";
-import { QuestionsPreference } from "@corbits-builder/schemas/settings";
+import {
+  AppFolderSettings,
+  QuestionsPreference,
+} from "@corbits-builder/schemas/settings";
 import { type } from "arktype";
 import { json, readJsonBody, refuse } from "../auth/router.ts";
 import type { CatalogRow, Vault } from "../credentials/vault.ts";
@@ -33,16 +36,23 @@ type ScopeRecord = {
   title?: Field;
   models?: Field;
   preferences?: Field;
+  appFolders?: Field;
   plugins?: Record<string, Field>;
 };
 type PluginChange = { value: PluginSettingsValue; baseVersion: number };
-type SingleFieldName = "providerNames" | "title" | "models" | "preferences";
+type SingleFieldName =
+  | "providerNames"
+  | "title"
+  | "models"
+  | "preferences"
+  | "appFolders";
 
 const SINGLE_FIELDS: readonly SingleFieldName[] = [
   "providerNames",
   "title",
   "models",
   "preferences",
+  "appFolders",
 ];
 
 const FieldSchema = type({ value: "unknown", version: "number" });
@@ -51,6 +61,7 @@ const ScopeRecordSchema = type({
   "title?": FieldSchema,
   "models?": FieldSchema,
   "preferences?": FieldSchema,
+  "appFolders?": FieldSchema,
   "plugins?": { "[string]": FieldSchema },
 });
 
@@ -98,6 +109,7 @@ const SaveSettingsBody = type({
     "title?": FieldChangeSchema,
     "models?": FieldChangeSchema,
     "preferences?": FieldChangeSchema,
+    "appFolders?": FieldChangeSchema,
     "plugins?": { "[string]": PluginChangeSchema },
   },
 });
@@ -164,6 +176,7 @@ export function recordView(
   if (record.models !== undefined) fields["models"] = record.models;
   if (record.preferences !== undefined)
     fields["preferences"] = record.preferences;
+  if (record.appFolders !== undefined) fields["appFolders"] = record.appFolders;
   if (record.plugins !== undefined) fields["plugins"] = record.plugins;
   return { scope, ...(projectId ? { projectId } : {}), fields };
 }
@@ -425,6 +438,11 @@ export function parseBuilderPreferences(value: unknown): BuilderPreferences {
   return parsed instanceof type.errors ? {} : parsed;
 }
 
+export function parseAppFolderSettings(value: unknown): AppFolderSettings {
+  const parsed = AppFolderSettings(value);
+  return parsed instanceof type.errors ? {} : parsed;
+}
+
 function stripAnthropicVersion(baseURL: string): string {
   const trimmed = baseURL.endsWith("/") ? baseURL.slice(0, -1) : baseURL;
   return trimmed.endsWith("/v1") ? trimmed.slice(0, -3) : trimmed;
@@ -521,6 +539,21 @@ export async function saveSettingsRecord(
     const parsedPreferences = BuilderPreferences(preferencesChange.value);
     if (parsedPreferences instanceof type.errors)
       return refuse(400, "invalid_preferences", parsedPreferences.summary);
+  }
+  const appFoldersChange = body.fields?.appFolders;
+  if (appFoldersChange !== undefined) {
+    // What may run as a person on their machine is theirs to say, not a workspace's or a project's.
+    if (view !== "personal")
+      return refuse(
+        400,
+        "personal_setting",
+        "The projects folder and the sandbox mode are personal settings.",
+      );
+    const parsedAppFolders = AppFolderSettings.or("null")(
+      appFoldersChange.value,
+    );
+    if (parsedAppFolders instanceof type.errors)
+      return refuse(400, "invalid_app_folders", parsedAppFolders.summary);
   }
   const record = scopeRecord(store, tenantId, scope);
   const plugins = body.fields?.plugins;

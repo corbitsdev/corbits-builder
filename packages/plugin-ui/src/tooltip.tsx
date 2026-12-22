@@ -18,7 +18,7 @@ export function Tooltip(props: TooltipProps) {
 }
 
 /** How long the pointer rests on an info mark before it explains: near at once, as that is its job. */
-const INFO_DELAY = 120;
+export const INFO_DELAY = 120;
 
 export type InfoTooltipProps = Omit<TooltipProps, "children"> &
   (

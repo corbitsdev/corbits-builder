@@ -84,6 +84,9 @@ export const env: ServerEnvironment = parseServerEnv(raw);
 /** How agents are sandboxed: the macOS sandbox unless the environment names another. */
 export const ISOLATION_MODE = env.BUILDER_ISOLATION ?? "seatbelt";
 
+/** The home folder of the person the server runs as. */
+export const homeDirectory = (): string => homedir();
+
 export function readEnv(name: string): string | undefined {
   return raw[name];
 }

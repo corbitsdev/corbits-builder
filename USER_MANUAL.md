@@ -70,18 +70,18 @@ Builder includes a unified Secrets store under **Settings -> Secrets** so projec
 
 All ten built-in child directors and integrations live in **Settings -> Plugins**. You can inspect, enable, or configure each plugin from the plugins table.
 
-| Plugin                  | Role                                                                        |
-| ----------------------- | --------------------------------------------------------------------------- |
-| `product`               | Writes requirements, briefs, constraints, approaches, and build plans.      |
-| `designer`              | Creates interactive UI mockups, themes, fonts, and color palettes.          |
-| `coder`                 | Builds and edits apps, libraries, and CLI tools inside an isolated sandbox. |
-| `presenter`             | Produces user manuals, summaries, and presentation documents.               |
-| `publish`               | Coordinates publishing workflows and target selection.                      |
-| `cloudflare`            | Publishes and manages apps on Cloudflare Workers.                           |
-| `digitalocean`          | Provisions and manages DigitalOcean droplets for published apps.            |
-| `search`                | Provides keyless Exa MCP web search for models without native search.       |
-| `server`                | Deploys and updates apps on your own Debian or Ubuntu server over SSH.      |
-| `stakeholder-approvals` | Shares review packages with external stakeholders for sign-off.             |
+| Plugin                  | Role                                                                                                                                                                               |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `product`               | Writes requirements, briefs, constraints, approaches, and build plans.                                                                                                             |
+| `designer`              | Creates interactive UI mockups, themes, fonts, and color palettes.                                                                                                                 |
+| `coder`                 | Builds and edits apps, libraries, and CLI tools inside an isolated sandbox. In a [folder project](#project-folders) set to **Unrestricted**, its commands run outside the sandbox. |
+| `presenter`             | Produces user manuals, summaries, and presentation documents.                                                                                                                      |
+| `publish`               | Coordinates publishing workflows and target selection.                                                                                                                             |
+| `cloudflare`            | Publishes and manages apps on Cloudflare Workers.                                                                                                                                  |
+| `digitalocean`          | Provisions and manages DigitalOcean droplets for published apps.                                                                                                                   |
+| `search`                | Provides keyless Exa MCP web search for models without native search.                                                                                                              |
+| `server`                | Deploys and updates apps on your own Debian or Ubuntu server over SSH.                                                                                                             |
+| `stakeholder-approvals` | Shares review packages with external stakeholders for sign-off.                                                                                                                    |
 
 ## 5. Preferences
 
@@ -90,6 +90,7 @@ Open **Settings -> Preferences** to set defaults for new projects. What you say 
 - **Conversation**: control question frequency (**Every decision** by default, **Only essentials**, or **Decide for me**), reply length (**Concise** or **Detailed**), language (**Plain** or **Technical**), and the next-step status line.
 - **Reviews and approvals**: choose whether you approve each document or let Builder proceed automatically, whether open questions must be answered first, and whether reviews raise real problems only or polish as well.
 - **Building the app**: control whether new packages install freely or require approval, and whether sandbox internet access allows any host or npm registry only.
+- **Projects** (single-user server on a Mac): choose the default **Sandbox** mode for new projects and, in the desktop app, the **Projects folder**. See [Project folders](#project-folders).
 - **Appearance and account**: switch between **Light**, **System**, and **Dark** themes, or sign out.
 
 ## 6. Start a project
@@ -101,7 +102,44 @@ Open **New project** from the sidebar:
 3. Choose a model profile if you want to override your default.
 4. Press Enter or click **Send** to start the project.
 
-You can also choose **Import project** (an export zip or `project.json`) or **Import a folder** (from an existing repository) on the home screen.
+You can also choose **Import project** (an export zip or `project.json`) on the home screen. **Import a folder** is there too, except in the desktop app when [projects have folders](#project-folders).
+
+### Project folders
+
+When the server runs on a Mac in single-user mode with the default `seatbelt` sandbox, every new project works in a folder on that Mac. The desktop app runs such a server; a browser signed in to one gets folders too. Builder makes a new folder under `~/Builder`, named from the first line of your prompt, and runs `git init` in it (this needs Apple's command line tools). In the desktop app you can edit a folder you already have in place instead: pick it with the folder control under the prompt box, or drop it on the page. The desktop app can also change `~/Builder`, in **Settings -> Preferences -> Projects folder**. If a folder you pick already holds an app, it becomes the project's first saved version.
+
+In the folder:
+
+- Your app is at the root.
+- `builder-documents/` holds the project's documents. Git tracks them and you can commit them. Builder overwrites edits you make there. Git ignores `builder-documents/attachments/`.
+- `.builder`, `.inputs`, `.scratch` and `.skills` are Builder's working folders. Git ignores them, but they show in your editor.
+- The coder's `ACCEPTANCE.md` appears as a new file for you to keep or discard.
+
+**Import as Builder project** appears when the folder you pick holds `builder-documents/project.json`. It brings back that project's documents, unapproved. Unticked, those documents are replaced by the new project's.
+
+The sandbox control beside the folder sets how this project's coder runs its commands. Choose before you send the first message, or change it later under the project's prompt box:
+
+- **Sandboxed**: commands run in a macOS sandbox with write access to the project folder only, no read access to the rest of your home folder, and a read-only `.git`.
+- **Unrestricted**: Running in this mode will expose the contents of your entire computer to Builder and allow it to run commands as you.
+
+Xcode, Swift Package Manager and simulators need **Unrestricted**. Only the coder's commands run unrestricted; the preview and every other agent stay sandboxed. Switching a project back to **Sandboxed** stops its running coder.
+
+A new project starts in the mode set in **Settings -> Preferences -> Sandbox**, which is **Sandboxed** until you change it. Changing it there does not affect projects you already have.
+
+In **Unrestricted** mode nothing at the system level contains the coder's commands. They can read and change any file you can, `.git` included; use the network and your login keychain (macOS asks before a key is first used); read Builder's own data, including other projects and saved secrets, and act as you in Builder; install software that changes your Mac; and start apps that stopping Builder does not close, such as a simulator. Every agent in a project can affect what goes into the folder the coder builds, so you are trusting all of them with your user account.
+
+Also in a folder project:
+
+- Commits, branches and staging are yours. The coder reads history, status and diffs but does not commit. Sandboxed agents cannot change `.git`; an unrestricted coder is only told not to.
+- Builder saves versions of the code that you can download and publish, and never puts one back into the folder. Without git there is no undo for the folder itself. While the coder's work in the folder is unfinished, a download or a publish gets the last saved version and says so.
+- Agents can read every file in the folder, `.env` included. Saved versions leave secrets out. Build output that the folder's `.gitignore` does not cover, such as `.build`, is saved with the code.
+- A native app has no web preview. The coder builds it, runs it in a simulator and returns screenshots; TestFlight, notarization and devices stay with you in Xcode.
+- If the folder is moved or deleted, the project opens read-only and says where it looked. Move the folder back and choose **Try again**.
+- Deleting or archiving a project leaves its folder. Renaming a project does not move its folder.
+
+On any other server, projects have no folder. There, and in any browser, **Import a folder** copies one into a new project.
+
+Builder refuses your home folder or a folder that contains it, a folder that holds or sits inside Builder's own data, a folder inside or around another project's folder, a folder it cannot write in, and a folder whose `.builder`, `.inputs`, `.scratch`, `.skills` or `builder-documents` folder Builder did not make.
 
 ## 7. Workspace: chat, plan, approvals, and live preview
 

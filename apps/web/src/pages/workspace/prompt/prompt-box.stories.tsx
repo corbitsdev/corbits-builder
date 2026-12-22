@@ -312,6 +312,18 @@ export const Archived: Story = {
   },
 };
 
+/** A folder project whose folder the server cannot find: read-only until it is back. */
+export const FolderMissing: Story = {
+  args: {
+    dock: {
+      kind: "folder_missing",
+      path: "/Users/ada/src/shop",
+      retrying: false,
+      onRetry: fn(),
+    },
+  },
+};
+
 export const DarkWorking: Story = {
   args: { dock: working },
   globals: { mode: "dark" },

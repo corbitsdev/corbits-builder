@@ -4,7 +4,13 @@ import { holdsApp } from "@corbits-builder/schemas/app-files";
 import type { AppSnapshotState } from "@corbits-builder/schemas/artifact";
 import { deliveredText } from "@corbits-builder/schemas/conversation";
 import type { PlanView } from "@corbits-builder/schemas/plan";
-import { ProjectId, ProjectMutation } from "@corbits-builder/schemas/project";
+import {
+  AppFolderInspect,
+  ProjectId,
+  ProjectMutation,
+  type AppFolderIsolation,
+  type ProjectView,
+} from "@corbits-builder/schemas/project";
 import { type } from "arktype";
 import { mayChange, personOf, requireWorkspaceChange } from "../auth/auth.ts";
 import {
@@ -22,12 +28,14 @@ import {
 } from "../core/runtime.ts";
 import type { Forwarder } from "../credentials/forward.ts";
 import { deleteProjectData } from "../db/db.ts";
+import { createSerialQueue } from "../db/serial-queue.ts";
 import { env } from "../db/environment.ts";
 import { rolesIn, type ProjectRecord, type Store } from "../db/store.ts";
 import { askedScreens, projectRead, shownScreens } from "../plugins/screens.ts";
 import { appFiles } from "@corbits-builder/isolation/preview-runner";
 import type { Settings } from "../settings/settings.ts";
 import { editFolder } from "./files.ts";
+import { holdsPersonsFiles } from "./inputs.ts";
 import { mountArtifactRoutes } from "./artifact-routes.ts";
 import {
   ACCEPTANCE,
@@ -45,7 +53,19 @@ import {
   type RouteHandler,
 } from "./project-routes-helpers.ts";
 import { CATALOG } from "../plugins/catalog.ts";
-import { appFolderOf, projectRoot } from "./app-folder.ts";
+import {
+  acceptsAppFolder,
+  admitAppFolder,
+  appFolderIfAvailable,
+  appFolderOf,
+  appFolderReading,
+  initRepository,
+  inspectAppFolder,
+  isolationOf,
+  makeAppFolder,
+  projectRoot,
+  refuseFolder,
+} from "./app-folder.ts";
 import { cardsFromLog, effectiveApprovalGates, planFor } from "./plan.ts";
 import {
   artifactReader,
@@ -56,8 +76,9 @@ import {
   type ProjectEvent,
   type Stamped,
 } from "./project.ts";
-import { fileAppFolder } from "./session-files.ts";
+import { appFolderHeld, fileAppFolder } from "./session-files.ts";
 import { projectValues, Session } from "./session.ts";
+import { documentsFiler } from "./transfer.ts";
 import { WORDING } from "./wording.ts";
 
 const PROJECT_PREFIX = "/api/tenants/:tenantId/projects/:projectId";
@@ -78,8 +99,18 @@ function isReadOnlyFallbackCause(cause: unknown): boolean {
   return (
     cause instanceof Refused &&
     (cause.code === "project_archived" ||
-      cause.code === "model_provider_missing")
+      cause.code === "model_provider_missing" ||
+      cause.code === "app_folder_unavailable")
   );
+}
+
+function requireAppFolders(): void {
+  if (!acceptsAppFolder())
+    throw new Refused(
+      409,
+      "unsupported_server",
+      "This server doesn't take folders.",
+    );
 }
 
 /** The projects of every workspace, each an open session while anyone looks at it. */
@@ -90,6 +121,16 @@ export class Projects {
   private _core: Core | undefined;
   private stopped = false;
   private stopPromise: Promise<void> | undefined;
+  // One folder admission at a time, each ending in its record, so two projects never take one folder.
+  private readonly admitting = createSerialQueue();
+  // Projects whose folder Builder made and nothing has opened yet: their first open alone puts the
+  // saved app, which an imported project has, into the folder.
+  private readonly restoring = new Set<string>();
+  // Projects still being made: their folder's documents stay as they were until creation is done, so
+  // one that fails changes none.
+  private readonly creating = new Set<string>();
+  // What files each open folder project's documents into its folder.
+  private readonly filers = new Map<string, () => Promise<void>>();
 
   constructor(
     private readonly store: Store,
@@ -200,6 +241,15 @@ export class Projects {
           ...(ownerId !== undefined ? { userId: ownerId } : {}),
           forwarder: this.forwarder,
           core: this.core(),
+          ...(record.appFolder
+            ? {
+                appFolder: {
+                  path: () => appFolderOf(this.dataDirectory, record),
+                  isolation: () => isolationOf(record),
+                },
+                restoreApp: this.restoring.delete(record.projectId),
+              }
+            : {}),
         });
         if (this.stopped) {
           await session.close();
@@ -217,6 +267,8 @@ export class Projects {
           await session.close();
           throw new Refused(409, "project_archived", WORDING.archived);
         }
+        if (!this.creating.has(record.projectId))
+          this.keepDocumentsFiled(record, session);
         return session;
       } catch (cause) {
         if (this.running.get(record.projectId) === holder.current)
@@ -229,6 +281,22 @@ export class Projects {
     return opening;
   }
 
+  /** Files a folder project's documents into its folder now and whenever they change. */
+  private keepDocumentsFiled(record: ProjectRecord, session: Session) {
+    if (!session.worksInPlace || session.isClosed) return;
+    const file = documentsFiler(
+      session.core,
+      record,
+      () => session.project.data,
+      () => session.appFolder,
+    );
+    this.filers.set(record.projectId, file);
+    session.project.subscribe((heard) => {
+      if ("run" in heard && heard.run.type === "records.changed") void file();
+    });
+    void file();
+  }
+
   private async close(projectId: string) {
     const open = this.running.get(projectId);
     this.running.delete(projectId);
@@ -238,6 +306,8 @@ export class Projects {
       if (open) {
         const session = await open.catch(() => undefined);
         if (session) await session.close();
+        await this.filers.get(projectId)?.();
+        this.filers.delete(projectId);
       }
     })();
     this.closing.set(projectId, nextClose);
@@ -258,6 +328,35 @@ export class Projects {
       if (isReadOnlyFallbackCause(cause)) return undefined;
       throw cause;
     }
+  }
+
+  /** Sets how a folder project's coder runs, and stops one that runs as the person once it may not. */
+  private async setIsolation(
+    record: ProjectRecord,
+    isolation: AppFolderIsolation,
+  ): Promise<void> {
+    requireAppFolders();
+    if (record.appFolder === undefined)
+      throw new Refused(
+        409,
+        "app_folder_missing",
+        "This project doesn't work in a folder.",
+      );
+    const switchedOn =
+      isolationOf(record) === "none" && isolation === "sandbox";
+    record.appFolder.isolation = isolation;
+    record.updatedAt = new Date().toISOString();
+    // The commands stop without waiting for the disk.
+    await Promise.all([
+      this.store.save(),
+      switchedOn ? this.stopAppWriter(record.projectId) : undefined,
+    ]);
+  }
+
+  private async stopAppWriter(projectId: string): Promise<void> {
+    // A project that fails to open has no writer.
+    const session = await this.running.get(projectId)?.catch(() => undefined);
+    await session?.stopAppWriter();
   }
 
   private async tryOpenSession(
@@ -359,18 +458,10 @@ export class Projects {
 
   private async readableProject(record: ProjectRecord, request: Request) {
     const session = await this.tryOpenSession(record, request);
-    if (session)
-      return {
-        session,
-        appFolder: session.appFolder,
-        data: session.project.data,
-      };
+    const appFolder = appFolderIfAvailable(this.dataDirectory, record);
+    if (session) return { session, appFolder, data: session.project.data };
     const { data } = await this.snapshotDataAndLog(record);
-    return {
-      session: undefined,
-      appFolder: appFolderOf(this.dataDirectory, record),
-      data,
-    };
+    return { session: undefined, appFolder, data };
   }
 
   /** Whether this person can save the app folder as an app version now. */
@@ -382,14 +473,41 @@ export class Projects {
   ): Promise<AppSnapshotState> {
     if (record.status === "archived" || !this.mayChange(request, tenantId))
       return { ready: false, code: "forbidden" };
-    const appFolder = session
-      ? session.appFolder
-      : appFolderOf(this.dataDirectory, record);
-    if (!holdsApp((await appFiles(appFolder)).map(({ path }) => path)))
+    const appFolder = appFolderIfAvailable(this.dataDirectory, record);
+    if (
+      appFolder === undefined ||
+      !holdsApp(
+        (await appFiles(appFolder, appFolderReading(record))).map(
+          ({ path }) => path,
+        ),
+      )
+    )
       return { ready: false, code: "coder_run_not_found" };
-    return session
-      ? { ready: true }
-      : { ready: false, code: "app_workspace_unavailable" };
+    if (!session) return { ready: false, code: "app_workspace_unavailable" };
+    return appFolderHeld(session)
+      ? { ready: true, held: true }
+      : { ready: true };
+  }
+
+  private view(record: ProjectRecord): ProjectView {
+    const folder = record.appFolder;
+    return {
+      projectId: record.projectId,
+      tenantId: record.tenantId,
+      title: record.title,
+      status: record.status,
+      ...(record.versionOf ? { versionOf: record.versionOf } : {}),
+      ...(folder
+        ? {
+            appFolder: {
+              path: folder.path,
+              isolation: isolationOf(record),
+              available:
+                appFolderIfAvailable(this.dataDirectory, record) !== undefined,
+            },
+          }
+        : {}),
+    };
   }
 
   private summary(record: ProjectRecord, log: Log, data: ProjectData) {
@@ -481,7 +599,19 @@ export class Projects {
           canChange ? person?.id : undefined,
         );
         if (canChange && person) session.setActingUser(person.id);
-        return handler(session, request, url, params);
+        try {
+          return await handler(session, request, url, params);
+        } catch (cause) {
+          // A folder gone while nothing works leaves the project to open read-only next time; a
+          // run that needed it fails on its own.
+          if (
+            cause instanceof Refused &&
+            cause.code === "app_folder_unavailable" &&
+            session.idle()
+          )
+            await this.close(record.projectId);
+          throw cause;
+        }
       });
     const changes =
       (handler: RouteHandler): RouteHandler =>
@@ -496,7 +626,7 @@ export class Projects {
       };
     return {
       core: () => this.core(),
-      appFolder: (record) => appFolderOf(this.dataDirectory, record),
+      appFolder: (record) => appFolderIfAvailable(this.dataDirectory, record),
       guarded,
       withRecord,
       withSession,
@@ -518,25 +648,41 @@ export class Projects {
     const body = MutateProjectBody(raw);
     if (body instanceof type.errors)
       return refuse(400, "invalid_mutation", body.summary);
+    if (body.command === "set_isolation") {
+      await this.setIsolation(
+        this.record(tenantId, validProjectId),
+        body.payload.isolation,
+      );
+      return json({
+        ok: true,
+        mutationId: body.mutationId,
+        projectId: validProjectId,
+      });
+    }
     const now = new Date().toISOString();
     const person = personOf(this.store, request);
     if (body.command === "rename_project") {
       const record = this.record(tenantId, validProjectId);
       record.title = body.payload.title;
       record.updatedAt = now;
+      void this.filers.get(validProjectId)?.();
     } else {
       const asked =
         body.command === "create_project" ? body.payload : undefined;
-      if (
-        this.store.state.projects.some(
-          (record) => record.projectId === validProjectId,
+      const chosen = asked?.appFolder;
+      const refuseExisting = () => {
+        if (
+          this.store.state.projects.some(
+            (record) => record.projectId === validProjectId,
+          )
         )
-      )
-        return refuse(
-          409,
-          "project_already_exists",
-          "A project with this id exists.",
-        );
+          throw new Refused(
+            409,
+            "project_already_exists",
+            "A project with this id exists.",
+          );
+      };
+      refuseExisting();
       const profile = this.settings.profileFor(
         tenantId,
         person?.id,
@@ -548,26 +694,77 @@ export class Projects {
         body.command === "version_project"
           ? this.record(tenantId, body.payload.sourceProjectId)
           : undefined;
-      const record: ProjectRecord = {
-        projectId: validProjectId,
-        tenantId,
-        title: body.payload.title,
-        status: "active",
-        shippedAt: null,
-        profile,
-        ...(person ? { createdBy: person.id } : {}),
-        ...(source
-          ? { versionOf: { projectId: source.projectId, title: source.title } }
-          : {}),
-        createdAt: now,
-        updatedAt: now,
+      const created = (appFolder?: ProjectRecord["appFolder"]) => {
+        const record: ProjectRecord = {
+          projectId: validProjectId,
+          tenantId,
+          title: body.payload.title,
+          status: "active",
+          shippedAt: null,
+          profile,
+          ...(person ? { createdBy: person.id } : {}),
+          ...(source
+            ? {
+                versionOf: { projectId: source.projectId, title: source.title },
+              }
+            : {}),
+          ...(appFolder ? { appFolder } : {}),
+          createdAt: now,
+          updatedAt: now,
+        };
+        this.creating.add(validProjectId);
+        this.store.state.projects.push(record);
+        return record;
       };
-      this.store.state.projects.push(record);
-      await this.finishCreation(
-        record,
-        person?.id,
-        asked?.problemStatement?.trim(),
-      );
+      const takeFolder = async () => {
+        // The same request may have come twice and waited here.
+        refuseExisting();
+        const records = this.store.state.projects;
+        if (chosen?.path !== undefined)
+          return admitAppFolder(chosen.path, records, this.dataDirectory);
+        const made = await makeAppFolder(
+          this.settings.appFolders(tenantId, person?.id).root,
+          body.payload.title,
+          records,
+          this.dataDirectory,
+        );
+        if ("path" in made) {
+          await initRepository(made.path);
+          this.restoring.add(validProjectId);
+        }
+        return made;
+      };
+      const admitted =
+        chosen || acceptsAppFolder()
+          ? await this.admitting(async () => {
+              const folder = await takeFolder();
+              return "refused" in folder
+                ? folder
+                : created({
+                    path: folder.path,
+                    isolation:
+                      chosen?.isolation ??
+                      this.settings.appFolders(tenantId, person?.id).isolation,
+                  });
+            })
+          : created();
+      if ("refused" in admitted) return refuseFolder(admitted);
+      const record = admitted;
+      try {
+        await this.finishCreation(
+          record,
+          person?.id,
+          asked?.problemStatement?.trim(),
+        );
+      } catch (cause) {
+        // A folder made for this project alone goes with it, so a retry gets the same name.
+        const made = chosen?.path === undefined && record.appFolder?.path;
+        if (made && !(await holdsPersonsFiles(made)))
+          await rm(made, { recursive: true, force: true });
+        throw cause;
+      } finally {
+        this.creating.delete(validProjectId);
+      }
     }
     await this.store.save();
     return json({
@@ -588,6 +785,7 @@ export class Projects {
       await this.store.save();
       session = await this.open(record, userId);
     } catch (cause) {
+      this.restoring.delete(record.projectId);
       this.store.state.projects = this.store.state.projects.filter(
         (candidate) => candidate !== record,
       );
@@ -595,11 +793,17 @@ export class Projects {
       throw cause;
     }
     try {
+      // A folder that already holds an app is its first version, so the coordinator's first turn
+      // sees that the app exists.
+      if (record.appFolder) await fileAppFolder(session);
       if (firstMessage) await session.tell(deliveredText(firstMessage));
     } catch (cause) {
       await this.remove(record);
       throw cause;
     }
+    // Another request may have closed and opened the project since.
+    const current = await this.activeSession(record.projectId);
+    if (current) this.keepDocumentsFiled(record, current);
   }
 
   private mountLifecycleRoutes(router: Router, ctx: RouteContext) {
@@ -623,17 +827,31 @@ export class Projects {
         });
       }),
     );
-    router.get(
-      P,
-      ctx.withRecord(async (record) =>
-        json({
-          projectId: record.projectId,
-          tenantId: record.tenantId,
-          title: record.title,
-          status: record.status,
-          ...(record.versionOf ? { versionOf: record.versionOf } : {}),
+    router.post(
+      "/api/tenants/:tenantId/projects/app-folder",
+      ctx.changes(
+        ctx.guarded(async (request, { tenantId = "" }) => {
+          requireAppFolders();
+          const body = AppFolderInspect(await readJsonBody(request));
+          if (body instanceof type.errors)
+            return refuse(400, "invalid_inspection", body.summary);
+          return json(
+            await inspectAppFolder(
+              body.path,
+              this.settings.appFolders(
+                tenantId,
+                personOf(this.store, request)?.id,
+              ),
+              this.store.state.projects,
+              this.dataDirectory,
+            ),
+          );
         }),
       ),
+    );
+    router.get(
+      P,
+      ctx.withRecord(async (record) => json(this.view(record))),
     );
     router.post(
       `${P}/mutations`,
@@ -724,7 +942,7 @@ export class Projects {
 
   /**
    * Removes a project: its session, Core runs, data and folder under the data directory, then its
-   * record.
+   * record. A folder of the person's that it worked in stays.
    */
   private async remove(record: ProjectRecord) {
     await this.close(record.projectId);
@@ -825,11 +1043,26 @@ export class Projects {
       ctx.changes(
         ctx.withSession(async (session) => {
           const filing = await fileAppFolder(session);
-          if (filing.outcome === "empty")
+          const saved = session.project.artifact("app");
+          const latest = saved?.versions.at(-1);
+          if (filing.outcome === "held" && saved && latest)
+            return json({
+              artifact: {
+                artifactId: saved.artifactId,
+                kind: saved.kind,
+                version: latest.version,
+                sha256: latest.sha256,
+              },
+              filed: false,
+              held: true,
+            });
+          if (filing.outcome !== "filed")
             return refuse(
               404,
               "coder_run_not_found",
-              "The app folder is empty, so there is nothing to save.",
+              filing.outcome === "held"
+                ? "The coder's work in the app folder is unfinished, and no version of it is saved yet."
+                : "The app folder is empty, so there is nothing to save.",
             );
           const { artifactId, kind, version, sha256 } = filing.artifact;
           return json({

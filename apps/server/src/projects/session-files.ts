@@ -5,10 +5,11 @@ import {
   open,
   realpath,
   rm,
+  rmdir,
   stat,
   writeFile,
 } from "node:fs/promises";
-import { basename, extname, join, relative, resolve } from "node:path";
+import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { actionSteps } from "@corbits-builder/plan";
 import type { Fact } from "@corbits-builder/plugin";
 import {
@@ -33,10 +34,20 @@ import {
   skippedPlanFacts,
   standingOf,
 } from "../plugins/facts.ts";
-import { appBundle, appFiles } from "@corbits-builder/isolation/preview-runner";
+import {
+  appBundle,
+  appFiles,
+  VALUES_FILE,
+} from "@corbits-builder/isolation/preview-runner";
 import type { ToolResult } from "@corbits-builder/isolation/tools";
+import { appFolderReading } from "./app-folder.ts";
 import { fileFolder } from "./files.ts";
-import { DESIGN_INPUTS, writeInputs } from "./inputs.ts";
+import {
+  DESIGN_INPUTS,
+  markWorkingFolders,
+  WorkingFolderRefused,
+  writeInputs,
+} from "./inputs.ts";
 import {
   FILE_KIND,
   type Artifact,
@@ -46,6 +57,7 @@ import {
 import {
   isErrnoCode,
   isLexicallyInside,
+  safeRemoveInside,
 } from "@corbits-builder/isolation/safe-files";
 import {
   AGENTS_FOLDER,
@@ -350,6 +362,8 @@ export async function saveCommand(
 
 export type AppFolderFiling =
   | { readonly outcome: "empty" }
+  /** The coder's work in the folder is unfinished, so the latest app version stands. */
+  | { readonly outcome: "held" }
   | {
       readonly outcome: "filed";
       readonly artifact: FiledArtifact;
@@ -357,26 +371,74 @@ export type AppFolderFiling =
       readonly changed: boolean;
     };
 
-/** Files the app folder as it stands as the next app version. Every app version is filed here. */
+type AppFolderGiven = {
+  title?: string | undefined;
+  writtenFor?: { step: string } | undefined;
+  /** The coordinator's own save, which takes the folder as it stands whatever the coder's state. */
+  force?: boolean;
+};
+
+/**
+ * Whether a folder project's app is held at its latest version because the coder's work in the
+ * folder is unfinished: a coder holds the folder now, or the coder that last worked there ended
+ * without completing and the coordinator has not saved the folder by hand since.
+ */
+export function appFolderHeld(session: SessionContext): boolean {
+  if (!session.worksInPlace) return false;
+  if (session.activeAppWriter() !== undefined) return true;
+  const latest = session.project.data.runs
+    .filter((run) => session.inApp(run))
+    .reduce<RunRecord | undefined>(
+      (last, run) =>
+        last === undefined || run.stretchAt > last.stretchAt ? run : last,
+      undefined,
+    );
+  if (latest === undefined || latest.status === "completed") return false;
+  const savedAt = session.project.data.appSavedAt;
+  return (
+    latest.endedAt === undefined ||
+    savedAt === undefined ||
+    savedAt < latest.endedAt
+  );
+}
+
+/**
+ * Files the app folder as it stands as the next app version. Every app version is filed here. In a
+ * folder project it files only once the coder's work there is finished, unless `force` is set.
+ */
 export async function fileAppFolder(
   session: SessionContext,
-  given: {
-    title?: string | undefined;
-    writtenFor?: { step: string } | undefined;
-  } = {},
+  given: AppFolderGiven & { force: true },
+): Promise<Exclude<AppFolderFiling, { outcome: "held" }>>;
+export async function fileAppFolder(
+  session: SessionContext,
+  given?: AppFolderGiven,
+): Promise<AppFolderFiling>;
+export async function fileAppFolder(
+  session: SessionContext,
+  given: AppFolderGiven = {},
 ): Promise<AppFolderFiling> {
-  const files = await appFiles(session.appFolder);
+  const held = () => given.force !== true && appFolderHeld(session);
+  if (held()) return { outcome: "held" };
+  const reading = appFolderReading(session.options);
+  if (session.worksInPlace)
+    await markWorkingFolders(
+      session.appFolder,
+      given.force === true ? "fail" : "skip",
+    );
+  const files = await appFiles(session.appFolder, reading);
   if (!holdsApp(files.map(({ path }) => path))) return { outcome: "empty" };
   const app = session.project.artifact("app");
   const before = app?.versions.at(-1)?.version;
+  const content = await appBundle(session.appFolder, files, reading);
+  // A coder may have started while the folder was read; its half-written tree is never filed.
+  if (held()) return { outcome: "held" };
   const artifact = await session.project.file(
-    {
-      kind: "app",
-      title: given.title ?? app?.title ?? "App",
-      content: await appBundle(session.appFolder, files),
-    },
+    { kind: "app", title: given.title ?? app?.title ?? "App", content },
     given.writtenFor,
   );
+  if (given.force === true && session.worksInPlace)
+    await session.project.record({ type: "app.saved" });
   return { outcome: "filed", artifact, changed: artifact.version !== before };
 }
 
@@ -457,10 +519,17 @@ async function saveFolder(
   },
 ): Promise<Saved | string> {
   if ((await realpath(target)) === (await realpath(session.appFolder))) {
-    const filing = await fileAppFolder(session, {
-      title: given.title,
-      writtenFor: writtenFor(given.run),
-    });
+    let filing;
+    try {
+      filing = await fileAppFolder(session, {
+        title: given.title,
+        writtenFor: writtenFor(given.run),
+        force: true,
+      });
+    } catch (cause) {
+      if (cause instanceof WorkingFolderRefused) return cause.message;
+      throw cause;
+    }
     if (filing.outcome === "empty")
       return "Nothing to save: the app folder is empty.";
     session.preview.bumpRevision();
@@ -649,7 +718,22 @@ async function saveValues(
     await session.project.record({ type: "values.saved", values: recorded });
   } else if (blocked.length > 0)
     return `${blocked.join(", ")} can only be recorded by a person's decision on screen.`;
+  if (session.worksInPlace) await dropValuesFile(session, realPath);
   return { saved, left, blocked };
+}
+
+// The values file is the one piece of Builder's bookkeeping outside its marked working folders, so
+// once read it leaves the person's folder, and out/ with it when nothing else is there.
+async function dropValuesFile(session: SessionContext, read: string) {
+  const folder = await realpath(session.appFolder);
+  if (read !== join(folder, VALUES_FILE)) return;
+  await safeRemoveInside(folder, VALUES_FILE);
+  try {
+    await rmdir(join(folder, dirname(VALUES_FILE)));
+  } catch (cause) {
+    if (!isErrnoCode(cause, "ENOTEMPTY") && !isErrnoCode(cause, "ENOENT"))
+      throw cause;
+  }
 }
 
 // A model writing JSON through the shell often sends a json value as its own JSON text.
