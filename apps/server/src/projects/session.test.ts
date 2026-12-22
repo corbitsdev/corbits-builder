@@ -615,6 +615,14 @@ test("agents get an app that was saved from another folder", async () => {
     await writeInputs(session, workspace, DESIGN_INPUTS, false);
     const copy = join(workspace, ".inputs/saved", artifactId, "index.html");
     expect(await readFile(copy, "utf8")).toBe("hello");
+
+    const page = new Map([["index.html", new TextEncoder().encode("new")]]);
+    const next = await project.file({
+      kind: "app",
+      title: "App",
+      content: page,
+    });
+    expect(next.version).toBe(2);
   } finally {
     await session.close();
   }

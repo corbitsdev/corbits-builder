@@ -1,15 +1,14 @@
-import { existsSync, lstatSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import {
-  addBundleFile,
   BOOKKEEPING_DIRECTORIES,
-  bundleContent,
   DOCUMENTS_DIRECTORY,
   EXCLUDED_DIRECTORIES,
   excludedFile,
   gitignoreRules,
+  type AppFiles,
   type GitignoreFile,
 } from "@corbits-builder/schemas/app-files";
 import type { LiveApp } from "@corbits-builder/schemas/artifact";
@@ -266,25 +265,23 @@ async function readGitignore(
   }
 }
 
-/** The app as an app document's content, the files an export ships. */
-export async function appBundle(
+/** The files an app version holds. */
+export function readApp(
   folder: string,
   files: readonly { path: string }[],
   reading: AppFolderReading = {},
-) {
-  const bundle = { files: {}, binary: {} };
+): AppFiles {
+  const held = new Map<string, Uint8Array<ArrayBuffer>>();
   for (const { path } of files) {
     if (path === VALUES_FILE) continue;
-    let bytes;
     try {
-      bytes = await Bun.file(join(folder, path)).bytes();
+      // Read synchronously: an app is mostly small files, which take 20 times longer one await each.
+      held.set(path, readFileSync(join(folder, path)));
     } catch (cause) {
-      if (leavesOut(reading, cause)) continue;
-      throw cause;
+      if (!leavesOut(reading, cause)) throw cause;
     }
-    addBundleFile(bundle, path, bytes);
   }
-  return bundleContent(bundle).content;
+  return held;
 }
 
 /**

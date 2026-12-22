@@ -36,8 +36,8 @@ import {
   standingOf,
 } from "../plugins/facts.ts";
 import {
-  appBundle,
   appFiles,
+  readApp,
   VALUES_FILE,
 } from "@corbits-builder/isolation/preview-runner";
 import type { ToolResult } from "@corbits-builder/isolation/tools";
@@ -437,7 +437,7 @@ export async function fileAppFolder(
   if (!holdsApp(files.map(({ path }) => path))) return { outcome: "empty" };
   const app = session.project.artifact("app");
   const before = app?.versions.at(-1)?.version;
-  const content = await appBundle(session.appFolder, files, reading);
+  const content = readApp(session.appFolder, files, reading);
   // A coder may have started while the folder was read; its half-written tree is never filed.
   if (held()) return { outcome: "held" };
   const artifact = await session.project.file(
