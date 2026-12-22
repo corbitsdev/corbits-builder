@@ -7,7 +7,7 @@ import {
 import { isBundleKind } from "@corbits-builder/schemas/artifact";
 import { mergeOrigins } from "../core/project-module.ts";
 import type { Change, RunRecord } from "./project.ts";
-import { isErrorCode } from "./safe-files.ts";
+import { isErrnoCode } from "@corbits-builder/isolation/safe-files";
 import { AGENTS_FOLDER, type SessionContext } from "./shared.ts";
 
 /** Where the coordinator finds an agent's work in its own workspace. */
@@ -61,7 +61,7 @@ async function readFolderNames(root: string): Promise<string[]> {
       .sort();
   } catch (cause) {
     // A folder the agent never wrote is empty; anything else is a real failure.
-    if (isErrorCode(cause, "ENOENT")) return [];
+    if (isErrnoCode(cause, "ENOENT")) return [];
     throw cause;
   }
 }

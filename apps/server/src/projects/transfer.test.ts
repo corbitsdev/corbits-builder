@@ -32,7 +32,7 @@ import {
   safeReadInside,
   safeRemoveInside,
   safeWriteInside,
-} from "./safe-files.ts";
+} from "@corbits-builder/isolation/safe-files";
 import { materialBytes } from "./shared.ts";
 import { materialContent, mountTransfer } from "./transfer.ts";
 

@@ -8,6 +8,7 @@ Subpath exports from `src/`:
 
 - Sandboxing: `core`, `target`, `targets`, `host`, `shim`, `tools`.
 - Previews and safety: `preview-runner`, `look`, `private-ip`, `safe-fetch`.
+- Host file access: `safe-files`, for folders a sandboxed command may change.
 
 ## Intent
 

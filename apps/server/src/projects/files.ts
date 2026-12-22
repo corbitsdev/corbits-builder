@@ -24,7 +24,7 @@ import {
   safeReadInside,
   safeWriteInside,
   writeBundle,
-} from "./safe-files.ts";
+} from "@corbits-builder/isolation/safe-files";
 import { attachment, isDigits } from "./shared.ts";
 
 /** One version of a filed folder. */

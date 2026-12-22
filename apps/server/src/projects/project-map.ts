@@ -7,7 +7,7 @@ import type {
 import { inputPath, isInputKind } from "./inputs.ts";
 import type { Artifact, ProjectData, RunRecord } from "./project-types.ts";
 import type { Question } from "./project.ts";
-import { safeWriteInside } from "./safe-files.ts";
+import { safeWriteInside } from "@corbits-builder/isolation/safe-files";
 
 export const FULL_MAP_MAX_BYTES = 12_288;
 export const COMPACT_MAP_MAX_BYTES = 4_096;

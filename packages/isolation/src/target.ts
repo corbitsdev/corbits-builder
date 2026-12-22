@@ -17,6 +17,7 @@ import {
   resolve,
 } from "node:path";
 import type { Subprocess } from "bun";
+import { isErrnoCode } from "./safe-files.ts";
 
 export type FilesystemPolicy = Readonly<{
   denyRead: readonly string[];
@@ -136,12 +137,6 @@ const INLINE_TAIL_CHARS = INLINE_OUTPUT_CHARS - INLINE_HEAD_CHARS;
 // The sandbox runtime always lets commands write here, and every project shares it. It allows both
 // names, and while the folder is absent a deny of one does not cover the other.
 const SHARED_TMP = ["/tmp/claude", "/private/tmp/claude"];
-
-export const isErrnoCode = (cause: unknown, code: string) =>
-  typeof cause === "object" &&
-  cause !== null &&
-  "code" in cause &&
-  cause.code === code;
 
 export const longestFirst = (map: Map<string, string>) =>
   [...map].sort(([a], [b]) => b.length - a.length);

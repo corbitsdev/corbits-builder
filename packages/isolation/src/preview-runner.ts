@@ -11,11 +11,11 @@ import {
 import type { LiveApp } from "@corbits-builder/schemas/artifact";
 import { AppRun } from "@corbits-builder/schemas/installed-workflows";
 import { type } from "arktype";
+import { isErrnoCode } from "./safe-files.ts";
 import type { Server, ServerWebSocket, Subprocess } from "bun";
 import { serveLoopback } from "./host.ts";
 import {
   createTarget,
-  isErrnoCode,
   targetSocketPath,
   type Target,
   type TargetFactory,

@@ -46,7 +46,7 @@ import {
   safeReadInside,
   safeRemoveInside,
   safeWriteInside,
-} from "./safe-files.ts";
+} from "@corbits-builder/isolation/safe-files";
 import { materialName } from "./shared.ts";
 import { WORDING } from "./wording.ts";
 

@@ -26,7 +26,7 @@ import { agentStartApprovalRefusal } from "./plan.ts";
 import type { RunRecord } from "./project.ts";
 import { rulesSection, subagentPrompt } from "../coordinator/prompt.ts";
 import { kindRefusal } from "./session-files.ts";
-import { writeBundle } from "./safe-files.ts";
+import { writeBundle } from "@corbits-builder/isolation/safe-files";
 import {
   AGENTS_FOLDER,
   json,

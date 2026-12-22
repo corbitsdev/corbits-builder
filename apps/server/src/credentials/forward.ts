@@ -19,7 +19,7 @@ import { type } from "arktype";
 import type { Subprocess } from "bun";
 import { readEnv } from "../db/environment.ts";
 import { CATALOG, isDirectorPlugin, isReadyPlan } from "../plugins/catalog.ts";
-import { safeWriteInside } from "../projects/safe-files.ts";
+import { safeWriteInside } from "@corbits-builder/isolation/safe-files";
 import {
   pinnedHostKey,
   Refused,

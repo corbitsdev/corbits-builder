@@ -37,7 +37,10 @@ import type { ToolResult } from "@corbits-builder/isolation/tools";
 import { fileFolder } from "./files.ts";
 import { DESIGN_INPUTS, writeInputs } from "./inputs.ts";
 import { FILE_KIND, type Artifact, type RunRecord } from "./project.ts";
-import { isErrorCode, isLexicallyInside } from "./safe-files.ts";
+import {
+  isErrnoCode,
+  isLexicallyInside,
+} from "@corbits-builder/isolation/safe-files";
 import {
   AGENTS_FOLDER,
   PlainRecord,
@@ -119,7 +122,7 @@ async function insideReach(
   try {
     real = await realpath(hostPath);
   } catch (cause) {
-    if (isErrorCode(cause, "ENOENT")) return undefined;
+    if (isErrnoCode(cause, "ENOENT")) return undefined;
     throw cause;
   }
   const roots = [
@@ -132,7 +135,7 @@ async function insideReach(
     try {
       root = await realpath(candidate);
     } catch (cause) {
-      if (isErrorCode(cause, "ENOENT")) continue;
+      if (isErrnoCode(cause, "ENOENT")) continue;
       throw cause;
     }
     if (real === root || real.startsWith(`${root}/`)) return real;
@@ -637,7 +640,7 @@ async function statOf(path: string) {
   try {
     return await stat(path);
   } catch (cause) {
-    if (isErrorCode(cause, "ENOENT")) return undefined;
+    if (isErrnoCode(cause, "ENOENT")) return undefined;
     throw cause;
   }
 }

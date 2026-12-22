@@ -15,7 +15,8 @@ import { homedir } from "node:os";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import { type } from "arktype";
 import { unwrapHostname } from "./private-ip.ts";
-import { isErrnoCode, type Target } from "./target.ts";
+import { isErrnoCode } from "./safe-files.ts";
+import type { Target } from "./target.ts";
 import type { HostTool, ToolResult } from "./tools.ts";
 
 type PageTelemetry = typeof PageTelemetrySchema.infer;

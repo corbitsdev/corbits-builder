@@ -40,7 +40,7 @@ import {
   type ArtifactVersion,
   type ProjectData,
 } from "./project.ts";
-import { safeWriteInside } from "./safe-files.ts";
+import { safeWriteInside } from "@corbits-builder/isolation/safe-files";
 import { attachment, materialBytes, materialName } from "./shared.ts";
 import { WORDING } from "./wording.ts";
 

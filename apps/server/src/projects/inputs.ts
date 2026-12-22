@@ -13,7 +13,7 @@ import {
   safeRemoveInside,
   safeWriteInside,
   writeBundle,
-} from "./safe-files.ts";
+} from "@corbits-builder/isolation/safe-files";
 import { need, type SessionContext } from "./shared.ts";
 
 const INPUTS = {

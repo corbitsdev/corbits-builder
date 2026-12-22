@@ -13,7 +13,6 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { Subprocess } from "bun";
 import {
   execCommand,
-  isErrnoCode,
   linkTarget,
   longestFirst,
   modelText,
@@ -21,6 +20,7 @@ import {
   type Target,
   type TargetOptions,
 } from "../target.ts";
+import { isErrnoCode } from "../safe-files.ts";
 
 export const CONTAINER_WORKSPACE = "/workspace";
 export const CONTAINER_BIN = "/builder-bin";

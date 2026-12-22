@@ -3,20 +3,19 @@ import {
   lstat,
   mkdir,
   open,
+  realpath,
   rm,
+  stat,
   unlink,
   type FileHandle,
 } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
-export function isErrorCode(cause: unknown, code: string): boolean {
-  return (
-    typeof cause === "object" &&
-    cause !== null &&
-    "code" in cause &&
-    cause.code === code
-  );
-}
+export const isErrnoCode = (cause: unknown, code: string) =>
+  typeof cause === "object" &&
+  cause !== null &&
+  "code" in cause &&
+  cause.code === code;
 
 export function isLexicallyInside(root: string, target: string): boolean {
   const rel = relative(resolve(root), resolve(target));
@@ -31,6 +30,11 @@ export function isLexicallyInside(root: string, target: string): boolean {
 /** A link, or something of another kind, where the host expected its own file or folder. */
 class Displaced extends Error {}
 
+// macOS refuses a link anywhere on a path with O_NOFOLLOW_ANY, which Node does not name. Elsewhere
+// only the last name is checked, which is enough where every folder is named by its identity.
+const UNLINKED =
+  process.platform === "darwin" ? 0x20000000 : constants.O_NOFOLLOW;
+
 /** Opens `path` itself, never what a link there points at; `shown` names it in the refusal. */
 async function openUnlinked(
   path: string,
@@ -39,9 +43,9 @@ async function openUnlinked(
   mode?: number,
 ): Promise<FileHandle> {
   try {
-    return await open(path, flags | constants.O_NOFOLLOW, mode);
+    return await open(path, flags, mode);
   } catch (cause) {
-    if (isErrorCode(cause, "ELOOP") || isErrorCode(cause, "ENOTDIR"))
+    if (isErrnoCode(cause, "ELOOP") || isErrnoCode(cause, "ENOTDIR"))
       throw new Displaced(
         `Refusing ${shown}: it is a symbolic link or not a folder`,
       );
@@ -53,13 +57,28 @@ async function openUnlinked(
  * A path naming an open folder by its identity. Commands may swap any folder in a workspace for a
  * link at any moment, so a path checked now can lead elsewhere when it is used; this one cannot.
  */
-async function pathOf(folder: FileHandle): Promise<string> {
+async function identityPath(folder: FileHandle): Promise<string> {
   if (process.platform === "linux") return `/proc/self/fd/${String(folder.fd)}`;
   const { dev, ino } = await folder.stat({ bigint: true });
   return `/.vol/${String(dev)}/${String(ino)}`;
 }
 
-/** Runs `act` with a path to the folder at `parts` below `root`, reached without passing a link. */
+async function isThere(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Runs `act` with a path to the folder at `parts` below `root`, reached without passing a link.
+ *
+ * macOS has no identity paths on volumes such as exFAT and network shares. There the folder keeps
+ * its ordinary path. Opening a file still refuses a link anywhere on the way, but making, linking,
+ * renaming or removing one can follow a folder swapped after it was checked.
+ */
 async function inFolder<T>(
   root: string,
   parts: readonly string[],
@@ -68,23 +87,28 @@ async function inFolder<T>(
 ): Promise<T> {
   if (make) await mkdir(root, { recursive: true });
   const flags = constants.O_RDONLY | constants.O_DIRECTORY;
-  let folder = await openUnlinked(root, flags, root);
+  // Links above the root are the host's own, so only the root itself is checked for one.
+  let folder = await openUnlinked(root, flags | constants.O_NOFOLLOW, root);
   try {
+    let path = await identityPath(folder);
+    const identified = await isThere(path);
+    if (!identified) path = await realpath(root);
     for (const [index, part] of parts.entries()) {
-      const at = join(await pathOf(folder), part);
+      const at = join(path, part);
       if (make)
         await mkdir(at).catch((cause: unknown) => {
-          if (!isErrorCode(cause, "EEXIST")) throw cause;
+          if (!isErrnoCode(cause, "EEXIST")) throw cause;
         });
       const next = await openUnlinked(
         at,
-        flags,
+        flags | UNLINKED,
         join(root, ...parts.slice(0, index + 1)),
       );
       await folder.close();
       folder = next;
+      path = identified ? await identityPath(folder) : at;
     }
-    return await act(await pathOf(folder));
+    return await act(path);
   } finally {
     await folder.close();
   }
@@ -100,12 +124,20 @@ function partsInside(root: string, target: string): string[] {
   return relative(root, path).split(sep);
 }
 
-/** The folders between `root` and the file `target`, and the file's name in the last of them. */
-function placeInside(root: string, target: string) {
+/**
+ * Runs `act` with a path to `target` below `root` that no swapped folder can redirect. `make` makes
+ * the folders on the way. The last name is not checked: `act` must not follow a link there.
+ */
+export async function atInside<T>(
+  root: string,
+  target: string,
+  make: boolean,
+  act: (at: string) => Promise<T>,
+): Promise<T> {
   const folders = partsInside(root, target);
   const name = folders.pop();
   if (name === undefined) throw new Error(`${target} is not inside ${root}`);
-  return { folders, name, path: resolve(root, target) };
+  return inFolder(root, folders, make, (folder) => act(join(folder, name)));
 }
 
 /** Makes the folder at `target` below `root`, and those above it, without passing a link. */
@@ -124,13 +156,12 @@ export async function safeReadInside(
   target: string,
 ): Promise<Uint8Array | undefined> {
   try {
-    const { folders, name, path } = placeInside(root, target);
-    return await inFolder(root, folders, false, async (folder) => {
+    return await atInside(root, target, false, async (at) => {
       const handle = await openUnlinked(
-        join(folder, name),
+        at,
         // Without O_NONBLOCK a pipe left at this name would hold the open forever.
-        constants.O_RDONLY | constants.O_NONBLOCK,
-        path,
+        constants.O_RDONLY | constants.O_NONBLOCK | UNLINKED,
+        target,
       );
       try {
         if (!(await handle.stat()).isFile()) return undefined;
@@ -153,15 +184,13 @@ export async function safeRemoveInside(
   target: string,
   options: { recursive?: boolean } = {},
 ): Promise<void> {
-  const { folders, name } = placeInside(root, target);
   try {
-    await inFolder(root, folders, false, async (folder) => {
-      const at = join(folder, name);
+    await atInside(root, target, false, async (at) => {
       if (options.recursive) await rm(at, { recursive: true, force: true });
       else if (!(await lstat(at)).isDirectory()) await unlink(at);
     });
   } catch (cause) {
-    if (!isErrorCode(cause, "ENOENT") && !(cause instanceof Displaced))
+    if (!isErrnoCode(cause, "ENOENT") && !(cause instanceof Displaced))
       throw cause;
   }
 }
@@ -173,15 +202,15 @@ export async function safeWriteInside(
   content: string | Uint8Array,
   mode = 0o644,
 ): Promise<void> {
-  const { folders, name, path } = placeInside(root, target);
-  await inFolder(root, folders, true, async (folder) => {
+  await atInside(root, target, true, async (at) => {
     const handle = await openUnlinked(
-      join(folder, name),
+      at,
       constants.O_WRONLY |
         constants.O_CREAT |
         constants.O_TRUNC |
-        constants.O_NONBLOCK,
-      path,
+        constants.O_NONBLOCK |
+        UNLINKED,
+      target,
       mode,
     );
     try {

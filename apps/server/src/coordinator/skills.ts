@@ -3,7 +3,10 @@ import { type } from "arktype";
 import { CATALOG, type Catalog } from "../plugins/catalog.ts";
 import { words } from "../plugins/discover.ts";
 import type { HostTool } from "@corbits-builder/isolation/tools";
-import { safeMkdirInside, writeBundle } from "../projects/safe-files.ts";
+import {
+  safeMkdirInside,
+  writeBundle,
+} from "@corbits-builder/isolation/safe-files";
 import { need, refused } from "../projects/shared.ts";
 
 type Skill = {

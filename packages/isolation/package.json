@@ -12,6 +12,7 @@
     "./preview-runner": "./src/preview-runner.ts",
     "./look": "./src/look.ts",
     "./private-ip": "./src/private-ip.ts",
+    "./safe-files": "./src/safe-files.ts",
     "./safe-fetch": "./src/safe-fetch.ts",
     "./tools": "./src/tools.ts"
   },
