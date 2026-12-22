@@ -6,16 +6,11 @@ import {
   type ThemeTokenFile,
 } from "@corbits-builder/schemas/theme-tokens";
 import {
-  atStop,
   startingValue,
   type Position,
   type SliderValues,
 } from "../aesthetic/schema.ts";
-import {
-  SLIDERS,
-  type Kind,
-  type Look as CardLook,
-} from "../aesthetic/traits.ts";
+import { lookAt, SLIDERS, stopOf, type LookOf } from "../aesthetic/traits.ts";
 
 export type Palette = {
   readonly id: string;
@@ -74,16 +69,6 @@ const MOTIONS: Readonly<Record<MotionName, Motion>> = {
 const SPACE_UNIT_PX = 4;
 const UNIT_GAP_PX = 12;
 
-export type TokenKind =
-  | "corners"
-  | "status"
-  | "accent"
-  | "motion"
-  | "spacing"
-  | "typeface";
-
-export type LookOf<K extends Kind> = Extract<CardLook, { kind: K }>;
-
 type MotionName = LookOf<"motion">["motion"];
 
 type Motion = {
@@ -103,36 +88,6 @@ function px(value: number) {
 
 function ms(value: number) {
   return { $value: { value, unit: "ms" } };
-}
-
-function cardOf(kind: TokenKind) {
-  for (const slider of SLIDERS) {
-    const card = slider.cards.find(({ stops }) => stops[0].look.kind === kind);
-    if (card !== undefined) return { slider: slider.id, stops: card.stops };
-  }
-  throw new Error(`No slider has a ${kind} card`);
-}
-
-function isKind<K extends TokenKind>(
-  look: CardLook,
-  kind: K,
-): look is LookOf<K> {
-  return look.kind === kind;
-}
-
-export function lookAt<K extends TokenKind>(
-  kind: K,
-  position: Position,
-): LookOf<K> {
-  const { slider, stops } = cardOf(kind);
-  const { look } = atStop(stops, position);
-  if (!isKind(look, kind))
-    throw new Error(`The ${slider} ${kind} card draws ${look.kind}`);
-  return look;
-}
-
-export function stopOf(values: SliderValues, kind: TokenKind): Position {
-  return values[cardOf(kind).slider];
 }
 
 function schemesOf({ name, colors }: Palette) {

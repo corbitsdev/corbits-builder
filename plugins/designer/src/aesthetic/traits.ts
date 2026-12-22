@@ -61,6 +61,7 @@ const Look = type.or(
 );
 export type Look = typeof Look.infer;
 export type Kind = Look["kind"];
+export type LookOf<K extends Kind> = Extract<Look, { kind: K }>;
 
 const Stop = type({ "+": "reject", title: Words, not: Words, look: Look });
 
@@ -94,6 +95,30 @@ const Sliders = Slider.array().narrow(
 
 // All wording and preset values live in sliders.json, so changing them changes no code.
 export const SLIDERS = Sliders.assert(sliders);
+
+function cardOf(kind: Kind) {
+  for (const slider of SLIDERS) {
+    const card = slider.cards.find(({ stops }) => stops[0].look.kind === kind);
+    if (card !== undefined) return { slider: slider.id, stops: card.stops };
+  }
+  throw new Error(`No slider has a ${kind} card`);
+}
+
+function isKind<K extends Kind>(look: Look, kind: K): look is LookOf<K> {
+  return look.kind === kind;
+}
+
+export function lookAt<K extends Kind>(kind: K, position: Position): LookOf<K> {
+  const { slider, stops } = cardOf(kind);
+  const { look } = atStop(stops, position);
+  if (!isKind(look, kind))
+    throw new Error(`The ${slider} ${kind} card draws ${look.kind}`);
+  return look;
+}
+
+export function stopOf(values: SliderValues, kind: Kind): Position {
+  return values[cardOf(kind).slider];
+}
 
 type Side = "left" | "right";
 
