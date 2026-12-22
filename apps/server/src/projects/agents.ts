@@ -118,6 +118,7 @@ function agentOf(session: SessionContext, workflow: string) {
   const { agent } = installed;
   return {
     prompt: agent.prompt,
+    formFactorPrompt: agent.formFactorPrompt,
     skills: agent.skills,
     inputs: agent.inputs,
     inApp: agent.workspace?.kind === "app",
@@ -135,7 +136,7 @@ function buildRunStart(
   spec: Spawn,
   role: string,
   kind: string | undefined,
-  keptRecord: unknown,
+  kept: Kept | undefined,
   assignment: string,
 ) {
   return {
@@ -146,7 +147,8 @@ function buildRunStart(
     role,
     ...(spec.context.step ? { step: spec.context.step } : {}),
     ...(spec.concept?.label ? { concept: spec.concept.label } : {}),
-    ...(keptRecord !== undefined ? { record: keptRecord } : {}),
+    ...(kept?.record !== undefined ? { record: kept.record } : {}),
+    ...(kept?.formFactors ? { formFactors: kept.formFactors } : {}),
     ...(spec.context.minutes !== undefined
       ? { minutes: spec.context.minutes }
       : {}),
@@ -263,14 +265,7 @@ export async function spawn(
     assertSessionActive(session, epoch);
     await session.project.record({
       type: "run.started",
-      run: buildRunStart(
-        runId,
-        spec,
-        agent.role,
-        kind,
-        kept?.record,
-        assignment,
-      ),
+      run: buildRunStart(runId, spec, agent.role, kind, kept, assignment),
     });
     started = true;
     reserved.delete(runId);
@@ -429,8 +424,12 @@ async function launch(
       signal: () => stopAbort.signal,
       onOutOfTime: markOutOfTime,
     });
+    // A designer started for form factors reads the rules of each in its inputs.
+    const ownPrompt = record.formFactors?.length
+      ? (agent.formFactorPrompt ?? agent.prompt)
+      : agent.prompt;
     const systemPrompt = () =>
-      subagentPrompt(agent.prompt, toolsForModel(), session.project.data.rules);
+      subagentPrompt(ownPrompt, toolsForModel(), session.project.data.rules);
     const savedCoreRunId = session.coreRunIdOf(runId);
     const prior =
       savedCoreRunId !== undefined

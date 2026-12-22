@@ -1,4 +1,5 @@
 import type { WorkOrigin } from "@corbits-builder/plugin";
+import { DesignFormFactor } from "@corbits-builder/schemas/artifact";
 import type {
   AskedQuestion,
   QuestionAnswer,
@@ -124,6 +125,8 @@ type RunStart = {
   step?: string;
   concept?: string;
   record?: unknown;
+  // The form factors a designer was started for: none for a web page, unset when the project saved none.
+  formFactors?: DesignFormFactor[];
   // How long it works before it stops to say where it is.
   minutes?: number;
   // The document kind its action files, as its input named it.

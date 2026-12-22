@@ -278,6 +278,7 @@ export function adapter(
               context: need(context),
               concept,
               assignment: (filed) => run.assignment(filed, concept),
+              keep: run.keep,
               ...(expectedEpoch !== undefined ? { expectedEpoch } : {}),
             });
             return { concept: concept.label, runId };
