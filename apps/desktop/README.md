@@ -56,6 +56,19 @@ process to show the system's folder dialog, for the folder control under the pro
 of a folder the person dropped on the page; the preload reads it from the dropped file, so the page
 can't name a path itself.
 
+## Tray and notifications
+
+The app follows the notification feed of the workspace the page has open, with the window's session.
+It tells each target in turn (`src/notifications/`): the tray's item (`src/background/`, with what else Builder needs to keep running with no window) and the
+system's notifications. A target is a function that is given the feed, so another one is a new file
+and one more entry in that list.
+It lists every project in the feed in the tray (the menu bar on macOS); Settings → Preferences →
+Notifications decides which ones its count includes and which system notifications show. The tray's
+menu also shows the New project page, opens Settings and quits; on macOS, where Builder can run with
+every window closed, it opens Builder too.
+On macOS the first Cmd+Q with a window open asks whether Builder stays in the menu bar or quits, and keeps the answer;
+Settings → Preferences changes it. Quit Builder in the tray's menu always ends it.
+
 ## Next step: packaging
 
 `bun build --compile` can't ship the server: it starts `.ts` files at run time, and plugins read

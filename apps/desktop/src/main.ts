@@ -20,12 +20,24 @@ import {
   isAppIcon,
   type AppIcon,
 } from "./app-icon.ts";
-import { COMMAND_CHANNEL, type DesktopCommand } from "./commands.ts";
+import {
+  COMMAND_CHANNEL,
+  OPEN_PROJECT_CHANNEL,
+  type DesktopCommand,
+} from "./commands.ts";
 import { FOLDER_CHANNEL } from "./folder.ts";
 import { bunExecutable, interfaceOverride } from "./environment.ts";
 import { keptChoice } from "./background/kept-choice.ts";
 import { allowsPermission, isAppURL, opensExternally } from "./navigation.ts";
+import { installNotifications } from "./notifications/notifications.ts";
+import {
+  cmdQ,
+  isOnQuit,
+  ON_QUIT_CHANNEL,
+  type OnQuit,
+} from "./background/on-quit.ts";
 import { startSidecar, type Sidecar } from "./sidecar.ts";
+import { appWindows } from "./background/tray-panel.ts";
 import { WINDOW_RADIUS_SWITCH, windowCornerRadius } from "./window-corner.ts";
 
 // Unpackaged, dist/main.js sits in apps/desktop and the server runs from the repository's source
@@ -49,14 +61,22 @@ const PAGE_COLOR = "#fbf9f9";
 const TRAFFIC_LIGHT_INSET = (44 - 14) / 2;
 const TRAFFIC_LIGHTS = { x: TRAFFIC_LIGHT_INSET, y: TRAFFIC_LIGHT_INSET };
 
-// The pick is the app's own, so it stays in the app's folder: the server's data folder is not the
-// app's to write.
+// These choices are the app's own, so they stay in the app's folder: the server's data folder is
+// not the app's to write.
 const keptAppIcon = keptChoice({
   file: () => join(app.getPath("userData"), "app-icon.json"),
   key: "icon",
   isChoice: isAppIcon,
   fallback: DEFAULT_APP_ICON,
   name: "The app icon",
+  log,
+});
+const keptOnQuit = keptChoice({
+  file: () => join(app.getPath("userData"), "on-quit.json"),
+  key: "onQuit",
+  isChoice: isOnQuit,
+  fallback: "ask",
+  name: "The choice for Cmd+Q",
   log,
 });
 
@@ -66,6 +86,9 @@ let sidecar: Sidecar | undefined;
 let origin: string | undefined;
 let quitting = false;
 let appIcon: AppIcon = DEFAULT_APP_ICON;
+let onQuit: OnQuit = "ask";
+/** The window the person last used, which a tray's menu acts on while another app is in front. */
+let lastUsed: BrowserWindow | undefined;
 
 function log(line: string): void {
   process.stdout.write(`${line}\n`);
@@ -141,6 +164,43 @@ function openNewWindow(): void {
   if (origin !== undefined) openWindow(origin);
 }
 
+app.on("browser-window-focus", (_event, window) => {
+  // Not the tray's panel: its commands are for one of Builder's own windows.
+  if (appWindows().includes(window)) lastUsed = window;
+});
+
+/** Brings the last used window forward, or else any open one. None when every window is closed. */
+function frontWindow(): BrowserWindow | undefined {
+  const window = lastUsed?.isDestroyed() === false ? lastUsed : appWindows()[0];
+  if (window?.isMinimized()) window.restore();
+  window?.show();
+  return window;
+}
+
+/** Shows a project in the last used window, or in a new one when every window is closed. */
+function openProject(projectId: string): void {
+  const window = frontWindow();
+  if (window) window.webContents.send(OPEN_PROJECT_CHANNEL, projectId);
+  else if (origin !== undefined)
+    openWindow(`${origin}/project/${encodeURIComponent(projectId)}`);
+}
+
+/** Asks the last used window to run a command, or opens a new one at the path when every window is closed. */
+function sendCommand(command: DesktopCommand, path: string): void {
+  const window = frontWindow();
+  if (window) window.webContents.send(COMMAND_CHANNEL, command);
+  else if (origin !== undefined) openWindow(`${origin}${path}`);
+}
+
+function openSettings(): void {
+  sendCommand("openPreferences", "/?view=settings&tab=preferences");
+}
+
+/** Shows the New project page, which is also what a new window opens on. */
+function newProject(): void {
+  sendCommand("newProject", "");
+}
+
 async function launch(): Promise<void> {
   const started = startSidecar({
     bun: bunExecutable(BUNDLED_BUN),
@@ -185,14 +245,11 @@ async function launch(): Promise<void> {
     entryURL.host = ui.host;
   }
   origin = entryURL.origin;
-  const windows = BrowserWindow.getAllWindows();
-  if (windows.length === 0) {
-    openWindow(entryURL.href);
-    return;
-  }
   // After a restart the session cookie still holds: the server keeps its signing secret in the
-  // data folder, so open windows only need to load again.
-  for (const window of windows) window.webContents.reload();
+  // data folder, so open windows, and the tray's panel, only need to load again.
+  for (const window of BrowserWindow.getAllWindows())
+    window.webContents.reload();
+  if (appWindows().length === 0) openWindow(entryURL.href);
 }
 
 async function serverStopped(detail: string): Promise<void> {
@@ -209,11 +266,41 @@ async function serverStopped(detail: string): Promise<void> {
   else app.quit();
 }
 
-/** Asks the window in front, or else any open window, to run a command. */
-function sendCommand(command: DesktopCommand): void {
-  const target =
-    BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
-  target?.webContents.send(COMMAND_CHANNEL, command);
+async function chooseOnQuit(choice: OnQuit): Promise<void> {
+  onQuit = choice;
+  installMenu();
+  await keptOnQuit.write(choice);
+}
+
+ipcMain.handle(ON_QUIT_CHANNEL.get, () => onQuit);
+ipcMain.handle(ON_QUIT_CHANNEL.set, async (_event, choice: unknown) => {
+  if (!isOnQuit(choice))
+    throw new Error(`Cmd+Q has no choice named ${String(choice)}.`);
+  await chooseOnQuit(choice);
+});
+
+/**
+ * Cmd+Q on macOS. Builder asks once whether it stays in the menu bar, where its projects go on
+ * working and it can still tell the person they are needed, then does what was chosen.
+ */
+async function quitOrKeep(): Promise<void> {
+  const does = () => cmdQ(onQuit, appWindows().length);
+  if (does() === "ask") {
+    const { response } = await dialog.showMessageBox({
+      type: "question",
+      message: "Keep Builder running in the menu bar?",
+      detail:
+        "Your projects go on working, and Builder tells you when one needs you. You can change this in Settings.",
+      buttons: ["Keep Running", "Quit", "Cancel"],
+      // Return quits, as Cmd+Q did before there was a choice.
+      defaultId: 1,
+      cancelId: 2,
+    });
+    if (response === 2) return;
+    await chooseOnQuit(response === 0 ? "keep" : "quit");
+  }
+  if (does() === "quit") app.quit();
+  else for (const window of appWindows()) window.close();
 }
 
 function installMenu(): void {
@@ -221,7 +308,7 @@ function installMenu(): void {
   const settings: MenuItemConstructorOptions = {
     label: "Settings…",
     accelerator: "CmdOrCtrl+,",
-    click: () => sendCommand("openPreferences"),
+    click: openSettings,
   };
   const appMenu: MenuItemConstructorOptions = {
     role: "appMenu",
@@ -236,7 +323,15 @@ function installMenu(): void {
       { role: "hideOthers" },
       { role: "unhide" },
       { type: "separator" },
-      { role: "quit" },
+      // The item says what Cmd+Q does; once it only closes the windows, Quit stands beside it.
+      {
+        label: onQuit === "keep" ? "Close to Menu Bar" : "Quit Builder",
+        accelerator: "Cmd+Q",
+        click: () => void quitOrKeep(),
+      },
+      ...(onQuit === "keep"
+        ? [{ label: "Quit Builder", click: () => app.quit() }]
+        : []),
     ],
   };
   const template: MenuItemConstructorOptions[] = [
@@ -352,15 +447,31 @@ if (app.requestSingleInstanceLock()) {
     if (process.platform !== "darwin") app.quit();
   });
   app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) openNewWindow();
+    if (appWindows().length === 0) openNewWindow();
   });
   // Not a top-level await: Electron emits ready only once the ESM entry has finished evaluating.
   app.on("ready", () => {
     appIcon = keptAppIcon.read();
+    onQuit = keptOnQuit.read();
     showAppIcon();
     nativeTheme.on("updated", showAppIcon);
     installPermissions();
     installMenu();
+    installNotifications({
+      origin: () => origin,
+      // macOS tints a glyph named "Template" for a light or a dark menu bar.
+      icon:
+        process.platform === "darwin"
+          ? nativeImage.createFromPath(join(ICONS, "trayTemplate.png"))
+          : appIconImage(),
+      preload: PRELOAD,
+      openBuilder: () => {
+        if (frontWindow() === undefined) openNewWindow();
+      },
+      openProject,
+      newProject,
+      openSettings,
+    });
     void launch();
   });
 } else {

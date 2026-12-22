@@ -14,8 +14,12 @@
     "smoke": "bun scripts/smoke.ts"
   },
   "devDependencies": {
+    "@corbits-builder/schemas": "workspace:*",
     "@types/node": "24.19.5",
     "electron": "45.7.0",
     "electron-builder": "26.18.1"
+  },
+  "optionalDependencies": {
+    "electron-liquid-glass": "1.1.1"
   }
 }
