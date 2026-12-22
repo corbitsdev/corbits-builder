@@ -47,21 +47,30 @@ async function run(
       detached: true,
     },
   );
+  const timedOut = Promise.withResolvers<undefined>();
   const timer = setTimeout(() => {
     try {
       process.kill(-child.pid, "SIGKILL");
     } catch {
       // The group is already gone.
     }
+    timedOut.resolve(undefined);
   }, timeoutMs);
+  // What the rc files started may hold stdout open long after the shell is done with it, and in a
+  // session of its own outlive the group, so the read never waits for the end of the stream.
+  const reader = child.stdout.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
   try {
-    const [text] = await Promise.all([
-      new Response(child.stdout).text(),
-      child.exited,
-    ]);
+    while (!text.includes(`${END}\n`)) {
+      const read = await Promise.race([reader.read(), timedOut.promise]);
+      if (read?.value === undefined) break;
+      text += decoder.decode(read.value, { stream: true });
+    }
     return text;
   } finally {
     clearTimeout(timer);
+    await reader.cancel();
   }
 }
 

@@ -855,6 +855,10 @@ describe("the person's login environment", () => {
   test.each([
     ["hangs", "sleep 30"],
     ["refuses -ilc", "exit 1"],
+    [
+      "leaves stdout open in a session of its own",
+      "/usr/bin/perl -MPOSIX -e 'fork && exit; POSIX::setsid(); sleep 6'\nsleep 30",
+    ],
   ])(
     "a shell that %s leaves every variable to its fallback",
     async (_label, body) => {
@@ -873,7 +877,7 @@ describe("the person's login environment", () => {
         LOGNAME: "person",
         LANG: "en_US.UTF-8",
       });
-      expect(Date.now() - startedAt).toBeLessThan(5_000);
+      expect(Date.now() - startedAt).toBeLessThan(4_000);
     },
   );
 
@@ -904,6 +908,20 @@ describe("the person's login environment", () => {
       ).toEqual({ ...LOGIN, [missing]: fallback ?? home });
     },
   );
+
+  test("a program the shell leaves running with its stdout open holds nothing up", async () => {
+    const shell = await shellScript(
+      'export PATH=/login/bin:$PATH\nsleep 6 &\nexec /bin/sh -c "$2"',
+    );
+    const startedAt = Date.now();
+    const found = await readLoginEnvironment({
+      shell,
+      home,
+      username: "person",
+    });
+    expect(found.PATH.split(":")[0]).toBe("/login/bin");
+    expect(Date.now() - startedAt).toBeLessThan(4_000);
+  });
 
   test("an unknown username is never given as the person's", async () => {
     const shell = await shellScript('unset USER LOGNAME\nexec /bin/sh -c "$2"');
