@@ -462,7 +462,7 @@ export function stepRunStatus(
 }
 
 /** A server-sent event stream that lives until the browser goes. */
-function eventStream(
+export function eventStream(
   request: Request,
   start: (send: SendSse) => () => void,
 ): Response {
@@ -528,7 +528,7 @@ export function conversationStatusOf(session: Session): ConversationStatus {
   return streamStatusPayload(session).status;
 }
 
-function streamStatusPayload(session: Session) {
+export function streamStatusPayload(session: Session) {
   const log = session.project.history();
   const runningRuns = session.project.data.runs.filter(
     (run) => run.status === "running",

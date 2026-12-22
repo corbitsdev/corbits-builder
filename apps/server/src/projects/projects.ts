@@ -37,6 +37,7 @@ import {
   manualPictures,
   mountConversationRoutes,
   mountMaterialAndAnswerRoutes,
+  projectConversation,
   projectStage,
   redactGrantUrls,
   type ConversationSnapshot,
@@ -57,6 +58,7 @@ import {
   type Stamped,
 } from "./project.ts";
 import { projectValues, Session } from "./session.ts";
+import { sessionStanding, Standings } from "./standings.ts";
 import { WORDING } from "./wording.ts";
 
 const PROJECT_PREFIX = "/api/tenants/:tenantId/projects/:projectId";
@@ -90,6 +92,10 @@ function isReadOnlyFallbackCause(cause: unknown): boolean {
 
 /** The projects of every workspace, each an open session while anyone looks at it. */
 export class Projects {
+  readonly standings = new Standings(
+    () => this.store.state.projects,
+    (record) => this.unopenedStanding(record),
+  );
   private running = new Map<string, Promise<Session>>();
   private closing = new Map<string, Promise<void>>();
   private deleting = new Set<string>();
@@ -223,6 +229,7 @@ export class Projects {
           await session.close();
           throw new Refused(409, "project_archived", WORDING.archived);
         }
+        this.standings.opened(record, session);
         return session;
       } catch (cause) {
         if (this.running.get(record.projectId) === holder.current)
@@ -243,7 +250,11 @@ export class Projects {
       if (priorClose) await priorClose;
       if (open) {
         const session = await open.catch(() => undefined);
-        if (session) await session.close();
+        if (session) {
+          // Before the session closes, so the work it cuts off is not shown as done.
+          this.standings.closed(projectId);
+          await session.close();
+        }
       }
     })();
     this.closing.set(projectId, nextClose);
@@ -317,9 +328,32 @@ export class Projects {
     return session ? session.working().length : 0;
   }
 
+  /** Where a project nobody has opened stands, from the same reading its page gets. */
+  private async unopenedStanding(record: ProjectRecord) {
+    const snapshot = await this.conversationSnapshot(record);
+    const { questions, status, error } = projectConversation(snapshot);
+    return sessionStanding(
+      {
+        project: {
+          data: snapshot.data,
+          openQuestions: () =>
+            questions.filter((each) => each.status === "open"),
+        },
+        planSteps: () => snapshot.planSteps,
+        facts: () => ({ approvalGates: snapshot.approvalGates }),
+      },
+      // Nothing works without a session: the turn the server stopped in waits for the project to be opened.
+      {
+        status: status === "working" ? "idle" : status,
+        ...(error !== undefined ? { error } : {}),
+      },
+    );
+  }
+
+  /** With no request, the approval settings are those of the person a session would act for. */
   private async conversationSnapshot(
     record: ProjectRecord,
-    request: Request,
+    request?: Request,
   ): Promise<ConversationSnapshot> {
     const session = await this.activeSession(record.projectId);
     if (session) {
@@ -339,10 +373,17 @@ export class Projects {
       record.projectId,
     );
     const data = projectDataFromModuleState(state);
-    const person = personOf(this.store, request);
+    const person = request && personOf(this.store, request);
     const prefs = this.settings
       .pluginAccess(record.tenantId)
-      .preferences(person?.id);
+      .preferences(
+        request
+          ? person?.id
+          : (record.createdBy ??
+              this.store.state.workspaces.find(
+                (workspace) => workspace.id === record.tenantId,
+              )?.ownerId),
+      );
     const planSteps = planFor(
       CATALOG,
       data,
