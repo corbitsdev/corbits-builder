@@ -37,9 +37,6 @@ export function installNotifications(app: {
   const tray = new Tray(
     mac ? app.icon : app.icon.resize({ width: 32, height: 32 }),
   );
-  // Windows opens a tray menu on the right button only.
-  if (process.platform === "win32")
-    tray.on("click", () => tray.popUpContextMenu());
   const drawTray = () => {
     const closed = BrowserWindow.getAllWindows().every((window) =>
       window.isDestroyed(),
