@@ -5,8 +5,8 @@ export const APP_ICONS = ["blueprint", "whiteout", "wireframe"] as const;
 
 export type AppIcon = (typeof APP_ICONS)[number];
 
-/** What the desktop app's menu can ask of the page, such as Settings… (Cmd+,). */
-export type DesktopCommand = "openPreferences";
+/** What the desktop app's menus can ask of the page, such as Settings… (Cmd+,). */
+export type DesktopCommand = "openPreferences" | "newProject";
 
 /** What the desktop app's preload adds to the page; each call is answered by its main process. */
 type DesktopBridge = {

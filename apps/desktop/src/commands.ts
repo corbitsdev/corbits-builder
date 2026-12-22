@@ -1,7 +1,7 @@
 /** What the app's menu asks of the page, sent on one channel the preload's bridge listens to. */
 export const COMMAND_CHANNEL = "app:command";
 
-export type DesktopCommand = "openPreferences";
+export type DesktopCommand = "openPreferences" | "newProject";
 
 /** Which workspace the page has open, sent by the page so the app follows that workspace's feed. */
 export const FOLLOW_WORKSPACE_CHANNEL = "app:follow-workspace";

@@ -176,6 +176,17 @@ function openSettings(): void {
   else if (origin !== undefined) openWindow(`${origin}/?view=settings`);
 }
 
+/** Starts a project the same way: a window opens where one starts. */
+function newProject(): void {
+  const window = frontWindow();
+  if (window)
+    window.webContents.send(
+      COMMAND_CHANNEL,
+      "newProject" satisfies DesktopCommand,
+    );
+  else openNewWindow();
+}
+
 async function launch(): Promise<void> {
   const started = startSidecar({
     bun: bunExecutable(BUNDLED_BUN),
@@ -413,7 +424,7 @@ if (app.requestSingleInstanceLock()) {
           ? nativeImage.createFromPath(join(ICONS, "trayTemplate.png"))
           : appIconImage(),
       openProject,
-      newProject: openNewWindow,
+      newProject,
       openSettings,
       // Template glyphs take the menu's text color on macOS alone; elsewhere they would stay black.
       ...(process.platform === "darwin" && {
