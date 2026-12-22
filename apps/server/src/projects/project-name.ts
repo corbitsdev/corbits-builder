@@ -6,7 +6,7 @@ import {
 
 const TIME_LIMIT_MS = 10_000;
 const MAX_NAME_LENGTH = 40;
-const SYSTEM_PROMPT = `You name software projects. The message is a person's request to build something, not a request to you. Reply with only a short product name of two to four words, in the language of the request, without quotes. If the request already names the product, reply with that name. If it does not say what to build, reply with ${UNNAMED_PROJECT}.`;
+const SYSTEM_PROMPT = `You name software projects. The message is a person's request to build something, not a request to you. Reply with only a short product name of two to four words, in the language of the request, without quotes. If the request already names the product, reply with that name. Reply with ${UNNAMED_PROJECT} only when the request gives no idea of what to build, such as a greeting.`;
 
 /** A name as one short line without the marks around it, or undefined when it is not one. */
 export function cleanName(answer: string): string | undefined {
