@@ -102,12 +102,22 @@ describe("a folder swapped after the host reached it", () => {
 });
 
 testOnMac(
-  "a volume without identity paths is reached by ordinary ones, and links are still refused",
+  "on a volume without identity paths, files are written, read and removed, and links refused",
   async () => {
     const { open } = fsPromises;
+    const missing = Object.assign(new Error("no such file"), {
+      code: "ENOENT",
+    });
+    const absent = (path: unknown) => {
+      if (String(path).startsWith("/.vol/")) throw missing;
+    };
     const opened = spyOn(fsPromises, "open");
+    opened.mockImplementation(async (...args) => {
+      absent(args[0]);
+      return open(...args);
+    });
     const checked = spyOn(fsPromises, "stat");
-    checked.mockRejectedValue(new Error("no identity paths here"));
+    checked.mockRejectedValue(missing);
     try {
       await safeWriteInside(workspace, "a/b/file.txt", "text");
       const read = await safeReadInside(workspace, "a/b/file.txt");
@@ -119,13 +129,12 @@ testOnMac(
       await rejects(safeWriteInside(workspace, "linked/file.txt", "text"));
 
       opened.mockImplementation(async (...args) => {
+        absent(args[0]);
         if (basename(String(args[0])) === "late.txt") await swap("a");
         return open(...args);
       });
       await rejects(safeWriteInside(workspace, "a/late.txt", "text"));
       expect(await readdir(outside)).toEqual([]);
-      for (const [path] of opened.mock.calls)
-        expect(String(path)).not.toStartWith("/.vol/");
     } finally {
       opened.mockRestore();
       checked.mockRestore();
