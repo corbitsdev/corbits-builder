@@ -1,6 +1,5 @@
 import { join } from "node:path";
-import { bundleFiles } from "@corbits-builder/schemas/app-files";
-import { AppBundle, type UserManual } from "@corbits-builder/schemas/artifact";
+import type { UserManual } from "@corbits-builder/schemas/artifact";
 import {
   AnswerQuestionBody,
   clippedTurnText,
@@ -149,18 +148,9 @@ export async function appFile(
     appFolder === undefined ? undefined : await safeReadInside(appFolder, path);
   if (live !== undefined) return live;
   const app = findArtifact(data, "app");
-  const saved = app && (await read(app));
-  if (!saved) return undefined;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(saved.content);
-  } catch {
-    return undefined;
-  }
-  const bundle = AppBundle(parsed);
-  if (bundle instanceof type.errors) return undefined;
-  const file = bundleFiles(bundle)[path];
-  return typeof file === "string" ? new TextEncoder().encode(file) : file;
+  // Saved from another folder, an app has no files of its own to read.
+  if (!app || app.versions.at(-1)?.files) return undefined;
+  return (await read.app(app))?.files.get(path);
 }
 
 /** The manual's pictures under docs/manual/, keyed as the manual names them, as data URLs. */

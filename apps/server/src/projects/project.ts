@@ -10,6 +10,7 @@ import {
   AskedQuestion,
   type QuestionAnswer,
 } from "@corbits-builder/schemas/conversation";
+import type { AppFiles } from "@corbits-builder/schemas/app-files";
 import { type } from "arktype";
 import {
   builderModule,
@@ -31,6 +32,7 @@ import {
   type ChildMeta,
 } from "../core/project-module.ts";
 import { createSerialQueue } from "../db/serial-queue.ts";
+import { unpackApp } from "./app-version.ts";
 import {
   ArtifactVersion,
   type Artifact,
@@ -226,10 +228,14 @@ export async function readProjectBytes(
   return readRunBytes(core, runId, descriptor);
 }
 
-export type ArtifactReader = (
+type Read<Kept> = (
   artifact: Artifact,
   version?: number,
-) => Promise<{ version: ArtifactVersion; content: string } | undefined>;
+) => Promise<({ version: ArtifactVersion } & Kept) | undefined>;
+/** Reads a saved version's content, or with `app` the files of a saved app. */
+export type ArtifactReader = Read<{ content: string }> & {
+  app: Read<{ files: AppFiles }>;
+};
 
 /** Reads one version's stored content for an artifact of the project. */
 export async function readArtifactContent(
@@ -247,10 +253,23 @@ export async function readArtifactContent(
   return { version: entry, content: decoder.decode(raw) };
 }
 
-/** Binds `readArtifactContent` to one project. */
+/** Binds reading saved versions to one project. */
 export function artifactReader(core: Core, projectId: string): ArtifactReader {
-  return (artifact, version) =>
-    readArtifactContent(core, projectId, artifact, version);
+  return Object.assign(
+    (artifact: Artifact, version?: number) =>
+      readArtifactContent(core, projectId, artifact, version),
+    {
+      app: async (artifact: Artifact, version?: number) => {
+        const entry = versionOf(artifact, version);
+        const files =
+          entry &&
+          (await unpackApp(entry, (blob) =>
+            readProjectBytes(core, projectId, blob),
+          ));
+        return files && { version: entry, files };
+      },
+    },
+  );
 }
 
 function addWorkedStretch(entry: RunRecord, at: string): number {
@@ -957,6 +976,11 @@ export class Project {
     version?: number,
   ): Promise<{ version: ArtifactVersion; content: string } | undefined> {
     return readArtifactContent(this.core, this.id, artifact, version);
+  }
+
+  /** The files of the saved app. */
+  appFiles(app: Artifact) {
+    return artifactReader(this.core, this.id).app(app);
   }
 
   approve(

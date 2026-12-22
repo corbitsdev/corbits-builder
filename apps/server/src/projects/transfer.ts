@@ -7,6 +7,7 @@ import {
   bundleFiles,
   DOCUMENTS_DIRECTORY,
   PROJECT_FILE,
+  type AppFiles,
   type FolderImportRefusal,
 } from "@corbits-builder/schemas/app-files";
 import {
@@ -322,7 +323,10 @@ export async function projectArchive(
   const planned = new Map<string, number>();
   for (const { artifact, section, content, files: own } of documents) {
     if (section === "build")
-      add("build", bundleFiles(AppBundle.assert(JSON.parse(content))));
+      add(
+        "build",
+        Object.fromEntries(bundleFiles(AppBundle.assert(JSON.parse(content)))),
+      );
     else if (section === "design")
       add(
         artifact.kind === "design"
@@ -597,11 +601,14 @@ const PACKAGE_MANIFEST = "manifest.json";
  * A version the exported project no longer held as current is not here to name, and stays as it was.
  */
 function withFiledSources(
-  files: Record<string, string | Uint8Array>,
+  files: AppFiles,
   filed: ReadonlyMap<string, FiledArtifact>,
 ): Record<string, string | Uint8Array> {
-  const manifest = PackageManifest(files[PACKAGE_MANIFEST]);
-  if (manifest instanceof type.errors) return files;
+  const own = Object.fromEntries(files);
+  const manifest = PackageManifest(
+    new TextDecoder().decode(files.get(PACKAGE_MANIFEST)),
+  );
+  if (manifest instanceof type.errors) return own;
   const sources = manifest.sources.map((source) => {
     const here = filed.get(filedKey(source));
     return here
@@ -614,7 +621,7 @@ function withFiledSources(
       : source;
   });
   return {
-    ...files,
+    ...own,
     [PACKAGE_MANIFEST]: JSON.stringify({ ...manifest, sources }, null, 1),
   };
 }
@@ -808,7 +815,7 @@ async function appArchiveResponse(
   const data = await readExistingProjectData(record.projectId, core);
   const app = findArtifact(data, "app");
   const read =
-    app && (await artifactReader(core, record.projectId)(app, version));
+    app && (await artifactReader(core, record.projectId).app(app, version));
   if (!read)
     return refuse(
       404,
@@ -818,14 +825,9 @@ async function appArchiveResponse(
         : "No app version of that number is filed.",
     );
   const name = downloadName(record.title);
-  const files = Object.entries(
-    bundleFiles(AppBundle.assert(JSON.parse(read.content))),
-  )
-    .filter(([path]) => isContainedPath(path))
-    .map(([path, data]) => ({
-      path: `${name}/${path}`,
-      data: typeof data === "string" ? data : new Uint8Array(data),
-    }));
+  const files = Array.from(read.files, ([path, data]) => ({ path, data }))
+    .filter(({ path }) => isContainedPath(path))
+    .map(({ path, data }) => ({ path: `${name}/${path}`, data }));
   const saved = `v${String(read.version.version)}`;
   return new Response(await zip(files), {
     headers: {
