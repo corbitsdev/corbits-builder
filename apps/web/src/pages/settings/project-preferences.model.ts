@@ -83,7 +83,7 @@ export function useProjectPreferences(): ProjectPreferencesViewProps | null {
             refusal:
               refused === undefined
                 ? null
-                : wording.importProject.appFolderRefusal(
+                : wording.projectFolder.folderRefusal(
                     refused,
                     inspection.data.found,
                   ),

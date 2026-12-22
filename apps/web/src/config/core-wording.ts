@@ -1,4 +1,8 @@
-import type { AppFolderAdmissionRefusal } from "@corbits-builder/schemas/app-files";
+import {
+  DOCUMENTS_DIRECTORY,
+  type AppFolderAdmissionRefusal,
+  type FolderImportRefusal,
+} from "@corbits-builder/schemas/app-files";
 import { productName, sandboxModes, withSubject } from "./shared.ts";
 
 /** Tab labels by document kind; the document's own title is the tab's tooltip and heading. */
@@ -14,10 +18,12 @@ const DOCUMENT_TABS: Record<string, string> & { user_manual: string } = {
   user_manual: "User manual",
 };
 
-// Why a folder can't become a project's place of work, one sentence per refusal code, each naming
-// the next move where there is one.
-const APP_FOLDER_REFUSALS: Record<
-  AppFolderAdmissionRefusal,
+const AS_PROJECT = `Import as ${productName} project`;
+
+// Why a folder can't become a project's place of work or be imported as a project, one sentence per
+// refusal code, each naming the next move where there is one.
+const FOLDER_REFUSALS: Record<
+  AppFolderAdmissionRefusal | FolderImportRefusal,
   string | ((found: string) => string)
 > = {
   unsupported_server: `Working in a folder needs the ${productName} desktop app on a Mac.`,
@@ -30,13 +36,16 @@ const APP_FOLDER_REFUSALS: Record<
     "Another project already works in this folder, or in one inside or around it. Delete that project first; its folder stays.",
   not_builders: (found) =>
     `This folder has a ${found} folder that ${productName} didn't make. Rename or move it, then try again.`,
+  project_file_missing: `This folder holds no ${productName} project file. Untick "${AS_PROJECT}" to start a new project in it.`,
+  duplicate_document_kind:
+    "The project file has two documents of one kind, so it can't be imported.",
 };
 /** The sentence for a refusal; `found` is the folder it names, when it names one. */
-const appFolderRefusal = (
-  code: AppFolderAdmissionRefusal,
+const folderRefusal = (
+  code: AppFolderAdmissionRefusal | FolderImportRefusal,
   found = "working",
 ): string => {
-  const sentence = APP_FOLDER_REFUSALS[code];
+  const sentence = FOLDER_REFUSALS[code];
   return typeof sentence === "string" ? sentence : sentence(found);
 };
 
@@ -331,10 +340,11 @@ export const coreWording = {
     newFolderIn: (path: string) => `New folder in ${path}`,
     chooseFolder: "Choose folder…",
     folderMenu: (label: string) => `Folder: ${label}`,
-    asProject: `Import as ${productName} project`,
-    asProjectHint:
-      "Unticked, the documents in `builder-documents/` are replaced by the new project's.",
+    asProject: AS_PROJECT,
+    /** Said while the offer is unticked. */
+    asProjectHint: `The documents in \`${DOCUMENTS_DIRECTORY}/\` are replaced by the new project's.`,
     noGit: `This folder is not a git repository. ${productName} cannot revert the coder's changes. Run \`git init\` and commit first.`,
+    folderRefusal,
     notInspected: `${productName} could not inspect this folder. Pick it again.`,
     sandbox: {
       ...sandboxModes,
@@ -358,7 +368,6 @@ export const coreWording = {
     importing: (name: string) => `Importing ${name}…`,
     imported: (name: string) => `Imported ${name}.`,
     folderAction: "Import a folder",
-    appFolderRefusal,
     folderSource:
       "A folder of code, usually a git repository, to make a project from",
     folderTitle: (title: string, folder: string) =>

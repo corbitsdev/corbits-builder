@@ -242,7 +242,7 @@ export const FolderPickedRefused: Story = {
     ...repository,
     label: "ada",
     path: "/Users/ada",
-    refusal: wording.importProject.appFolderRefusal("home_or_ancestor"),
+    refusal: text.folderRefusal("home_or_ancestor"),
   }),
 };
 
@@ -250,7 +250,7 @@ export const ProjectsFolderRefused: Story = {
   args: inFolder({
     ...newFolder,
     label: text.newFolderIn("/Volumes/Work/Builder"),
-    refusal: wording.importProject.appFolderRefusal("outside_home"),
+    refusal: text.folderRefusal("outside_home"),
   }),
 };
 
@@ -262,7 +262,7 @@ export const FolderRefusedByImport: Story = {
   args: inFolder({
     ...repository,
     asProject: { checked: true, onChange: fn() },
-    refusal: "This folder holds no Builder project file.",
+    refusal: text.folderRefusal("project_file_missing"),
   }),
 };
 

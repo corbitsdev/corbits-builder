@@ -21,6 +21,7 @@ import {
 } from "./artifacts.ts";
 import {
   AppFolderAdmissionRefusal,
+  FolderImportRefusal,
   PROJECT_FILE,
 } from "@corbits-builder/schemas/app-files";
 import {
@@ -148,19 +149,20 @@ export async function inspectAppFolder(
 }
 
 const JsonParse = type("string.json.parse");
+const FolderRefusal = AppFolderAdmissionRefusal.or(FolderImportRefusal);
 
 /** The server's refusal to create a project, with its code and message when it gave them. */
 async function creationFailure(cause: unknown): Promise<unknown> {
   if (!(cause instanceof ProductApiError)) return cause;
   const { code, message, found } = parseRefusal(await refusalBody(cause));
-  const folderRefusal = AppFolderAdmissionRefusal(code);
+  const folderRefusal = FolderRefusal(code);
   return new ApiFailure(
     {
       code: code ?? "project_create_failed",
       message:
         folderRefusal instanceof type.errors
           ? (message ?? wording.newProject.createFailed)
-          : wording.importProject.appFolderRefusal(folderRefusal, found),
+          : wording.projectFolder.folderRefusal(folderRefusal, found),
       correlationId: "-",
       retryable: false,
     },

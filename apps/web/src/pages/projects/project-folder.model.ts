@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AppFolderAdmissionRefusal } from "@corbits-builder/schemas/app-files";
+import {
+  AppFolderAdmissionRefusal,
+  FolderImportRefusal,
+} from "@corbits-builder/schemas/app-files";
 import type {
   AppFolderInspection,
   AppFolderIsolation,
@@ -39,18 +42,12 @@ export type StartRefusal = {
   ofFolder: boolean;
 };
 
-/** The import's own refusals of the project file a folder holds. */
-const PROJECT_FILE_REFUSALS: ReadonlySet<string> = new Set([
-  "project_file_missing",
-  "duplicate_document_kind",
-]);
-
 /** What a failed start says of its folder; null when it failed for another reason. */
 export function startRefusal(cause: unknown): StartRefusal | null {
   if (!(cause instanceof ApiFailure)) return null;
   const { code, message } = cause.detail;
   const ofFolder = AppFolderAdmissionRefusal.allows(code);
-  return ofFolder || PROJECT_FILE_REFUSALS.has(code)
+  return ofFolder || FolderImportRefusal.allows(code)
     ? { message, ofFolder }
     : null;
 }
@@ -82,10 +79,7 @@ export function readFolder({
 } {
   let refusal = refused?.message ?? null;
   if (inspection?.refused !== undefined)
-    refusal = wording.importProject.appFolderRefusal(
-      inspection.refused,
-      inspection.found,
-    );
+    refusal = text.folderRefusal(inspection.refused, inspection.found);
   else if (picked !== null && failed) refusal = text.notInspected;
 
   if (picked === null)

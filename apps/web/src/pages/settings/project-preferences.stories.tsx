@@ -55,7 +55,7 @@ export const ProjectsFolderRefused: Story = {
     settings: {
       ...sandboxed,
       root: "/Volumes/Work/Builder",
-      refusal: wording.importProject.appFolderRefusal("outside_home"),
+      refusal: wording.projectFolder.folderRefusal("outside_home"),
     },
   },
 };
