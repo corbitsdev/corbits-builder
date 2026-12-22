@@ -168,6 +168,7 @@ export type AskedScreen = typeof AskedScreen.infer;
 const ProjectExportDocument = ArtifactKindWrite.merge({
   "+": "reject",
   approved: "boolean",
+  "formFactors?": "string[]",
 });
 // A file is filed as a base64 data: URL, as an uploaded one is, up to the bytes an upload takes per
 // file (PER_ATTACHMENT_LIMIT_BYTES); a text material keeps a document's limit.

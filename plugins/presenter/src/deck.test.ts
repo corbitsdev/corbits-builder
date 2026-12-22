@@ -182,6 +182,7 @@ test("presenter plugin requires filed:{kinds} and starter builds manifest or ref
     values: unused,
     working: unused,
     startConcepts: unused,
+    startTogether: unused,
     deploy: async (options) => {
       capturedAssignment = await options.assignment(filed);
       return { runId: "run-1" };

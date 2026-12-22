@@ -60,6 +60,7 @@ import {
   planFor,
   type Cards,
 } from "./plan.ts";
+import { batchStopped } from "./design-batch.ts";
 import { buildProjectMap, writeProjectMap } from "./project-map.ts";
 import {
   Project,
@@ -256,6 +257,9 @@ async function approveShownArtifact(
     title: artifact.title,
     content: read.content,
     ...(read.version.files ? { files: read.version.files } : {}),
+    ...(read.version.formFactors
+      ? { formFactors: read.version.formFactors }
+      : {}),
   });
   await project.approve(design.artifactId, design.version, "screen");
 }
@@ -1021,6 +1025,7 @@ export class Session implements SessionContext {
         role: run.role,
         state: run.state,
         ...(run.concept ? { concept: run.concept } : {}),
+        ...(run.formFactors ? { formFactors: run.formFactors } : {}),
       }));
   }
 
@@ -1071,7 +1076,7 @@ export class Session implements SessionContext {
         );
         if (!screen)
           throw new Error(`${asked.plugin} ${asked.action} is not installed`);
-        const answered = screen.answer(delivered.output);
+        const answered = screen.answer(delivered.output, asked.input);
         if (!answered.ok) throw new Error(`refused: ${answered.text}`);
         shouldResume = answered.settles || answered.declines;
         await validateShownArtifacts(this.project, answered.approves);
@@ -1240,6 +1245,8 @@ export class Session implements SessionContext {
         true,
       );
     }
+    if (run?.batch !== undefined && wasActive)
+      await batchStopped(this, run.batch);
   }
 
   run(runId: string): RunRecord {

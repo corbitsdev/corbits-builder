@@ -15,11 +15,19 @@ import {
   PUBLISH_RELEASE,
   PublishRelease,
 } from "@corbits-builder/publish-contract";
+import { INPUTS_DIRECTORY } from "@corbits-builder/schemas/app-files";
 import {
   isBundleKind,
   isDocumentKind,
 } from "@corbits-builder/schemas/artifact";
-import { AppRun } from "@corbits-builder/schemas/installed-workflows";
+import {
+  formFactorKey,
+  formFactorText,
+} from "@corbits-builder/schemas/form-factor";
+import {
+  runTargets,
+  savedRun,
+} from "@corbits-builder/schemas/installed-workflows";
 import { type } from "arktype";
 import type { Catalog } from "../plugins/catalog.ts";
 import { forCount, missingText } from "../plugins/discover.ts";
@@ -34,8 +42,9 @@ import {
 } from "../plugins/facts.ts";
 import { appBundle, appFiles } from "@corbits-builder/isolation/preview-runner";
 import type { ToolResult } from "@corbits-builder/isolation/tools";
-import { fileFolder } from "./files.ts";
+import { FORM_FACTOR_FILE, FormFactorFile, fileFolder } from "./files.ts";
 import { DESIGN_INPUTS, writeInputs } from "./inputs.ts";
+import { formFactorsOf, isDesign, sameWork } from "./project-types.ts";
 import { FILE_KIND, type Artifact, type RunRecord } from "./project.ts";
 import {
   AGENTS_FOLDER,
@@ -43,6 +52,7 @@ import {
   isLexicallyInside,
   PlainRecord,
   refused,
+  safeWriteInside,
   type SessionContext,
 } from "./shared.ts";
 import { validateApprovalPackageManifest } from "./transfer.ts";
@@ -82,7 +92,7 @@ const INPUT_HEADER = /^Filed [a-z0-9_]+, version \d+\.\n\n/;
 
 const SaveCall = type({
   operation: "'save'",
-  path: "string > 0",
+  "path?": "string > 0",
   "id?": "string > 0",
   "kind?": "string > 0",
   "title?": "string > 0",
@@ -160,12 +170,9 @@ function resolveWantedKind(
 
 async function resolveSaveTarget(
   session: SessionContext,
-  raw: Record<string, unknown>,
+  { path, id, kind, title, values }: typeof SaveCall.infer & { path: string },
   cwd: string,
 ) {
-  const call = SaveCall(raw);
-  if (call instanceof type.errors) return refused(call.summary);
-  const { path, id, kind, title, values } = call;
   const target = session.coordinatorTarget.hostPath(path, cwd);
   if (
     resolve(target) !== resolve(session.coordinatorWorkspace) &&
@@ -206,23 +213,27 @@ async function resolveSaveTarget(
   };
 }
 
-function formatSaveReply(
-  saved: Saved,
-  valued: { saved: string[]; left: string[]; blocked: string[] } | undefined,
-): ToolResult {
+type Valued = { saved: string[]; left: string[]; blocked: string[] };
+
+function valuedText({ saved, left, blocked }: Valued): string[] {
+  const said: string[] = [];
+  if (saved.length > 0) said.push(`Saved the values ${saved.join(", ")}.`);
+  if (blocked.length > 0)
+    said.push(
+      `Refused ${blocked.join(", ")}: only a person's decision on screen may record them.`,
+    );
+  if (left.length > 0)
+    said.push(
+      `Left out ${left.join(", ")}: no plugin declares them as values a model may save.`,
+    );
+  return said;
+}
+
+function formatSaveReply(saved: Saved, valued: Valued | undefined): ToolResult {
   const said = [
     `Saved ${saved.kind} "${saved.title}" as ${saved.artifactId} v${String(saved.version)}.`,
+    ...(valued ? valuedText(valued) : []),
   ];
-  if (valued && valued.saved.length > 0)
-    said.push(`Saved the values ${valued.saved.join(", ")}.`);
-  if (valued && valued.blocked.length > 0)
-    said.push(
-      `Refused ${valued.blocked.join(", ")}: only a person's decision on screen may record them.`,
-    );
-  if (valued && valued.left.length > 0)
-    said.push(
-      `Left out ${valued.left.join(", ")}: no plugin declares them as values a model may save.`,
-    );
   return {
     content: said.join(" "),
     data: {
@@ -301,13 +312,43 @@ function outcomeSaveRefusal(
   return lines.join("\n");
 }
 
-/** builder files save: a file or folder from the coordinator's workspace, saved for the person. */
+/** builder files save --values with no path: the project values alone, with no file for the person. */
+async function saveValuesAlone(
+  session: SessionContext,
+  { id, kind, title, values }: typeof SaveCall.infer,
+  cwd: string,
+): Promise<ToolResult> {
+  if (values === undefined)
+    return refused("path must be a string (was missing)");
+  if (id !== undefined || kind !== undefined || title !== undefined)
+    return refused(
+      "Nothing was saved: give the path of a file or folder to save, or --values <json file> alone to save only project values.",
+    );
+  const valued = await saveValues(
+    session,
+    session.coordinatorTarget.hostPath(values, cwd),
+  );
+  if (typeof valued === "string")
+    return refused(`Nothing was saved: ${valued}`);
+  if (valued.saved.length === 0)
+    return refused(["No value was saved.", ...valuedText(valued)].join(" "));
+  return { content: valuedText(valued).join(" "), data: { values: valued } };
+}
+
+/**
+ * builder files save: a file or folder from the coordinator's workspace, saved for the person, with
+ * any project values that go with it, or project values alone.
+ */
 export async function saveCommand(
   session: SessionContext,
   input: Record<string, unknown>,
   cwd: string,
 ): Promise<ToolResult> {
-  const resolved = await resolveSaveTarget(session, input, cwd);
+  const call = SaveCall(input);
+  if (call instanceof type.errors) return refused(call.summary);
+  const { path } = call;
+  if (path === undefined) return saveValuesAlone(session, call, cwd);
+  const resolved = await resolveSaveTarget(session, { ...call, path }, cwd);
   if ("content" in resolved) return resolved;
   const { target, found, values, given } = resolved;
   if (given.kind !== undefined && isDocumentKind(given.kind)) {
@@ -419,6 +460,15 @@ async function saveFolder(
   if ((await realpath(target)) === (await realpath(session.appFolder))) {
     const files = await appFiles(session.appFolder);
     if (files.length === 0) return "Nothing to save: the app folder is empty.";
+    const lost = Object.entries(
+      runTargets(session.project.data.values[RUN_VALUE]).targets,
+    ).find(
+      ([, { folder }]) =>
+        folder !== undefined &&
+        !files.some(({ path }) => path.startsWith(`${folder}/`)),
+    );
+    if (lost)
+      return `Nothing saved: the project's ${lost[0]} app lives in app/${String(lost[1].folder)}, which is now empty. Put it back first.`;
     const title =
       given.title ?? session.project.artifact("app")?.title ?? "App";
     const filed = await session.project.file(
@@ -502,6 +552,44 @@ async function approvalPackageRefusal(
   return undefined;
 }
 
+/**
+ * Writes what a designer's run was started for into the design it made, over anything the designer
+ * wrote there, so a design always says truly which form factor it is for.
+ */
+async function writeFormFactors(
+  session: SessionContext,
+  folder: string,
+  run: RunRecord,
+): Promise<void> {
+  const given = await insideReach(
+    session,
+    join(session.workspaceOf(run), INPUTS_DIRECTORY, FORM_FACTOR_FILE),
+  );
+  if (given === undefined) return;
+  const text = await readFileNoFollow(given);
+  await rm(join(folder, FORM_FACTOR_FILE), { recursive: true, force: true });
+  await safeWriteInside(folder, FORM_FACTOR_FILE, text);
+}
+
+/** The form factors a design folder's form-factor.json names, undefined without one, or why it is refused. */
+async function folderFormFactors(
+  session: SessionContext,
+  folder: string,
+  kind: string,
+  run: RunRecord | undefined,
+): Promise<string[] | string | undefined> {
+  if (!isDesign({ kind })) return undefined;
+  if (run !== undefined) await writeFormFactors(session, folder, run);
+  const path = join(folder, FORM_FACTOR_FILE);
+  if (!(await Bun.file(path).exists())) return undefined;
+  if (!(await insideReach(session, path)))
+    return "That form-factor.json is outside your workspace.";
+  const read = FormFactorFile(await Bun.file(path).text());
+  if (read instanceof type.errors)
+    return `Nothing to save: form-factor.json is unreadable: ${read.summary}. Save the designer's own folder instead, ${AGENTS_FOLDER}/<id>/out: Builder writes its form-factor.json.`;
+  return read.map(formFactorKey);
+}
+
 /** Stores a folder as the next version of the files it saves again, or as new files. */
 async function saveAsFolder(
   session: SessionContext,
@@ -513,16 +601,26 @@ async function saveAsFolder(
     content: string;
     run: RunRecord | undefined;
   },
-): Promise<Saved> {
+): Promise<Saved | string> {
+  const formFactors = await folderFormFactors(
+    session,
+    folder,
+    given.kind,
+    given.run,
+  );
+  if (typeof formFactors === "string") return formFactors;
+  const { previous } = given;
+  if (previous && isDesign(previous)) {
+    const held = formFactorsOf(previous.versions.at(-1));
+    const made = formFactorsOf({ formFactors });
+    if (held.join() !== made.join())
+      return `Nothing to save: ${previous.artifactId} is the design for ${held.map(formFactorText).join(" and ")}, and this one is for ${made.map(formFactorText).join(" and ")}. Save it again without --id, and it is kept beside that one.`;
+  }
   const prior =
     given.previous ??
     (given.kind === FILE_KIND
       ? undefined
-      : session.project.data.artifacts.find(
-          (each) =>
-            each.kind === given.kind &&
-            (given.kind !== "design_option" || each.title === given.title),
-        ));
+      : sameWork(session.project.data.artifacts, { ...given, formFactors }));
   const files = await fileFolder(
     session.core,
     session.project.id,
@@ -535,6 +633,8 @@ async function saveAsFolder(
       title: given.title,
       content: given.content,
       files,
+      ...(formFactors ? { formFactors } : {}),
+      ...(given.run?.idea ? { idea: given.run.idea } : {}),
       ...(given.previous ? { artifactId: given.previous.artifactId } : {}),
     },
     writtenFor(given.run),
@@ -575,7 +675,7 @@ function isBlockedValue(
 async function saveValues(
   session: SessionContext,
   path: string,
-): Promise<{ saved: string[]; left: string[]; blocked: string[] } | string> {
+): Promise<Valued | string> {
   if (!isLexicallyInside(session.coordinatorWorkspace, path))
     return "that values file is outside your workspace.";
   const found = await statOf(path);
@@ -598,9 +698,11 @@ async function saveValues(
   for (const [name, raw] of Object.entries(offered)) {
     const declared = asDeclared(session.catalog, name, raw);
     const value =
-      name === RUN_VALUE && declared !== null ? AppRun(declared) : declared;
-    if (value instanceof type.errors)
-      return `${name} is not a run command: ${value.summary}`;
+      name === RUN_VALUE && declared !== null
+        ? savedRun(session.project.data.values[RUN_VALUE], declared)
+        : declared;
+    if (name === RUN_VALUE && typeof value === "string")
+      return `${name} is not a run command: ${value}`;
     if (isBlockedValue(session.catalog, name, value)) {
       blocked.push(name);
     } else if (!session.catalog.values.has(name)) {
@@ -610,6 +712,10 @@ async function saveValues(
     }
   }
   const saved = Object.keys(values);
+  for (const check of session.catalog.valueChecks) {
+    const problem = check(values, session.project.data.values);
+    if (problem !== undefined) return problem;
+  }
   if (saved.length > 0) {
     // Recording a completed release consumes the one-shot publish go-ahead in host-owned state.
     const recorded =

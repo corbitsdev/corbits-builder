@@ -9,7 +9,10 @@ import {
 import { tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { serveLoopback } from "@corbits-builder/isolation/host";
-import type { FilesAddress } from "@corbits-builder/schemas/artifact";
+import {
+  FormFactor,
+  type FilesAddress,
+} from "@corbits-builder/schemas/artifact";
 import { downloadName } from "@corbits-builder/schemas/download-name";
 import { zip } from "@corbits/zip";
 import { type } from "arktype";
@@ -86,7 +89,12 @@ const FILED = {
   "cache-control": "private, max-age=31536000, immutable",
 };
 
+// A screen, its state if any, and the size it was taken at when that is not the default.
 const SHOT = /^\.shots\/[\w-]+(?:\/[\w-]+)?\.png$/;
+export const FORM_FACTOR_FILE = "form-factor.json";
+export const FormFactorFile = type("string.json.parse").to(
+  FormFactor.array().atLeastLength(1),
+);
 const IMAGE_FILE = /\.(?:png|jpe?g|webp|gif|avif|svg)$/i;
 
 function isRootShot(path: string) {
@@ -267,11 +275,29 @@ async function listingOf({
   };
 }
 
-/** Screenshots filed across design folder versions, keyed by `folderKey`, in one query. */
-export async function shotsByFolder(
+/** What a design folder says of itself beside its address: its screenshots and its form factors. */
+type DesignFacts = Pick<FilesAddress, "shots" | "formFactors">;
+
+async function formFactorsIn(
+  core: Core,
+  projectId: string,
+  listing: Listing,
+): Promise<DesignFacts> {
+  const file = listing[FORM_FACTOR_FILE];
+  if (file === undefined) return {};
+  const formFactors = FormFactorFile(
+    new TextDecoder().decode(await bytesOf(core, projectId, file)),
+  );
+  // An agent can write the file, so a broken one leaves the design as one without form factors.
+  return formFactors instanceof type.errors ? {} : { formFactors };
+}
+
+/** What each design folder version says of itself, keyed by `folderKey`, listed in one query. */
+export async function designFacts(
+  core: Core,
   folders: readonly FiledFolder[],
-): Promise<Map<string, string[]>> {
-  const map = new Map<string, string[]>();
+): Promise<Map<string, DesignFacts>> {
+  const map = new Map<string, DesignFacts>();
   if (folders.length === 0) return map;
   // One parameter keeps large lists within SQLite's bind limit.
   const pairs = JSON.stringify(folders.map(({ id, version }) => [id, version]));
@@ -279,6 +305,7 @@ export async function shotsByFolder(
     .select({
       id: folderVersions.id,
       version: folderVersions.version,
+      projectId: folderVersions.projectId,
       files: folderVersions.files,
     })
     .from(folderVersions)
@@ -287,8 +314,12 @@ export async function shotsByFolder(
       from json_each(${pairs})
     )`);
   for (const row of rows) {
-    const shots = shotsInListing(ListingSchema.assert(row.files));
-    if (shots.length > 0) map.set(folderKey(row), shots);
+    const listing = ListingSchema.assert(row.files);
+    const shots = shotsInListing(listing);
+    map.set(folderKey(row), {
+      ...(shots.length > 0 ? { shots } : {}),
+      ...(await formFactorsIn(core, row.projectId, listing)),
+    });
   }
   return map;
 }

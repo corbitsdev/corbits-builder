@@ -3,6 +3,7 @@ import { DocumentKind } from "@corbits-builder/schemas/artifact";
 import { PlanStepApprovalWrite } from "@corbits-builder/schemas/plan";
 import { Credentials } from "./credentials.ts";
 import { AppStarter } from "./stack.ts";
+import { WhenSaved } from "./when-saved.ts";
 
 // Something true of the project that Builder works out from what it stores, such as "app_exists". A
 // workflow's fact may name one of its input fields, as "filed:{kind}", for the value passed there.
@@ -44,6 +45,9 @@ export const ValueDeclaration = type({
   // shows the value's about in place of its content. Only the person or a plugin's tool code saves
   // it.
   "private?": "true",
+  // A value only some projects use: no text a model reads names it until the project has saved it.
+  "quiet?": "true",
+  "whenSaved?": WhenSaved,
 });
 export type ValueDeclaration = typeof ValueDeclaration.infer;
 
@@ -57,12 +61,13 @@ const DesignLook = type({
   direction: "string > 0",
 });
 
-// What a plugin that drafts designs brings for the host to show and seed them with: the folder a
-// design workspace starts from, the folder of themes, one sample design per folder named for its
-// id, and the looks the coordinator draws a varied set of design concepts from.
+// What a plugin that drafts designs brings for the host to show and seed them with: the folder of
+// form factors, one per folder named for the kind of screen a product is for, with its rules, sizes
+// and any starting files; the folder of themes, one sample design per folder named for its id; and
+// the looks the coordinator draws a varied set of design concepts from.
 export const DesignBuilder = type({
   "+": "reject",
-  "starter?": "string > 0",
+  "formFactors?": "string > 0",
   "themes?": "string > 0",
   looks: DesignLook.array().atLeastLength(1),
   "tokens?": { "+": "reject", sets: "string > 0", use: "string > 0" },
@@ -119,6 +124,17 @@ export const Workspace = type({
 });
 export type Workspace = typeof Workspace.infer;
 
+// A review an agent makes of its own finished work before the person sees it: the file or module
+// that holds what it is told, in the same conversation, the plugin's toggle that turns this on, and
+// the minutes it has.
+const AgentReview = type({
+  "+": "reject",
+  message: "string > 0",
+  setting: "string > 0",
+  minutes: "number > 0",
+});
+export type AgentReview = typeof AgentReview.infer;
+
 // An agent the host builds from its declaration alone.
 export const AgentBuilder = type({
   "+": "reject",
@@ -128,6 +144,7 @@ export const AgentBuilder = type({
   "workspace?": "string > 0",
   "inputs?": "string > 0",
   "network?": "'none'",
+  "review?": AgentReview,
 });
 export type AgentBuilder = typeof AgentBuilder.infer;
 
@@ -184,6 +201,7 @@ export const ReadyPlanDeclared = type({
   description: "string > 0",
   when: "string > 0",
   guidance: "string > 0",
+  "whenSaved?": WhenSaved,
   steps: ReadyPlanDeclaredStep.array().atLeastLength(1),
   "takeDown?": { "+": "reject", plugin: "string > 0", action: "string > 0" },
   "firstRun?": "string > 0",
@@ -197,6 +215,7 @@ export const ReadyPlanBuilder = type({
   description: "string > 0",
   when: "string > 0",
   guidance: "string > 0",
+  "whenSaved?": WhenSaved,
   steps: ReadyPlanStepBuilder.array().atLeastLength(1),
   "takeDown?": { "+": "reject", plugin: "string > 0", action: "string > 0" },
   "firstRun?": "string > 0",
@@ -213,6 +232,8 @@ export const DirectorPlugin = type({
   "values?": { "[string]": ValueDeclaration },
   runs: "'director'",
   "starters?": { "[string]": "string > 0" },
+  // The module whose default export is the plugin's ValuesCheck.
+  "checks?": "string > 0",
   agents: type({ "[string]": AgentBuilder }).default(() => ({})),
   "appStarters?": { "[string]": AppStarter },
   "design?": DesignBuilder,

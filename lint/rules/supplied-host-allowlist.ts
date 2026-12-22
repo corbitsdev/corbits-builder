@@ -2,6 +2,7 @@ import type { Operand, Rule } from "../rule.ts";
 
 const ALLOWED: ReadonlySet<string> = new Set([
   "design",
+  "designs",
   "mockupFrame",
   "commentCard",
   "earlierAnswer",

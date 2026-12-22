@@ -5,6 +5,13 @@ import {
   type ReadyPlanStepBuilder,
 } from "@corbits-builder/plugin";
 import { isApproved, isDocumentKind } from "@corbits-builder/schemas/artifact";
+import {
+  FORM_FACTOR,
+  formFactorKey,
+  NamedFormFactor,
+  namedFormFactors,
+  savedFormFactors,
+} from "@corbits-builder/schemas/form-factor";
 import type { PendingDocumentApproval } from "@corbits-builder/schemas/conversation";
 import {
   PlanStepApproval,
@@ -18,6 +25,7 @@ import { isReadyPlan, type Catalog } from "../plugins/catalog.ts";
 import { documentApprovalSteering } from "../plugins/execute.ts";
 import {
   approvalFacts,
+  covers,
   gateOf,
   holds,
   personFacts,
@@ -30,6 +38,8 @@ import {
 } from "../plugins/facts.ts";
 import type { BuilderPreferences } from "../settings/settings-records.ts";
 import {
+  formFactorsOf,
+  isDesign,
   PlanStep,
   type ActionStep,
   type OutcomeStep,
@@ -42,7 +52,7 @@ import { FILE_KIND } from "./project.ts";
 
 /** The screens a step's card was opened or answered on, by plugin and action. */
 export type Cards = { open: readonly Screen[]; answered: readonly Screen[] };
-type Screen = { plugin: string; action: string };
+type Screen = { plugin: string; action: string; at?: string };
 
 // The interface and plugins read every step as an action. A step the coordinator does itself reads
 // as builder save of its kind, since saving that file is what finishes it.
@@ -66,7 +76,7 @@ export function cardsFromLog(
   const open: Screen[] = [];
   const latestByScreen = new Map<
     string,
-    { plugin: string; action: string; settled: boolean }
+    { plugin: string; action: string; settled: boolean; at: string }
   >();
   for (const event of log) {
     if (event.type !== "question") continue;
@@ -95,11 +105,12 @@ export function cardsFromLog(
       plugin: asked.plugin,
       action: asked.action,
       settled,
+      at: event.at,
     });
   }
   const answered = [...latestByScreen.values()]
     .filter((entry) => entry.settled)
-    .map(({ plugin, action }) => ({ plugin, action }));
+    .map(({ plugin, action, at }) => ({ plugin, action, at }));
   return { open, answered };
 }
 
@@ -123,6 +134,8 @@ export function listedArtifacts(data: ProjectData) {
             }
           : {}),
         ...(latest.writtenFor ? { writtenFor: latest.writtenFor } : {}),
+        ...(latest.formFactors ? { formFactors: latest.formFactors } : {}),
+        ...(latest.idea ? { idea: latest.idea } : {}),
       },
     ];
   });
@@ -182,11 +195,45 @@ export function factsOf(
   return readinessState(data, effectiveApprovalGates(data, prefs));
 }
 
+/** The form factors the project is for, by key, or none for a project that never said. */
+const wantedFormFactors = (data: ProjectData): string[] =>
+  savedFormFactors(data.values[FORM_FACTOR]).map(formFactorKey);
+
+/** The form factors a step is for, by key: the ones its input names, else all the project lists. */
+function stepFormFactors(data: ProjectData, input: ActionStep["input"]) {
+  const saved = savedFormFactors(data.values[FORM_FACTOR]);
+  const named = NamedFormFactor(input);
+  return (
+    named instanceof type.errors ? saved : namedFormFactors(saved, named)
+  ).map(formFactorKey);
+}
+
+// What finishes a step of a project that lists form factors: the project's facts, or for a step added
+// later, those of the work filed since. A design step is done once each has its design, or the one its
+// input names does, whenever that was filed: such a step says what the project still lacks, so
+// rewriting the plan does not put approved designs back to do.
+function stepFacts(
+  data: ProjectData,
+  { input, added }: ActionStep,
+): ReadonlySet<Fact> {
+  const formFactors = stepFormFactors(data, input);
+  const artifacts = listedArtifacts(data).filter((item) =>
+    isDesign(item) && formFactors.length > 0
+      ? formFactorsOf(item).some((key) => formFactors.includes(key))
+      : added === undefined || item.filedAt >= added,
+  );
+  const facts = new Set(projectFacts({ artifacts, formFactors }));
+  if (!covers(artifacts.filter(isDesign), formFactors))
+    facts.delete("filed:design_option");
+  return facts;
+}
+
 function readinessState(data: ProjectData, approvalGates: ApprovalGates) {
   const artifacts = listedArtifacts(data);
+  const formFactors = wantedFormFactors(data);
   return {
-    facts: projectFacts({ artifacts }),
-    personFacts: personFacts(artifacts),
+    facts: projectFacts({ artifacts, formFactors }),
+    personFacts: personFacts(artifacts, formFactors),
     approvalGates,
   };
 }
@@ -228,7 +275,11 @@ function stepState(
     return run?.status === "failed" ? "failed" : "not_started";
   }
   if (
-    cards.answered.some((answered) => same(answered, step)) ||
+    cards.answered.some(
+      (answered) =>
+        same(answered, step) &&
+        (step.added === undefined || (answered.at ?? "") >= step.added),
+    ) ||
     run?.status === "completed"
   )
     return "done";
@@ -246,6 +297,7 @@ const StepMeta = type({
   "requires?": "string[]",
   "after?": "string > 0",
   "answered?": PlanMark,
+  "added?": "string",
 });
 type StepMeta = typeof StepMeta.infer;
 
@@ -377,6 +429,21 @@ function mergedStepMeta(declared: StepMeta, stored: StepMeta) {
   };
 }
 
+/**
+ * The run a step's state follows: its last, or of those one call started together with it, any still
+ * at work, then any that did not finish.
+ */
+function runOf(runs: readonly RunRecord[], step: string) {
+  const last = runs.findLast((each) => each.step === step);
+  if (last?.batch === undefined) return last;
+  const together = runs.filter((each) => each.batch?.id === last.batch?.id);
+  for (const status of ["running", "paused", "failed"]) {
+    const run = together.find((each) => each.status === status);
+    if (run !== undefined) return run;
+  }
+  return last;
+}
+
 function stepView(
   catalog: Catalog,
   step: ActionStep,
@@ -386,7 +453,7 @@ function stepView(
   declared: StepMeta,
 ): PlanViewChild {
   const outcome = outcomeOf(catalog, step);
-  const run = runs.findLast((each) => each.step === step.id);
+  const run = runOf(runs, step.id);
   const state: PlanStepStateName = stepState(step, outcome, facts, run, cards);
   const makes = outcome.flatMap((fact) => {
     if (fact.startsWith("filed:")) return [fact.slice("filed:".length)];
@@ -490,7 +557,6 @@ export function planFor(
   data: ProjectData,
   cards: Cards,
 ): PlanViewStep[] {
-  const facts = projectFacts({ artifacts: listedArtifacts(data) });
   const priorByPlan = new Map<string, Map<string, string>>();
   const planSteps = data.plan?.steps ?? [];
   const settled = settledByPlan(catalog, planSteps);
@@ -506,7 +572,7 @@ export function planFor(
     const view = stepView(
       catalog,
       step,
-      facts,
+      stepFacts(data, step),
       data.runs,
       cards,
       declaredStepMeta(catalog, step, prior, settled),

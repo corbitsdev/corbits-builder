@@ -88,6 +88,10 @@ export default definePlugin({
       about:
         'How Builder starts the app while the person looks at it: { "command", "port": the variable naming the port it answers on, "waitFor": a line it prints once ready, if any, "extraPorts": other variables that each get a free port }. Builder restarts it only when this changes or, after it exits, when a file changes, so the command reloads changed files itself, like a dev server.',
       type: "json",
+      whenSaved: {
+        "design.form-factor":
+          'A project with several apps names each: { "targets": { "watch": { "folder": "apps/watch", "command", "port" } }, "shown": the one the Preview opens }; saving one target keeps the others.',
+      },
     },
     "stack.production": {
       about:

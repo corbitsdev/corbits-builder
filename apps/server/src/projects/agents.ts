@@ -8,7 +8,14 @@ import {
   defineBuilderDirector,
   searchTools,
 } from "@corbits-builder/ai";
-import type { Concept, Filed, Kept } from "@corbits-builder/plugin";
+import {
+  savedIn,
+  type AgentReview,
+  type Concept,
+  type Filed,
+  type Kept,
+} from "@corbits-builder/plugin";
+import { formFactorText } from "@corbits-builder/schemas/form-factor";
 import { type } from "arktype";
 import { isTurnedOff } from "../plugins/settings.ts";
 import { lookCommand } from "@corbits-builder/isolation/look";
@@ -25,6 +32,7 @@ import { filed, seed, startApp } from "./inputs.ts";
 import { agentStartApprovalRefusal } from "./plan.ts";
 import type { RunRecord } from "./project.ts";
 import { rulesSection, subagentPrompt } from "../coordinator/prompt.ts";
+import { reviewIsOn, selfReview } from "./self-review.ts";
 import { kindRefusal } from "./session-files.ts";
 import {
   AGENTS_FOLDER,
@@ -37,7 +45,9 @@ import {
   type Live,
   type SessionContext,
 } from "./shared.ts";
+import type { RunBatch } from "./project-types.ts";
 import {
+  agentSkills,
   discoverSkills,
   SKILLS,
   skillsCommand,
@@ -59,6 +69,8 @@ type Spawn = {
   workflow: string;
   context: ActionContext;
   concept?: Concept;
+  // The call's other runs, when one call started several.
+  batch?: RunBatch;
   assignment(filed: Filed): string | Promise<string>;
   keep?: ((filed: Filed) => Kept | Promise<Kept>) | undefined;
   // For an agent the coordinator starts itself: the skills it chose and the name of what it makes.
@@ -110,6 +122,7 @@ function agentOf(session: SessionContext, workflow: string) {
       fileBeforeDone: false,
       presents: null,
       offline: false,
+      review: null,
       role: GENERIC.role,
     };
   const installed = session.catalog.packages.get(workflow);
@@ -126,6 +139,7 @@ function agentOf(session: SessionContext, workflow: string) {
     fileBeforeDone: agent.fileBeforeDone,
     presents: agent.presents,
     offline: agent.offline,
+    review: agent.review,
     role: installed.role,
   };
 }
@@ -146,6 +160,11 @@ function buildRunStart(
     role,
     ...(spec.context.step ? { step: spec.context.step } : {}),
     ...(spec.concept?.label ? { concept: spec.concept.label } : {}),
+    ...(spec.concept?.formFactors
+      ? { formFactors: [...spec.concept.formFactors] }
+      : {}),
+    ...(spec.concept?.idea ? { idea: spec.concept.idea } : {}),
+    ...(spec.batch ? { batch: spec.batch } : {}),
     ...(keptRecord !== undefined ? { record: keptRecord } : {}),
     ...(spec.context.minutes !== undefined
       ? { minutes: spec.context.minutes }
@@ -180,21 +199,34 @@ function isRunHalted(
   );
 }
 
-/** Holds a role's concept for one run, or says why not: two runs on one concept file over each other. */
+const forText = (formFactors: readonly string[] | undefined) =>
+  formFactors ? ` for ${formFactors.map(formFactorText).join(" and ")}` : "";
+
+/**
+ * Holds a role's concept for one run, or says why not: two runs on one concept file over each other,
+ * unless each is for a form factor of its own.
+ */
 function reserveConcept(
   session: SessionContext,
   runId: string,
   role: string,
   concept: string | undefined,
+  formFactors: readonly string[] | undefined,
 ): string | undefined {
   if (concept === undefined) return undefined;
-  const key = [session.project.id, role, concept].join("\0");
-  const conflict = `A ${role} is already working on ${JSON.stringify(concept)}. Wait for it to report back, or stop it first.`;
+  const name = `${JSON.stringify(concept)}${forText(formFactors)}`;
+  const key = [session.project.id, role, name].join("\0");
+  const conflict = `A ${role} is already working on ${name}. Wait for it to report back, or stop it first.`;
   for (const held of reserved.values()) if (held === key) return conflict;
   if (
     session
       .working()
-      .some((run) => run.role === role && run.concept === concept)
+      .some(
+        (run) =>
+          run.role === role &&
+          run.concept === concept &&
+          forText(run.formFactors) === forText(formFactors),
+      )
   )
     return conflict;
   reserved.set(runId, key);
@@ -227,6 +259,7 @@ export async function spawn(
       runId,
       agent.role,
       spec.concept?.label,
+      spec.concept?.formFactors,
     );
     if (taken) throw new Error(taken);
     // A publisher's result is always its agent's files kind, such as server_publish, so the save hint names it.
@@ -274,7 +307,10 @@ export async function spawn(
     });
     started = true;
     reserved.delete(runId);
-    await writeSkills(workspace, { ...agent.skills, ...spec.skills });
+    await writeSkills(workspace, {
+      ...agentSkills(agent.skills, savedIn(session.project.data.values)),
+      ...spec.skills,
+    });
     await session.linkAgent(runId, workspace);
     if (isRunHalted(session, runId, epoch)) {
       throw haltError(session);
@@ -421,7 +457,9 @@ async function launch(
         }),
     };
     const stopAbort = new AbortController();
-    const childDeadline = () => deadline(session, runId);
+    // A review of finished work has minutes of its own, whatever the work took.
+    let reviewEnds: number | undefined;
+    const childDeadline = () => reviewEnds ?? deadline(session, runId);
     const shellTool = createShellTool({
       target,
       hooks,
@@ -535,6 +573,10 @@ async function launch(
     void work(session, live, message, {
       fileBeforeDone: agent.fileBeforeDone,
       presents: agent.presents,
+      review: agent.review,
+      startReview: (minutes) => {
+        reviewEnds = Date.now() + minutes * 60_000;
+      },
     });
   } catch (cause) {
     if (registered) {
@@ -554,7 +596,12 @@ function deadline(session: SessionContext, runId: string) {
     : undefined;
 }
 
-type WorkOptions = { fileBeforeDone: boolean; presents: string | null };
+type WorkOptions = {
+  fileBeforeDone: boolean;
+  presents: string | null;
+  review: AgentReview | null;
+  startReview(minutes: number): void;
+};
 
 async function finishWork(
   session: SessionContext,
@@ -617,7 +664,7 @@ async function work(
   const { record, agent: agentHandle } = live;
   const { runId } = record;
   const inApp = session.inApp(record);
-  const agent = `Agent ${runId} (${record.plugin} ${record.action}${record.concept ? `, ${record.concept}` : ""})`;
+  const agent = `Agent ${runId} (${record.plugin} ${record.action}${record.concept ? `, ${record.concept}${forText(record.formFactors)}` : ""})`;
   const again =
     record.workflow === GENERIC.workflow
       ? "start another agent with what to fix"
@@ -629,11 +676,17 @@ async function work(
     session.releaseAppWriter(runId);
   };
   try {
-    const sent = await agentHandle.send(message);
+    let sent = await agentHandle.send(message);
     if (session.isClosed) return;
     if (agentHandle.runId !== undefined)
       await session.recordCoreRunId(runId, agentHandle.runId);
     if (session.isClosed || session.run(runId).status !== "running") return;
+    const { review } = options;
+    if (review !== null && reviewIsOn(session, record, review)) {
+      options.startReview(review.minutes);
+      sent = await selfReview(session, live, sent, review.message);
+      if (session.isClosed || session.run(runId).status !== "running") return;
+    }
     // Release the in-memory appWriter slot before finishWork commits run.ended/run.paused:
     // activeAppWriter() still holds runId while run.status === "running", then clears
     // immediately on commit before session.note() wakes the coordinator.
@@ -679,7 +732,13 @@ async function continueAgent(
       return refused(
         `${run.runId} is ${STATUS_WORD[run.status]}; only a paused agent continues.`,
       );
-    const taken = reserveConcept(session, run.runId, run.role, run.concept);
+    const taken = reserveConcept(
+      session,
+      run.runId,
+      run.role,
+      run.concept,
+      run.formFactors,
+    );
     if (taken) return refused(taken);
     const inApp = session.inApp(run);
     if (inApp) {
@@ -739,6 +798,7 @@ export async function agentsCommand(
       plugin: run.plugin,
       action: run.action,
       ...(run.concept ? { concept: run.concept } : {}),
+      ...(run.formFactors ? { formFactors: run.formFactors } : {}),
       status: STATUS_WORD[run.status],
       minutes: run.minutes ?? DEFAULT_MINUTES,
       ...(run.step ? { step: run.step } : {}),

@@ -1,3 +1,4 @@
+import { runTargets } from "@corbits-builder/schemas/installed-workflows";
 import { createHash } from "node:crypto";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -6,7 +7,12 @@ import type {
   PlanViewChild,
   PlanViewStep,
 } from "@corbits-builder/schemas/plan";
-import { inputPath, isInputKind } from "./inputs.ts";
+import {
+  DESIGN_INPUTS,
+  designPaths,
+  inputPath,
+  isInputKind,
+} from "./inputs.ts";
 import type { Artifact, ProjectData, RunRecord } from "./project-types.ts";
 import type { Question } from "./project.ts";
 
@@ -87,8 +93,12 @@ function questionLabel(question: Question): string {
   return "open question";
 }
 
-function artifactPath(artifact: Artifact): string {
-  if (artifact.kind === "design") return ".inputs/design/";
+function artifactPath(
+  artifact: Artifact,
+  designs: ReadonlyMap<string, string>,
+): string {
+  if (artifact.kind === "design")
+    return `${designs.get(artifact.artifactId) ?? DESIGN_INPUTS}/`;
   if (artifact.kind === "app") return "app/";
   if (artifact.kind === "material") return `.inputs/files/${artifact.title}`;
   if (artifact.versions.at(-1)?.files)
@@ -178,13 +188,14 @@ function renderArtifacts(
     ...visible.filter((a) => a.kind !== "file"),
     ...visible.filter((a) => a.kind === "file"),
   ];
+  const designs = designPaths(DESIGN_INPUTS, visible);
   const rows = ordered.map((artifact) => {
     const version = artifact.versions.at(-1)?.version ?? 0;
     let approval = "filed";
     if (isApproved({ ...artifact, version }))
       approval = `approved v${String(artifact.approvedVersion)}`;
     else if (artifact.artifactId === pendingArtifactId) approval = "pending";
-    return `- ${artifact.artifactId} v${String(version)} (${approval}) ${artifact.kind} "${clipChars(artifact.title, 48)}" -> ${artifactPath(artifact)}`;
+    return `- ${artifact.artifactId} v${String(version)} (${approval}) ${artifact.kind} "${clipChars(artifact.title, 48)}" -> ${artifactPath(artifact, designs)}`;
   });
   if (!compact) return ["## Filed Artifacts", ...rows];
   const capped =
@@ -222,18 +233,6 @@ function renderAgents(data: ProjectData, compact: boolean): string[] {
     : ["## Agents", ...(compact ? fitLines(rows, 500) : rows)];
 }
 
-function runCommandOf(raw: unknown): string {
-  if (typeof raw === "string") return raw.trim();
-  if (
-    typeof raw === "object" &&
-    raw !== null &&
-    "command" in raw &&
-    typeof raw.command === "string"
-  )
-    return raw.command.trim();
-  return "";
-}
-
 function renderAppPreview(
   data: ProjectData,
   preview: LiveApp | undefined,
@@ -249,8 +248,14 @@ function renderAppPreview(
       for (const line of preview.log.slice(-8))
         rows.push(`  ${clipChars(line, 120)}`);
   }
-  const runCmd = runCommandOf(data.values["stack.run"]);
-  if (runCmd !== "") rows.push(`- Run: ${clipChars(runCmd, 80)}`);
+  const { targets, shown } = runTargets(data.values["stack.run"]);
+  const several = Object.keys(targets).length > 1;
+  for (const [name, { command, folder }] of Object.entries(targets))
+    rows.push(
+      several
+        ? `- Run ${name}${name === shown ? " (previewed)" : ""} in app/${folder ?? ""}: ${clipChars(command, 80)}`
+        : `- Run: ${clipChars(command, 80)}`,
+    );
   const files = appFiles ?? [];
   if (files.length > 0) {
     const cap = compact ? 12 : 120;

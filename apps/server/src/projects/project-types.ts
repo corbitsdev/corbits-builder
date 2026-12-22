@@ -3,6 +3,7 @@ import type {
   AskedQuestion,
   QuestionAnswer,
 } from "@corbits-builder/schemas/conversation";
+import { bareTitle } from "@corbits-builder/schemas/form-factor";
 import { PlanStepApproval } from "@corbits-builder/schemas/plan";
 import { type } from "arktype";
 import { BlobDescriptor } from "../core/attachment.ts";
@@ -70,6 +71,9 @@ export const ActionStep = type({
   plugin: "string",
   action: "string",
   input: "Record<string, unknown>",
+  // When the coordinator added it: only what is made after that finishes it, so a design step added
+  // for a second form factor is not done because the first one's design exists.
+  "added?": "string",
 });
 export type ActionStep = typeof ActionStep.infer;
 
@@ -102,6 +106,10 @@ export const ArtifactVersion = type({
   "blob?": BlobDescriptor,
   // A version saved as a folder: its files are that version of the Files folder, not the content.
   "files?": { id: "string", version: "number.integer > 0" },
+  // The form factors a design's screens are for, by key, from its form-factor.json.
+  "formFactors?": "string[]",
+  // One screen to pick a direction from, marked only in a project for several form factors.
+  "idea?": "true",
 });
 export type ArtifactVersion = typeof ArtifactVersion.infer;
 
@@ -115,6 +123,58 @@ export type Artifact = {
   approvedAt?: string;
 };
 
+// Every design filed before form factors was a web design.
+const BEFORE_FORM_FACTORS = ["web-app"];
+
+export const isDesign = ({ kind }: { kind: string }) =>
+  kind === "design" || kind === "design_option";
+
+/** The form factors a design at its latest version is for, by key, so platforms count apart. */
+export const formFactorsOf = (
+  design: { formFactors?: readonly string[] | undefined } | undefined,
+) => design?.formFactors ?? BEFORE_FORM_FACTORS;
+
+/**
+ * The artifact a save of this kind is the next version of: an option by its title, and either only
+ * when the save is for the artifact's form factor. So one form factor's design never replaces
+ * another's.
+ */
+export function sameWork(
+  artifacts: readonly Artifact[],
+  entry: {
+    kind: string;
+    title: string;
+    formFactors?: readonly string[] | undefined;
+  },
+): Artifact | undefined {
+  const wanted = formFactorsOf(entry);
+  // A design filed without form factors keeps the title it came with, whatever that ends in.
+  const title = bareTitle(entry.title, entry.formFactors ?? []);
+  return artifacts.find(
+    (each) =>
+      each.kind === entry.kind &&
+      (entry.kind !== "design_option" ||
+        bareTitle(each.title, each.versions.at(-1)?.formFactors ?? []) ===
+          title) &&
+      (!isDesign(entry) ||
+        formFactorsOf(each.versions.at(-1)).every((key) =>
+          wanted.includes(key),
+        )),
+  );
+}
+
+/** The runs one call started together, as each of them holds it, so it outlives a restart. */
+export const RunBatch = type({
+  id: "string",
+  at: "string",
+  // What each run is for: the key of its form factor.
+  formFactors: "string[]",
+  // The call that makes what is still missing, and what to do once the designs are ready.
+  again: "string",
+  next: "string",
+});
+export type RunBatch = typeof RunBatch.infer;
+
 type RunStart = {
   runId: string;
   plugin: string;
@@ -123,6 +183,10 @@ type RunStart = {
   role: string;
   step?: string;
   concept?: string;
+  // The form factors its design is for, by key.
+  formFactors?: string[];
+  idea?: true;
+  batch?: RunBatch;
   record?: unknown;
   // How long it works before it stops to say where it is.
   minutes?: number;

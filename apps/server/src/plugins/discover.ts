@@ -3,8 +3,11 @@ import {
   FileValue,
   isActionStep,
   LinkValue,
+  savedIn,
+  whenSavedText,
   wrongFields,
   type Fact,
+  type IsSaved,
   type Started,
   type StarterProject,
   type ValueDeclaration,
@@ -127,6 +130,13 @@ export function missingText(
     ? text
     : `${text} (made by ${[...new Set(makers)].join(" or ")})`;
 }
+
+/** What a project value holds, as a project with these values saved reads it. */
+export const aboutValue = (
+  declared: ValueDeclaration | undefined,
+  isSaved: IsSaved,
+) =>
+  [declared?.about, ...whenSavedText(declared?.whenSaved, isSaved)].join(" ");
 
 const PRIVATE_VALUE = "Set; Builder keeps it private.";
 const SHOWN_VALUE = 200;
@@ -466,6 +476,7 @@ function guidanceOf(
   plugin: Plugin | undefined,
   asked: typeof Discover.infer,
   state: ProjectState,
+  isSaved: IsSaved,
 ) {
   if (!plugin) return noPluginFound(asked, catalog.plugins);
   if (asked.action === undefined) {
@@ -473,7 +484,7 @@ function guidanceOf(
       plugin.builder.runs === "plan" ? "a ready-made plan" : "a plugin";
     return [
       `${plugin.builder.handle} is ${kind}.`,
-      plugin.guidance,
+      plugin.guidance(isSaved),
       ...status(catalog, plugin, state),
     ].join("\n");
   }
@@ -485,7 +496,7 @@ function guidanceOf(
     return `${plugin.builder.handle} has no action ${JSON.stringify(asked.action)}. Its actions: ${actions.map((each) => each.action).join(", ")}. Ask again with one of them.`;
   }
   return [
-    action.guidance,
+    action.guidance(isSaved),
     `Now: ${now(catalog, action, state)}.`,
     `Next: builder execute ${action.plugin} ${action.action}.`,
   ].join("\n");
@@ -517,16 +528,17 @@ function projectValuesText(
   values: ReadonlyMap<string, ValueDeclaration>,
   read: Readonly<Record<string, unknown>>,
 ) {
-  const isSet = (name: string) =>
-    read[name] !== null && read[name] !== undefined;
-  const unset = [...values.keys()].filter((name) => !isSet(name));
+  const isSet = savedIn(read);
+  const unset = [...values]
+    .filter(([name, { quiet }]) => !quiet && !isSet(name))
+    .map(([name]) => name);
   const lines = [
     "Project values (Builder passes each to the actions that read it):",
     ...[...values]
       .filter(([name]) => isSet(name))
       .map(
         ([name, declared]) =>
-          `  ${name}: ${declared.about} ${valueText(read[name], declared, "shown")}`,
+          `  ${name}: ${aboutValue(declared, isSet)} ${valueText(read[name], declared, "shown")}`,
       ),
   ];
   if (unset.length > 0) lines.push(`  Not set: ${unset.join(", ")}.`);
@@ -562,7 +574,7 @@ export function discoverFor(
   );
   if (asked.plugin !== undefined) {
     return [
-      guidanceOf(catalog, found[0], asked, state),
+      guidanceOf(catalog, found[0], asked, state, savedIn(context.values)),
       ...settingsLines(catalog, context.plugins, asked.plugin),
     ].join("\n\n");
   }

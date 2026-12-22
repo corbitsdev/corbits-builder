@@ -1,7 +1,13 @@
 import { defineDirector, Instruction } from "@corbits-builder/plugin";
+import { FormFactorChoices } from "@corbits-builder/schemas/form-factor";
 import { type } from "arktype";
+import { FORM_FACTORS_FIELD } from "../designed.ts";
 
-const ChangeInput = type({ "+": "reject", instruction: Instruction });
+const ChangeInput = type({
+  "+": "reject",
+  instruction: Instruction,
+  "formFactors?": FormFactorChoices,
+});
 
 export default defineDirector({
   input: ChangeInput,
@@ -17,6 +23,7 @@ export default defineDirector({
         about:
           "What to change, where, and everything the person said that bears on it. The coder sees only this, the code and the filed documents.",
       },
+      formFactors: FORM_FACTORS_FIELD,
     },
   },
 });

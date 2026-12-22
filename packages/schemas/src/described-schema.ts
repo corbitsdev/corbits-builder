@@ -4,6 +4,8 @@ export type DescribedField = {
   about: string;
   choices?: Readonly<Record<string, string>>;
   otherwise?: string;
+  // The project value this field is about: guidance leaves the field out until a project has saved it.
+  onlyWhenSaved?: string;
 };
 
 /**

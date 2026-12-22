@@ -150,6 +150,9 @@ function makeProject(app: DispatchApp): Project {
       app.startedRuns += 1;
       return { runId: `run-${workflow}-${String(app.startedRuns)}` };
     },
+    async startTogether() {
+      return [];
+    },
     async startConcepts() {
       return [];
     },

@@ -16,19 +16,28 @@ import {
   Smartphone,
 } from "lucide-react";
 import { useId, useState, type ReactNode, type Ref } from "react";
-import type { FilesAddress } from "@corbits-builder/schemas/artifact";
+import type {
+  DesignSize,
+  FilesAddress,
+} from "@corbits-builder/schemas/artifact";
 import {
   ScreenshotPins,
   type ScreenshotPinsProps,
 } from "@corbits-builder/plugin-ui/comment-layer";
 import type { Comments } from "@corbits-builder/plugin-ui/comments";
+import {
+  SizedFrame,
+  SizeIcon,
+  sizesOf,
+} from "@corbits-builder/plugin-ui/design-size";
 import { PageFrame } from "@corbits-builder/plugin-ui/page-frame";
 import { wording } from "../../../config.ts";
 import { PaneBar, type PaneBarGroup } from "../pane-bar.tsx";
 import styles from "./device-preview.module.css";
 import { uiIconClass } from "../../../components/primitives.tsx";
 
-export type PreviewDevice = "desktop" | "phone";
+/** A size's name: one of the design's own, or desktop or phone for a page that saves no sizes. */
+export type PreviewDevice = string;
 
 /** The running app at its own origin, a filed folder's page, or a standalone HTML document. */
 export type PreviewPage =
@@ -123,6 +132,7 @@ function Page({ page, allow }: { page: PreviewPage; allow: string }) {
 
 function Stage({
   page,
+  size,
   allow,
   pins,
   placing,
@@ -131,6 +141,7 @@ function Stage({
   slot,
 }: {
   page: PreviewPage;
+  size: DesignSize | undefined;
   allow: string;
   pins: ScreenshotPinsProps | undefined;
   placing: boolean;
@@ -148,10 +159,20 @@ function Stage({
         />
       </div>
     );
+    const pictureStyle =
+      size === undefined
+        ? undefined
+        : {
+            // Not stretched along the stage, or a watch's picture would fill it.
+            flex: "none",
+            width: `min(100%, ${String(size.width)}px)`,
+            marginInline: "auto",
+          };
     return (
       <div className={styles.stage} data-slot={slot}>
         <div
           className={styles.shotScroll}
+          style={pictureStyle}
           data-placing={placing ? "" : undefined}
           role={placing ? "group" : undefined}
           aria-label={placing ? wording.preview.commentHint : undefined}
@@ -169,7 +190,9 @@ function Stage({
   }
   return (
     <div className={styles.stage} data-slot={slot}>
-      <Page page={page} allow={allow} />
+      <SizedFrame size={size}>
+        <Page page={page} allow={allow} />
+      </SizedFrame>
       {/* Beside the page, not around it, so placing a pin never reloads the frame. */}
       {pins !== undefined && (
         <div
@@ -186,6 +209,7 @@ function Stage({
 }
 
 function previewBarGroups(params: {
+  sizes: readonly DesignSize[] | undefined;
   device: PreviewDevice;
   onDevice: (device: PreviewDevice) => void;
   shots: readonly string[];
@@ -199,6 +223,7 @@ function previewBarGroups(params: {
   trailing: readonly PaneBarGroup[];
 }): PaneBarGroup[] {
   const {
+    sizes,
     device,
     onDevice,
     shots,
@@ -266,8 +291,15 @@ function previewBarGroups(params: {
             onSelect: onPermissions,
           },
         ];
+  const sizeGroup: PaneBarGroup | undefined = sizes?.map((size) => ({
+    id: `size-${size.name}`,
+    label: wording.preview.size(size.name),
+    icon: <SizeIcon size={size} className={uiIconClass} />,
+    active: device === size.name,
+    onSelect: () => onDevice(size.name),
+  }));
   return [
-    [
+    sizeGroup ?? [
       {
         id: "desktop",
         label: wording.preview.desktop,
@@ -312,7 +344,8 @@ export function DevicePreview({
   onShotChange,
 }: {
   page: PreviewPage;
-  device: PreviewDevice;
+  /** The size the person picked, if any. */
+  device: PreviewDevice | undefined;
   onDevice: (device: PreviewDevice) => void;
   /** Pane bar groups after the preview's own (versions, downloads, tips). */
   trailing?: readonly PaneBarGroup[];
@@ -353,6 +386,20 @@ export function DevicePreview({
   // A screenshot has nothing to click through to, so it always takes comments.
   const commenting = pins !== undefined && (placing || shownShot !== null);
 
+  // Pictures are taken at the first size; the live page takes the size the person picked.
+  const sizes = "files" in page ? sizesOf(page.files) : undefined;
+  const pickedSize =
+    shownShot === null ? sizes?.find(({ name }) => name === device) : undefined;
+  const size = pickedSize ?? sizes?.[0];
+  const shownDevice = size?.name ?? device ?? "desktop";
+
+  // There is no picture at another size, so the live page shows it instead.
+  const handleDevice = (next: PreviewDevice) => {
+    onDevice(next);
+    if (shownShot !== null && size !== undefined && next !== size.name)
+      handleSelectShot(null);
+  };
+
   const handleSelectShot = (next: string | null) => {
     if (next === null) setPlacing(false);
     onShotChange?.(next);
@@ -390,7 +437,7 @@ export function DevicePreview({
     <figure
       className={styles.preview}
       data-slot="device-preview"
-      data-device={device}
+      data-device={size === undefined ? shownDevice : undefined}
       data-fill={fill ? "" : undefined}
       data-expanded={expanded ? "" : undefined}
       aria-label={wording.preview.device}
@@ -398,6 +445,7 @@ export function DevicePreview({
       <div className={styles.bezel}>
         <Stage
           page={page}
+          size={size}
           allow={allow}
           pins={wrappedPins}
           placing={commenting && !expanded}
@@ -413,8 +461,9 @@ export function DevicePreview({
         popover={popover}
         popoverRef={popoverRef}
         groups={previewBarGroups({
-          device,
-          onDevice,
+          sizes: sizes && (sizes.length > 1 ? sizes : []),
+          device: shownDevice,
+          onDevice: handleDevice,
           shots: availableShots,
           shownShot,
           onSelectShot: handleSelectShot,
@@ -468,9 +517,13 @@ export function DevicePreview({
           <DialogHeader>
             <DialogTitle>{wording.preview.expandedTitle}</DialogTitle>
           </DialogHeader>
-          <div className={styles.bezel} data-device={device}>
+          <div
+            className={styles.bezel}
+            data-device={size === undefined ? shownDevice : undefined}
+          >
             <Stage
               page={page}
+              size={size}
               allow={allow}
               pins={wrappedPins}
               placing={commenting}

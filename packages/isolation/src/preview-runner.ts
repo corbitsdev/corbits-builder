@@ -9,7 +9,10 @@ import {
   INPUTS_DIRECTORY,
 } from "@corbits-builder/schemas/app-files";
 import type { LiveApp } from "@corbits-builder/schemas/artifact";
-import { AppRun } from "@corbits-builder/schemas/installed-workflows";
+import {
+  shownRun,
+  type AppRun,
+} from "@corbits-builder/schemas/installed-workflows";
 import { type } from "arktype";
 import type { Server, ServerWebSocket, Subprocess } from "bun";
 import { serveLoopback } from "./host.ts";
@@ -108,7 +111,7 @@ const PROXY_PORTS_EXHAUSTED =
 function declaredRun(values: Readonly<Record<string, unknown>> | undefined) {
   const run = values?.["stack.run"];
   if (run === undefined || run === null) return undefined;
-  return AppRun(run);
+  return shownRun(run);
 }
 
 /** Only loopback addresses outside Builder's own server and files ports may be proxied as previews. */

@@ -10,6 +10,7 @@ import {
   ArtifactVersion,
   Plan,
   Rule,
+  RunBatch,
   type Artifact,
   type PlanStep,
 } from "../projects/project-types.ts";
@@ -91,6 +92,9 @@ const ChildMetaShape = type({
   role: "string",
   "step?": "string",
   "concept?": "string",
+  "formFactors?": "string[]",
+  "idea?": "true",
+  "batch?": RunBatch,
   "record?": "unknown",
   "minutes?": "number",
   "kind?": "string",
@@ -295,8 +299,7 @@ function reduceArtifactFiled(
 }
 
 function stepAddedAt(step: PlanStep): string | null {
-  if ("added" in step) return step.added;
-  return null;
+  return step.added ?? null;
 }
 
 export function reduceBuilderModuleState(

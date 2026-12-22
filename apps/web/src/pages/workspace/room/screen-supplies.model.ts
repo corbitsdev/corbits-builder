@@ -20,7 +20,11 @@ import { screenCredentials } from "../../../api/credentials.ts";
 import type { ProjectArtifact } from "../../../api/types.ts";
 import { humanFault } from "../../../lib/human-fault.ts";
 import { keys } from "../../../queries/keys.ts";
-import { choosableConcepts, reviewedDesign } from "../design/design-concept.ts";
+import {
+  choosableConcepts,
+  reviewedDesign,
+  reviewedDesigns,
+} from "../design/design-concept.ts";
 import type {
   HostSupplies,
   ListedHostProps,
@@ -42,6 +46,23 @@ function latestDesignOption(
       return [parsed.option];
     })
     .at(-1);
+}
+
+const CoveringInput = type({ designs: type({ option: "string" }).array() });
+
+/**
+ * The design options the open screen may show. A review that lists its designs takes an answer about
+ * those alone, so an option filed while it is open waits for the next review.
+ */
+function coveredOptions(
+  artifacts: readonly ProjectArtifact[],
+  screenQuestion: ScreenQuestion | undefined,
+): readonly ProjectArtifact[] {
+  const options = artifacts.filter(({ kind }) => kind === "design_option");
+  const input = CoveringInput(screenQuestion?.asked.input);
+  if (input instanceof type.errors) return options;
+  const covered = new Set(input.designs.map(({ option }) => option));
+  return options.filter(({ artifactId }) => covered.has(artifactId));
 }
 
 function earlierScreenAnswer(
@@ -231,6 +252,10 @@ export function useScreenSupplies(args: ScreenSuppliesArgs) {
   const supplies: HostSupplies = {
     project: projectId,
     design: reviewedDesign(artifacts, latestDesignOption(questions)),
+    designs: reviewedDesigns(
+      coveredOptions(artifacts, screenQuestion),
+      latestDesignOption(questions),
+    ),
     designConcepts: choosableConcepts(artifacts),
     earlierAnswer: earlierScreenAnswer(questions, screenQuestion),
     documents,

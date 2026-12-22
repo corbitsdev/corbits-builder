@@ -1,5 +1,6 @@
 import { type, type Type } from "arktype";
 import type { ApprovalGates } from "@corbits-builder/schemas/plan";
+import type { FiledArtifact } from "./definitions.ts";
 import type { DirectorActionBuilder, Fact } from "./manifest.ts";
 import type { AppStarter } from "./stack.ts";
 
@@ -7,6 +8,8 @@ import type { AppStarter } from "./stack.ts";
 export type Started = {
   runs: { runId: string; concept?: string }[];
   notStarted: { concept: string; reason: string }[];
+  // What the coordinator should know of the runs beyond their ids, such as what still waits its turn.
+  note?: string;
 };
 
 /** A run at work in the project, of any role, with the concept it works on when it has one. */
@@ -15,6 +18,8 @@ export type Working = {
   role: string;
   state: "working" | "waiting" | "approval";
   concept?: string;
+  // The form factors its design is for, by key.
+  formFactors?: readonly string[];
 };
 
 /** One version of a document filed in the project. */
@@ -48,9 +53,22 @@ export type Filed = {
 
 /**
  * One of several looks at the same work that the person compares before choosing one: its label
- * and the direction its run takes.
+ * and the direction its run takes, with the form factors its design is for, by key.
  */
-export type Concept = { label: string; direction: string };
+export type Concept = {
+  label: string;
+  direction: string;
+  formFactors?: readonly string[];
+  // One screen to pick a direction from, kept only in a project for several form factors, where a
+  // call must tell such a design from a full one.
+  idea?: true;
+};
+
+/** What became of one of the concepts started together: its run, why it has none, or what it waits for. */
+export type StartedTogether =
+  | { runId: string }
+  | { error: string }
+  | { waiting: string };
 
 /**
  * What a start keeps for a run before its assignment: a record of the run, of the shape the action's
@@ -68,12 +86,14 @@ export type StarterProject = {
   appStarters: ReadonlyMap<string, AppStarter>;
   // What is true of the project, from what the host stores; the go-ahead facts that the person's own
   // answers made true, not counting approvals left to Builder; which optional approval gates are on;
-  // and each filed artifact's kind and title.
+  // and each filed artifact at its latest version.
   state(): Promise<{
     facts: ReadonlySet<Fact>;
     personFacts: ReadonlySet<Fact>;
     approvalGates: ApprovalGates;
-    artifacts?: readonly { readonly kind: string; readonly title: string }[];
+    // The facts that only skipped steps of the plan would have made true.
+    skippedFacts?: ReadonlySet<Fact>;
+    artifacts?: readonly FiledArtifact[];
   }>;
   // Each named project value as stored, null where the project has none yet.
   values(names: readonly string[]): Promise<Readonly<Record<string, unknown>>>;
@@ -104,7 +124,27 @@ export type StarterProject = {
       | { concept: string; error: string }
     )[]
   >;
+  // Starts one run for each concept of a single call, a few at a time while the rest wait their turn,
+  // and answers in the order of the concepts. The host files the design each run makes, and the
+  // coordinator hears once, when none is left at work: again is the call that makes what is missing
+  // then, and next what to do with those that are ready.
+  startTogether(run: {
+    workflow: string;
+    concepts: readonly Concept[];
+    assignment: (filed: Filed, concept: Concept) => string;
+    again: string;
+    next: string;
+  }): Promise<readonly StartedTogether[]>;
 };
+
+/**
+ * A plugin's look at project values the coordinator is saving, beside the project's own as they
+ * stand: why they are not saved, in words that say what to save instead, or undefined to save them.
+ */
+export type ValuesCheck = (
+  saving: Readonly<Record<string, unknown>>,
+  project: Readonly<Record<string, unknown>>,
+) => string | undefined;
 
 /** A starter a plugin brings, which starts its run in the project with the action's skill packs. */
 export type Starter = {

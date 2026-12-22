@@ -17,6 +17,7 @@ import type {
 import { DirectorInstruction } from "@corbits-builder/schemas/activity";
 import type { Fact, Workspace } from "./manifest.ts";
 import type { Decision, UiSlot } from "./slots.ts";
+import type { WhenSaved } from "./when-saved.ts";
 
 // One field of an input or answer that is wrong: its problem, then what it takes.
 export type WrongField = {
@@ -46,6 +47,7 @@ type Describe<Fields extends PropertyKey> = {
   summary: string;
   when: string;
   unless: string;
+  whenSaved?: WhenSaved;
   fields: { [name in Fields]-?: Field };
 };
 
@@ -82,6 +84,21 @@ export type ArtifactRead = Pick<
   ArtifactListItem,
   "artifactId" | "kind" | "version" | "filedAt" | "approvedVersion"
 >;
+
+/** A saved artifact at its latest version, as a start or an opening screen tells designs apart. */
+export type FiledArtifact = ArtifactRead & {
+  title: string;
+  // The form factors a design is for, by key.
+  formFactors?: readonly string[];
+  // Whether it is one screen to pick a direction from, in a project for several form factors.
+  idea?: true;
+};
+
+/** The project as a screen reads it when a call opens it: the values it reads and what is filed. */
+export type OpeningProject = {
+  values: ProjectValues;
+  artifacts: readonly FiledArtifact[];
+};
 
 /** One plugin action origin carried by active coordinator or specialist work. */
 export type WorkOrigin = {
@@ -174,6 +191,16 @@ export type Surface<In, Out, Prepared, Resources = unknown> = {
     project: ProjectValues,
   ) => readonly WrongField[];
   prepare?: (input: Type<In>["infer"], project: ProjectValues) => Prepared;
+  /** The input the question keeps, from the call's own and the project, or why it cannot open. */
+  opens?: (
+    input: Type<In>["infer"],
+    project: OpeningProject,
+  ) => { input: Type<In>["infer"] } | { refused: string };
+  /** Why an answer does not fit the question it answers, or undefined when it does. */
+  refuses?: (
+    output: Type<Out>["infer"],
+    input: Type<In>["infer"],
+  ) => string | undefined;
   describe: Describe<keyof Type<In>["inferIn"]> & {
     says?: SurfaceSays<Type<In>["infer"], Type<Out>["infer"]>;
   };
@@ -282,7 +309,7 @@ type WorkspaceInputs = (
   workspace: string,
   seed?: {
     values: Readonly<Record<string, unknown>>;
-    concept?: { label: string } | undefined;
+    concept?: { label: string; formFactors?: readonly string[] } | undefined;
   },
 ) => Promise<Record<string, string>>;
 

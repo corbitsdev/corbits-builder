@@ -155,7 +155,8 @@ export function settingsGuidance(
   const lines = [];
   for (const [key, field] of Object.entries(settings.fields)) {
     const value = ownValue(values, key);
-    if (value === undefined) continue;
+    // A setting that declares no guidance is the interface's alone, so no agent is told of it.
+    if (value === undefined || field.guidance === undefined) continue;
     const checked = field.schema(value);
     if (checked instanceof type.errors) continue;
     lines.push({

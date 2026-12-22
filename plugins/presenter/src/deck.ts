@@ -17,7 +17,7 @@ import {
 // out/deck.json and writes the HTML viewer deck, native .pptx, and Chromium-printed .pdf.
 
 const SOURCE = join("out", "deck.json");
-const TOKENS = join(".inputs", "design", "tokens.css");
+const DESIGN = join(".inputs", "design");
 const MADE = {
   html: join("out", "index.html"),
   pptx: join("out", "deck.pptx"),
@@ -40,9 +40,13 @@ async function readAssets(deck: Deck): Promise<Assets> {
 }
 
 async function readTokensCss(): Promise<string | undefined> {
-  const file = Bun.file(TOKENS);
-  if (!(await file.exists())) return undefined;
-  return file.text();
+  // One design sits in the folder itself, several in a folder each.
+  for (const pattern of ["tokens.css", "*/tokens.css"])
+    for await (const path of new Bun.Glob(join(DESIGN, pattern)).scan({
+      dot: true,
+    }))
+      return Bun.file(path).text();
+  return undefined;
 }
 
 async function refuse(issues: readonly DeckIssue[]): Promise<never> {

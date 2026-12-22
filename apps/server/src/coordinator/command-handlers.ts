@@ -1,10 +1,15 @@
 import { promptTokens, type Model, type TokenUsage } from "@corbits-builder/ai";
 import { canDrop } from "@corbits-builder/plan";
+import { savedIn } from "@corbits-builder/plugin";
 import { isDocumentKind } from "@corbits-builder/schemas/artifact";
 import {
   AskedQuestion,
   type GivenQuestionAnswer,
 } from "@corbits-builder/schemas/conversation";
+import {
+  FORM_FACTOR,
+  savedFormFactors,
+} from "@corbits-builder/schemas/form-factor";
 import type {
   PlanViewChild,
   PlanViewStep,
@@ -570,9 +575,9 @@ export async function setPlanCommand(
     await savePlan(session, [...existing, ...ready]);
     const plugin = session.catalog.installed(call.plan);
     const guidance =
-      plugin && "guidance" in plugin && typeof plugin.guidance === "string"
-        ? `\n\n${plugin.guidance}`
-        : "";
+      plugin === undefined
+        ? ""
+        : `\n\n${plugin.guidance(savedIn(session.project.data.values))}`;
     return planAnswer(session, guidance);
   }
 
@@ -596,6 +601,12 @@ export async function setPlanCommand(
     }
   }
 
+  // In a project for several kinds of screen a new design step is for one that has no design yet, so
+  // work done before it does not finish it. Other projects keep the plan's plainer rules.
+  const byFormFactor =
+    savedFormFactors(session.project.data.values[FORM_FACTOR]).length > 0;
+  // The last new step whose design the person must choose: new coder steps after it wait for it.
+  let review: string | undefined;
   const given = call.steps.map((step): PlanStep => {
     const kept = existing.find((each) => each.id === step.id);
     const unchanged =
@@ -620,13 +631,26 @@ export async function setPlanCommand(
       ...(kept?.plan ? { plan: kept.plan } : {}),
       ...(skipped ? { skipped } : {}),
     };
-    if (!("kind" in step))
+    if (!("kind" in step)) {
+      const isNew = byFormFactor && !unchanged;
+      const waitsFor = isNew && step.plugin === "coder" ? review : undefined;
+      if (
+        isNew &&
+        !skipped &&
+        session.catalog
+          .action(step.plugin, step.action)
+          ?.builder.returns?.includes("design_chosen")
+      )
+        review = marks.id;
       return {
         ...marks,
+        ...(isNew ? { added: now() } : {}),
+        ...(waitsFor === undefined ? {} : { after: waitsFor }),
         plugin: step.plugin,
         action: step.action,
         input: step.input ?? {},
       };
+    }
     // A kept step of the same kind keeps when it was added, so a file saved since still finishes it.
     return {
       ...marks,

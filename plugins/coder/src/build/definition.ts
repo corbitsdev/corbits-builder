@@ -1,11 +1,14 @@
 import { defineDirector, Instruction } from "@corbits-builder/plugin";
+import { FormFactorChoices } from "@corbits-builder/schemas/form-factor";
 import { type } from "arktype";
 import { STARTER_NAMES, STARTERS } from "../contract.ts";
+import { FORM_FACTORS_FIELD } from "../designed.ts";
 
 export default defineDirector({
   input: type({
     "+": "reject",
     instruction: Instruction,
+    "formFactors?": FormFactorChoices,
     "starter?": type.enumerated(...STARTER_NAMES),
   }),
   describe: {
@@ -19,6 +22,7 @@ export default defineDirector({
         about:
           "What to build first and anything the person said beyond the documents. The coder sees only this and the documents.",
       },
+      formFactors: FORM_FACTORS_FIELD,
       starter: {
         about:
           "The starter for this kind of project, when neither the person nor the build plan names another stack. Without one, the coder starts from an empty folder.",

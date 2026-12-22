@@ -1,5 +1,6 @@
 import { defineDirector, Instruction } from "@corbits-builder/plugin";
 import { DesignConcept } from "@corbits-builder/schemas/artifact";
+import { FORM_FACTOR } from "@corbits-builder/schemas/form-factor";
 import { type } from "arktype";
 import plugin from "../../plugin.ts";
 import { conceptsAbout } from "../default-looks.ts";
@@ -15,6 +16,8 @@ export default defineDirector({
     "idea?": "true",
     "audience?": "string > 0",
     "screens?": type("string > 0").array().atLeastLength(1),
+    "formFactor?": "string > 0",
+    "platform?": "string > 0",
   }),
   describe: {
     says: {
@@ -26,6 +29,10 @@ export default defineDirector({
     when: "The person wants to see how an interface could look, a few ideas or directions to pick from, full designs to compare, or a design changed.",
     unless:
       "They want something already built changed, or to choose fonts or colors themselves on designer design-application.",
+    whenSaved: {
+      [FORM_FACTOR]:
+        "Each design is for one of the form factors in design.form-factor, and has every screen at that form factor's sizes in place of phone to desktop width. When it lists several, one run without formFactor makes a design for each that has none yet; say in instruction what differs between them, such as fewer screens on the watch. Give formFactor to add or change one. Then open one review, which shows them all.",
+    },
     fields: {
       instruction: {
         about:
@@ -55,6 +62,15 @@ export default defineDirector({
       screens: {
         about:
           "Each screen to design and what it is for, one per entry, given with audience.",
+      },
+      formFactor: {
+        about:
+          'Only for something other than a web page in a browser, such as a phone app, watch app or desktop window: before the first design, save the kinds of screen it is for with builder files save --values <json file>, such as {"design.form-factor":[{"is":"phone-app","platform":"ios"}]}. Then give the one this design is for here, such as phone-app, when that value lists several.',
+      },
+      platform: {
+        about:
+          "The platform of that form factor, such as android, when design.form-factor lists it for more than one platform.",
+        onlyWhenSaved: FORM_FACTOR,
       },
     },
   },

@@ -93,6 +93,62 @@ describe("DevicePreview and Files design pins", () => {
     expect(shotHtml).not.toContain('data-slot="page-frame"');
   });
 
+  test("a design's own sizes replace desktop and phone, and a page without them keeps both", () => {
+    const button = (name: string) => `aria-label="${name}"`;
+    const legacy = renderPreview({ device: undefined });
+    expect(legacy).toContain('data-device="desktop"');
+    expect(legacy).toContain(button(wording.preview.desktop));
+    expect(legacy).toContain(button(wording.preview.phone));
+    expect(legacy).not.toContain('data-slot="sized-frame"');
+
+    const watch = renderPreview({
+      device: undefined,
+      page: {
+        files: {
+          ...FOLDER_WITH_SHOTS,
+          formFactors: [
+            {
+              is: "watch-app",
+              sizes: [{ name: "watch", width: 198, height: 242 }],
+            },
+          ],
+        },
+        title: "Design",
+      },
+    });
+    expect(watch).toContain("--design-width:198px;--design-height:242px");
+    expect(watch).not.toContain(button(wording.preview.desktop));
+    expect(watch).not.toContain(button(wording.preview.phone));
+    expect(watch).not.toContain(button("Watch"));
+
+    const files = {
+      ...FOLDER_WITH_SHOTS,
+      formFactors: [
+        {
+          is: "web-app",
+          sizes: [
+            { name: "desktop", width: 1280, height: 800 },
+            { name: "phone", width: 390, height: 844 },
+          ],
+        },
+      ],
+    };
+    const web = renderPreview({
+      device: "phone",
+      page: { files, title: "Design" },
+    });
+    expect(web).toContain("--design-width:390px;--design-height:844px");
+    expect(web).toContain(button("Desktop"));
+    expect(web).toContain(button("Phone"));
+    // Pictures are taken at the first size, whatever size the person picked for the live page.
+    const shot = renderPreview({
+      device: "phone",
+      shot: ".shots/home.png",
+      page: { files, title: "Design" },
+    });
+    expect(shot).toContain("flex:none;width:min(100%, 1280px)");
+  });
+
   test("a screenshot takes comments at once, while the live page and a screenshot without pins do not", () => {
     const shot = ".shots/home.png";
     expect(renderPreview({ shot })).toContain("data-placing");

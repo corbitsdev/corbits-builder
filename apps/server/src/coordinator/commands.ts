@@ -1,5 +1,5 @@
 import { searchTools } from "@corbits-builder/ai";
-import type { Started } from "@corbits-builder/plugin";
+import { savedIn, type Started } from "@corbits-builder/plugin";
 import type { ResolvedPluginSettings } from "@corbits-builder/schemas/plugin-settings";
 import { type } from "arktype";
 import { isDirectorPlugin, type Catalog } from "../plugins/catalog.ts";
@@ -12,7 +12,7 @@ import {
   type Project as CoordinatedProject,
 } from "../plugins/discover.ts";
 import { execute, executePause, startAfter } from "../plugins/execute.ts";
-import { resolveFacts } from "../plugins/facts.ts";
+import { resolveFacts, skippedPlanFacts } from "../plugins/facts.ts";
 import { isTurnedOff } from "../plugins/settings.ts";
 import { lookCommand } from "@corbits-builder/isolation/look";
 import type { HostTool, ToolResult } from "@corbits-builder/isolation/tools";
@@ -37,6 +37,8 @@ import {
   setPlanCommand,
   usageCommand,
 } from "./command-handlers.ts";
+import { startTogether } from "../projects/design-batch.ts";
+import { formFactorsOf, isDesign } from "../projects/project-types.ts";
 import { saveCommand } from "../projects/session-files.ts";
 import {
   AGENTS_FOLDER,
@@ -129,6 +131,7 @@ const FILES =
   "Saves a file or folder from your workspace for the person to see.\n" +
   "It prints the id and version. Edit small things yourself and save them here.\n" +
   "  save <path> [--id <id>] [--kind <kind>] [--title <title>] [--values <json file>]\n" +
+  "  save --values <json file>   the project values in that JSON file alone, with no file for the person\n" +
   "--kind is what the plan's steps read, such as product_requirements; saving the same kind again makes its next version, and so does --id. Saving the app folder saves the app; saving a designer's out folder saves its design. --values saves the project values in that JSON file. .inputs holds the latest of every saved file, and .inputs/files.md lists them; for a small edit, copy the file from .inputs, change it and save it.";
 const RULES =
   "Keeps preferences the person states for the whole project, which you and every agent follow.\n" +
@@ -228,7 +231,12 @@ export function adapter(
     heldBack: startAfter,
     state: async () => ({
       ...session.facts(),
-      artifacts: session.listed().map(({ kind, title }) => ({ kind, title })),
+      skippedFacts: skippedPlanFacts(session.catalog, session.planSteps()),
+      artifacts: session
+        .listed()
+        .map((item) =>
+          isDesign(item) ? { ...item, formFactors: formFactorsOf(item) } : item,
+        ),
     }),
     values: async (names) => session.values(names),
     working: async () => session.working(),
@@ -296,6 +304,24 @@ export function adapter(
           }
         }),
       ),
+    startTogether: ({ workflow, concepts, assignment, again, next }) => {
+      const epoch = expectedEpoch ?? session.stopEpoch;
+      return startTogether(session, {
+        concepts,
+        again,
+        next,
+        epoch,
+        start: (concept, batch) =>
+          spawn(session, {
+            workflow,
+            context: need(context),
+            concept,
+            batch,
+            assignment: (filed) => assignment(filed, concept),
+            expectedEpoch: epoch,
+          }),
+      });
+    },
   };
 }
 
@@ -319,11 +345,13 @@ function discoveryTools(session: SessionContext): HostTool[] {
           plugins,
         };
         const { query, plugin, action } = checked.input;
+        const isSaved = savedIn(context.values);
         const pluginSkills =
           plugin !== undefined && action === undefined
-            ? skillsForPlugin(plugin)
+            ? skillsForPlugin(plugin, isSaved)
             : [];
-        const querySkills = query !== undefined ? skillsFound(query) : [];
+        const querySkills =
+          query !== undefined ? skillsFound(query, isSaved) : [];
         const skills =
           pluginSkills.length === 0
             ? querySkills
@@ -447,7 +475,7 @@ function projectTools(session: SessionContext): HostTool[] {
             description: "A JSON file of project values to save with it.",
           },
         },
-        required: ["operation", "path"],
+        required: ["operation"],
       },
       run: (input, call) => saveCommand(session, input, call.cwd),
     },

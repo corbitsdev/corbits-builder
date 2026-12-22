@@ -7,8 +7,10 @@ import {
   INPUTS_DIRECTORY,
 } from "@corbits-builder/schemas/app-files";
 import { AppBundle, MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
+import { formFactorText } from "@corbits-builder/schemas/form-factor";
 import { type } from "arktype";
 import { readFiled, unpackFolder } from "./files.ts";
+import { formFactorsOf, sameWork } from "./project-types.ts";
 import { FILE_KIND, readRunBytes, type Project } from "./project.ts";
 import {
   isLexicallyInside,
@@ -60,15 +62,15 @@ function inputFile(document: {
 
 function startHere(
   documents: readonly { kind: InputKind; version: number }[],
-  design?: number,
+  designs: readonly { path: string; about: string; version: number }[],
 ) {
   const lines = documents.map(
     ({ kind, version }) =>
       `- ${inputPath(kind)}: ${INPUTS[kind].use} (version ${version})`,
   );
-  if (design !== undefined)
+  for (const { path, about, version } of designs)
     lines.push(
-      `- .builder/DESIGN.md and the mockup .builder/index.html: the approved design: its tokens (exact CSS in .builder/tokens.css), screens, states and flows (version ${design})`,
+      `- ${path}/DESIGN.md and the mockup ${path}/index.html: the approved design${designs.length > 1 ? ` for ${about}` : ""}: its tokens (exact CSS in ${path}/tokens.css), screens, states and flows (version ${version})`,
     );
   return `Start here, read-only in your workspace:\n${lines.join("\n")}\n\n`;
 }
@@ -77,6 +79,28 @@ function startHere(
 // app finds the design in .builder, as its assignment and the starter's notes say.
 export const DESIGN_INPUTS = ".inputs/design";
 const APP_DESIGN = ".builder";
+
+/** Where each design sits under `base`: base itself for a project's only design, else a folder each. */
+export function designPaths(
+  base: string,
+  artifacts: readonly { artifactId: string; kind: string; title: string }[],
+): ReadonlyMap<string, string> {
+  const designs = artifacts.filter(({ kind }) => kind === "design");
+  const taken = new Set<string>();
+  return new Map(
+    designs.map(({ artifactId, title }) => {
+      if (designs.length === 1) return [artifactId, base];
+      const slug = title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/-$/, "");
+      const name = taken.has(slug) ? `${slug}-${artifactId}` : slug;
+      taken.add(name);
+      return [artifactId, `${base}/${name}`];
+    }),
+  );
+}
+
 const InputsModule = type({ default: "Function" });
 const StringRecord = type.Record("string", "string");
 
@@ -137,7 +161,12 @@ export function filed(session: SessionContext): Filed {
       const artifact = need(session.project.artifact(artifactId));
       const path =
         artifact.kind === "design"
-          ? join(DESIGN_INPUTS, "DESIGN.md")
+          ? join(
+              need(
+                designPaths(DESIGN_INPUTS, session.listed()).get(artifactId),
+              ),
+              "DESIGN.md",
+            )
           : documentPath(artifact.kind);
       return { kind: artifact.kind, title: artifact.title, path };
     },
@@ -161,9 +190,26 @@ export function filed(session: SessionContext): Filed {
         const version = latest.get(kind);
         return version ? [{ kind, version: version.version }] : [];
       });
-      const designVersion = design ? latest.get("design")?.version : undefined;
-      if (staged.length === 0 && designVersion === undefined) return undefined;
-      return startHere(staged, designVersion);
+      const listed = session.listed();
+      const paths = designPaths(APP_DESIGN, listed);
+      const designs = design
+        ? listed.flatMap((item) => {
+            const path = paths.get(item.artifactId);
+            return path === undefined
+              ? []
+              : [
+                  {
+                    path,
+                    about: formFactorsOf(item)
+                      .map(formFactorText)
+                      .join(" and "),
+                    version: item.version,
+                  },
+                ];
+          })
+        : [];
+      if (staged.length === 0 && designs.length === 0) return undefined;
+      return startHere(staged, designs);
     },
   };
 }
@@ -185,15 +231,22 @@ export async function writeInputs(
     cache = new Map();
     writtenArtifacts.set(workspace, cache);
   }
-  const items = session
-    .listed()
+  const all = session.listed();
+  const designsAt = designPaths(designAt, all);
+  // After a restart the cache no longer says an only design was unpacked in designAt itself.
+  if (designsAt.size > 1 && cache.size === 0)
+    await removeStalePath(workspace, designAt);
+  const items = all
     .filter(
       ({ kind }) => kind !== "design_option" && !(kind === "app" && hasApp),
     )
     .map((listed) => {
       const artifact = need(session.project.artifact(listed.artifactId));
       const hasFiles = artifact.versions.at(-1)?.files !== undefined;
-      const path = artifactInputPath({ ...listed, hasFiles }, designAt);
+      const path = artifactInputPath(
+        { ...listed, hasFiles },
+        designsAt.get(listed.artifactId) ?? designAt,
+      );
       return { ...listed, artifact, path };
     });
 
@@ -243,13 +296,13 @@ export async function writeInputs(
           await unpackFolder(
             session.core,
             read.version.files,
-            await safeMkdirInside(workspace, designAt),
+            await safeMkdirInside(workspace, item.path),
             designAt === APP_DESIGN ? { excludeShots: true } : undefined,
           );
         else
           await safeWriteInside(
             workspace,
-            join(designAt, "DESIGN.md"),
+            join(item.path, "DESIGN.md"),
             read.content,
           );
       } else if (read.version.files) {
@@ -338,10 +391,11 @@ export async function seed(
   }
   const option =
     designs && concept
-      ? session.project.data.artifacts.find(
-          (each) =>
-            each.kind === "design_option" && each.title === concept.label,
-        )
+      ? sameWork(session.project.data.artifacts, {
+          kind: "design_option",
+          title: concept.label,
+          formFactors: concept.formFactors,
+        })
       : undefined;
   const saved = option?.versions.at(-1)?.files;
   if (saved)

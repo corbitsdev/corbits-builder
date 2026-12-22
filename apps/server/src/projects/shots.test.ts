@@ -202,6 +202,72 @@ describe("design screenshots", () => {
     }
   });
 
+  test("a design says its form factors and each size's screenshots, and one filed without them says what it always did", async () => {
+    const { dir, core, project, request, close } = await makeFixture();
+    const WATCH = {
+      is: "watch-app",
+      sizes: [{ name: "watch", width: 198, height: 242 }],
+    };
+    const WEB = {
+      is: "web-app",
+      sizes: [
+        { name: "desktop", width: 1280, height: 800 },
+        { name: "phone", width: 390, height: 844 },
+      ],
+    };
+    const fileDesign = async (title: string, files: Record<string, string>) => {
+      const folder = join(dir, title);
+      await writeTree(folder, { "index.html": "<h1>Design</h1>", ...files });
+      const { artifactId } = await project.file({
+        kind: "design_option",
+        title,
+        content: `# ${title}`,
+        files: await fileFolder(core, project.id, folder),
+      });
+      return artifactId;
+    };
+    try {
+      const png = ".shots/home.png";
+      const filed = {
+        watch: await fileDesign("watch", {
+          "form-factor.json": JSON.stringify([WATCH]),
+          [png]: "watch home",
+        }),
+        web: await fileDesign("web", {
+          "form-factor.json": JSON.stringify([WEB]),
+          [png]: "web home",
+        }),
+        legacy: await fileDesign("legacy", { [png]: "home" }),
+      };
+      const says = {
+        watch: { shots: [png], formFactors: [WATCH] },
+        web: { shots: [png], formFactors: [WEB] },
+        legacy: { shots: [png] },
+      };
+
+      const list = ArtifactList.assert(
+        await (await request("/artifacts")).json(),
+      );
+      for (const name of ["watch", "web", "legacy"] as const) {
+        const address = {
+          url: expect.any(String),
+          download: expect.any(String),
+        };
+        const item = list.artifacts.find(
+          ({ artifactId }) => artifactId === filed[name],
+        );
+        expect(item?.files).toEqual({ ...address, ...says[name] });
+        const detail = await request(`/artifacts/${filed[name]}?version=1`);
+        expect(ArtifactContent.assert(await detail.json()).files).toEqual({
+          ...address,
+          ...says[name],
+        });
+      }
+    } finally {
+      await close();
+    }
+  });
+
   test("excludes shots from project exports, package ZIPs, and folder edits", async () => {
     const { dir, core, project, request, close } = await makeFixture();
     try {

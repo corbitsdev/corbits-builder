@@ -9,8 +9,10 @@ import {
   credentialProvider,
   notNeededMaxAgeMsOf,
   notNeededWhileOf,
+  savedIn,
   wrongFields,
   type Fact,
+  type IsSaved,
   type Started,
   type ValueDeclaration,
 } from "@corbits-builder/plugin";
@@ -40,6 +42,7 @@ import {
   missingText,
   projectState,
   settingsLines,
+  aboutValue,
   valueText,
   wrongCall,
   type Project,
@@ -96,12 +99,16 @@ export const startAfter = (runIds: string) =>
 const modelWrites = (values: Values, writes: readonly string[]) =>
   writes.filter((name) => !values.get(name)?.private);
 
-const writesText = (values: Values, writes: readonly string[]) =>
+const writesText = (
+  values: Values,
+  writes: readonly string[],
+  isSaved: IsSaved,
+) =>
   [
     "\n\nWhen you learn any of these project values, write them to out/values.json as one JSON object keyed by name:",
     ...writes.map(
       (name) =>
-        `- ${name} (${[values.get(name)?.type].flat().join(" or ")}): ${values.get(name)?.about}`,
+        `- ${name} (${[values.get(name)?.type].flat().join(" or ")}): ${aboutValue(values.get(name), isSaved)}`,
     ),
   ].join("\n");
 
@@ -111,6 +118,7 @@ const savedByToolsText = (writes: readonly string[]) =>
 function assignedValuesText(
   values: Values,
   read: Readonly<Record<string, unknown>>,
+  isSaved: IsSaved,
 ) {
   const set = Object.entries(read).filter(
     ([, value]) => value !== null && value !== undefined,
@@ -120,7 +128,7 @@ function assignedValuesText(
     "\n\nFollow these project values:",
     ...set.map(
       ([name, value]) =>
-        `- ${name}: ${values.get(name)?.about} ${valueText(value, values.get(name), "assigned")}`,
+        `- ${name}: ${aboutValue(values.get(name), isSaved)} ${valueText(value, values.get(name), "assigned")}`,
     ),
   ].join("\n");
 }
@@ -141,7 +149,7 @@ function stepAdvice(
 
 function startedText(
   name: string,
-  { runs, notStarted }: Started,
+  { runs, notStarted, note }: Started,
   advice: string,
 ) {
   const agents = runs.map(({ runId, concept }) =>
@@ -154,6 +162,7 @@ function startedText(
   ];
   for (const { concept, reason } of notStarted)
     lines.push(`Not started: ${concept}. ${reason}`);
+  if (note !== undefined) lines.push(note);
   if (advice !== "") lines.push(advice);
   return lines.join("\n");
 }
@@ -449,16 +458,26 @@ async function executing(
   );
 }
 
-const pauseOnScreen = (
+/** The question a screen opens as, holding what the screen adds from the project, or why it cannot. */
+async function openScreen(
+  project: Project,
   screen: SurfaceAction,
   input: ExecutePause["input"],
   resume: ExecutePause["resume"],
-): ExecutePause => ({
-  plugin: screen.plugin,
-  action: screen.action,
-  input,
-  resume,
-});
+): Promise<ExecutePause | string> {
+  const { artifacts = [] } = await project.state();
+  const opened = screen.opens(input, {
+    values: await readValues(project, screen.builder.reads ?? []),
+    artifacts,
+  });
+  if ("refused" in opened) return opened.refused;
+  return {
+    plugin: screen.plugin,
+    action: screen.action,
+    input: opened.input,
+    resume,
+  };
+}
 
 async function waitedScreen(
   catalog: Catalog,
@@ -486,7 +505,7 @@ async function waitedScreen(
     (await screenRefusal(catalog, project, call.surface, call.input, {
       ready: call.ready,
       facts: call.facts,
-    })) ?? pauseOnScreen(call.surface, call.input, resume);
+    })) ?? (await openScreen(project, call.surface, call.input, resume));
   return typeof pause === "string" ? undefined : pause;
 }
 
@@ -581,7 +600,7 @@ async function credentialPause(
     );
   return (
     (await screenRefusal(catalog, project, form, {})) ??
-    pauseOnScreen(form, {}, "rerun")
+    openScreen(project, form, {}, "rerun")
   );
 }
 
@@ -590,7 +609,7 @@ async function approvalPause(
   project: Project,
   ready: Readiness,
   waits: readonly PlanViewChild[],
-): Promise<ExecutePause | undefined> {
+): Promise<ExecutePause | string | undefined> {
   const awaited = ready.steps.flatMap(({ goAhead }) => goAhead);
   if (awaited.length === 0)
     return waitedScreen(catalog, project, waits, "rerun");
@@ -604,7 +623,7 @@ async function approvalPause(
   const input = inputForFacts(screen, awaited);
   if ((await screenRefusal(catalog, project, screen, input)) !== undefined)
     return undefined;
-  return pauseOnScreen(screen, input, "rerun");
+  return openScreen(project, screen, input, "rerun");
 }
 
 export async function executePause(
@@ -621,7 +640,7 @@ export async function executePause(
       (await screenRefusal(catalog, project, call.surface, call.input, {
         ready: call.ready,
         facts: call.facts,
-      })) ?? pauseOnScreen(call.surface, call.input, "result")
+      })) ?? openScreen(project, call.surface, call.input, "result")
     );
   }
   const { plugin, action, ready, waits } = call;
@@ -647,15 +666,17 @@ export async function execute(
   if (refused !== undefined) return { content: refused, isError: true };
   const { reads = [], writes } = action.builder;
   const role = catalog.packages.get(action.workflow)?.role;
+  const isSaved = savedIn(await project.values([...catalog.values.keys()]));
   let values =
     reads.length > 0
-      ? assignedValuesText(catalog.values, await project.values(reads))
+      ? assignedValuesText(catalog.values, await project.values(reads), isSaved)
       : "";
   if (writes.length > 0) {
     const reported =
       role !== undefined ? modelWrites(catalog.values, writes) : [];
     const byTools = writes.filter((name) => !reported.includes(name));
-    if (reported.length > 0) values += writesText(catalog.values, reported);
+    if (reported.length > 0)
+      values += writesText(catalog.values, reported, isSaved);
     if (byTools.length > 0) values += savedByToolsText(byTools);
   }
   if (

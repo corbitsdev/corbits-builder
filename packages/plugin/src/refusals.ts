@@ -8,6 +8,7 @@ import {
   type Surface,
   type WrongField,
 } from "./definitions.ts";
+import { whenSavedText, type IsSaved } from "./when-saved.ts";
 
 /** The value an arktype type checked, or undefined when the check failed. */
 export const parsed = <T>(checked: T | ArkErrors) => {
@@ -138,25 +139,30 @@ export function guidanceText<In, Out, Prepared, Resources>(
   handle: string,
   screen: Surface<In, Out, Prepared, Resources>,
   reads: readonly string[],
+  isSaved: IsSaved,
 ) {
-  const { summary, when, unless, fields } = screen.describe;
+  const { summary, when, unless, whenSaved, fields } = screen.describe;
   const lines = [
     `${handle}: ${summary}`,
     `Use it when: ${when}`,
     `Not when: ${unless}`,
+    ...whenSavedText(whenSaved, isSaved),
   ];
   if (reads.length > 0)
     lines.push(
       `Builder gives the screen the project's ${reads.join(", ")} itself; do not pass them.`,
     );
-  lines.push("", inputText(fields));
+  lines.push("", inputText(fields, isSaved));
   return lines.join("\n");
 }
 
 // The input a plugin takes, field by field, as its guidance shows it.
-export function inputText(fields: Record<string, Field>) {
+export function inputText(fields: Record<string, Field>, isSaved: IsSaved) {
   const lines = ["Input:"];
-  const entries = Object.entries(fields);
+  const entries = Object.entries(fields).filter(
+    ([, { onlyWhenSaved }]) =>
+      onlyWhenSaved === undefined || isSaved(onlyWhenSaved),
+  );
   const width = Math.max(...entries.map(([name]) => name.length)) + 2;
   for (const [name, field] of entries) {
     lines.push(`  ${name.padEnd(width)}${field.about}`);

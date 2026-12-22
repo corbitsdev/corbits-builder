@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { type } from "arktype";
 import { CATALOG, type Catalog } from "../plugins/catalog.ts";
 import { words } from "../plugins/discover.ts";
+import type { IsSaved } from "@corbits-builder/plugin";
 import type { HostTool } from "@corbits-builder/isolation/tools";
 import {
   need,
@@ -14,6 +15,8 @@ import {
 type Skill = {
   plugin: string;
   description: string;
+  // The project value it is about: searches leave the skill out until a project has saved it.
+  onlyWhenSaved: string | undefined;
   files: Readonly<Record<string, string>>;
 };
 
@@ -35,7 +38,8 @@ function describedBy(where: string, skillFile: string | undefined) {
       : /^description:\s*(.+)$/m.exec(front)?.[1]?.trim();
   if (!description)
     throw new Error(`${where}/SKILL.md has no description in its frontmatter`);
-  return description;
+  const onlyWhenSaved = /^only-when-saved:\s*(\S+)$/m.exec(front ?? "")?.[1];
+  return { description, onlyWhenSaved };
 }
 
 /** Every skill by name; no two plugins bring a skill of the same name. */
@@ -44,7 +48,7 @@ function skillsOf(catalog: Catalog): ReadonlyMap<string, Skill> {
   for (const [name, { plugin, files }] of catalog.skills)
     skills.set(name, {
       plugin,
-      description: describedBy(`${plugin}'s ${name}`, files["SKILL.md"]),
+      ...describedBy(`${plugin}'s ${name}`, files["SKILL.md"]),
       files,
     });
   return skills;
@@ -52,14 +56,30 @@ function skillsOf(catalog: Catalog): ReadonlyMap<string, Skill> {
 
 export const SKILLS = skillsOf(CATALOG);
 
+const isListed = ({ onlyWhenSaved }: Skill, isSaved: IsSaved) =>
+  onlyWhenSaved === undefined || isSaved(onlyWhenSaved);
+
+/** An agent's own skills, for a project with these values saved. */
+export const agentSkills = <Files>(
+  skills: Readonly<Record<string, Files>>,
+  isSaved: IsSaved,
+): Record<string, Files> =>
+  Object.fromEntries(
+    Object.entries(skills).filter(([name]) => {
+      const skill = SKILLS.get(name);
+      return skill === undefined || isListed(skill, isSaved);
+    }),
+  );
+
 /** The skills that best fit a query: each asked word in a skill's name counts three, in its description one. */
-export function skillsFound(query: string) {
+export function skillsFound(query: string, isSaved: IsSaved) {
   const asked = words(query);
   const hits = (text: string) => {
     const field = words(text);
     return [...asked].filter((word) => field.has(word)).length;
   };
   return [...SKILLS]
+    .filter(([, skill]) => isListed(skill, isSaved))
     .map(([name, { description }]) => ({
       name,
       description,
@@ -71,9 +91,9 @@ export function skillsFound(query: string) {
     .map(({ name, description }) => ({ name, description }));
 }
 
-export function skillsForPlugin(plugin: string) {
+export function skillsForPlugin(plugin: string, isSaved: IsSaved) {
   return [...SKILLS]
-    .filter(([, skill]) => skill.plugin === plugin)
+    .filter(([, skill]) => skill.plugin === plugin && isListed(skill, isSaved))
     .map(([name, { description }]) => ({ name, description }));
 }
 
@@ -105,7 +125,8 @@ export const discoverSkills: HostTool = {
       return refused(
         'Give your words: builder discover --query "what you need".',
       );
-    const found = skillsFound(call.query);
+    // An agent's own search does not know the project, so it leaves out skills about one value.
+    const found = skillsFound(call.query, () => false);
     return {
       content: skillsText(found) || `No skill fits "${call.query}".`,
       data: { skills: found },

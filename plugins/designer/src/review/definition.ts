@@ -1,6 +1,14 @@
 import { defineSurface, type Offer } from "@corbits-builder/plugin";
 import type { ReviewedDesign } from "@corbits-builder/plugin-ui/screen";
-import { Input, Output } from "./schema.ts";
+import { FORM_FACTOR } from "@corbits-builder/schemas/form-factor";
+import {
+  designsToReview,
+  oneDesign,
+  outsideReview,
+  shownDesigns,
+  type ReviewResources,
+} from "./covers.ts";
+import { approvedIn, Input, Output } from "./schema.ts";
 
 type ParsedPin = {
   readonly target: string;
@@ -29,8 +37,16 @@ export const text = {
   actions: "Design actions",
   download: "Download",
   back: "Back to all screens",
-  desktop: "Try it on desktop",
-  phone: "Try it on a phone",
+  trySize: (name: string) =>
+    name === "desktop"
+      ? "Try it on desktop"
+      : name === "phone"
+        ? "Try it on a phone"
+        : `Try it at ${name} size`,
+  approveOne: "Approve this one",
+  approveOneNamed: (name: string) => `Approve the ${name} design`,
+  approvedSome: (names: readonly string[]) => `Approved: ${names.join(", ")}`,
+  open: "Open the design",
   noDesign: "There is no design to review yet.",
   approved: "You approved the design",
   commentOn: (route: string) => `Comment on ${route}`,
@@ -38,7 +54,7 @@ export const text = {
     `Comment ${String(number)} on ${route}`,
   comment: "Comment",
   commentTitle: "Leave a comment",
-  commentDesktopOnly: "Switch to desktop to comment.",
+  commentOnlyAt: (size: string) => `Switch to ${size} to comment.`,
   commentHint: "Click anywhere on the design to comment…",
   cancel: "Cancel",
   remove: "Remove",
@@ -106,16 +122,42 @@ export default defineSurface({
   reply: "Tell me what to change, or approve…",
   decision: {
     accept: "Approve",
+    // Approving a review of several designs approves each one it shows.
     offer: ({
-      resources: { design },
+      input,
+      resources,
     }: {
-      resources: { design: ReviewedDesign | null };
-    }) => (design === null ? undefined : offerOf(design)),
+      input: typeof Input.infer;
+      resources: ReviewResources;
+    }): Offer<Output> | undefined => {
+      const shown = shownDesigns(input, resources.designs);
+      if (shown.length > 1)
+        return {
+          accept: {
+            output: {
+              decision: "approved",
+              options: shown.map(({ option, version }) => ({
+                option,
+                version,
+              })),
+            },
+          },
+        };
+      const design = oneDesign(input, resources);
+      return design === null ? undefined : offerOf(design);
+    },
   },
   input: Input,
   output: Output,
   // The host draws a screen once it is prepared; this one needs nothing past its input.
   prepare: (input) => input,
+  opens: (input, { values, artifacts }) => {
+    const covered = designsToReview(input, values[FORM_FACTOR], artifacts);
+    return "problem" in covered
+      ? { refused: covered.problem }
+      : { input: { ...input, ...covered } };
+  },
+  refuses: outsideReview,
   describe: {
     says: {
       label: () => "Approve the design",
@@ -123,7 +165,8 @@ export default defineSurface({
       chose: (output) =>
         output.decision === "approved"
           ? "Approved"
-          : parseFeedback(output.message ?? "").pins.length > 0
+          : output.changes !== undefined ||
+              parseFeedback(output.message ?? "").pins.length > 0
             ? undefined
             : output.message,
     },
@@ -131,17 +174,36 @@ export default defineSurface({
       'Opens the newest design option over the whole page, where the person looks over its screens, tries it and approves it or says what to change. Builder shows the design, so the call takes no input. An approval answers { decision: "approved" }, and Builder files the option as the design. Words instead are changes to pass to designer mockup.',
     when: "A design option is filed and the person is to try or approve it.",
     unless: "The person only asked a question about the design.",
+    whenSaved: {
+      [FORM_FACTOR]:
+        "When the project has several form factors, it shows every design that waits for approval, and the person approves them all, or approves some and says in changes what to change in each of the others.",
+    },
     fields: {
       note: {
         about:
           "Leave it out; the review screen does not display it. Say what changed or what to look at in your reply instead.",
+      },
+      formFactor: {
+        about:
+          "One form factor, such as watch-app, to review its design alone when the project has several.",
+        onlyWhenSaved: FORM_FACTOR,
+      },
+      platform: {
+        about:
+          "The platform of that form factor, such as android, when the project has it for more than one platform.",
+        onlyWhenSaved: FORM_FACTOR,
+      },
+      designs: {
+        about: "Leave it out: Builder lists the designs the review covers.",
+        onlyWhenSaved: FORM_FACTOR,
       },
     },
   },
   // Changes send the design back to the designer, so only an approval finishes the step.
   settles: (output) => output.decision === "approved",
   approves: (output) =>
-    output.decision === "approved" && output.option !== undefined
-      ? [{ artifactId: output.option, version: output.version }]
-      : [],
+    approvedIn(output).map(({ option, version }) => ({
+      artifactId: option,
+      version,
+    })),
 });

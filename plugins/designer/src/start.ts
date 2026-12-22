@@ -1,10 +1,36 @@
 import { type } from "arktype";
-import { StartRefusal, defineStarter } from "@corbits-builder/plugin";
+import {
+  StartRefusal,
+  defineStarter,
+  savedIn,
+  type Concept,
+  type Filed,
+  type FiledArtifact,
+  type Started,
+  type StarterProject,
+  type Working,
+} from "@corbits-builder/plugin";
 import { DesignConcept } from "@corbits-builder/schemas/artifact";
+import {
+  bareTitle,
+  FORM_FACTOR,
+  formFactorKey,
+  formFactorsText,
+  formFactorText,
+  type NamedFormFactor,
+} from "@corbits-builder/schemas/form-factor";
 import { readTokenSet } from "@corbits-builder/schemas/theme-tokens";
 import plugin from "../plugin.ts";
 import { conceptAssignment, DESIGNER_INPUTS, fullTheme } from "./contract.ts";
+import {
+  NO_FORM_FACTOR,
+  OWN_FORM_FACTORS,
+  readFormFactors,
+  type FormFactor,
+  type NoFormFactor,
+} from "./form-factors.ts";
 import { lookAnswers } from "./look-answers.ts";
+import { fieldsText, pickFormFactor } from "./pick-form-factor.ts";
 
 const { design, actions } = plugin;
 
@@ -22,7 +48,7 @@ const LAYOUT_PREFIX = "layout.";
 
 // The project values that carry the person's brand.
 const BRAND = actions.mockup.reads.filter(
-  (name) => !name.startsWith(LAYOUT_PREFIX),
+  (name) => name !== FORM_FACTOR && !name.startsWith(LAYOUT_PREFIX),
 );
 
 const malformedTokens = (reason: string) =>
@@ -39,6 +65,24 @@ const noTheme = (label: string) =>
 const notOnFile = (label: string, onFile: readonly string[]) =>
   `No designer was started: ${JSON.stringify(label)} is a new name, and the project's designs are ${onFile.map((name) => JSON.stringify(name)).join(", ")}. To change one, use its name as the label. When the person asked for another design to compare, set anotherDesign: true.`;
 
+const namesFormFactor = ({ formFactor, platform }: NamedFormFactor) =>
+  formFactor !== undefined || platform !== undefined;
+
+/**
+ * The form factor this call's design is for: the one the call names, or the project's only one.
+ * Undefined when the project has several and the call names none, which is a design for each.
+ */
+function designFor(
+  named: NamedFormFactor,
+  wanted: readonly FormFactor[],
+): FormFactor | undefined {
+  if (!namesFormFactor(named) && wanted.length > 1) return undefined;
+  const picked = pickFormFactor(wanted, named);
+  if ("problem" in picked)
+    throw new StartRefusal(`No designer was started: ${picked.problem}`);
+  return picked.choice;
+}
+
 const saved = (value: unknown) =>
   value !== null && value !== undefined && value !== "";
 
@@ -51,6 +95,8 @@ const Input = type({
   "idea?": "true",
   "audience?": "string",
   "screens?": "string[]",
+  "formFactor?": "string",
+  "platform?": "string",
 });
 
 /**
@@ -96,75 +142,255 @@ function designChosen(values: Readonly<Record<string, unknown>>) {
   throw new StartRefusal(malformedTokens(`${THEME} names no saved set`));
 }
 
-// One designer for the call's concept, from whatever documents the project has filed, once the call
-// has a theme and guidance.
-export default defineStarter(
-  type({ "+": "reject", workflow: "'designer'" }),
-  Input,
-  async ({ workflow }, input, project, skills) => {
-    const values = await project.values([
-      ...actions.mockup.reads,
-      TOKENS,
-      THEME,
-      SLIDERS,
-      OVERRIDES,
-    ]);
-    const { facts, artifacts } = await project.state();
-    const [concept] = input.concepts;
-    if (concept === undefined)
-      throw new StartRefusal("No designer was started.");
-    const chosen = designChosen(values);
-    const missing = lacking(
-      input,
-      concept.label,
-      facts,
-      values,
-      chosen !== undefined,
-    );
-    if (missing.length > 0)
-      throw new StartRefusal(
-        `No designer was started. ${missing.join("\n\n")}`,
-      );
-    const working = (await project.working()).filter(
-      (run) => run.role === "designer",
-    );
-    const active = working.find((run) => run.concept === concept.label);
-    if (active !== undefined)
-      throw new StartRefusal(
-        `No designer was started: ${active.runId} is already designing ${JSON.stringify(concept.label)}. Wait for it to report back, or stop it first with builder agents stop ${active.runId}.`,
-      );
-    const onFile = new Set<string>();
-    if (artifacts !== undefined) {
-      for (const { kind, title } of artifacts) {
-        if (kind === "design_option") onFile.add(title);
-      }
-    }
-    for (const run of working) {
-      if (run.concept !== undefined) onFile.add(run.concept);
-    }
-    if (
-      onFile.size > 0 &&
-      input.anotherDesign !== true &&
-      input.idea !== true &&
-      !onFile.has(concept.label)
-    )
-      throw new StartRefusal(notOnFile(concept.label, [...onFile]));
-    const [outcome] = await project.startConcepts({
-      workflow,
-      correlation: "designer",
-      concepts: [concept],
-      assignment: (filed, item) =>
-        (filed.startHere(DESIGNER_INPUTS, false) ?? "") +
-        skills +
-        conceptAssignment(item, input, chosen),
-    });
-    if (outcome === undefined)
-      throw new StartRefusal("No designer was started.");
-    if ("error" in outcome)
-      throw new StartRefusal(`No designer was started: ${outcome.error}`);
-    return {
-      runs: [{ runId: outcome.runId, concept: outcome.concept }],
-      notStarted: [],
-    };
+/**
+ * The form factors the project is for, or undefined for a project that saved none and whose call
+ * names none, which gets a web design as it did before there were form factors.
+ */
+function wantedFormFactors(
+  values: Readonly<Record<string, unknown>>,
+  named: NamedFormFactor,
+  whenNone: NoFormFactor,
+): readonly FormFactor[] | undefined {
+  if (
+    whenNone === "as main" &&
+    !savedIn(values)(FORM_FACTOR) &&
+    !namesFormFactor(named)
+  )
+    return undefined;
+  const settled = readFormFactors(values);
+  if ("problem" in settled)
+    throw new StartRefusal(`No designer was started. ${settled.problem}`);
+  return settled.formFactors;
+}
+
+const alreadyDesigning = (runId: string, label: string) =>
+  `No designer was started: ${runId} is already designing ${JSON.stringify(label)}. Wait for it to report back, or stop it first with builder agents stop ${runId}.`;
+
+/** Whether the call makes a look to compare with those on file, rather than one of them. */
+const compares = (input: typeof Input.infer) =>
+  input.idea === true || input.anotherDesign === true;
+
+/**
+ * Whether a form factor still lacks the design a call asks for. An idea is no full design, so the
+ * picked one's call makes a full design of it for each.
+ */
+function lacksDesign(
+  input: typeof Input.infer,
+  label: string,
+  key: string,
+  artifacts: readonly FiledArtifact[],
+) {
+  const made = artifacts.filter(({ formFactors }) =>
+    formFactors?.includes(key),
+  );
+  const options = made.filter(({ kind }) => kind === "design_option");
+  if (options.length === 0 && !compares(input))
+    return !made.some(({ kind }) => kind === "design");
+  return !options.some(
+    (option) =>
+      (input.idea === true || option.idea !== true) &&
+      (!compares(input) ||
+        bareTitle(option.title, option.formFactors ?? []) === label),
+  );
+}
+
+/** A designer for each of the project's form factors that has no design yet, from one call. */
+async function startEach(
+  project: StarterProject,
+  call: {
+    workflow: string;
+    input: typeof Input.infer;
+    concept: Concept;
+    wanted: readonly FormFactor[];
+    artifacts: readonly FiledArtifact[];
+    working: readonly Working[];
+    assignment: (filed: Filed, concept: Concept) => string;
   },
-);
+): Promise<Started> {
+  const { workflow, input, concept, wanted, artifacts, working } = call;
+  const { label } = concept;
+  const lacks = wanted.filter((choice) =>
+    lacksDesign(input, label, formFactorKey(choice), artifacts),
+  );
+  const designing = (choice: FormFactor) =>
+    working.find(
+      (run) =>
+        (run.formFactors === undefined ||
+          run.formFactors.includes(formFactorKey(choice))) &&
+        (!compares(input) || run.concept === label),
+    );
+  const toStart = lacks.filter((choice) => designing(choice) === undefined);
+  if (toStart.length === 0) {
+    const [active] = lacks.flatMap((choice) => designing(choice) ?? []);
+    throw new StartRefusal(
+      active === undefined
+        ? `No designer was started: ${formFactorsText(wanted)} each have a design. To change one, run this again for it alone, adding ${fieldsText(wanted, wanted)} to the input.`
+        : alreadyDesigning(active.runId, active.concept ?? label),
+    );
+  }
+  const outcomes = await project.startTogether({
+    workflow,
+    concepts: toStart.map((choice) => ({
+      ...concept,
+      formFactors: [formFactorKey(choice)],
+      ...(input.idea === true ? { idea: true } : {}),
+    })),
+    assignment: call.assignment,
+    again: `builder execute designer mockup --input '${JSON.stringify(input).replaceAll("'", "'\\''")}'`,
+    next:
+      input.idea === true
+        ? "show the person: builder execute designer choose compares ideas side by side, and builder execute designer review shows one."
+        : "open one review of every design that waits: builder execute designer review.",
+  });
+  const runs: Started["runs"] = [];
+  const notStarted: Started["notStarted"] = [];
+  const lines = [
+    "Builder files each design when it is done, and tells you once, when none is left at work. Until then there is nothing to save and no review to open.",
+  ];
+  for (const [index, choice] of toStart.entries()) {
+    const outcome = outcomes[index];
+    if (outcome === undefined) continue;
+    const name = `${label} for ${formFactorText(formFactorKey(choice))}`;
+    if ("runId" in outcome) runs.push({ runId: outcome.runId, concept: name });
+    else if ("error" in outcome)
+      notStarted.push({ concept: name, reason: outcome.error });
+    else lines.push(`Waiting: ${name}: ${outcome.waiting}.`);
+  }
+  if (notStarted.length === outcomes.length)
+    throw new StartRefusal(
+      `No designer was started.\n${notStarted.map(({ concept: name, reason }) => `${name}: ${reason}`).join("\n")}`,
+    );
+  const left = wanted.filter((choice) => !toStart.includes(choice));
+  if (left.length > 0)
+    lines.push(
+      `Left as they are, designed or being designed already: ${formFactorsText(left)}.`,
+    );
+  return { runs, notStarted, note: lines.join("\n") };
+}
+
+// One designer for the call's concept, or one for each form factor when the project has several, from
+// whatever documents the project has filed, once the call has a theme and guidance.
+export const designerStart = (whenNone: NoFormFactor) =>
+  defineStarter(
+    type({ "+": "reject", workflow: "'designer'" }),
+    Input,
+    async ({ workflow }, input, project, skills) => {
+      const values = await project.values([
+        ...actions.mockup.reads,
+        OWN_FORM_FACTORS,
+        TOKENS,
+        THEME,
+        SLIDERS,
+        OVERRIDES,
+      ]);
+      const { facts, artifacts = [] } = await project.state();
+      const [named] = input.concepts;
+      if (named === undefined)
+        throw new StartRefusal("No designer was started.");
+      const chosen = designChosen(values);
+      const wanted = wantedFormFactors(values, input, whenNone);
+      // The design's name on file may end with its form factor, which is not part of its label.
+      const concept = {
+        ...named,
+        label: (wanted ?? []).reduce(
+          (label, each) => bareTitle(label, [formFactorKey(each)]),
+          named.label,
+        ),
+      };
+      const options = artifacts
+        .filter(({ kind }) => kind === "design_option")
+        .map(({ title, formFactors = [] }) => ({
+          label: bareTitle(title, formFactors),
+          formFactors,
+        }));
+      const own = wanted && designFor(input, wanted);
+      const key = own && formFactorKey(own);
+      const missing = lacking(
+        input,
+        concept.label,
+        facts,
+        values,
+        chosen !== undefined,
+      );
+      if (missing.length > 0)
+        throw new StartRefusal(
+          `No designer was started. ${missing.join("\n\n")}`,
+        );
+      // Another form factor's designs are other work: they neither hold this one back nor compare with it.
+      const sameWork = (formFactors: readonly string[] | undefined) =>
+        key === undefined ||
+        formFactors === undefined ||
+        formFactors.includes(key);
+      const working = (await project.working()).filter(
+        (run) => run.role === "designer" && sameWork(run.formFactors),
+      );
+      const onFile = new Set(
+        options
+          .filter(({ formFactors }) => sameWork(formFactors))
+          .map(({ label }) => label),
+      );
+      for (const run of working) {
+        if (run.concept !== undefined) onFile.add(run.concept);
+      }
+      if (onFile.size > 0 && !compares(input) && !onFile.has(concept.label))
+        throw new StartRefusal(notOnFile(concept.label, [...onFile]));
+      const assignment = (filed: Filed, item: Concept) => {
+        const formFactor = wanted?.find((each) =>
+          item.formFactors?.includes(formFactorKey(each)),
+        );
+        return (
+          (filed.startHere(DESIGNER_INPUTS, false) ?? "") +
+          skills +
+          conceptAssignment(
+            item,
+            input,
+            chosen,
+            formFactor &&
+              wanted && {
+                formFactor,
+                others: wanted.filter((each) => each !== formFactor),
+              },
+          )
+        );
+      };
+      if (wanted !== undefined && key === undefined)
+        return startEach(project, {
+          workflow,
+          input,
+          concept,
+          wanted,
+          artifacts,
+          working,
+          assignment,
+        });
+      const active = working.find((run) => run.concept === concept.label);
+      if (active !== undefined)
+        throw new StartRefusal(alreadyDesigning(active.runId, concept.label));
+      const [outcome] = await project.startConcepts({
+        workflow,
+        correlation: "designer",
+        concepts: [
+          key === undefined
+            ? concept
+            : {
+                ...concept,
+                formFactors: [key],
+                ...(input.idea === true && wanted && wanted.length > 1
+                  ? { idea: true as const }
+                  : {}),
+              },
+        ],
+        assignment,
+      });
+      if (outcome === undefined)
+        throw new StartRefusal("No designer was started.");
+      if ("error" in outcome)
+        throw new StartRefusal(`No designer was started: ${outcome.error}`);
+      return {
+        runs: [{ runId: outcome.runId, concept: outcome.concept }],
+        notStarted: [],
+      };
+    },
+  );
+
+export default designerStart(NO_FORM_FACTOR);

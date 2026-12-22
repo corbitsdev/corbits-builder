@@ -15,6 +15,7 @@ import {
   agentStartApprovalRefusal,
   factsOf,
   pendingDocumentApproval,
+  listedArtifacts,
   planFor,
   planText,
   readyPlanSteps,
@@ -135,7 +136,7 @@ function makeHostProject(
       facts: stateFacts.facts,
       personFacts: stateFacts.personFacts,
       approvalGates: stateFacts.approvalGates,
-      artifacts: data.artifacts.map(({ kind, title }) => ({ kind, title })),
+      artifacts: listedArtifacts(data),
     }),
     values: async () => ({}),
     working: async () => [],
@@ -145,6 +146,7 @@ function makeHostProject(
     workStanding: async () => ({ admitted: true }),
     deploy: async () => ({ runId: "run-1" }),
     startConcepts: async () => [],
+    startTogether: async () => [],
     start: async (_action, input) => {
       startedInputs.push(input);
       return { runs: [{ runId: "run-coder-1" }], notStarted: [] };
@@ -177,6 +179,7 @@ function makeConsentProject(termsValue: unknown): Project {
     heldBack: () => "",
     deploy: async () => ({ runId: "run-stub" }),
     startConcepts: async () => [],
+    startTogether: async () => [],
   };
 }
 

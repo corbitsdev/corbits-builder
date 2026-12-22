@@ -10,12 +10,17 @@ import {
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runCall } from "@corbits-builder/isolation/host";
+import { coordinatorTools } from "../coordinator/commands.ts";
 import { Forwarder } from "../credentials/forward.ts";
 import { migrate } from "../db/db.ts";
 import { clearInputsCache } from "./inputs.ts";
+import { designFacts, folderKey } from "./files.ts";
 import { FILE_KIND } from "./project.ts";
 import { saveCommand } from "./session-files.ts";
 import { openTestSession } from "./session-mbt-harness.ts";
+import { Session } from "./session.ts";
+import { need } from "./shared.ts";
 
 const tempDirs: string[] = [];
 let forwarder: Forwarder;
@@ -236,6 +241,168 @@ describe("saveCommand folder handling for document kinds", () => {
       expect((await saveRun(null)).isError).toBeUndefined();
       expect(stored() ?? null).toBeNull();
     } finally {
+      await session.close();
+    }
+  });
+});
+
+describe("project values saved on their own", () => {
+  const openWithCli = async (projectId: string) => {
+    const dataDirectory = await mkdtemp(join(tmpdir(), "builder-values-"));
+    tempDirs.push(dataDirectory);
+    const { session } = await openTestSession({
+      projectId,
+      dataDirectory,
+      forwarder,
+    });
+    const cwd = session.coordinatorWorkspace;
+    await mkdir(cwd, { recursive: true });
+    // The builder command as the coordinator's shell gives it; the stub sandbox takes whole paths.
+    const builder = (...argv: string[]) =>
+      runCall(coordinatorTools(session), {
+        plugin: "",
+        argv,
+        stdin: "",
+        cwd,
+      });
+    return { session, cwd, builder };
+  };
+
+  test("files nothing, and still leaves out names no plugin declares", async () => {
+    const { session, cwd, builder } = await openWithCli("proj-values-alone");
+    try {
+      const values = join(cwd, "values.json");
+      const write = (value: unknown) =>
+        writeFile(values, JSON.stringify(value));
+      await write({
+        "design.form-factor": [{ is: "watch-app" }],
+        "design.nope": 1,
+      });
+      const saved = await builder("files", "save", "--values", values);
+      expect(saved.err).toBeUndefined();
+      expect(saved.out).toContain("Saved the values design.form-factor.");
+      expect(saved.out).toContain("Left out design.nope");
+      expect(session.project.data.values["design.form-factor"]).toEqual([
+        { is: "watch-app" },
+      ]);
+      expect(session.project.data.values["design.nope"]).toBeUndefined();
+
+      await write({ "design.nope": 1 });
+      const none = await builder("files", "save", "--values", values);
+      expect(none.err).toContain("No value was saved.");
+      expect((await builder("files", "save")).err).toBe(
+        "path must be a string (was missing)",
+      );
+      expect(
+        (await builder("files", "save", "--values", values, "--title", "temp"))
+          .err,
+      ).toContain("Nothing was saved");
+      expect(session.project.data.artifacts).toEqual([]);
+    } finally {
+      await session.close();
+    }
+  });
+
+  test("a form factor written by the create-form-factor skill reaches a design and its review", async () => {
+    const { session, cwd, builder } = await openWithCli("proj-own-form-factor");
+    const sandbox = spyOn(Session.prototype, "sandbox").mockRejectedValue(
+      new Error("no sandbox in this test"),
+    );
+    try {
+      const mockup = (formFactor?: string) =>
+        builder(
+          "execute",
+          "designer",
+          "mockup",
+          "--input",
+          JSON.stringify({
+            instruction: "Design a timer that opens from the Mac menu bar.",
+            lookIdeas: "Left to us.",
+            concepts: [{ label: "Workbench", direction: "Plain and dense." }],
+            audience: "People at a Mac who time their work.",
+            screens: ["timer: start and stop the timer"],
+            ...(formFactor === undefined ? {} : { formFactor }),
+          }),
+        );
+      const steered = await mockup("mac-menu-bar");
+      expect(steered.err).toContain("builder skills get create-form-factor");
+      expect(session.project.data.runs).toEqual([]);
+
+      // The skill's own steps.
+      await builder("skills", "get", "create-form-factor");
+      const folder = join(cwd, "form-factors", "mac-menu-bar");
+      await mkdir(folder, { recursive: true });
+      const skill = await Bun.file(
+        join(cwd, ".skills/create-form-factor/SKILL.md"),
+      ).text();
+      const rules = need(/```markdown\n([\s\S]*?)```/.exec(skill)?.[1]);
+      await writeFile(join(folder, "FORM-FACTOR.md"), rules);
+      const pack = () =>
+        Bun.spawnSync(
+          [
+            process.execPath,
+            ".skills/create-form-factor/pack.ts",
+            '[{ "is": "mac-menu-bar" }]',
+          ],
+          { cwd, stderr: "pipe" },
+        );
+      expect(pack().stderr.toString()).toContain("sizes.json");
+      const sizes = [{ name: "panel", width: 360, height: 480 }];
+      await writeFile(join(folder, "sizes.json"), JSON.stringify(sizes));
+      expect(pack().exitCode).toBe(0);
+      const saved = await builder(
+        "files",
+        "save",
+        "--values",
+        join(cwd, "form-factors", "values.json"),
+      );
+      expect(saved.err).toBeUndefined();
+      expect(session.project.data.artifacts).toEqual([]);
+
+      // The designer is set up in full; only its sandbox does not start.
+      expect((await mockup()).err).toContain("no sandbox in this test");
+      const run = need(session.project.data.runs.at(-1));
+      expect(run.assignment).toContain(
+        "What it is designed for: mac-menu-bar.",
+      );
+      expect(run.assignment).toContain(
+        "at the first size in its form factor's sizes.json",
+      );
+      const workspace = session.workspaceOf(run);
+      const seeded = join(workspace, ".inputs", "form-factor", "mac-menu-bar");
+      expect(await Bun.file(join(seeded, "FORM-FACTOR.md")).text()).toBe(rules);
+      const seededSizes: unknown = await Bun.file(
+        join(seeded, "sizes.json"),
+      ).json();
+      expect(seededSizes).toEqual(sizes);
+
+      // Stands in for the designer; Builder adds the form factor and its sizes when it saves this.
+      const out = join(workspace, "out");
+      await mkdir(join(out, ".shots"), { recursive: true });
+      await writeFile(join(out, "DESIGN.md"), "# Timer\n");
+      await writeFile(join(out, "index.html"), "<h1>Timer</h1>");
+      await writeFile(join(out, ".shots", "timer.png"), "timer");
+      await mkdir(join(cwd, "agents"), { recursive: true });
+      await symlink(workspace, join(cwd, "agents", run.runId));
+      const design = await builder(
+        "files",
+        "save",
+        join(cwd, "agents", run.runId, "out"),
+        "--title",
+        "Workbench",
+      );
+      expect(design.err).toBeUndefined();
+      const option = need(session.project.artifact("design_option"));
+      const version = need(option.versions.at(-1));
+      expect(version.formFactors).toEqual(["mac-menu-bar"]);
+      const files = need(version.files);
+      const facts = await designFacts(session.core, [files]);
+      expect(facts.get(folderKey(files))).toEqual({
+        shots: [".shots/timer.png"],
+        formFactors: [{ is: "mac-menu-bar", sizes }],
+      });
+    } finally {
+      sandbox.mockRestore();
       await session.close();
     }
   });

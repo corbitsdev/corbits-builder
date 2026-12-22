@@ -9,12 +9,15 @@ import {
   validateActionInput,
   validateInput,
   validateOutput,
+  whenSavedText,
   type DirectorActionBuilder,
   type DirectorPlugin,
   type Fact,
   type FiledVersion,
   type Intent,
+  type IsSaved,
   type Json,
+  type OpeningProject,
   type ProjectRead,
   type ProjectValues,
   type ReadyPlanDeclared,
@@ -23,6 +26,7 @@ import {
   type Removes,
   type Shown,
   type Starter,
+  type ValuesCheck,
   type SurfaceActionBuilder,
   type SurfaceStatus,
   type ValueDeclaration,
@@ -60,7 +64,11 @@ import type { Settings } from "./settings.ts";
 
 export type { CatalogSkill, PluginPackage, StarterFiles };
 
-type Base = { description: string; guidance: string };
+type Base = {
+  description: string;
+  // What the coordinator reads, for a project with these values saved.
+  guidance: (isSaved: IsSaved) => string;
+};
 type ActionBase = Base & {
   plugin: string;
   action: string;
@@ -89,7 +97,16 @@ export type SurfaceAction = ActionBase & {
   status?: (state: unknown) => SurfaceStatus | undefined;
   fromProject?: (input: unknown, project: ProjectRead) => unknown;
   refusal: (input: unknown, project: ProjectValues) => string | undefined;
-  answer: (output: unknown) =>
+  /** The input the question keeps, or why the project as it stands cannot open this screen. */
+  opens: (
+    input: Record<string, unknown>,
+    project: OpeningProject,
+  ) => { input: Record<string, unknown> } | { refused: string };
+  /** Reads an answer, checked against the input of the question it answers when that is given. */
+  answer: (
+    output: unknown,
+    asked?: Record<string, unknown>,
+  ) =>
     | {
         ok: true;
         values: Record<string, Json>;
@@ -143,6 +160,8 @@ export type Catalog = {
   values: ReadonlyMap<string, ValueDeclaration>;
   // Values a surface writes from the person's answer, which agents must not overwrite.
   protectedValues: ReadonlySet<string>;
+  // Each plugin's own check of values the coordinator saves.
+  valueChecks: readonly ValuesCheck[];
   credentials: readonly PluginCredential[];
   packages: ReadonlyMap<string, PluginPackage>;
   appStarters: ReadonlyMap<string, StarterFiles>;
@@ -194,6 +213,13 @@ function lines(
   return out;
 }
 
+/** The values an action reads that its guidance names, without the quiet ones not saved yet. */
+const namedReads = (
+  reads: readonly string[] = [],
+  values: ReadonlyMap<string, ValueDeclaration>,
+  isSaved: IsSaved,
+) => reads.filter((name) => !values.get(name)?.quiet || isSaved(name));
+
 const requiresLine = (
   requires: readonly (readonly Fact[])[],
   factText: (fact: Fact) => string,
@@ -208,6 +234,8 @@ const suppliedLine = (reads: readonly string[]) =>
     : [
         `Builder gives the agent the project's ${reads.join(", ")}; do not pass ${reads.length === 1 ? "it" : "them"}.`,
       ];
+
+const InputRecord = type("Record<string, unknown>");
 
 type Installing = {
   known: ReadonlySet<Fact>;
@@ -254,6 +282,8 @@ function validateSurfaceDefinition(
     "status",
     "changesAt",
     "fromProject",
+    "opens",
+    "refuses",
     "settles",
     "declines",
   ] as const) {
@@ -295,17 +325,36 @@ function installSurface(
     when: screen.describe.when,
     unless: screen.describe.unless,
     description: screen.describe.summary,
-    guidance: [
-      guidanceText(name, screen, builder.reads ?? []),
-      ...requiresLine(requires, installing.factText),
-    ].join("\n"),
+    guidance: (isSaved) =>
+      [
+        guidanceText(
+          name,
+          screen,
+          namedReads(builder.reads, installing.values, isSaved),
+          isSaved,
+        ),
+        ...requiresLine(requires, installing.factText),
+      ].join("\n"),
     refusal: (input, project) => {
       const validated = validateInput(name, screen, input, project);
       return validated.ok ? undefined : validated.text;
     },
-    answer: (raw) => {
+    opens: (input, project) => {
+      if (screen.opens === undefined) return { input };
+      const opened = screen.opens(screen.input.assert(input), project);
+      return "refused" in opened
+        ? { refused: `${name} was not opened: ${opened.refused}` }
+        : { input: InputRecord.assert(opened.input) };
+    },
+    answer: (raw, asked) => {
       const validated = validateOutput(name, screen, raw);
       if (!validated.ok) return validated;
+      const unfit =
+        asked === undefined
+          ? undefined
+          : screen.refuses?.(validated.output, screen.input.assert(asked));
+      if (unfit !== undefined)
+        return { ok: false, refusal: { wrong: [] }, text: unfit };
       const values: Record<string, Json> = {};
       for (const [value, from] of writes) {
         const each = from(validated.output);
@@ -460,12 +509,14 @@ function installDirector(
     unless,
     description: summary,
     acceptsInstruction: Object.hasOwn(fields, "instruction"),
-    guidance: [
-      ...lines(name, workflow.describe, summary),
-      ...requiresLine(builder.requires ?? [], installing.factText),
-      ...suppliedLine(builder.reads ?? []),
-      inputText(fields),
-    ].join("\n"),
+    guidance: (isSaved) =>
+      [
+        ...lines(name, workflow.describe, summary),
+        ...whenSavedText(workflow.describe.whenSaved, isSaved),
+        ...requiresLine(builder.requires ?? [], installing.factText),
+        ...suppliedLine(namedReads(builder.reads, installing.values, isSaved)),
+        inputText(fields, isSaved),
+      ].join("\n"),
     validate: (raw) => validateActionInput(name, workflow, raw),
     removes: workflow.describe.says?.removes,
     workflow: started,
@@ -498,10 +549,11 @@ function directorPlugin(
     actions,
     intents,
     shown,
-    guidance: [
-      ...lines(handle, builder, about.description),
-      ...actions.flatMap((action) => ["", action.guidance]),
-    ].join("\n"),
+    guidance: (isSaved) =>
+      [
+        ...lines(handle, builder, about.description),
+        ...actions.flatMap((action) => ["", action.guidance(isSaved)]),
+      ].join("\n"),
   };
 }
 
@@ -557,11 +609,15 @@ function readyPlanPlugins(
       builder,
       label: builder.description,
       description: builder.description,
-      guidance: [
-        ...lines(builder.handle, builder, builder.description),
-        "",
-        builder.guidance.trim(),
-      ].join("\n"),
+      guidance: (isSaved) =>
+        [
+          ...lines(builder.handle, builder, builder.description),
+          "",
+          [
+            builder.guidance.trim(),
+            ...whenSavedText(builder.whenSaved, isSaved),
+          ].join(" "),
+        ].join("\n"),
     };
   });
 }
@@ -694,7 +750,7 @@ export async function loadCatalog(found: readonly Found[]): Promise<Catalog> {
   const credentials = declaredCredentials(manifests, values);
   const pluginSettings = pluginSettingsOf(manifests);
   const factText = factWords(manifests, FACTS);
-  const { starters, packages, appStarters, skills } =
+  const { starters, packages, appStarters, skills, valueChecks } =
     await loadAssets(manifests);
   const versions = await pluginVersions(manifests);
   const directors = manifests.map(({ builder, about, actions }) =>
@@ -738,6 +794,7 @@ export async function loadCatalog(found: readonly Found[]): Promise<Catalog> {
     factText,
     values,
     protectedValues,
+    valueChecks,
     credentials,
     packages,
     appStarters,

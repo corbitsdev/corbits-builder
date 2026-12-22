@@ -3,7 +3,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ShownDocument } from "@corbits-builder/plugin-ui/screen";
-import type { ConversationQuestion } from "@corbits-builder/schemas/conversation";
+import type {
+  ConversationQuestion,
+  ScreenQuestion,
+} from "@corbits-builder/schemas/conversation";
 import type { PlanView } from "@corbits-builder/schemas/plan";
 import type { ProjectArtifact } from "../../../api/types.ts";
 import type { HostSupplies } from "../screens/screen-question.tsx";
@@ -57,13 +60,17 @@ const DESIGN_OPT_2: ProjectArtifact = {
   },
 };
 
-function renderSuppliesDesign(
+function renderSupplies(
   questions: readonly ConversationQuestion[],
-): HostSupplies["design"] {
+  screenQuestion?: ScreenQuestion,
+): Pick<HostSupplies, "design" | "designs"> {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  let design: HostSupplies["design"] = null;
+  let captured: Pick<HostSupplies, "design" | "designs"> = {
+    design: null,
+    designs: [],
+  };
 
   function Probe() {
     const { supplies } = useScreenSupplies({
@@ -72,14 +79,14 @@ function renderSuppliesDesign(
       runTenantId: undefined,
       artifacts: [DESIGN_OPT_1, DESIGN_OPT_2],
       plan: EMPTY_PLAN,
-      screenQuestion: undefined,
+      screenQuestion,
       questions,
       shownDocuments: [],
       openDocument: () => {},
       drafted: false,
       reload: () => {},
     });
-    design = supplies.design;
+    captured = supplies;
     return <div />;
   }
 
@@ -88,8 +95,11 @@ function renderSuppliesDesign(
       <Probe />
     </QueryClientProvider>,
   );
-  return design;
+  return captured;
 }
+
+const renderSuppliesDesign = (questions: readonly ConversationQuestion[]) =>
+  renderSupplies(questions).design;
 
 describe("useScreenSupplies loader stability", () => {
   test("keeps packageZip, read, and files referentially stable across fresh shownDocuments arrays and isolates by projectId", () => {
@@ -189,5 +199,22 @@ describe("useScreenSupplies reviewed design selection", () => {
 
     const design = renderSuppliesDesign([pickAnswer]);
     expect(design?.approval).toEqual({ option: "opt-1" });
+  });
+
+  test("a review that lists its designs does not show one filed after it opened", () => {
+    const review = (input: Record<string, unknown>): ScreenQuestion => ({
+      questionId: "q-review-2",
+      seq: 1,
+      at: "2026-12-17T10:30:00Z",
+      asked: { plugin: "designer", action: "review", input },
+      status: "open",
+    });
+    const listed = review({
+      designs: [{ option: "opt-1", version: 1, title: "A", formFactors: [] }],
+    });
+    const shown = (question: ScreenQuestion) =>
+      renderSupplies([], question).designs.map(({ approval }) => approval);
+    expect(shown(listed)).toEqual([{ option: "opt-1" }]);
+    expect(shown(review({}))).toEqual([{ option: "opt-2" }]);
   });
 });

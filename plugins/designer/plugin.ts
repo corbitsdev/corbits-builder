@@ -38,6 +38,10 @@ export const guidedDesignPlan = definePlan({
   guidance: `# Design a look
 
 The person ends with a design they approved: every screen in the look they chose, which a later build follows. The cheap choices come first so they steer before the slow part: the look on the quick designs, then the layout (skip decide-layout when requirements.outline is absent), then the full design draft, then review. When the person supplies inspiration without picking a palette and pairing, pass their inspiration in lookIdeas and set createTheme: true when starting designer mockup. When they ask to see a few ideas or directions, ideas pick the look in place of Choose the look: designer mockup ideas, shown side by side on designer choose, and the picked idea goes on through the layout to its full design draft.`,
+  whenSaved: {
+    "design.form-factor":
+      "design.form-factor lists the kinds of screen this is for. When it lists several, one mockup call without formFactor makes and files a design for each; then open one review, which shows every design that waits.",
+  },
   steps: GUIDED_DESIGN_STEPS,
 });
 
@@ -55,14 +59,22 @@ export default definePlugin({
       inputs: "./src/inputs.ts",
       files: "design",
       network: "none",
+      review: {
+        message: "./src/self-review.md",
+        setting: "selfReview",
+        minutes: 8,
+      },
     },
   },
+  pluginSettings: "./src/settings.ts",
   starters: {
     designer: "./src/start.ts",
   },
+  checks: "./src/form-factors.ts",
   actions: {
     mockup: {
       reads: [
+        "design.form-factor",
         "brand.guidelines",
         "look.font-primary",
         "look.font-secondary",
@@ -78,15 +90,18 @@ export default definePlugin({
     },
     review: {
       requires: [["filed:design_option"]],
+      reads: ["design.form-factor"],
       returns: ["design_chosen"],
-      host: ["design"],
+      host: ["design", "designs"],
     },
     choose: {
       requires: [["filed:design_option"]],
+      reads: ["design.form-factor"],
       host: ["designConcepts"],
     },
     "design-application": {
       reads: [
+        "design.form-factor",
         "design.theme",
         "design.tokens",
         "design.sliders",
@@ -95,7 +110,7 @@ export default definePlugin({
       host: ["documents"],
     },
     "decide-layout": {
-      reads: ["requirements.outline"],
+      reads: ["design.form-factor", "requirements.outline"],
     },
   },
   facts: {
@@ -103,7 +118,7 @@ export default definePlugin({
     design_chosen: "the person approved a design from the design options",
   },
   design: {
-    starter: "./starter",
+    formFactors: "./form-factors",
     themes: "./themes",
     looks: [
       {
@@ -148,6 +163,18 @@ export default definePlugin({
     },
   },
   values: {
+    "design.form-factor": {
+      about:
+        'The kinds of screen the product is for, a list with an entry for each, such as [{ "is": "phone-app", "platform": "ios" }]. is names one of the designer\'s form factors: web-app, phone-app (platform ios or android) or watch-app, or one written for this project in design.form-factors. Include the platform when the person named one: an iPhone app is ios. A web app people mostly use on a phone is { "is": "web-app", "size": "phone" }: size names the size it is designed at first. Save it before the first design, from what the person said or by asking them. Each form factor gets a design of its own.',
+      type: "json",
+      quiet: true,
+    },
+    "design.form-factors": {
+      about:
+        "The form factors written for this project because none of the designer's own fits, by name, each with its FORM-FACTOR.md and sizes.json. The create-form-factor skill says how to write and save one.",
+      type: "json",
+      quiet: true,
+    },
     "brand.guidelines": {
       about:
         "The brand's guidelines: voice, tone, and what to do and avoid, in the person's words, at a link they gave, or in a file they attached.",

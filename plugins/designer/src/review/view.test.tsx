@@ -10,9 +10,12 @@ import {
   type Comments,
 } from "@corbits-builder/plugin-ui/comments";
 import { PageLayersProvider } from "@corbits-builder/plugin-ui/page";
+import type { FormFactor } from "@corbits-builder/schemas/artifact";
 import reviewDefinition, { parseFeedback, text } from "./definition.ts";
-import { Output } from "./schema.ts";
+import { Output, type ReviewDesign } from "./schema.ts";
 import MockupReview, {
+  approvalOfOne,
+  changesFrom,
   EnlargedHeader,
   ShotStage,
   feedbackMessage,
@@ -81,12 +84,14 @@ function toolButtonsIn(node: ReactNode): ToolButton[] {
 
 function renderReview({
   shots,
+  formFactors,
   answer,
   version = 1,
   approval = { option: "opt-1" },
   onAside,
 }: {
   shots?: string[];
+  formFactors?: FormFactor[];
   answer?: typeof Output.infer;
   version?: number;
   approval?: { option: string } | { unavailable: string };
@@ -99,11 +104,13 @@ function renderReview({
         data: {},
         project: {},
         resources: {
+          designs: [],
           design: {
             files: {
               url: `http://127.0.0.1:8101/opt/${String(version)}/`,
               download: `http://127.0.0.1:8101/opt/${String(version)}.zip`,
               ...(shots === undefined ? {} : { shots }),
+              ...(formFactors === undefined ? {} : { formFactors }),
             },
             version,
             approval,
@@ -247,7 +254,7 @@ describe("designer review screen", () => {
       'src="http://127.0.0.1:8101/opt/1/.shots/home.png"',
     );
     expect(withShots.html).toContain(`aria-label="${text.download}"`);
-    expect(withShots.html).not.toContain(text.commentDesktopOnly);
+    expect(withShots.html).not.toContain(text.commentOnlyAt("desktop"));
     expect(withShots.buttons).toEqual([]);
 
     const legacy = renderWithToolbar({});
@@ -255,11 +262,11 @@ describe("designer review screen", () => {
     expect(legacy.html).toContain('data-slot="page-frame"');
     expect(legacy.html).not.toContain("<img");
     expect(legacy.html).not.toContain("</h2>");
-    expect(legacy.html).not.toContain(text.commentDesktopOnly);
+    expect(legacy.html).not.toContain(text.commentOnlyAt("desktop"));
     expect(legacy.html).toContain(`aria-label="${text.download}"`);
     expect(legacy.buttons).toEqual([
-      { label: text.desktop, variant: "secondary", pressed: true },
-      { label: text.phone, variant: "ghost", pressed: false },
+      { label: text.trySize("desktop"), variant: "secondary", pressed: true },
+      { label: text.trySize("phone"), variant: "ghost", pressed: false },
     ]);
 
     expect(renderReview({ answer: CHANGES })).toContain("Darker header");
@@ -303,13 +310,68 @@ describe("designer review screen", () => {
       expect(html).not.toContain('data-slot="review-grid"');
       expect(html).toContain(`>${text.title}</h2>`);
       expect(html).not.toContain(text.back);
-      expect(html).not.toContain(text.commentDesktopOnly);
+      expect(html).not.toContain(text.commentOnlyAt("desktop"));
       expect(buttons).toEqual([
         { label: text.commentTitle, variant: "ghost", pressed: false },
-        { label: text.desktop, variant: "secondary", pressed: true },
-        { label: text.phone, variant: "ghost", pressed: false },
+        { label: text.trySize("desktop"), variant: "secondary", pressed: true },
+        { label: text.trySize("phone"), variant: "ghost", pressed: false },
       ]);
     }
+  });
+
+  test("a watch design opens in its own rectangle with a Comment toggle and no sizes to pick, and a web design offers its two", () => {
+    const watch = renderWithToolbar({
+      shots: [".shots/home.png"],
+      formFactors: [
+        {
+          is: "watch-app",
+          sizes: [{ name: "watch", width: 198, height: 242 }],
+        },
+      ],
+    });
+    expect(watch.html).toContain("--design-width:198px;--design-height:242px");
+    expect(watch.buttons).toEqual([
+      { label: text.commentTitle, variant: "ghost", pressed: false },
+    ]);
+
+    const web = renderWithToolbar({
+      shots: [".shots/home.png"],
+      formFactors: [
+        {
+          is: "web-app",
+          sizes: [
+            { name: "desktop", width: 1280, height: 800 },
+            { name: "phone", width: 390, height: 844 },
+          ],
+        },
+      ],
+    });
+    expect(web.html).toContain("--design-width:1280px;--design-height:800px");
+    expect(web.html).not.toContain('data-slot="review-grid"');
+    expect(web.buttons).toEqual([
+      { label: text.commentTitle, variant: "ghost", pressed: false },
+      { label: text.trySize("desktop"), variant: "secondary", pressed: true },
+      { label: text.trySize("phone"), variant: "ghost", pressed: false },
+    ]);
+  });
+
+  test("the gallery gives a watch's pictures the proportions of its screen, and a design without a form factor the cards it always had", () => {
+    const shots = [".shots/log.png", ".shots/today.png"];
+    const watch = renderReview({
+      shots,
+      formFactors: [
+        {
+          is: "watch-app",
+          sizes: [{ name: "watch", width: 198, height: 242 }],
+        },
+      ],
+    });
+    expect(watch).toContain("--design-width:198px;--design-height:242px");
+
+    const web = renderReview({ shots });
+    expect(web).toContain('data-slot="review-grid"');
+    expect(web).not.toContain("data-sized");
+    expect(web).not.toContain("--design-width");
   });
 
   test("with a gallery, the enlarged header offers Back and names the picture but not a live page", () => {
@@ -346,7 +408,7 @@ describe("designer review screen", () => {
     );
     // The stage shrinks to the picture, so it must hold the area that pins are placed by.
     expect(html).toMatch(
-      /data-slot="review-shot-stage"><div data-slot="comment-layer"><div[^>]*data-slot="comment-area"[^>]*><img/,
+      /data-slot="review-shot-stage"><div[^>]*data-slot="comment-area"[^>]*><img/,
     );
     expect(html).toContain('src="http://127.0.0.1:8101/opt/1/.shots/home.png"');
     expect(html).toContain(text.pin(1, "home"));
@@ -405,5 +467,129 @@ describe("designer review screen", () => {
     expect(feedbackMessage(pins, "  Tighten spacing  ")).toBe(
       ".shots/home.png (42%, 19%): Darker header\n.shots/items/detail.png (15%, 70%): Larger price\n\nTighten spacing",
     );
+  });
+});
+
+describe("a review of several designs", () => {
+  const PHONE: ReviewDesign = {
+    option: "a-phone",
+    version: 2,
+    title: "Workbench",
+    formFactors: [{ is: "phone-app", platform: "ios" }],
+  };
+  const WATCH: ReviewDesign = {
+    option: "a-watch",
+    version: 1,
+    title: "Workbench",
+    formFactors: [{ is: "watch-app" }],
+  };
+  const served = ({ option, version }: ReviewDesign) => ({
+    files: {
+      url: `http://127.0.0.1:8101/${option}/`,
+      download: `http://127.0.0.1:8101/${option}.zip`,
+      shots: [".shots/home.png"],
+    },
+    version,
+    approval: { option },
+  });
+  const [phone, watch] = [served(PHONE), served(WATCH)];
+  const resources = { design: watch, designs: [phone, watch] };
+  const render = (answer?: typeof Output.infer) =>
+    renderToStaticMarkup(
+      <MockupReview
+        prepared={{
+          input: { designs: [PHONE, WATCH] },
+          data: {},
+          project: {},
+          resources,
+        }}
+        draft={{}}
+        setDraft={() => {}}
+        submit={async () => true}
+        submitting={false}
+        answer={answer}
+        fault={undefined}
+      />,
+    );
+  const pin = (option: ReviewDesign, words: string): Comment => ({
+    ...PIN_HOME,
+    id: option.option,
+    target: `${option.option}@${String(option.version)}/${PIN_HOME.target}`,
+    text: words,
+  });
+
+  test("draws each design under its form factor's name, with an Approve of its own", () => {
+    const html = render();
+    const words = wordsIn(html);
+    expect(words).toContain("Phone app (iOS)");
+    expect(words).toContain("Watch app");
+    expect(html).toContain("a-phone/.shots/home.png");
+    expect(html).toContain("a-watch/.shots/home.png");
+    expect(html).toContain(text.approveOneNamed("Phone app (iOS)"));
+    expect(html).toContain(text.approveOneNamed("Watch app"));
+  });
+
+  test("the room's Approve approves every design shown, and the one shown alone as before", () => {
+    const offer = reviewDefinition.decision?.offer;
+    expect(
+      offer?.({
+        input: { designs: [PHONE, WATCH] },
+        data: {},
+        resources,
+        draft: {},
+      }),
+    ).toEqual({
+      accept: {
+        output: {
+          decision: "approved",
+          options: [
+            { option: "a-phone", version: 2 },
+            { option: "a-watch", version: 1 },
+          ],
+        },
+      },
+    });
+    expect(
+      offer?.({ input: { designs: [WATCH] }, data: {}, resources, draft: {} }),
+    ).toEqual({
+      accept: {
+        output: { decision: "approved", version: 1, option: "a-watch" },
+      },
+    });
+  });
+
+  test("approving one sends the comments on the others as changes, each to its own design", () => {
+    const comments: Comments = {
+      comments: [pin(PHONE, "Darker"), pin(WATCH, "Bigger")],
+      writing: null,
+    };
+    const bigger = {
+      option: "a-watch",
+      version: 1,
+      message: ".shots/home.png (42%, 19%): Bigger",
+    };
+    expect(changesFrom([PHONE, WATCH], comments, "Calmer")).toEqual([
+      {
+        option: "a-phone",
+        version: 2,
+        message: ".shots/home.png (42%, 19%): Darker\n\nCalmer",
+      },
+      { ...bigger, message: `${bigger.message}\n\nCalmer` },
+    ]);
+    const answer = approvalOfOne(PHONE, [PHONE, WATCH], comments);
+    expect(answer).toEqual({
+      decision: "changes",
+      options: [{ option: "a-phone", version: 2 }],
+      changes: [bigger],
+    });
+    expect(Output(answer)).toEqual(answer);
+    expect(approvalOfOne(PHONE, [PHONE, WATCH], NO_COMMENTS)).toEqual({
+      decision: "approved",
+      options: [{ option: "a-phone", version: 2 }],
+    });
+    const settled = render(answer);
+    expect(settled).toContain(text.approvedSome(["Phone app (iOS)"]));
+    expect(settled).toContain("Watch app");
+    expect(settled).toContain("Bigger");
   });
 });

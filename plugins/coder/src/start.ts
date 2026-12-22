@@ -16,6 +16,7 @@ import {
   WORKSPACE_MAP_BULLET,
   WORKSPACE_MAP_NOTE,
 } from "./contract.ts";
+import { SEVERAL_NOTE, undesigned } from "./designed.ts";
 
 const CoderStart = type({
   "+": "reject",
@@ -65,6 +66,11 @@ export default defineStarter(
   CoderStart,
   CoderStartInput,
   async ({ correlation, app }, input, project, skills) => {
+    const waits = await undesigned(input["formFactors"], project);
+    if (waits !== undefined)
+      throw new StartRefusal(
+        `coder ${app === "new" ? "build" : "change"} was not started: ${waits}`,
+      );
     let changeNote = "";
     let keep: (() => Kept) | undefined;
     if (app === "existing") changeNote = APP_CHANGE_NOTE;
@@ -90,6 +96,7 @@ export default defineStarter(
         withWorkspaceMap(filed.startHere(CODER_INPUTS, true), hasWorkspaceMap) +
         skills +
         changeNote +
+        (input["formFactors"] === undefined ? "" : SEVERAL_NOTE) +
         taskMessage(input.instruction),
       keep,
     });

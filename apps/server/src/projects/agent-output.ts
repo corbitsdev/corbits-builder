@@ -6,6 +6,7 @@ import {
 } from "@corbits-builder/isolation/preview-runner";
 import { isBundleKind } from "@corbits-builder/schemas/artifact";
 import { mergeOrigins } from "../core/project-module.ts";
+import { batchMoved, fileDesign, keepReply } from "./design-batch.ts";
 import type { Change, RunRecord } from "./project.ts";
 import { AGENTS_FOLDER, isErrorCode, type SessionContext } from "./shared.ts";
 
@@ -84,6 +85,7 @@ async function recordAndNote(
     await session.project.record(change);
     if (session.run(runId).status !== expectedStatus) return;
     if (beforeNote !== undefined) await beforeNote();
+    if (run.batch !== undefined) return batchMoved(session, run.batch, epoch);
     await session.note(report, true, origins, epoch);
   });
 }
@@ -127,6 +129,7 @@ export async function pauseRun(
     wroteLine,
     `Next: builder agents continue ${runId} --note "what to do next", ${await saveHint(session, record)} to take what it has, or builder agents stop ${runId}.`,
   ].join("\n\n");
+  if (record.batch !== undefined) keepReply(session, runId, report);
   await recordAndNote(
     session,
     runId,
@@ -143,6 +146,18 @@ export async function completeRun(
   again: string,
   info: { reply: string; wrote: readonly string[]; presents: string | null },
 ) {
+  if (record.batch !== undefined) {
+    const problem = await fileDesign(session, record);
+    if (problem !== undefined)
+      return failRun(
+        session,
+        record.runId,
+        agent,
+        again,
+        `its design was not filed: ${problem}`,
+      );
+    keepReply(session, record.runId, info.reply);
+  }
   const where = workIn(session, record);
   const wroteLine =
     info.wrote.length > 0

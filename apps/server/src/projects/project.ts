@@ -26,6 +26,11 @@ import {
   type BlobDescriptor,
 } from "../core/attachment.ts";
 import {
+  designTitle,
+  FORM_FACTOR,
+  savedFormFactors,
+} from "@corbits-builder/schemas/form-factor";
+import {
   mergeOrigins,
   type BuilderModuleState,
   type ChildMeta,
@@ -33,6 +38,7 @@ import {
 import { createSerialQueue } from "../db/serial-queue.ts";
 import {
   ArtifactVersion,
+  sameWork,
   type Artifact,
   type Change,
   type Heard,
@@ -778,22 +784,25 @@ export class Project {
       files?: { id: string; version: number };
       openQuestions?: unknown;
       approaches?: unknown;
+      formFactors?: string[];
+      idea?: true;
     },
     writtenFor?: { step: string },
   ): Promise<FiledArtifact> {
     return this.enqueueWrite(async () => {
-      const byTitle = entry.kind === "design_option";
+      // A design's title in a project for several form factors says which the design is for.
+      const title =
+        entry.formFactors &&
+        savedFormFactors(this.data.values[FORM_FACTOR]).length > 1
+          ? designTitle(entry.title, entry.formFactors)
+          : entry.title;
       let artifact: (typeof this.data.artifacts)[number] | undefined;
       if (entry.artifactId !== undefined) {
         artifact = this.data.artifacts.find(
           (candidate) => candidate.artifactId === entry.artifactId,
         );
       } else if (entry.kind !== FILE_KIND) {
-        artifact = this.data.artifacts.find(
-          (candidate) =>
-            candidate.kind === entry.kind &&
-            (!byTitle || candidate.title === entry.title),
-        );
+        artifact = sameWork(this.data.artifacts, entry);
       }
       if (entry.artifactId !== undefined && !artifact)
         throw new Error(`${entry.artifactId} is not filed`);
@@ -807,11 +816,11 @@ export class Project {
       const last = artifact?.versions.at(-1);
       // Same content under a new title is a rename: record it, but keep the version.
       const sameContent = last?.sha256 === hash;
-      if (sameContent && artifact?.title === entry.title)
+      if (sameContent && artifact?.title === title)
         return {
           artifactId,
           kind: entry.kind,
-          title: entry.title,
+          title,
           version: last.version,
           sha256: hash,
         };
@@ -825,7 +834,7 @@ export class Project {
         type: "artifact.filed",
         artifactId,
         kind: entry.kind,
-        title: entry.title,
+        title,
         version: {
           version,
           sha256: hash,
@@ -840,13 +849,15 @@ export class Project {
             ? { approaches: entry.approaches }
             : {}),
           ...(entry.files ? { files: entry.files } : {}),
+          ...(entry.formFactors ? { formFactors: entry.formFactors } : {}),
+          ...(entry.idea ? { idea: entry.idea } : {}),
           blob: bytes(raw, mediaType),
         },
       });
       return {
         artifactId,
         kind: entry.kind,
-        title: entry.title,
+        title,
         version,
         sha256: hash,
       };

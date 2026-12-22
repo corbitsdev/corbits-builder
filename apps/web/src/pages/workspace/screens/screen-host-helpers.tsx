@@ -49,6 +49,8 @@ export type ScreenOutput = Extract<
 export type HostSupplies = {
   project: string;
   design: ReviewedDesign | null;
+  /** The design a review shows for each form factor that has one. */
+  designs: readonly ReviewedDesign[];
   earlierAnswer: ScreenOutput | undefined;
   documents: ProjectDocuments & { open: (kind: string) => void };
   designConcepts: readonly ChoosableConcept[];
@@ -64,6 +66,7 @@ export type HostSupplies = {
 
 export type ViewResources = {
   design: HostSupplies["design"];
+  designs: HostSupplies["designs"];
   earlierAnswer: ScreenOutput | undefined;
   documents: ProjectDocuments;
   designConcepts: readonly ChoosableConcept[];
@@ -123,6 +126,7 @@ const text = wording.questions;
 
 export const SUPPLIED: ReadonlySet<string> = new Set<keyof ViewResources>([
   "design",
+  "designs",
   "earlierAnswer",
   "documents",
   "designConcepts",
@@ -235,6 +239,7 @@ export function resourcesOf(
   if (host.credentials === null) return undefined;
   return {
     design: host.design,
+    designs: host.designs,
     earlierAnswer,
     documents: host.documents,
     designConcepts: host.designConcepts,

@@ -12,6 +12,7 @@ import {
   SurfaceActionBuilder,
   Workspace,
   type AgentBuilder,
+  type AgentReview,
   type AppStarter,
   type CredentialDeclaration,
   type Director,
@@ -21,6 +22,7 @@ import {
   type SignIn,
   type SshCredentialDeclaration,
   type Starter,
+  type ValuesCheck,
   type Surface,
   type ValueDeclaration,
 } from "@corbits-builder/plugin";
@@ -88,6 +90,8 @@ type AgentPackage = {
   fileBeforeDone: boolean;
   presents: string | null;
   offline: boolean;
+  // Its message is the text itself, in place of the file its plugin names.
+  review: AgentReview | null;
 };
 
 export type PluginPackage = { role: string; agent: AgentPackage };
@@ -105,6 +109,8 @@ const StarterExport = type({
 });
 const isStarter = (value: unknown): value is Starter =>
   typeof value !== "function" && StarterExport.allows(value);
+const isValuesCheck = (value: unknown): value is ValuesCheck =>
+  typeof value === "function";
 const NonEmptyPrompt = type("string").narrow(
   (value) => value.trim().length > 0,
 );
@@ -603,17 +609,36 @@ function presentsOf(
   ].join("\n");
 }
 
-async function agentPrompt(
+async function agentReview(
   found: Found,
   handle: string,
   name: string,
-  { prompt }: AgentBuilder,
+  settings: Settings | undefined,
+  { review }: AgentBuilder,
+): Promise<AgentReview | null> {
+  if (review === undefined) return null;
+  if (settings?.fields[review.setting]?.control.kind !== "toggle")
+    throw new Error(
+      `plugins/${found.folder}/plugin.ts: the review of agent ${name} names the setting ${review.setting}, which is not a toggle of its plugin`,
+    );
+  const message = await agentPrompt(
+    found,
+    `the review of ${handle}'s agent ${name}`,
+    review.message,
+  );
+  return { ...review, message };
+}
+
+async function agentPrompt(
+  found: Found,
+  named: string,
+  prompt: string,
 ): Promise<string> {
   if (prompt.endsWith(".md")) return (await found.text(prompt)).trim();
   const parsed = AgentPromptModule(await found.module(prompt));
   if (parsed instanceof type.errors)
     throw new Error(
-      `${handle}'s agent ${name} names ${prompt} as its prompt, whose default export is invalid: ${parsed.summary}`,
+      `${named} names ${prompt} as its prompt, whose default export is invalid: ${parsed.summary}`,
     );
   return typeof parsed === "string" ? parsed : parsed.default;
 }
@@ -622,6 +647,7 @@ async function loadAgent(
   found: Found,
   builder: DirectorPlugin,
   actions: Manifested["actions"],
+  settings: Settings | undefined,
   name: string,
   declared: AgentBuilder,
 ) {
@@ -662,7 +688,11 @@ async function loadAgent(
       `${starting.map(({ action }) => `${builder.handle} ${action}`).join(", ")} start ${name} but present different screens`,
     );
   const agent: AgentPackage = {
-    prompt: await agentPrompt(found, builder.handle, name, declared),
+    prompt: await agentPrompt(
+      found,
+      `${builder.handle}'s agent ${name}`,
+      declared.prompt,
+    ),
     files: declared.files,
     skills:
       declared.skills !== undefined
@@ -680,6 +710,7 @@ async function loadAgent(
       ),
     presents: [...presentsSet][0] ?? null,
     offline: declared.network === "none",
+    review: await agentReview(found, builder.handle, name, settings, declared),
   };
   return [name, { role: name, agent }] as const;
 }
@@ -689,7 +720,14 @@ export async function loadAssets(manifests: readonly Manifested[]) {
   const packages = new Map<string, PluginPackage>();
   const appStarters = new Map<string, StarterFiles>();
   const skills = new Map<string, CatalogSkill>();
-  for (const { found, builder, actions, skills: ownSkills } of manifests) {
+  const valueChecks: ValuesCheck[] = [];
+  for (const {
+    found,
+    builder,
+    actions,
+    settings,
+    skills: ownSkills,
+  } of manifests) {
     for (const [workflow, path] of Object.entries(builder.starters ?? {})) {
       if (starters.has(workflow))
         throw new Error(
@@ -702,9 +740,17 @@ export async function loadAssets(manifests: readonly Manifested[]) {
         );
       starters.set(workflow, starter);
     }
+    if (builder.checks !== undefined) {
+      const check = await found.module(builder.checks);
+      if (!isValuesCheck(check))
+        throw new Error(
+          `${builder.handle}'s ${builder.checks} has no check of project values as its default export`,
+        );
+      valueChecks.push(check);
+    }
     for (const [name, brought] of await Promise.all(
       Object.entries(builder.agents).map(([n, d]) =>
-        loadAgent(found, builder, actions, n, d),
+        loadAgent(found, builder, actions, settings, n, d),
       ),
     )) {
       if (packages.has(name))
@@ -731,5 +777,5 @@ export async function loadAssets(manifests: readonly Manifested[]) {
       skills.set(name, { plugin: builder.handle, files });
     }
   }
-  return { starters, packages, appStarters, skills };
+  return { starters, packages, appStarters, skills, valueChecks };
 }

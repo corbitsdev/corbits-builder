@@ -3,9 +3,30 @@ import type {
   ChoosableConcept,
   ReviewedDesign,
 } from "@corbits-builder/plugin-ui/screen";
+import { isApproved } from "@corbits-builder/schemas/artifact";
+import { formFactorKey } from "@corbits-builder/schemas/form-factor";
 import { wording } from "../../../config.ts";
 
 const DESIGN_OPTION = "design_option";
+
+/** The form factor a filed design is for, by key; every design made before form factors was a web design. */
+const formFactorOf = ({ files }: ProjectArtifact) => {
+  const own = files?.formFactors?.[0];
+  return own === undefined ? "web-app" : formFactorKey(own);
+};
+
+/** Whether a design approved for the same form factor was filed at or after this option. */
+export const isSettledOption = (
+  option: ProjectArtifact,
+  artifacts: readonly ProjectArtifact[],
+) =>
+  artifacts.some(
+    (item) =>
+      item.kind === "design" &&
+      isApproved(item) &&
+      formFactorOf(item) === formFactorOf(option) &&
+      Date.parse(item.filedAt) >= Date.parse(option.filedAt),
+  );
 
 /**
  * A review screen shows the option the person picked last, at its newest version, so a review
@@ -61,13 +82,26 @@ export function reviewedDesign(
   };
 }
 
-/** The filed concepts served as a folder, until the chosen one is filed as the design. */
+/** The design a review of several shows for each form factor, chosen as `reviewedDesign` does. */
+export const reviewedDesigns = (
+  options: readonly ProjectArtifact[],
+  picked: string | undefined,
+): ReviewedDesign[] =>
+  [...Map.groupBy(options, formFactorOf).values()].flatMap(
+    (same) => reviewedDesign(same, picked) ?? [],
+  );
+
+/** The filed concepts served as a folder, until the chosen one is filed as its form factor's design. */
 export function choosableConcepts(
   artifacts: readonly ProjectArtifact[],
 ): ChoosableConcept[] {
-  if (artifacts.some((item) => item.kind === "design")) return [];
+  const designed = new Set(
+    artifacts.filter(({ kind }) => kind === "design").map(formFactorOf),
+  );
   return artifacts.flatMap((option) =>
-    option.kind !== DESIGN_OPTION || option.files === undefined
+    option.kind !== DESIGN_OPTION ||
+    option.files === undefined ||
+    designed.has(formFactorOf(option))
       ? []
       : [
           {

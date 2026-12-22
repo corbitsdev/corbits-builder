@@ -141,7 +141,13 @@ function projectWith(
       approvalGates: { design: true, build: true },
       checks: [],
       preferences: {},
-      artifacts: onFile.map((title) => ({ kind: "design_option", title })),
+      artifacts: onFile.map((title) => ({
+        artifactId: `a-${title}`,
+        kind: "design_option",
+        title,
+        version: 1,
+        filedAt: "2026-01-01T00:00:00.000Z",
+      })),
     }),
     values: async (names) =>
       Object.fromEntries(names.map((name) => [name, values[name] ?? null])),
@@ -159,6 +165,7 @@ function projectWith(
         return { concept: concept.label, runId: `run-${index}` };
       }),
     deploy: unused,
+    startTogether: unused,
   };
   return { project, assignments };
 }
