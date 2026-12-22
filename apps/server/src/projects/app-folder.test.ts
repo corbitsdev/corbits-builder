@@ -1856,8 +1856,6 @@ describe("making a project in a folder", () => {
         title: string;
         documents: { kind: string; approved: boolean }[];
       };
-    await until(async () => (await projectFile()).title === "Renamed");
-
     const archive = await router.fetch(
       new Request(
         `http://localhost/api/tenants/ws-admit/projects/${projectId}/export/archive?sections=planning,design`,
@@ -1872,14 +1870,15 @@ describe("making a project in a folder", () => {
       exported["project.json"] ?? "",
     ) as { materials: unknown[] };
     expect(materials).toHaveLength(3);
-    expect(await textsIn(documents)).toEqual({
+    const expected = {
       ...exported,
       "project.json": JSON.stringify(withoutAttachments, null, 2),
       "attachments/.gitignore": BOOKKEEPING_MARK,
       "attachments/_.git": "!notes.txt",
       "attachments/_.gitignore": "!notes.txt",
       "attachments/notes.txt": "!notes.txt",
-    });
+    };
+    await until(async () => Bun.deepEquals(await textsIn(documents), expected));
     expect(Object.keys(exported)).toContain(
       "planning/approval_package/index.html",
     );
@@ -1916,9 +1915,7 @@ describe("making a project in a folder", () => {
       type: "artifact.removed",
       artifactId: deck.artifactId,
     });
-    await until(async () => !existsSync(join(documents, "linked")));
-    await until(async () => !(await textsIn(documents))["planning/mine/a.md"]);
-    expect(Object.keys(await textsIn(documents)).sort()).toEqual([
+    const left = [
       "attachments/.gitignore",
       "attachments/_.git",
       "attachments/_.gitignore",
@@ -1926,10 +1923,15 @@ describe("making a project in a folder", () => {
       "design/DESIGN.md",
       "planning/problem_brief.md",
       "project.json",
-    ]);
-    expect(await readdir(join(documents, "planning"))).toEqual([
-      "problem_brief.md",
-    ]);
+    ];
+    await until(async () =>
+      Bun.deepEquals(Object.keys(await textsIn(documents)).sort(), left),
+    );
+    await until(async () =>
+      Bun.deepEquals(await readdir(join(documents, "planning")), [
+        "problem_brief.md",
+      ]),
+    );
     expect(existsSync(join(root, "elsewhere", "deck", "index.html"))).toBe(
       true,
     );
