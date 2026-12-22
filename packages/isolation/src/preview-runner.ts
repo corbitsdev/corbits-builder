@@ -258,10 +258,6 @@ export class Preview {
     this.cookiePrefix = previewCookiePrefix(options.root, options.folder);
   }
 
-  private reading(): AppFolderReading {
-    return this.options.gitignore === true ? { gitignore: true } : {};
-  }
-
   private async serialized<T>(work: () => Promise<T>): Promise<T> {
     const previous = this.lock;
     let release!: () => void;
@@ -346,7 +342,7 @@ export class Preview {
       };
     if (
       run === undefined ||
-      (await appFiles(this.options.folder, this.reading())).length === 0
+      (await appFiles(this.options.folder, this.options)).length === 0
     )
       return this.closed ? { state: "stopped" } : { state: "not_built" };
     return { state: "stopped" };
@@ -476,7 +472,7 @@ export class Preview {
   }
 
   private async changedSinceEnd(declared: string) {
-    const files = await appFiles(this.options.folder, this.reading());
+    const files = await appFiles(this.options.folder, this.options);
     if (files.length === 0) return false;
     return (
       this.ended === undefined ||
@@ -489,7 +485,7 @@ export class Preview {
   private async start(run: AppRun): Promise<void> {
     if (this.closed) return;
     const baselineChangeAt = latestChangeAt(
-      await appFiles(this.options.folder, this.reading()),
+      await appFiles(this.options.folder, this.options),
     );
     if (this.closed) return;
     const declared = JSON.stringify(run);
