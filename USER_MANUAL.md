@@ -139,7 +139,7 @@ Also in a folder project:
 
 On any other server, projects have no folder. There, and in any browser, **Import a folder** copies one into a new project.
 
-Builder refuses your home folder or a folder that contains it, a folder that holds or sits inside Builder's own data, a folder inside or around another project's folder, and a folder whose `.builder`, `.inputs`, `.scratch`, `.skills` or `builder-documents` folder Builder did not make.
+Builder refuses your home folder or a folder that contains it, a folder that holds or sits inside Builder's own data, a folder inside or around another project's folder, a folder it cannot write in, and a folder whose `.builder`, `.inputs`, `.scratch`, `.skills` or `builder-documents` folder Builder did not make.
 
 ## 7. Workspace: chat, plan, approvals, and live preview
 
