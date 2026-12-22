@@ -12,6 +12,7 @@ import {
   ownValue,
   PluginSettingsValue,
 } from "@corbits-builder/schemas/plugin-settings";
+import { NotificationPreferences } from "@corbits-builder/schemas/notifications";
 import { QuestionsPreference } from "@corbits-builder/schemas/settings";
 import { type } from "arktype";
 import { json, readJsonBody, refuse } from "../auth/router.ts";
@@ -62,6 +63,7 @@ export const BuilderPreferences = type({
   "questions?": QuestionsPreference,
   "askBeforeDesign?": "boolean",
   "askBeforeBuild?": "boolean",
+  "notifications?": NotificationPreferences,
 });
 export type BuilderPreferences = typeof BuilderPreferences.infer;
 
