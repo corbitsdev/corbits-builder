@@ -1761,7 +1761,10 @@ describe("Core hard cutover and failure surfacing regressions", () => {
       expect(signOffState()).toBe("done");
       expect(lastNote()).not.toContain(guidance);
       expect(project.openQuestions()).toHaveLength(0);
-      expect(session.working()).toHaveLength(1);
+      // The test model finishes the build quickly, so check that it started, not that it is still running.
+      expect(
+        project.data.runs.filter((run) => run.role === "coder"),
+      ).toHaveLength(1);
     } finally {
       await session.close();
     }
