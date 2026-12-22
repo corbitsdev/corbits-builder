@@ -17,7 +17,10 @@ export type FolderChoice = {
   onPick: () => void;
 };
 
-/** The row under a prompt box that says which folder the project works in, and what holds there. */
+/** A project's own folder, which is set at creation, so only its mode can change. */
+export type SettledFolder = { path: string; sandbox: SandboxChoice };
+
+/** The row under the home page's prompt box: where a new project will work, and what holds there. */
 export type ProjectFolderRow = {
   /** The folder's name, or where a new folder is made. */
   label: string;
@@ -26,7 +29,7 @@ export type ProjectFolderRow = {
   sandbox: SandboxChoice;
   /** The page is busy, so the row's controls wait. */
   disabled: boolean;
-  /** Where else the project can work; null where there is none to choose, as in a room or a browser. */
+  /** Where else the project can work; null in a browser, which has no folder dialog to give a path. */
   choice: FolderChoice | null;
   /** The offer to import the project file the folder holds; null when it holds none. */
   asProject: { checked: boolean; onChange: (checked: boolean) => void } | null;
@@ -38,18 +41,3 @@ export type ProjectFolderRow = {
 
 export const folderName = (path: string) =>
   path.split("/").findLast((part) => part !== "") ?? path;
-
-/** The row of a project that has its folder, which is set at creation: only the mode can change. */
-export const settledFolder = (
-  path: string,
-  sandbox: SandboxChoice,
-): ProjectFolderRow => ({
-  label: folderName(path),
-  path,
-  sandbox,
-  disabled: false,
-  choice: null,
-  asProject: null,
-  note: null,
-  refusal: null,
-});

@@ -9,7 +9,7 @@ import {
 import { wording } from "../../../config.ts";
 import { navigate } from "../../../lib/routes.ts";
 import { Button, Fault, uiIconClass } from "../../../components/primitives.tsx";
-import type { ProjectFolderRow } from "../../../components/composer/project-folder.ts";
+import type { SettledFolder } from "../../../components/composer/project-folder.ts";
 import type { ComposerEditorToken } from "../../../components/composer/composer-editor.tsx";
 import { InBox, type BoxPorts } from "./box-ports.tsx";
 import type { ComposerAction } from "./box-submit.ts";
@@ -47,7 +47,7 @@ export type RoomComposer = {
   sendLabel: string | null;
   status?: StatusPillContent | null;
   /** The folder a folder project works in, under the box. */
-  folder?: ProjectFolderRow | null;
+  folder?: SettledFolder | null;
   comments?: number;
   onSendComments?: (words?: string) => void;
   onShowComments?: () => void;

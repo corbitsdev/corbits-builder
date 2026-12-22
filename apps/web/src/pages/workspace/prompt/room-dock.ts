@@ -1,4 +1,4 @@
-import type { ProjectFolderRow } from "../../../components/composer/project-folder.ts";
+import type { SettledFolder } from "../../../components/composer/project-folder.ts";
 import { wording } from "../../../config.ts";
 import { composerPlaceholder } from "./composer-placeholder.ts";
 import type { BoxComments, PromptBox } from "./prompt-box.model.ts";
@@ -37,7 +37,7 @@ export type DockRoom = {
     promptBox: Pick<PromptBox, "facts" | "status" | "decides">;
     comments: BoxComments | null;
     /** The folder a folder project works in, for the row under the box. */
-    folder: ProjectFolderRow | null;
+    folder: SettledFolder | null;
   };
 };
 

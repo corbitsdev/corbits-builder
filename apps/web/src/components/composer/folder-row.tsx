@@ -20,7 +20,13 @@ import {
   uiIconClass,
 } from "../primitives.tsx";
 import styles from "./folder-row.module.css";
-import type { ProjectFolderRow, SandboxChoice } from "./project-folder.ts";
+import {
+  folderName,
+  type FolderChoice,
+  type ProjectFolderRow,
+  type SandboxChoice,
+  type SettledFolder,
+} from "./project-folder.ts";
 
 const text = wording.projectFolder;
 
@@ -35,39 +41,45 @@ function CodedText({ children }: { children: string }) {
 
 const shown = <Check className={uiIconClass} aria-label={wording.shownMark} />;
 
-function FolderControl({
-  label,
-  path,
-  disabled,
-  choice,
-}: Pick<ProjectFolderRow, "label" | "path" | "disabled" | "choice">) {
-  // The same icons as the menu's rows, so the control reads as the row that is chosen.
+type FolderShown = Pick<ProjectFolderRow, "label" | "path">;
+
+/** The same icons as the menu's rows, so the menu's button reads as the row that is chosen. */
+function FolderWords({ label, path }: FolderShown) {
   const Icon = path === null ? FolderPlus : Folder;
-  const words = (
+  return (
     <>
       <Icon aria-hidden="true" className={uiIconClass} />
       <span className={styles.name}>{label}</span>
     </>
   );
-  if (choice === null) {
-    const folder = (
-      // In the tab order when it has a path to show, which the keyboard reaches by focus.
-      <span className={styles.folder} tabIndex={path === null ? undefined : 0}>
+}
+
+/** A folder that can't be changed here. */
+function FolderName({ label, path }: FolderShown) {
+  const words = <FolderWords label={label} path={path} />;
+  if (path === null) return <span className={styles.folder}>{words}</span>;
+  return (
+    <InfoTooltip label={path}>
+      {/* In the tab order, since the keyboard reaches the path by focus. */}
+      <span className={styles.folder} tabIndex={0}>
         {words}
       </span>
-    );
-    return path === null ? (
-      folder
-    ) : (
-      <InfoTooltip label={path}>{folder}</InfoTooltip>
-    );
-  }
+    </InfoTooltip>
+  );
+}
+
+function FolderMenu({
+  label,
+  path,
+  disabled,
+  choice,
+}: FolderShown & { disabled: boolean; choice: FolderChoice }) {
   return (
     <Menu>
       <MenuTrigger asChild disabled={disabled}>
         <MenuTooltip label={path} delay={INFO_DELAY}>
           <QuietButton aria-label={text.folderMenu(label)}>
-            {words}
+            <FolderWords label={label} path={path} />
             <ChevronDown aria-hidden="true" className={uiIconClass} />
           </QuietButton>
         </MenuTooltip>
@@ -172,6 +184,21 @@ function SandboxControl({
   );
 }
 
+/** The row under a folder project's own prompt box. */
+export function SettledFolderRow({ path, sandbox }: SettledFolder) {
+  return (
+    <div className={styles.row} data-slot="folder-row">
+      <div className={styles.line}>
+        <span className={styles.choice}>
+          <FolderName label={folderName(path)} path={path} />
+        </span>
+        <SandboxControl {...sandbox} />
+      </div>
+    </div>
+  );
+}
+
+/** The row under the home page's prompt box. */
 export function FolderRow({
   label,
   path,
@@ -186,12 +213,16 @@ export function FolderRow({
     <div className={styles.row} data-slot="folder-row">
       <div className={styles.line}>
         <span className={styles.choice}>
-          <FolderControl
-            label={label}
-            path={path}
-            disabled={disabled}
-            choice={choice}
-          />
+          {choice === null ? (
+            <FolderName label={label} path={path} />
+          ) : (
+            <FolderMenu
+              label={label}
+              path={path}
+              disabled={disabled}
+              choice={choice}
+            />
+          )}
         </span>
         <SandboxControl {...sandbox} disabled={disabled} />
         {asProject === null ? null : (

@@ -2,10 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { AppFolderIsolation } from "@corbits-builder/schemas/project";
 import { setProjectIsolation } from "../../../api/projects.ts";
-import {
-  settledFolder,
-  type ProjectFolderRow,
-} from "../../../components/composer/project-folder.ts";
+import type { SettledFolder } from "../../../components/composer/project-folder.ts";
 import { wording } from "../../../config.ts";
 import { humanFaultWithCode } from "../../../lib/human-fault.ts";
 import type { ReadyRoomProps } from "./room-gate.model.ts";
@@ -20,7 +17,7 @@ export function useProjectFolderRow({
 }: Pick<
   ReadyRoomProps,
   "projectId" | "appFolder" | "refetchProject"
->): ProjectFolderRow | null {
+>): SettledFolder | null {
   const change = useMutation({
     // One after another, so the last mode the person chose is the one that stays.
     scope: { id: `isolation:${projectId}` },
@@ -33,9 +30,12 @@ export function useProjectFolderRow({
     },
   });
   if (appFolder === undefined) return null;
-  return settledFolder(appFolder.path, {
-    isolation: change.isPending ? change.variables : appFolder.isolation,
-    onChange: change.mutate,
-    sandboxedHint: text.stopsCoder,
-  });
+  return {
+    path: appFolder.path,
+    sandbox: {
+      isolation: change.isPending ? change.variables : appFolder.isolation,
+      onChange: change.mutate,
+      sandboxedHint: text.stopsCoder,
+    },
+  };
 }

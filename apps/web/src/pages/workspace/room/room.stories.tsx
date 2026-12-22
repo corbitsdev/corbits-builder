@@ -11,7 +11,7 @@ import {
 } from "@corbits-builder/plugin-ui/page";
 import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
 import type { AppFolderIsolation } from "@corbits-builder/schemas/project";
-import { settledFolder } from "../../../components/composer/project-folder.ts";
+import type { SettledFolder } from "../../../components/composer/project-folder.ts";
 import { ShellHeaderView } from "../../../components/shell-header/shell-header.view.tsx";
 import { wording } from "../../../config.ts";
 import { useSidebar } from "../../../lib/sidebar-setting.ts";
@@ -137,12 +137,14 @@ export const NewProject: Story = {
   },
 };
 
-const folderRow = (isolation: AppFolderIsolation) =>
-  settledFolder("/Users/ada/src/shop", {
+const folderRow = (isolation: AppFolderIsolation): SettledFolder => ({
+  path: "/Users/ada/src/shop",
+  sandbox: {
     isolation,
     onChange: fn(),
     sandboxedHint: wording.projectFolder.sandbox.stopsCoder,
-  });
+  },
+});
 
 /** A folder project names its folder under the prompt box, its path on hover, and its sandbox mode. */
 export const FolderProject: Story = {
@@ -378,18 +380,6 @@ export const Archived: Story = {
   args: {
     conversation: { thread: thread.args, empty: "archived" },
     dock: { kind: "archived", restoring: false, fault: null, onRestore: fn() },
-  },
-};
-
-/** A folder project whose folder the server cannot find: read-only until it is back. */
-export const FolderMissing: Story = {
-  args: {
-    dock: {
-      kind: "folder_missing",
-      path: "/Users/ada/src/shop",
-      retrying: false,
-      onRetry: fn(),
-    },
   },
 };
 

@@ -7,7 +7,7 @@ import {
   ComposerAttachButton,
   ComposerAttachmentStrip,
 } from "../../../components/composer/composer-attachments.tsx";
-import { FolderRow } from "../../../components/composer/folder-row.tsx";
+import { SettledFolderRow } from "../../../components/composer/folder-row.tsx";
 import { pastedFiles } from "../../../components/composer/pasted-files.ts";
 import { Dictated } from "../../../components/dictation/dictation.jsx";
 import { useBoxPorts, type BoxPorts } from "./box-ports.tsx";
@@ -316,7 +316,7 @@ export function RoomComposerView(props: RoomComposerViewProps) {
       }
       foot={
         props.folder === undefined || props.folder === null ? null : (
-          <FolderRow {...props.folder} />
+          <SettledFolderRow {...props.folder} />
         )
       }
     >
