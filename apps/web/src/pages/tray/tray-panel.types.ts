@@ -1,0 +1,14 @@
+import type { Ref } from "react";
+import type { ProjectStanding } from "@corbits-builder/schemas/notifications";
+
+export type TrayPanelViewProps = {
+  /** The workspace's projects; null while they are read, "signedOut" when there is no one to read them for. */
+  projects: readonly ProjectStanding[] | "signedOut" | null;
+  onShow: () => void;
+  onOpen: (projectId: string) => void;
+  onNewProject: () => void;
+  onSettings: () => void;
+  onQuit: () => void;
+  /** Takes the panel's element, whose height the window follows. */
+  panelRef?: Ref<HTMLElement> | undefined;
+};

@@ -5,6 +5,8 @@ import {
   COMMAND_CHANNEL,
   FOLLOW_WORKSPACE_CHANNEL,
   OPEN_PROJECT_CHANNEL,
+  TRAY_PANEL_CHANNEL,
+  type TrayPanelRequest,
 } from "./commands.ts";
 import { WINDOW_RADIUS_SWITCH } from "./window-corner.ts";
 
@@ -30,6 +32,9 @@ document.addEventListener(
   },
   { once: true },
 );
+
+const askTray = (request: TrayPanelRequest): void =>
+  ipcRenderer.send(TRAY_PANEL_CHANNEL, request);
 
 // What the page may ask of the app, as calls the main process answers and checks; the page itself
 // keeps no access to Electron.
@@ -57,5 +62,14 @@ contextBridge.exposeInMainWorld("builderDesktop", {
     return () => {
       ipcRenderer.removeListener(OPEN_PROJECT_CHANNEL, forward);
     };
+  },
+  /** What the tray's panel can do; the app ignores these from any other window. */
+  tray: {
+    open: (projectId: string): void => askTray({ do: "open", projectId }),
+    show: (): void => askTray({ do: "show" }),
+    newProject: (): void => askTray({ do: "new" }),
+    settings: (): void => askTray({ do: "settings" }),
+    quit: (): void => askTray({ do: "quit" }),
+    resize: (height: number): void => askTray({ do: "resize", height }),
   },
 });

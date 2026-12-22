@@ -1,0 +1,135 @@
+/* The window's own material shows through, so nothing on the page paints a ground. The window is
+   resized a moment after the panel, so the page never shows a scroll bar of its own meanwhile. */
+:global(body):has(.panel) {
+  overflow: hidden;
+  background: transparent;
+}
+
+.panel {
+  /* What is under the pointer: a tint of the words, since the ground behind it is not ours. */
+  --surface-highlight: color-mix(in srgb, var(--wb-foreground) 9%, transparent);
+  /* The app's muted words are matched to its own grounds; on the system's they need more ink. */
+  --quiet-words: color-mix(
+    in oklab,
+    var(--wb-foreground) 40%,
+    var(--wb-muted-foreground)
+  );
+
+  display: flex;
+  flex-direction: column;
+  width: 360px;
+  max-height: 520px;
+  color: var(--wb-foreground);
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  padding: var(--surface-step);
+  overflow-y: auto;
+}
+
+.label {
+  margin: 0;
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  color: var(--quiet-words);
+  font-size: var(--font-size-code);
+  font-weight: 500;
+  letter-spacing: normal;
+  line-height: 1rem;
+}
+
+.row {
+  display: flex;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--surface-step) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  text-align: start;
+  cursor: var(--wb-control-cursor, default);
+}
+
+.row + .row {
+  margin-top: var(--row-gap);
+}
+
+.row:hover {
+  background: var(--surface-highlight);
+}
+
+/* Inside the row, so the list's edge never clips it. */
+.row:focus-visible {
+  outline: 2px solid var(--wb-ring);
+  outline-offset: -2px;
+}
+
+/* As tall as the title's line, so the mark centers on the title and not on both lines. */
+.icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: calc(1em * var(--line-height-ui));
+}
+
+.words {
+  flex: 1;
+  min-width: 0;
+}
+
+.title,
+.detail {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail,
+.quiet {
+  color: var(--quiet-words);
+}
+
+.quiet {
+  margin: 0;
+  padding: var(--space-3) var(--space-2);
+}
+
+/* What the click does, at the row's end and level with its title. */
+.act {
+  flex: none;
+  align-self: center;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+  color: var(--quiet-words);
+  font-size: var(--font-size-code);
+  line-height: 1.5rem;
+}
+
+/* A project that waits on the person: the one thing in the panel drawn as a button. */
+.act[data-needs="true"] {
+  border: 1px solid color-mix(in srgb, var(--wb-foreground) 28%, transparent);
+  color: var(--wb-foreground);
+  font-weight: 500;
+}
+
+/* The app's own commands, above and below the projects. */
+.commands {
+  flex: none;
+  padding: var(--surface-step);
+}
+
+.commands + .list,
+.list + .commands {
+  border-top: 1px solid
+    color-mix(in srgb, var(--wb-foreground) 12%, transparent);
+}
+
+.glyph {
+  width: var(--icon-size-code);
+  height: var(--icon-size-code);
+  color: var(--quiet-words);
+}

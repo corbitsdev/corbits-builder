@@ -17,6 +17,15 @@ type DesktopBridge = {
   onCommand: (listener: (command: DesktopCommand) => void) => () => void;
   followWorkspace: (tenantId: string | undefined) => void;
   onOpenProject: (listener: (projectId: string) => void) => () => void;
+  /** What the menu bar's panel asks of the app; an app from before the panel has none. */
+  tray?: {
+    show: () => void;
+    open: (projectId: string) => void;
+    newProject: () => void;
+    settings: () => void;
+    quit: () => void;
+    resize: (height: number) => void;
+  };
 };
 
 declare global {

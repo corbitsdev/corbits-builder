@@ -30,6 +30,7 @@ import { bunExecutable, interfaceOverride } from "./environment.ts";
 import { allowsPermission, isAppURL, opensExternally } from "./navigation.ts";
 import { installNotifications } from "./notifications.ts";
 import { startSidecar, type Sidecar } from "./sidecar.ts";
+import { appWindows, focusedAppWindow } from "./tray-panel.ts";
 import { WINDOW_RADIUS_SWITCH, windowCornerRadius } from "./window-corner.ts";
 
 // Unpackaged, dist/main.js sits in apps/desktop and the server runs from the repository's source
@@ -150,8 +151,7 @@ function openNewWindow(): void {
 
 /** Brings the window in front forward. None when every window is closed. */
 function frontWindow(): BrowserWindow | undefined {
-  const window =
-    BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+  const window = focusedAppWindow() ?? appWindows()[0];
   if (window?.isMinimized()) window.restore();
   window?.show();
   return window;
@@ -220,14 +220,11 @@ async function launch(): Promise<void> {
     entryURL.host = ui.host;
   }
   origin = entryURL.origin;
-  const windows = BrowserWindow.getAllWindows();
-  if (windows.length === 0) {
-    openWindow(entryURL.href);
-    return;
-  }
   // After a restart the session cookie still holds: the server keeps its signing secret in the
-  // data folder, so open windows only need to load again.
-  for (const window of windows) window.webContents.reload();
+  // data folder, so open windows, and the tray's panel, only need to load again.
+  for (const window of BrowserWindow.getAllWindows())
+    window.webContents.reload();
+  if (appWindows().length === 0) openWindow(entryURL.href);
 }
 
 async function serverStopped(detail: string): Promise<void> {
@@ -246,8 +243,7 @@ async function serverStopped(detail: string): Promise<void> {
 
 /** Asks the window in front, or else any open window, to run a command. */
 function sendCommand(command: DesktopCommand): void {
-  const target =
-    BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+  const target = focusedAppWindow() ?? appWindows()[0];
   target?.webContents.send(COMMAND_CHANNEL, command);
 }
 
@@ -277,7 +273,7 @@ function installMenu(): void {
         label: "Close to Menu Bar",
         accelerator: "Cmd+Q",
         click: () => {
-          for (const window of BrowserWindow.getAllWindows()) window.close();
+          for (const window of appWindows()) window.close();
         },
       },
       { label: "Quit Builder", click: () => app.quit() },
@@ -396,7 +392,7 @@ if (app.requestSingleInstanceLock()) {
     if (process.platform !== "darwin") app.quit();
   });
   app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) openNewWindow();
+    if (appWindows().length === 0) openNewWindow();
   });
   // Not a top-level await: Electron emits ready only once the ESM entry has finished evaluating.
   app.on("ready", () => {
@@ -412,6 +408,10 @@ if (app.requestSingleInstanceLock()) {
         process.platform === "darwin"
           ? nativeImage.createFromPath(join(ICONS, "trayTemplate.png"))
           : appIconImage(),
+      preload: PRELOAD,
+      openBuilder: () => {
+        if (frontWindow() === undefined) openNewWindow();
+      },
       openProject,
       newProject: openNewWindow,
       openSettings,
