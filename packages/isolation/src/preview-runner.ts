@@ -132,10 +132,6 @@ function declaredAddress(
   return isAllowedPreviewUrl(url, blockedPorts) ? url : undefined;
 }
 
-function hidden(name: string) {
-  return EXCLUDED_DIRECTORIES.has(name) || name === SKILLS_DIRECTORY;
-}
-
 /** The app's files, with when each last changed, leaving out installs, builds, Builder's folders and secrets. */
 export async function appFiles(
   folder: string,
@@ -154,7 +150,8 @@ export async function appFiles(
     const files: string[] = [];
     for (const entry of entries) {
       const path = join(directory, entry.name);
-      if (entry.isDirectory() && !hidden(entry.name)) subdirs.push(path);
+      if (entry.isDirectory() && !EXCLUDED_DIRECTORIES.has(entry.name))
+        subdirs.push(path);
       else if (entry.isFile() && !excludedFile(entry.name)) files.push(path);
     }
     await Promise.all([

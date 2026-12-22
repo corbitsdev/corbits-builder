@@ -95,15 +95,13 @@ export const BOOKKEEPING_DIRECTORIES = [
   SKILLS_DIRECTORY,
 ] as const;
 
-// Installs and builds are rebuilt by setup and check-app, .builder and the inputs come from filed
-// documents, and .scratch holds the coder's throwaway files, such as the screenshots it takes.
+// The directories that are no part of the app: installs and builds are rebuilt by setup and
+// check-app, and the rest are git's and Builder's.
 export const EXCLUDED_DIRECTORIES: ReadonlySet<string> = new Set([
   "node_modules",
   "dist",
   ".git",
-  BUILDER_DIRECTORY,
-  SCRATCH_DIRECTORY,
-  INPUTS_DIRECTORY,
+  ...BOOKKEEPING_DIRECTORIES,
 ]);
 
 const NON_APP_DOCS: ReadonlySet<string> = new Set([
