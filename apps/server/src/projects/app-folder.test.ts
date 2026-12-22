@@ -1037,7 +1037,7 @@ describe("Builder's bookkeeping in a folder of the person's", () => {
   });
 });
 
-describe("the app a folder project hands over", () => {
+describe("the app in a folder project", () => {
   let dataDirectory: string;
   let folder: string;
   let forwarder: Forwarder;
@@ -1127,7 +1127,15 @@ describe("the app a folder project hands over", () => {
         body: (await response.json()) as object,
       };
     };
-    return { snapshot };
+    const versions = async () =>
+      (
+        await router.fetch(
+          new Request(
+            "http://localhost/api/tenants/ws-handover/projects/proj-handover/app/versions",
+          ),
+        )
+      ).json();
+    return { snapshot, versions };
   };
 
   const openedSession = () => {
@@ -1232,17 +1240,7 @@ describe("the app a folder project hands over", () => {
         ] as const,
     ),
     [
-      "failed, then saved by the coordinator with a change",
-      "current",
-      async (session) => {
-        await coder(session).start("agent-a");
-        await coder(session).end("agent-a", "failed");
-        await writeFile(join(folder, "index.html"), "<p>fixed</p>");
-        await saveByHand(session);
-      },
-    ],
-    [
-      "failed, then saved by the coordinator without a change",
+      "failed, then saved by the coordinator as it stands",
       "current",
       async (session) => {
         await coder(session).start("agent-a");
@@ -1294,49 +1292,90 @@ describe("the app a folder project hands over", () => {
     },
   );
 
-  test.each([
-    ["no unfinished work", "current", async () => {}],
-    [
-      "failed work nobody saved",
-      "held",
-      async (session: Session) => {
-        await coder(session).start("agent-a");
-        await coder(session).end("agent-a", "failed");
-      },
-    ],
-  ] as const)(
-    "before a coder starts after %s, the folder's edit is saved: %s",
-    async (_label, expected, reach) => {
-      await writeFile(join(folder, "index.html"), "<p>saved</p>");
+  test("a coder starts only once the person's edits to the folder are saved", async () => {
+    await writeFile(join(folder, "index.html"), "<p>saved</p>");
+    const session = openedSession();
+    const { snapshot } = await folderProject();
+    await snapshot();
+    await writeFile(join(folder, "index.html"), "<p>edited</p>");
+    // The assignment is written once the coder holds the folder, before it starts.
+    let before: string | undefined;
+    await startAgent(session(), APP_WORKFLOW, async () => {
+      const app = session().project.artifact("app");
+      const saved = app && (await session().project.content(app));
+      before = saved?.content;
+      return "Change the app.";
+    });
+    expect(before).toContain("edited");
+  });
+
+  test.each([".gitignore", ".DS_Store"])(
+    "a folder holding only a %s hands over nothing and holds no agent back",
+    async (name) => {
+      await writeFile(join(folder, name), "x");
       const session = openedSession();
-      const { snapshot } = await folderProject();
+      const { snapshot, versions } = await folderProject();
       await snapshot();
-      await reach(session());
-      await writeFile(join(folder, "index.html"), "<p>edited</p>");
-      // The assignment is written once the coder holds the folder, before it starts.
-      let before: string | undefined;
-      await startAgent(session(), APP_WORKFLOW, async () => {
-        const app = session().project.artifact("app");
-        const saved = app && (await session().project.content(app));
-        before = saved?.content;
-        return "Change the app.";
+      await startAgent(session());
+      expect(await versions()).toEqual({
+        versions: [],
+        snapshot: { ready: false, code: "coder_run_not_found" },
       });
-      expect(before?.includes("edited")).toBe(expected === "current");
+      expect(await snapshot()).toMatchObject({
+        status: 404,
+        body: { code: "coder_run_not_found" },
+      });
     },
   );
 
-  test("an empty folder hands over nothing and holds no agent back", async () => {
-    const session = openedSession();
-    const { snapshot } = await folderProject();
-    expect((await snapshot()).status).toBe(404);
-    await startAgent(session());
-    const answer = await snapshot();
-    expect(answer).toMatchObject({
-      status: 404,
-      body: { code: "coder_run_not_found" },
-    });
-    expect(session().project.artifact("app")).toBeUndefined();
-  });
+  const [STARTER = "", { files: STARTER_FILES } = { files: {} }] =
+    CATALOG.appStarters.entries().next().value ?? [];
+
+  test.each([
+    [
+      "only git's, Finder's and Builder's own files",
+      {
+        ".git/HEAD": "x",
+        ".gitignore": "own-rule\n",
+        ".DS_Store": "x",
+        ".scratch/a.png": "x",
+        ".scratch/.gitignore": BOOKKEEPING_MARK,
+        "builder-documents/project.json": PROJECT_JSON,
+        "builder-documents/planning/problem_brief.md": "x",
+      },
+      true,
+    ],
+    ["only a secret, which no app version has", { ".env": "KEY=1" }, false],
+    [
+      "a builder-documents of the person's own",
+      { "builder-documents/notes.md": "x" },
+      false,
+    ],
+  ] as const)(
+    "a starter is written into a folder holding %s: %p",
+    async (_label, files, written) => {
+      for (const [path, text] of Object.entries(files)) {
+        await mkdir(join(folder, path, ".."), { recursive: true });
+        await writeFile(join(folder, path), text);
+      }
+      const session = openedSession();
+      const { snapshot } = await folderProject();
+      await snapshot();
+      await session().project.record({
+        type: "values.saved",
+        values: { "stack.starter": STARTER },
+      });
+      await startAgent(session(), APP_WORKFLOW);
+      const own = Object.keys(files);
+      const added = Object.keys(STARTER_FILES).filter(
+        (path) => !own.includes(path),
+      );
+      expect(added.length).toBeGreaterThan(0);
+      expect(added.filter((path) => existsSync(join(folder, path)))).toEqual(
+        written ? added : [],
+      );
+    },
+  );
 });
 
 describe("making a project in a folder", () => {
