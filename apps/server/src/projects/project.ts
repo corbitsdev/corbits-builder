@@ -43,6 +43,7 @@ import {
   type Question,
   type RunRecord,
   type Stamped,
+  type VersionFiles,
 } from "./project-types.ts";
 
 type RunLifecycleChange = Extract<
@@ -775,7 +776,7 @@ export class Project {
       title: string;
       content: string;
       artifactId?: string;
-      files?: { id: string; version: number };
+      files?: VersionFiles;
       openQuestions?: unknown;
       approaches?: unknown;
     },

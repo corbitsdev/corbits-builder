@@ -6,8 +6,13 @@ import {
   bundleFiles,
   INPUTS_DIRECTORY,
 } from "@corbits-builder/schemas/app-files";
-import { AppBundle, MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
+import {
+  AppBundle,
+  type DesignFormFactor,
+  MATERIAL_KIND,
+} from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
+import { carriedDesign } from "./design-form-factors.ts";
 import { readFiled, unpackFolder } from "./files.ts";
 import { FILE_KIND, readRunBytes, type Project } from "./project.ts";
 import {
@@ -303,6 +308,8 @@ export async function writeInputs(
   }
 }
 
+type AgentSetUp = { designs: boolean; inputs: string | null; inApp: boolean };
+
 /**
  * Puts what an agent works from into its workspace: every saved file in .inputs, the skill packs
  * its action lists, what its plugin's inputs module makes, and for a designer whose concept is
@@ -311,10 +318,9 @@ export async function writeInputs(
 export async function seed(
   session: SessionContext,
   workspace: string,
-  designs: boolean,
+  { designs, inputs, inApp }: AgentSetUp,
   concept: Concept | undefined,
-  inputsModule: string | null,
-  inApp: boolean,
+  formFactors: readonly DesignFormFactor[],
 ) {
   await writeInputs(
     session,
@@ -322,9 +328,9 @@ export async function seed(
     inApp ? APP_DESIGN : DESIGN_INPUTS,
     inApp,
   );
-  if (inputsModule) {
+  if (inputs) {
     const rawModule: unknown = await import(
-      join(import.meta.dir, "..", "..", "..", "..", "plugins", inputsModule)
+      join(import.meta.dir, "..", "..", "..", "..", "plugins", inputs)
     );
     const made = InputsModule.assert(rawModule);
     const result: unknown = await Reflect.apply(made.default, undefined, [
@@ -343,13 +349,18 @@ export async function seed(
             each.kind === "design_option" && each.title === concept.label,
         )
       : undefined;
-  const saved = option?.versions.at(-1)?.files;
-  if (saved)
-    await unpackFolder(
-      session.core,
-      saved,
-      await safeMkdirInside(workspace, "out"),
-    );
+  const last = option?.versions.at(-1);
+  if (!last?.files) return;
+  const out = await safeMkdirInside(workspace, "out");
+  const carried = await carriedDesign(
+    session.core,
+    last.files,
+    formFactors,
+    join(workspace, ".inputs", "start"),
+  );
+  if (carried === undefined) return unpackFolder(session.core, last.files, out);
+  for (const [path, bytes] of Object.entries(carried))
+    await safeWriteInside(out, path, bytes);
 }
 
 const SETUP_MS = 300_000;

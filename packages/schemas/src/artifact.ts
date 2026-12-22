@@ -336,6 +336,8 @@ export const FilesAddress = type({
   download: "string > 0",
   // The filed screenshots by path, one per route of a design; a design filed without them has none.
   "shots?": "string[]",
+  // The form factors a design version holds; one that is a web page has none.
+  "formFactors?": DesignFormFactor.array(),
 });
 export type FilesAddress = typeof FilesAddress.infer;
 
