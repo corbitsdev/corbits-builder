@@ -360,10 +360,7 @@ export class Projects {
       switchedOn ? this.stopAppWriter(record.projectId) : undefined,
     ]);
     // The mode is set even when the project fails to open.
-    const session = await this.running
-      .get(record.projectId)
-      ?.catch(() => undefined);
-    session?.project.live({ type: "project.changed" });
+    await this.announceChange(record.projectId);
   }
 
   private async stopAppWriter(projectId: string): Promise<void> {
@@ -796,6 +793,12 @@ export class Projects {
     delete record.unnamed;
     record.updatedAt = new Date().toISOString();
     void this.filers.get(record.projectId)?.();
+    void this.announceChange(record.projectId);
+  }
+
+  private async announceChange(projectId: string) {
+    const session = await this.running.get(projectId)?.catch(() => undefined);
+    session?.project.live({ type: "project.changed" });
   }
 
   /** The name of a project created without a title, if one is found. */

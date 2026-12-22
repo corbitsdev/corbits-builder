@@ -50,7 +50,7 @@ export type Input = Stamped<
 /** What watchers hear as it happens and the log never keeps. */
 export type LiveEvent =
   | { type: "records.changed" }
-  /** The project itself changed, such as how its commands run. */
+  /** The project itself changed, such as its title or how its commands run. */
   | { type: "project.changed" }
   | { type: "plan.changed" }
   | { type: "message.run.started" }
