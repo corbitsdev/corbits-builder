@@ -148,18 +148,32 @@ function openNewWindow(): void {
   if (origin !== undefined) openWindow(origin);
 }
 
-/** Shows a project in the window in front, or in a new one when every window is closed. */
-function openProject(projectId: string): void {
+/** Brings the window in front forward. None when every window is closed. */
+function frontWindow(): BrowserWindow | undefined {
   const window =
     BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
-  if (window === undefined) {
-    if (origin !== undefined)
-      openWindow(`${origin}/project/${encodeURIComponent(projectId)}`);
-    return;
-  }
-  if (window.isMinimized()) window.restore();
-  window.show();
-  window.webContents.send(OPEN_PROJECT_CHANNEL, projectId);
+  if (window?.isMinimized()) window.restore();
+  window?.show();
+  return window;
+}
+
+/** Shows a project in the window in front, or in a new one when every window is closed. */
+function openProject(projectId: string): void {
+  const window = frontWindow();
+  if (window) window.webContents.send(OPEN_PROJECT_CHANNEL, projectId);
+  else if (origin !== undefined)
+    openWindow(`${origin}/project/${encodeURIComponent(projectId)}`);
+}
+
+/** Shows Settings the same way. */
+function openSettings(): void {
+  const window = frontWindow();
+  if (window)
+    window.webContents.send(
+      COMMAND_CHANNEL,
+      "openPreferences" satisfies DesktopCommand,
+    );
+  else if (origin !== undefined) openWindow(`${origin}/?view=settings`);
 }
 
 async function launch(): Promise<void> {
@@ -384,9 +398,14 @@ if (app.requestSingleInstanceLock()) {
     installMenu();
     installNotifications({
       origin: () => origin,
-      icon: appIconImage(),
+      // macOS tints a glyph named "Template" for a light or a dark menu bar.
+      icon:
+        process.platform === "darwin"
+          ? nativeImage.createFromPath(join(ICONS, "trayTemplate.png"))
+          : appIconImage(),
       openProject,
       newProject: openNewWindow,
+      openSettings,
     });
     void launch();
   });

@@ -29,7 +29,12 @@ type Action =
   | { kind: "here" | "switch" };
 
 const idle = () => {};
-const actions = { openProject: idle, newProject: idle, quit: idle };
+const actions = {
+  openProject: idle,
+  newProject: idle,
+  openSettings: idle,
+  quit: idle,
+};
 
 const places = host({
   open() {
@@ -77,7 +82,7 @@ const places = host({
 
   observe: ({ feed, showing, heard }) => ({
     feed: structuredClone(feed),
-    menu: trayMenu(feed, actions).flatMap(({ id }) => id ?? []),
+    menu: trayMenu(feed, false, actions).flatMap(({ id }) => id ?? []),
     title: trayTitle(feed),
     tabs: [...tabStates(feed)],
     needing: needingYou(feed),

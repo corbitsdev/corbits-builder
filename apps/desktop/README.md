@@ -52,7 +52,8 @@ process checks the name and keeps it in `app-icon.json` in the app's user data f
 
 The app follows the notification feed of the workspace the page has open, with the window's session.
 It lists every project in the feed in the tray (the menu bar on macOS); Settings → Preferences →
-Notifications decides which ones its count includes and which system notifications show.
+Notifications decides which ones its count includes and which system notifications show. The tray's
+menu also opens Builder while every window is closed, starts a project, opens Settings and quits.
 
 ## Next step: packaging
 
