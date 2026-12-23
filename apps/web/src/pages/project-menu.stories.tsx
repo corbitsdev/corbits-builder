@@ -232,6 +232,7 @@ export const DeleteBlocked: Story = {
     deleteDialog: <DeleteDialogView {...blocked} cannotDo={[TEMPORARY]} />,
   },
   play: async ({ userEvent }) => {
+    await screen.findByText(words.anywayLeaves);
     await userEvent.click(
       await screen.findByRole("button", { name: words.confirmAnyway }),
     );

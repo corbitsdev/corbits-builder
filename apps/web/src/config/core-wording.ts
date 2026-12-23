@@ -412,6 +412,9 @@ export const coreWording = {
     confirm: "Delete project",
     /** Deletes the project with everything listed left as it is. */
     confirmAnyway: "Delete anyway",
+    /** What deleting with something listed leaves to the person. */
+    anywayLeaves:
+      "“Delete anyway” only deletes the project and leaves everything listed as it is. An app that is online stays online and keeps its costs, and you have to take it down yourself.",
     deleting: "Deleting…",
     failed: "The project could not be deleted. Try again.",
     /** What starting does, under what is listed. */

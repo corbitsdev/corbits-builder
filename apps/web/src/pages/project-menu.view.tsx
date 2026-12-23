@@ -216,8 +216,8 @@ export function DeleteDialogView({
   const words = wording.deleteProject;
   const starting = start?.starting === true;
   const busy = deleting || starting;
-  const confirm =
-    before.length + cannotDo.length > 0 ? words.confirmAnyway : words.confirm;
+  const somethingLeft = before.length + cannotDo.length > 0;
+  const confirm = somethingLeft ? words.confirmAnyway : words.confirm;
   return (
     <Dialog
       open
@@ -242,6 +242,7 @@ export function DeleteDialogView({
               {start.restores ? <p>{words.startRestores}</p> : null}
             </div>
           )}
+          {somethingLeft ? <p>{words.anywayLeaves}</p> : null}
           {failure === null ? null : <Fault>{failure}</Fault>}
         </DialogBody>
         <DialogFooter>
