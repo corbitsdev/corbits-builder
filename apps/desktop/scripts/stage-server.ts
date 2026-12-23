@@ -3,7 +3,6 @@
 // interface it serves, and the bun binary that runs it. electron-builder copies it into the app's
 // resources folder as `server` (electron-builder.yml). It sits outside apps/ because it holds a copy of
 // the server's tree, tests included, which the repository's test and lint runs would otherwise find.
-import { existsSync } from "node:fs";
 import { chmod, cp, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,9 +26,8 @@ function run(command: string[], cwd: string): void {
 await rm(stage, { recursive: true, force: true });
 await mkdir(stage, { recursive: true });
 
-if (!existsSync(join(root, "apps/web/dist/index.html"))) {
-  run(["bun", "run", "--cwd", "apps/web", "build"], root);
-}
+// Always built: a dist left from an earlier checkout once shipped an interface at the wrong version.
+run(["bun", "run", "--cwd", "apps/web", "build"], root);
 
 // Installed dependencies are rebuilt below, so they are left out of the copy. A Windows path
 // separates its folders with a backslash.
@@ -61,6 +59,28 @@ if (windowsEndings.length > 0) {
 await cp(join(root, "apps/web/dist"), join(stage, "apps/web/dist"), {
   recursive: true,
 });
+
+// The interface takes its version from the web app's manifest when it is built. Check the bundle
+// says so, so an old build never ships under a new version.
+const { version } = (await Bun.file(
+  join(root, "apps/web/package.json"),
+).json()) as {
+  version: string;
+};
+let bundled = false;
+for (const file of new Bun.Glob("assets/*.js").scanSync(
+  join(stage, "apps/web/dist"),
+))
+  if (
+    (await Bun.file(join(stage, "apps/web/dist", file)).text()).includes(
+      `\`${version}\``,
+    )
+  )
+    bundled = true;
+if (!bundled)
+  throw new Error(
+    `The built interface does not contain version ${version} (apps/web/package.json); rebuild apps/web.`,
+  );
 
 // The root manifest cut down to what the server needs, so a production install leaves out the
 // web app's and the desktop app's dependencies, and keeps the patches the server's packages need.
