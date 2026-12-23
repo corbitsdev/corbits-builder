@@ -12,6 +12,10 @@ import {
   serverCredentials,
   serverOrigin,
 } from "../../api/transport.ts";
+import {
+  browserNotifies,
+  type BrowserNotifies,
+} from "../../lib/browser-notifications.ts";
 import { desktopBridge } from "../../lib/desktop-bridge.ts";
 import { humanFault } from "../../lib/human-fault.ts";
 import type {
@@ -22,7 +26,7 @@ import type {
 
 const PREFERENCES_QUERY_KEY = ["builderPreferences", "field"] as const;
 const ON_QUIT_QUERY_KEY = ["desktop", "onQuit"] as const;
-const BROWSER_BLOCKS_QUERY_KEY = ["browser", "blocksNotifications"] as const;
+const BROWSER_NOTIFIES_QUERY_KEY = ["browser", "notifies"] as const;
 
 const DEFAULT_PREFERENCES: BuilderPreferencesValue = {
   personality: "warm",
@@ -267,14 +271,11 @@ function useAfterQuit(): BuilderPreferencesViewProps["afterQuit"] {
   };
 }
 
-/** Whether the person refused notifications here; read again when they come back from the browser's settings. */
-function useBrowserBlocks(): boolean {
-  const { data = false } = useQuery({
-    queryKey: BROWSER_BLOCKS_QUERY_KEY,
-    queryFn: () =>
-      desktopBridge === undefined &&
-      "Notification" in window &&
-      Notification.permission === "denied",
+/** Whether this browser can notify; read again when the person comes back from the browser's settings. */
+function useBrowserNotifies(): BrowserNotifies {
+  const { data = "fine" } = useQuery({
+    queryKey: BROWSER_NOTIFIES_QUERY_KEY,
+    queryFn: browserNotifies,
     staleTime: 0,
     meta: { persist: false },
   });
@@ -283,7 +284,7 @@ function useBrowserBlocks(): boolean {
 
 export function useBuilderPreferences(): BuilderPreferencesViewProps {
   const afterQuit = useAfterQuit();
-  const browserBlocks = useBrowserBlocks();
+  const browser = useBrowserNotifies();
   const { queryClient, saveState, saveError, enqueue } = usePreferencesQueue();
 
   const query = useQuery({
@@ -302,15 +303,17 @@ export function useBuilderPreferences(): BuilderPreferencesViewProps {
 
   const askBrowser = async () => {
     await Notification.requestPermission();
-    await queryClient.invalidateQueries({ queryKey: BROWSER_BLOCKS_QUERY_KEY });
+    await queryClient.invalidateQueries({
+      queryKey: BROWSER_NOTIFIES_QUERY_KEY,
+    });
   };
 
   const onChangeNotifications = (notifications: NotificationPreferences) => {
     update({ notifications });
-    // The browser allows the ask only from a click, and every change is one. Safari on iPhone has no Notification.
+    // The browser allows the ask only from a click, and every change is one.
     if (
       notifications.browser !== "never" &&
-      "Notification" in window &&
+      browser === "fine" &&
       Notification.permission === "default"
     )
       void askBrowser();
@@ -328,7 +331,7 @@ export function useBuilderPreferences(): BuilderPreferencesViewProps {
     saveState,
     saveError,
     desktop: desktopBridge !== undefined,
-    browserBlocks,
+    browserNotifies: browser,
     afterQuit,
     onRetryRead: () => void query.refetch(),
     onChangePersonality: (personality) => update({ personality }),

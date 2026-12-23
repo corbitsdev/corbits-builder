@@ -72,7 +72,7 @@ const meta = {
     saveState: "idle",
     saveError: null,
     desktop: false,
-    browserBlocks: false,
+    browserNotifies: "fine",
     afterQuit: null,
     onRetryRead: fn(),
     onChangePersonality: fn(),
@@ -115,8 +115,13 @@ export const BrowserBlocks: Story = {
       ...defaultPreferences,
       notifications: { computer: "finished", browser: "finished" },
     },
-    browserBlocks: true,
+    browserNotifies: "blocked",
   },
+};
+
+/** On an iPhone, or in Chrome on Android; the choice is for the person's other browsers. */
+export const BrowserCannotNotify: Story = {
+  args: { ...BrowserBlocks.args, browserNotifies: "unsupported" },
 };
 
 /** The Mac app until its first quit, which asks. */

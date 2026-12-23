@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { feed as feedOf } from "@corbits-builder/schemas/notifications.fixtures";
-import { browserPlace } from "./browser-notifications.ts";
+import { browserNotifies, browserPlace } from "./browser-notifications.ts";
 
 const feed = feedOf(
   [
@@ -67,5 +67,18 @@ test.each([undefined, "default"] as const)(
     show(feed);
     show(undefined);
     expect(events).toEqual([]);
+  },
+);
+
+test.each([
+  [undefined, "unsupported"],
+  ["denied", "blocked"],
+  ["default", "fine"],
+  ["granted", "fine"],
+] as const)(
+  "with the permission %p notifying is %s",
+  (permission, notifies) => {
+    browser(permission);
+    expect(browserNotifies()).toBe(notifies);
   },
 );

@@ -1,5 +1,4 @@
 import {
-  needsYou,
   waiting,
   type NotificationFeed,
 } from "@corbits-builder/schemas/notifications";
@@ -16,8 +15,8 @@ const PRESENCE_MS = 30_000;
 /**
  * Follows the open workspace's feed: the page's title, the browser's notifications and the desktop
  * app show it, and the server hears whether the person is looking. Returns what each project's tab
- * marks: that it waits on the person, or is done when they chose to hear of that. Until `ready`,
- * there is no workspace to follow.
+ * marks: that it waits on the person, or is done and not opened since. Until `ready`, there is no
+ * workspace to follow.
  */
 export function useNotifications(
   ready: boolean,
@@ -120,13 +119,9 @@ export function useNotifications(
     document.title = count > 0 ? `(${String(count)}) ${title}` : title;
   }, [count, title]);
 
-  const place = desktopBridge === undefined ? "browser" : "computer";
-  const hearsDone = feed?.preferences[place] === "finished";
   return new Map(
     feed?.projects.flatMap(({ projectId, state }) =>
-      state !== "working" && (needsYou(state) || hearsDone)
-        ? [[projectId, state] as const]
-        : [],
+      state === "working" ? [] : [[projectId, state] as const],
     ),
   );
 }

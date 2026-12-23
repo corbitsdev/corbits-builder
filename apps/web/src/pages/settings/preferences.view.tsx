@@ -8,6 +8,7 @@ import {
 import type { QuestionsPreference } from "@corbits-builder/schemas/settings";
 import { Fragment, type ReactNode } from "react";
 import { wording } from "../../config.ts";
+import type { BrowserNotifies } from "../../lib/browser-notifications.ts";
 import styles from "./preferences.module.css";
 import {
   Banner,
@@ -283,30 +284,30 @@ function CheckInPreferencesGroup({
 function NotificationPreferencesGroup({
   notifications,
   desktop,
-  browserBlocks,
+  browserNotifies,
   afterQuit,
   onChange,
 }: {
   notifications: NotificationPreferences;
   desktop: boolean;
-  browserBlocks: boolean;
+  browserNotifies: BrowserNotifies;
   afterQuit: BuilderPreferencesViewProps["afterQuit"];
   onChange: (next: NotificationPreferences) => void;
 }) {
   const words = text.notifications;
   const place = desktop ? "computer" : "browser";
-  const browserHint = browserBlocks ? words.browserBlocked : words.browserHint;
+  const unsupported = !desktop && browserNotifies === "unsupported";
   return (
     <SettingsGroup title={words.title}>
       <SettingsSelectRow
         id="settings-pref-notifications"
         name={words.send}
-        hint={desktop ? undefined : browserHint}
+        hint={desktop ? undefined : words.browserHints[browserNotifies]}
         values={NOTIFICATION_CHOICES}
         options={words.choices}
-        // Blocked, nothing is sent whatever was chosen; the choice holds again once allowed.
-        value={browserBlocks ? "never" : notifications[place]}
-        disabled={browserBlocks}
+        // The saved choice counts for the person's other browsers, so here it only reads as none.
+        value={unsupported ? "never" : notifications[place]}
+        disabled={unsupported}
         onChange={(choice) => onChange({ ...notifications, [place]: choice })}
       />
       {/* With the notifications: an app that quit cannot tell the person anything. */}
@@ -334,7 +335,7 @@ export function BuilderPreferencesView({
   saveState,
   saveError,
   desktop,
-  browserBlocks,
+  browserNotifies,
   afterQuit,
   onRetryRead,
   onChangePersonality,
@@ -388,7 +389,7 @@ export function BuilderPreferencesView({
       <NotificationPreferencesGroup
         notifications={preferences.notifications ?? DEFAULT_NOTIFICATIONS}
         desktop={desktop}
-        browserBlocks={browserBlocks}
+        browserNotifies={browserNotifies}
         afterQuit={afterQuit}
         onChange={onChangeNotifications}
       />

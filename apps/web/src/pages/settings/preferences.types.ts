@@ -1,5 +1,6 @@
 import type { NotificationPreferences } from "@corbits-builder/schemas/notifications";
 import type { QuestionsPreference } from "@corbits-builder/schemas/settings";
+import type { BrowserNotifies } from "../../lib/browser-notifications.ts";
 import type { OnQuit } from "../../lib/desktop-bridge.ts";
 
 export type BuilderPersonality = "warm" | "direct" | "playful" | "formal";
@@ -27,8 +28,7 @@ export type BuilderPreferencesViewProps = {
   saveState: PreferencesSaveState;
   saveError: string | null;
   desktop: boolean;
-  /** The person refused notifications from this page, which only the browser's own settings can change. */
-  browserBlocks: boolean;
+  browserNotifies: BrowserNotifies;
   /** What the app does when the person quits it; null where it has no such choice. */
   afterQuit: {
     choice: OnQuit;

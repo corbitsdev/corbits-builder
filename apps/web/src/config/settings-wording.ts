@@ -447,8 +447,11 @@ export const settingsWording = {
           finished: `When ${productName} needs me or finishes`,
           never: "Never",
         },
-        browserHint: `Your browser must allow notifications from ${productName}.`,
-        browserBlocked: `Your browser blocks notifications from ${productName}. Allow them in its settings for this page.`,
+        browserHints: {
+          fine: `Your browser must allow notifications from ${productName}.`,
+          blocked: `Your browser blocks notifications from ${productName}. Allow them in its settings for this page.`,
+          unsupported: `This browser cannot show notifications from ${productName}.`,
+        },
         afterQuit: "Keep working after I quit",
         // Only the macOS app has the choice, so this is its key.
         quitKey: "⌘Q",
