@@ -34,6 +34,8 @@
   flex-direction: column;
   height: 100%;
   padding: var(--space-2);
+  /* An outline drawn round a changed card follows the card's corners. */
+  border-radius: inherit;
 }
 
 .words {

@@ -11,7 +11,7 @@ import {
 import { PageBack } from "@corbits-builder/plugin-ui/page";
 import type { InspirationCard } from "../aesthetic/schema.ts";
 import { Scorecard } from "../aesthetic/scorecard.tsx";
-import { commentsOnCards } from "../aesthetic/traits.ts";
+import { commentsOnCards, scorecard } from "../aesthetic/traits.ts";
 import { text } from "./definition.ts";
 import {
   backFrom,
@@ -29,6 +29,7 @@ import {
 import { ColorStep, TypographyStep } from "./look-steps.tsx";
 import { scorecardLook } from "./looks.ts";
 import type { Output, Step } from "./schema.ts";
+import { SliderTray } from "./slider-tray.tsx";
 import { stepBoxOf } from "./step-box.ts";
 import { StepHeading } from "../step-heading.tsx";
 import styles from "./steps.module.css";
@@ -178,7 +179,6 @@ function StepBody({ inspiration, step, draft, setDraft, submitting }: Props) {
       />
       <Scorecard
         sliders={sliders.values}
-        onSliders={(values) => setDraft({ sliders: { ...sliders, values } })}
         look={scorecardLook(draft).light}
         value={withInspirationImages(
           draft.overrides ?? overridesOf(inspiration),
@@ -186,6 +186,18 @@ function StepBody({ inspiration, step, draft, setDraft, submitting }: Props) {
         )}
         onChange={(overrides) =>
           setDraft({ overrides: withoutInspirationImages(overrides) })
+        }
+        disabled={submitting}
+      />
+      <SliderTray
+        sections={scorecard(sliders.values)}
+        onMove={(id, position) =>
+          setDraft({
+            sliders: {
+              ...sliders,
+              values: { ...sliders.values, [id]: position },
+            },
+          })
         }
         disabled={submitting}
       />

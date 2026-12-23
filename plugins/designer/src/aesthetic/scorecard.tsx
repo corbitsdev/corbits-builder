@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode, type Ref } from "react";
 import {
   fontSheetsOf,
   type Scheme,
@@ -8,16 +8,16 @@ import type { Comments } from "@corbits-builder/plugin-ui/comments";
 import { text } from "../design-application/definition.ts";
 import { InspirationGraphic, TraitGraphic } from "./graphic.tsx";
 import {
-  STOPS,
+  SLIDER_IDS,
   type DesignOverrides,
-  type Position,
   type SliderValues,
 } from "./schema.ts";
-import { AestheticSlider } from "./slider.tsx";
 import { TraitCard, type TraitCardProps } from "./trait-card.tsx";
 import {
+  buttonLabel,
   commentsOnCards,
   inspirationKey,
+  pictures,
   scorecard,
   wordsOn,
 } from "./traits.ts";
@@ -28,14 +28,12 @@ type Part = {
   heading: ReactNode;
   aside?: ReactNode;
   summary: string;
-  slider?: ReactNode;
   cards: readonly TraitCardProps[];
   wideFirst: boolean;
 };
 
 type Props = {
   sliders: SliderValues;
-  onSliders?: (values: SliderValues) => void;
   /** The design as it stands, which the pictures draw. */
   look: Scheme;
   value: DesignOverrides;
@@ -50,53 +48,74 @@ function wideCards(count: number, wideFirst: boolean): boolean[] {
   return Array.from({ length: count }, () => true);
 }
 
-function Meter({ position }: { position: Position }) {
-  return (
-    <span className={styles.meter} aria-hidden="true">
-      {STOPS.map((stop) => (
-        <span
-          key={stop}
-          className={styles.dash}
-          data-on={stop === position || undefined}
-        />
-      ))}
-    </span>
-  );
-}
-
-function goTo(anchor: string) {
+function scrollTo(section: Element) {
   let behavior: ScrollBehavior = "smooth";
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches)
     behavior = "auto";
-  document.getElementById(anchor)?.scrollIntoView({ behavior, block: "start" });
-  // Scrolling alone leaves focus on the chip, so the next Tab would start from the top again.
-  document.getElementById(`${anchor}-title`)?.focus({ preventScroll: true });
+  // On a phone a section can be taller than the page, and "nearest" from below stops at its end.
+  let block: ScrollLogicalPosition = "nearest";
+  if (section.getBoundingClientRect().top < 0) block = "start";
+  section.scrollIntoView({ behavior, block });
+}
+
+function outline(card: Element) {
+  const ring = "0 0 0 2px var(--wb-action)";
+  card.animate(
+    [
+      { boxShadow: ring },
+      { boxShadow: ring, offset: 0.6 },
+      { boxShadow: "0 0 0 2px transparent" },
+    ],
+    { duration: 1600, easing: "ease-out" },
+  );
+}
+
+/**
+ * Shows what a moved slider did: brings its section into view and outlines each card it redrew,
+ * which can be in any section, since a slider also changes the suggested colors and fonts.
+ */
+function useMovedSlider(sliders: SliderValues, drawn: Map<string, string>) {
+  const sheet = useRef<HTMLDivElement>(null);
+  const shown = useRef({ sliders, drawn });
+  useEffect(() => {
+    const before = shown.current;
+    shown.current = { sliders, drawn };
+    const moved = SLIDER_IDS.find((id) => before.sliders[id] !== sliders[id]);
+    if (moved === undefined) return;
+    const section = sheet.current?.querySelector(`[data-section="${moved}"]`);
+    if (section) scrollTo(section);
+    for (const [key, picture] of drawn) {
+      if (before.drawn.get(key) === picture) continue;
+      const card = sheet.current?.querySelector(`[data-card="${key}"]`);
+      if (card) outline(card);
+    }
+  }, [sliders, drawn]);
+  return sheet;
 }
 
 function Section({
+  id,
   anchor,
   heading,
   aside,
   summary,
-  slider,
   cards,
   wideFirst,
 }: Part & { anchor: string }) {
   const wide = wideCards(cards.length, wideFirst);
   return (
     <section
-      id={anchor}
       className={styles.section}
+      data-section={id}
       aria-labelledby={`${anchor}-title`}
     >
       <header className={styles.sectionHead}>
-        <h3 id={`${anchor}-title`} className={styles.lead} tabIndex={-1}>
+        <h3 id={`${anchor}-title`} className={styles.lead}>
           {heading}
         </h3>
         {aside}
       </header>
       <p className={styles.summary}>{summary}</p>
-      {slider}
       <div className={styles.cards}>
         {cards.map((card, index) => (
           <TraitCard key={card.target} {...card} wide={wide[index] ?? false} />
@@ -106,25 +125,16 @@ function Section({
   );
 }
 
-type Card = ReturnType<typeof scorecard>[number]["cards"][number];
-
-// The words on a button, as the vocabulary card shows them.
-function buttonLabel(cards: readonly Card[]): string {
-  for (const { look, sample } of cards)
-    if (look.kind === "vocabulary") return sample ?? look.sample;
-  throw new Error("No slider has a vocabulary card");
-}
-
 export function Scorecard({
   sliders,
-  onSliders,
   look,
   value,
   onChange,
   disabled = false,
 }: Props) {
   const sections = scorecard(sliders, value.cardOverrides);
-  const label = buttonLabel(sections.flatMap(({ cards }) => cards));
+  const label = buttonLabel(sections);
+  const sheet = useMovedSlider(sliders, pictures(sections, look));
   const resetCard = (key: string) => {
     const { [key]: _removed, ...cardOverrides } = value.cardOverrides ?? {};
     onChange?.({ ...value, cardOverrides });
@@ -143,16 +153,6 @@ export function Scorecard({
       <span className={styles.strength}>{text.strength[section.strength]}</span>
     ),
     summary: section.summary,
-    slider: (
-      <AestheticSlider
-        {...section.slider}
-        position={section.position}
-        onMove={(position) =>
-          onSliders?.({ ...sliders, [section.id]: position })
-        }
-        disabled={disabled}
-      />
-    ),
     cards: section.cards.map((card) => ({
       target: card.key,
       graphic: (
@@ -205,37 +205,23 @@ export function Scorecard({
       {fontSheetsOf([look]).map((href) => (
         <link key={href} rel="stylesheet" href={href} precedence="default" />
       ))}
-      <Sheet sections={sections} parts={parts} />
+      <Sheet ref={sheet} parts={parts} />
     </CommentLayer>
   );
 }
 
 function Sheet({
-  sections,
+  ref,
   parts,
 }: {
-  sections: ReturnType<typeof scorecard>;
+  ref: Ref<HTMLDivElement>;
   parts: readonly Part[];
 }) {
   // Prefixed per scorecard, so two on one page do not share section ids.
   const base = useId();
   const anchor = (id: string) => `${base}scorecard-${id}`;
   return (
-    <div className={styles.scorecard} data-slot="aesthetic-scorecard">
-      <nav className={styles.chips} aria-label={text.sliders}>
-        {sections.map((section) => (
-          <button
-            key={section.id}
-            type="button"
-            className={styles.chip}
-            aria-label={text.goTo(section.lead)}
-            onClick={() => goTo(anchor(section.id))}
-          >
-            {section.lead}
-            <Meter position={section.position} />
-          </button>
-        ))}
-      </nav>
+    <div ref={ref} className={styles.scorecard} data-slot="aesthetic-scorecard">
       {parts.map((part) => (
         <Section key={part.id} anchor={anchor(part.id)} {...part} />
       ))}

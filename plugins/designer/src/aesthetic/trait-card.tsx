@@ -27,7 +27,11 @@ export function TraitCard({
   return (
     <div className={styles.card} data-wide={wide || undefined}>
       <CommentArea target={target} label={title}>
-        <article className={styles.inner} data-slot="trait-card">
+        <article
+          className={styles.inner}
+          data-slot="trait-card"
+          data-card={target}
+        >
           {graphic}
           <div className={styles.words}>
             {source !== undefined && (

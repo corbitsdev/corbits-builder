@@ -10,6 +10,7 @@ import {
   type SliderId,
   type SliderValues,
 } from "./schema.ts";
+import type { Scheme } from "@corbits-builder/schemas/theme-tokens";
 import sliders from "./sliders.json";
 
 const Words = type("0 < string <= 120");
@@ -178,7 +179,15 @@ export function scorecard(values: SliderValues, overrides: CardOverrides = {}) {
   });
 }
 
-type ScorecardCard = ReturnType<typeof scorecard>[number]["cards"][number];
+type Section = ReturnType<typeof scorecard>[number];
+export type ScorecardCard = Section["cards"][number];
+
+/** The words on the example button, as the vocabulary card shows them. */
+export function buttonLabel(sections: readonly Section[]): string {
+  for (const { look, sample } of sections.flatMap(({ cards }) => cards))
+    if (look.kind === "vocabulary") return sample ?? look.sample;
+  throw new Error("No slider has a vocabulary card");
+}
 
 /**
  * The words a changed card shows in place of its picture. No design value draws a prose card, so a
@@ -209,6 +218,7 @@ const DRAWN: Readonly<Record<string, readonly string[]>> = {
     "space-2",
   ],
   accent: ["accent", "primary", "radius", "space-2"],
+  "accent/none": ["accent", "radius", "space-2"],
   "empty-states/lively-shapes": [
     "primary",
     "warning-foreground",
@@ -268,6 +278,7 @@ const DRAWN: Readonly<Record<string, readonly string[]>> = {
 const ON_EVERY_CARD = ["foreground", "card"];
 
 function variantOf(look: Look) {
+  if (look.kind === "accent" && look.bar === 0) return `${look.kind}/none`;
   if (look.kind === "empty-states") return `${look.kind}/${look.scene}`;
   if (look.kind === "decoration") return `${look.kind}/${look.decoration}`;
   if (look.kind === "buttons") return `${look.kind}/${look.style}`;
@@ -279,4 +290,38 @@ export function draws(card: ScorecardCard, property: string): boolean {
   if (wordsOn(card) !== undefined) return false;
   if (ON_EVERY_CARD.includes(property)) return true;
   return DRAWN[variantOf(card.look)]?.includes(property) ?? false;
+}
+
+// What graphic.tsx takes from the stop itself. The rest of a look is in the design's values.
+function sceneOf(look: Look, label: string) {
+  if (look.kind === "tone") return [look.voice, look.heading];
+  if (look.kind === "accent") return [look.bar];
+  if (look.kind === "layout") return [look.layout, look.blocks];
+  if (look.kind === "vocabulary") return [look.sample];
+  if (look.kind === "buttons") return [look.style, label];
+  return [variantOf(look)];
+}
+
+/** What each card's picture shows, by card, to tell which pictures a change redraws. */
+export function pictures(
+  sections: readonly Section[],
+  tokens: Scheme,
+): Map<string, string> {
+  const label = buttonLabel(sections);
+  return new Map(
+    sections
+      .flatMap(({ cards }) => cards)
+      .map((card) => {
+        const words = wordsOn(card);
+        if (words !== undefined) return [card.key, JSON.stringify([words])];
+        const drawn = [
+          ...ON_EVERY_CARD,
+          ...(DRAWN[variantOf(card.look)] ?? []),
+        ].map((property) => tokens[property]);
+        return [
+          card.key,
+          JSON.stringify([sceneOf(card.look, label), ...drawn]),
+        ];
+      }),
+  );
 }

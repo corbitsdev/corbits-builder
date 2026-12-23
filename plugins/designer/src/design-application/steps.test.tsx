@@ -87,12 +87,12 @@ test("Remove closes a saved comment that was open", () => {
   expect(saved()).toEqual({ comments: [], writing: null });
 });
 
-test("the scorecard holds a slider in each section and moves on with the default sliders", () => {
+test("the scorecard keeps its four sliders in the prompt box and moves on with their starting stops", () => {
   let draft: Draft = { path: "guided", step: "scorecard" };
   let action: ReactNode;
   const bridge: ComposerBridge = {
     renderActions: null,
-    renderPanel: null,
+    renderPanel: (controls) => <div data-slot="panel">{controls}</div>,
     renderPrimaryAction: (node) => {
       action = node;
       return node;
@@ -116,7 +116,9 @@ test("the scorecard holds a slider in each section and moves on with the default
       />
     </ComposerBridgeProvider>,
   );
-  expect(page.match(/type="range"/g)).toHaveLength(4);
+  const [cards = "", box = ""] = page.split('data-slot="panel"');
+  expect(box.match(/type="range"/g)).toHaveLength(4);
+  expect(cards).not.toContain('type="range"');
   if (!isValidElement<{ onClick?: () => void }>(action))
     throw new Error("Expected primary action button");
   action.props.onClick?.();

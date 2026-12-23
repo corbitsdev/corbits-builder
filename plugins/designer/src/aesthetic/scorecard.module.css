@@ -10,56 +10,7 @@
   color: var(--wb-foreground);
 }
 
-.chips {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-3);
-  margin-top: calc(var(--space-5) * -1);
-}
-
-.chip {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  border: 0;
-  border-radius: var(--radius-xl);
-  background: var(--wb-canvas);
-  color: var(--wb-foreground);
-  font: inherit;
-  font-size: var(--font-size-ui);
-  font-weight: 500;
-  text-align: start;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .chip:hover {
-    background: color-mix(in oklab, var(--wb-foreground) 8%, var(--wb-canvas));
-  }
-}
-
-.chip:focus-visible {
-  outline: 2px solid var(--wb-ring);
-  outline-offset: 2px;
-}
-
-.meter {
-  display: inline-flex;
-  gap: var(--space-1);
-}
-
-.dash {
-  width: 22px;
-  height: 5px;
-  border-radius: var(--radius-xs);
-  background: color-mix(in oklab, var(--wb-foreground) 12%, transparent);
-}
-
-.dash[data-on] {
-  background: var(--wb-action);
-}
-
-/* Each section is a tray half a step off the page holding white cards, as the sliders are: one
+/* Each section is a tray half a step off the page holding white cards: one
    quiet step of fill, a hairline round each card, and corners that nest. */
 .section {
   display: grid;
@@ -67,7 +18,7 @@
   padding: var(--tray-inset);
   border-radius: calc(var(--tray-card-radius) + var(--tray-inset));
   background: var(--surface-half-step);
-  scroll-margin-top: var(--space-6);
+  scroll-margin-block: var(--space-6);
 }
 
 /* The heading and summary stand over the cards' words. */
@@ -113,10 +64,6 @@
   line-height: 1.25rem;
 }
 
-.section > [data-slot="aesthetic-slider"] {
-  margin-bottom: var(--space-2);
-}
-
 .cards {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -124,7 +71,6 @@
 }
 
 @container (width < 640px) {
-  .chips,
   .cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

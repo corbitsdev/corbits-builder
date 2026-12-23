@@ -56,7 +56,10 @@ export const text = {
       eyebrow: "Design scorecard",
       title: "What aesthetic are you going for?",
       intro:
-        "These are suggested starting points. Move a slider to change the cards under it, or comment on a card to ask for something else.",
+        "These are suggested starting points. Move a slider to change the feel of the whole app, or comment on a card to ask for something else.",
+      feel: "How should it feel?",
+      adjust: "Adjust",
+      hide: "Hide sliders",
       forward: "Looks right",
       send: "Send comments",
       sent: "Sent scorecard comments",
@@ -143,8 +146,6 @@ export const text = {
     strongly: "Strongly",
     somewhat: "Somewhat",
   } satisfies Record<Strength, string>,
-  sliders: "Your choices",
-  goTo: (side: string) => `Go to ${side}`,
   inspiration: "Your design inspiration",
   inspirationSummary: "References and notes you shared so far.",
   sources: {
