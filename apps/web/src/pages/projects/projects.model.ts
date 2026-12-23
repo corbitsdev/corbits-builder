@@ -42,10 +42,9 @@ import type { NoticeAction } from "../../lib/notice.ts";
 
 /** A project on its way: created on the server, not yet there to open. */
 export type StartingProject = {
-  title: string;
   /** Leaves the start for the prompt; the project is still created, and keeps its tab. */
   leave: () => void;
-};
+} & ({ step: "creating" } | { step: "created"; projectId: string });
 
 export type ProjectsProps = {
   onOpen: (projectId: string, openingMessage?: string) => void;
@@ -255,16 +254,17 @@ function useProjectStart(params: ProjectStartParams) {
     else params.setActivity("starting");
     const opening = params.idea.trim();
     const hasStagedFiles = stagedFiles.length > 0;
-    const firstLine = opening.split("\n")[0]?.trim() ?? "";
-    const title = firstLine.length > 0 ? firstLine : opening;
-    params.onStarting({ title, leave });
     const { path, isolation } = params.place;
     let made = params.unsent?.path === path ? params.unsent : null;
+    params.onStarting(
+      made === null
+        ? { step: "creating", leave }
+        : { step: "created", projectId: made.projectId, leave },
+    );
     try {
       if (made === null) {
         const request = startRequest({
           opening,
-          title,
           hasFiles: hasStagedFiles,
           profile: params.profile,
           place: params.place,
@@ -280,6 +280,8 @@ function useProjectStart(params: ProjectStartParams) {
           told: request.payload.problemStatement ?? null,
         };
         params.onCreated(created);
+        if (shownStart.current === shown)
+          params.onStarting({ step: "created", projectId: created, leave });
       } else if (isolation !== undefined && made.isolation !== isolation) {
         await setProjectIsolation(made.projectId, isolation);
         made = { ...made, isolation };

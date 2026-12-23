@@ -1,6 +1,7 @@
 import { useQuery, type QueryObserverResult } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { UNNAMED_PROJECT } from "@corbits-builder/schemas/project";
 import { wording } from "./config.ts";
 import { workspaceTenantId } from "./api/auth.ts";
 import { listProjects } from "./api/projects.ts";
@@ -317,6 +318,8 @@ function assembleShellScreen(
     sidebar.leave();
     nav.navigate("projects", selected);
   };
+  const startingId =
+    data.starting?.step === "created" ? data.starting.projectId : undefined;
   const selectedTab = nav.view === "project" ? selected : null;
   const closeTab = (projectId: string) => {
     const next = afterClosingTab(
@@ -386,9 +389,14 @@ function assembleShellScreen(
         feedback,
       }),
       header: {
-        tabs: projectTabs.tabs,
+        // A project still starting has one tab, the starting one.
+        tabs: projectTabs.tabs.filter((tab) => tab.id !== startingId),
         selectedTab,
-        startingTab: data.starting?.title ?? null,
+        startingTab:
+          data.starting === null
+            ? null
+            : (projects.find((project) => project.id === startingId)?.title ??
+              UNNAMED_PROJECT),
         sidebarToggle: hasSidebar(nav.view, data.starting !== null)
           ? { open: sidebar.open, onToggle: sidebar.toggle }
           : null,
@@ -415,7 +423,7 @@ export function useApp(): AppScreen {
     shown: data.nav.view === "project" ? data.selected : null,
     shownTitle:
       data.opening !== null && data.opening.projectId === data.selected
-        ? data.opening.text
+        ? UNNAMED_PROJECT
         : undefined,
     projects: data.projectsRead.data?.projects ?? null,
   });

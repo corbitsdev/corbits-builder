@@ -17,6 +17,7 @@ import {
   type Turn,
 } from "@corbits-experimental/core-protocol";
 import { type } from "arktype";
+import { completeText } from "../complete-text.ts";
 import { createModelInference, type Model } from "../index.ts";
 
 type AdapterCase = {
@@ -519,6 +520,22 @@ describe("aimock HTTP/SSE wire-protocol integration", () => {
           });
         },
       );
+
+      test("answers a short text without web tools or a temperature, and undefined when it fails", async () => {
+        mock.onMessage("trigger-short", { content: "Run Club" });
+        const ask = (text: string) =>
+          completeText(
+            adapterCase.makeModel(serverUrl),
+            { systemPrompt: "Name it.", text },
+            new AbortController().signal,
+          );
+        expect(await ask("trigger-short")).toBe("Run Club");
+        const sent = JSON.stringify(mock.getRequests()[0]?.body);
+        expect(sent).not.toMatch(
+          /web_search|web_fetch|googleSearch|urlContext|temperature/,
+        );
+        expect(await ask("trigger-unmatched")).toBeUndefined();
+      });
 
       test("fails cleanly without hanging when request is aborted", async () => {
         mock.onMessage(

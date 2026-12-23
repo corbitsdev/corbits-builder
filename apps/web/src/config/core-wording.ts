@@ -301,7 +301,6 @@ export const coreWording = {
     lead: "Plan, design, build, and publish software from one conversation.",
     placeholder: "Describe your idea, or attach a file…",
     starting: "Starting your project…",
-    titleRequired: "A project needs a title.",
     createFailed: "The project could not be created.",
   },
   appVersion: {

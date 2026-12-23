@@ -517,6 +517,7 @@ const roomHost = host<RoomApp, RoomAction, { ok: true }, RoomSnapshot>({
       updatedAt: "2026-01-01T00:00:00.000Z",
     };
     const session = await Session.open(record.projectId, {
+      projectName: () => ({ state: "named", title: "Test" }),
       dataDirectory: tempDir,
       model: TEST_MODEL,
       access: TEST_ACCESS,

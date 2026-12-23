@@ -71,7 +71,7 @@ import {
   protectedIn,
 } from "./app-folder.ts";
 import { loginEnvironment } from "./login-environment.ts";
-import { buildProjectMap, writeProjectMap } from "./project-map.ts";
+import { buildProjectMap, titleLine, writeProjectMap } from "./project-map.ts";
 import {
   Project,
   unhandled,
@@ -455,7 +455,7 @@ export class Session implements SessionContext {
   readonly catalog: Catalog = CATALOG;
   readonly cacheDir: string;
   readonly coordinatorWorkspace: string;
-  readonly preview: Preview;
+  preview: Preview;
   readonly previewTool: HostTool;
 
   private constructor(
@@ -471,7 +471,13 @@ export class Session implements SessionContext {
     this.currentModel = options.model;
     this.cacheDir = join(project.root, ".cache");
     this.coordinatorWorkspace = join(project.root, "coordinator", "workspace");
-    this.preview = new Preview({
+    this.preview = this.previewIn(appFolder);
+    this.previewTool = previewCommand(this);
+  }
+
+  private previewIn(appFolder: string): Preview {
+    const { options, project } = this;
+    return new Preview({
       folder: appFolder,
       root: project.root,
       values: () => project.data.values,
@@ -488,7 +494,21 @@ export class Session implements SessionContext {
           }
         : {}),
     });
-    this.previewTool = previewCommand(this);
+  }
+
+  private coordinatorReadable(): readonly string[] {
+    return [join(this.project.root, "runs"), this.appFolder];
+  }
+
+  /** Points what was opened on the project's folder at the name it has now. */
+  async followAppFolder(): Promise<void> {
+    const readable = this.coordinatorReadable();
+    await this.coordinatorTarget.setReadable?.(
+      this.readableIn(this.coordinatorWorkspace, { readable }) ?? readable,
+    );
+    await this.coordinatorTarget.link("app", this.appFolder);
+    await this.preview.close();
+    this.preview = this.previewIn(this.appFolder);
   }
 
   /**
@@ -611,9 +631,7 @@ export class Session implements SessionContext {
       root,
       () => coordinatorTools(this),
       this.coordinatorWorkspace,
-      {
-        readable: [runs, this.appFolder],
-      },
+      { readable: this.coordinatorReadable() },
     );
     this.coordinatorTarget = target;
     this.closeCoordinator = close;
@@ -951,16 +969,19 @@ export class Session implements SessionContext {
       planSteps,
       this.facts().approvalGates,
     );
+    const name = this.options.projectName();
     const map = buildProjectMap({
       data: this.project.data,
+      name,
       planSteps,
       ...(pending ? { pendingArtifactId: pending.artifactId } : {}),
       openQuestions: this.project.openQuestions(),
       preview: await this.preview.state(),
     });
     await writeProjectMap(this.coordinatorWorkspace, map.markdown);
-    const mapPrefix =
-      map.hash !== this.lastSentMapHash ? `${map.compact}\n\n` : "";
+    if (map.hash !== this.lastSentMapHash)
+      return { mapPrefix: `${map.compact}\n\n`, hash: map.hash };
+    const mapPrefix = name.state === "unnamed" ? `${titleLine(name)}\n\n` : "";
     return { mapPrefix, hash: map.hash };
   }
 

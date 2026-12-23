@@ -4,6 +4,7 @@ import {
   readFileSync,
   readlinkSync,
   realpathSync,
+  renameSync,
   statSync,
 } from "node:fs";
 import {
@@ -459,10 +460,10 @@ async function checkProjectsFolder(
     : { refused: "not_writable" };
 }
 
-// A project's title as a folder name: letters with their combining marks, digits and "-" only, so it
-// can hold no "/" or "..". A mark on anything else, such as an emoji's, goes with what it is on.
-function folderName(title: string): string {
-  const dashed = title
+// A project's title or prompt as a folder name: letters with their combining marks, digits and "-"
+// only, so it can hold no "/" or "..". A mark on anything else, such as an emoji's, goes with what it is on.
+function folderName(text: string): string {
+  const dashed = text
     .toLowerCase()
     .replace(/(?:^\p{M}+|[^\p{L}\p{N}\p{M}]\p{M}*)+/gu, "-");
   // Cut by code point, which "u" makes "." match.
@@ -482,20 +483,20 @@ async function madeFolder(path: string): Promise<boolean> {
 }
 
 /**
- * Makes a folder in the projects folder at `root` for a new project, named after its title, and
+ * Makes a folder in the projects folder at `root` for a new project, named after `text`, and
  * admits it. A folder or link already there is never taken over, and neither is the name of a
  * project's folder that is missing for now: the next free name is used.
  */
 export async function makeAppFolder(
   root: string,
-  title: string,
+  text: string,
   records: readonly Pick<ProjectRecord, "appFolder">[],
   dataDirectory: string,
 ): Promise<Admission> {
   const parent = await checkProjectsFolder(root, records, dataDirectory);
   if ("refused" in parent) return parent;
   await madeFolder(parent.path);
-  const name = folderName(title);
+  const name = folderName(text);
   for (let count = 1; ; count++) {
     const path = join(
       parent.path,
@@ -507,6 +508,35 @@ export async function makeAppFolder(
       return admitted;
     await rmdir(path);
   }
+}
+
+/**
+ * Names the folder Builder made for a project after `title`. The folder keeps its name when it already
+ * has that one, or when `inUse` says so once the new name is free. Says whether it was renamed.
+ */
+export async function renameAppFolder(
+  appFolder: { path: string },
+  title: string,
+  records: readonly Pick<ProjectRecord, "appFolder">[],
+  dataDirectory: string,
+  inUse: () => Promise<boolean>,
+): Promise<boolean> {
+  if (basename(appFolder.path) === folderName(title)) return false;
+  const made = await makeAppFolder(
+    dirname(appFolder.path),
+    title,
+    records,
+    dataDirectory,
+  );
+  if ("refused" in made) return false;
+  if (await inUse()) {
+    await rmdir(made.path);
+    return false;
+  }
+  // Both at once, so nothing looks for the folder in between.
+  renameSync(appFolder.path, made.path);
+  appFolder.path = made.path;
+  return true;
 }
 
 /**

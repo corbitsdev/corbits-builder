@@ -4,9 +4,10 @@ import {
   AppFolderAdmissionRefusal,
   FolderImportRefusal,
 } from "@corbits-builder/schemas/app-files";
-import type {
-  AppFolderInspection,
-  AppFolderIsolation,
+import {
+  NAMED_FROM_LENGTH,
+  type AppFolderInspection,
+  type AppFolderIsolation,
 } from "@corbits-builder/schemas/project";
 import type { createProject, importProjectFolder } from "../../api/projects.ts";
 import { ApiFailure } from "../../api/types.ts";
@@ -113,13 +114,11 @@ type StartRequest =
 /** The request that starts a project from the prompt box. */
 export function startRequest({
   opening,
-  title,
   hasFiles,
   profile,
   place,
 }: {
   opening: string;
-  title: string;
   /** Files wait to be attached, and the opening goes with them. */
   hasFiles: boolean;
   profile: string | undefined;
@@ -140,7 +139,9 @@ export function startRequest({
   return {
     via: "create",
     payload: {
-      ...(hasFiles ? { title } : { problemStatement: opening }),
+      ...(hasFiles
+        ? { nameFrom: opening.slice(0, NAMED_FROM_LENGTH) }
+        : { problemStatement: opening }),
       ...(path === null && isolation === undefined
         ? {}
         : { appFolder: { ...(path === null ? {} : { path }), ...mode } }),

@@ -106,7 +106,7 @@ You can also choose **Import project** (an export zip or `project.json`) on the 
 
 ### Project folders
 
-When the server runs on a Mac in single-user mode with the default `seatbelt` sandbox, every new project works in a folder on that Mac. The desktop app runs such a server; a browser signed in to one gets folders too. Builder makes a new folder under `~/Builder`, named from the first line of your prompt, and runs `git init` in it (this needs Apple's command line tools). In the desktop app you can edit a folder you already have in place instead: pick it with the folder control under the prompt box, or drop it on the page. The desktop app can also change `~/Builder`, in **Settings -> Preferences -> Projects folder**. If a folder you pick already holds an app, it becomes the project's first saved version.
+When the server runs on a Mac in single-user mode with the default `seatbelt` sandbox, every new project works in a folder on that Mac. The desktop app runs such a server; a browser signed in to one gets folders too. Builder makes a new folder under `~/Builder`, named after the project, or after your prompt when Builder finds no name for it, and runs `git init` in it (this needs Apple's command line tools). In the desktop app you can edit a folder you already have in place instead: pick it with the folder control under the prompt box, or drop it on the page. The desktop app can also change `~/Builder`, in **Settings -> Preferences -> Projects folder**. If a folder you pick already holds an app, it becomes the project's first saved version.
 
 In the folder:
 
@@ -135,7 +135,7 @@ Also in a folder project:
 - Agents can read every file in the folder, `.env` included. Saved versions leave secrets out. Files that the folder's `.gitignore` covers are not saved, nor are those covered by one above it in the same repository, unless that one leaves out the whole folder. Other build output, such as `.build`, is saved with the code.
 - A native app has no web preview. The coder builds it, runs it in a simulator and returns screenshots; TestFlight, notarization and devices stay with you in Xcode.
 - If the folder is moved or deleted, the project opens read-only and says where it looked. Move the folder back and choose **Try again**.
-- Deleting or archiving a project leaves its folder. Renaming a project does not move its folder.
+- Deleting or archiving a project leaves its folder. Renaming a project does not move its folder, except that a project without a name gives its first one to the folder too while the folder is still empty.
 
 On any other server, projects have no folder. There, and in any browser, **Import a folder** copies one into a new project.
 

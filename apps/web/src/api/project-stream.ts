@@ -118,6 +118,10 @@ export function useProjectStream({
       void queryClient.invalidateQueries({
         queryKey: keys.project.of(projectId),
       });
+      void queryClient.invalidateQueries({
+        queryKey: keys.projects,
+        exact: true,
+      });
     };
 
     const connect = async () => {

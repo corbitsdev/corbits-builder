@@ -870,6 +870,7 @@ describe("turn-end ordering, fast stop abort, and route status agreement", () =>
 
     try {
       const session = await Session.open("proj-stop-abort", {
+        projectName: () => ({ state: "named", title: "Test" }),
         dataDirectory,
         coreDbPath: ":memory:",
         tenantId: "ws-stop-abort",
@@ -1087,6 +1088,7 @@ describe("Session.close() non-blocking shutdown and interrupted subagent status"
 
     try {
       const session = await Session.open("proj-close-inflight", {
+        projectName: () => ({ state: "named", title: "Test" }),
         dataDirectory,
         coreDbPath: ":memory:",
         tenantId: "ws-close-test",
@@ -1189,6 +1191,7 @@ describe("Core hard cutover and failure surfacing regressions", () => {
 
     try {
       const session = await Session.open("proj-idle-stop", {
+        projectName: () => ({ state: "named", title: "Test" }),
         dataDirectory,
         coreDbPath: ":memory:",
         tenantId: "ws-idle-stop",
@@ -1297,6 +1300,7 @@ describe("Core hard cutover and failure surfacing regressions", () => {
 
     try {
       const session = await Session.open("proj-turn1-cancel", {
+        projectName: () => ({ state: "named", title: "Test" }),
         dataDirectory,
         coreDbPath: ":memory:",
         tenantId: "ws-turn1-cancel",
@@ -2106,6 +2110,7 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
 
     try {
       sessionA = await Session.open("proj-shared-a", {
+        projectName: () => ({ state: "named", title: "Test" }),
         dataDirectory,
         tenantId: "ws-shared",
         model: {
@@ -2119,6 +2124,7 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
         core: sharedCore,
       });
       sessionB = await Session.open("proj-shared-b", {
+        projectName: () => ({ state: "named", title: "Test" }),
         dataDirectory,
         tenantId: "ws-shared",
         model: {
@@ -2302,6 +2308,7 @@ describe("coordinator read-only app sandbox and set_plan confirmation resume", (
     }));
 
     const session = await Session.open("proj-plan-confirm", {
+      projectName: () => ({ state: "named", title: "Test" }),
       dataDirectory,
       tenantId: "ws-plan-confirm",
       model: {
@@ -2428,6 +2435,7 @@ describe("post-stop zombie launch prevention", () => {
     }));
 
     const session = await Session.open("proj-stop-spawn-race", {
+      projectName: () => ({ state: "named", title: "Test" }),
       dataDirectory,
       coreDbPath: ":memory:",
       tenantId: "ws-stop-spawn-race",
@@ -2583,6 +2591,7 @@ describe("mid-project Questions preference refresh", () => {
     }));
 
     const session = await Session.open("proj-prefs-refresh", {
+      projectName: () => ({ state: "named", title: "Test" }),
       dataDirectory,
       tenantId: "ws-prefs-refresh",
       model: {
@@ -2691,6 +2700,7 @@ describe("mid-project approval preference refresh", () => {
     }));
 
     const session = await Session.open("proj-approval-prefs-refresh", {
+      projectName: () => ({ state: "named", title: "Test" }),
       dataDirectory,
       tenantId: "ws-approval-prefs-refresh",
       model,
@@ -2862,6 +2872,7 @@ describe("live savedModel refusal memory and missing-provider error", () => {
     };
     let activeModel: aiModule.Model | undefined = firstModel;
     const session = await Session.open("proj-live-media", {
+      projectName: () => ({ state: "named", title: "Test" }),
       dataDirectory,
       coreDbPath: ":memory:",
       tenantId: "ws-live-media",

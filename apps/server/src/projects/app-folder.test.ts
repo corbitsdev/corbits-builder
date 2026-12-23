@@ -46,7 +46,9 @@ import { WORDING } from "./wording.ts";
 import { mountTransfer } from "./transfer.ts";
 import { saveCommand } from "./session-files.ts";
 import { CATALOG } from "../plugins/catalog.ts";
+import { coordinatorTools } from "../coordinator/commands.ts";
 import { spawn } from "./agents.ts";
+import type { Heard } from "./project-types.ts";
 import { isAppWorkflow, Session } from "./session.ts";
 
 const TEST_MODEL: Model = {
@@ -55,6 +57,8 @@ const TEST_MODEL: Model = {
   baseURL: "http://127.0.0.1:1",
   key: "test-key",
 };
+
+const LOW_MODEL: Model = { ...TEST_MODEL, model: "low-model" };
 
 const TEST_ACCESS = {
   hasCredential: async () => true,
@@ -66,7 +70,8 @@ const TEST_ACCESS = {
 
 const SETTINGS = {
   profileFor: () => "test",
-  modelFor: async () => TEST_MODEL,
+  modelFor: async (...asked: unknown[]) =>
+    asked[3] === "low" ? LOW_MODEL : TEST_MODEL,
   pluginAccess: () => TEST_ACCESS,
   pluginSettings: () => ({}),
 };
@@ -292,6 +297,7 @@ describe("what the commands of a project can change", () => {
 
   const openIn = async (isolation: "sandbox" | "none"): Promise<Session> => {
     const session = await Session.open("proj-reach", {
+      projectName: () => ({ state: "named", title: "Test" }),
       dataDirectory: join(root, "data"),
       model: TEST_MODEL,
       access: TEST_ACCESS,
@@ -835,6 +841,7 @@ describe("Builder's bookkeeping in a folder of the person's", () => {
     git("add", "-A");
     git("commit", "-qm", "Start");
     const session = await Session.open("proj-marks", {
+      projectName: () => ({ state: "named", title: "Test" }),
       dataDirectory,
       model: TEST_MODEL,
       access: TEST_ACCESS,
@@ -899,6 +906,7 @@ describe("Builder's bookkeeping in a folder of the person's", () => {
   test("takes in a saved document and an attached file without making a repository of them", async () => {
     await migrate();
     const session = await Session.open("proj-no-git", {
+      projectName: () => ({ state: "named", title: "Test" }),
       dataDirectory,
       model: TEST_MODEL,
       access: TEST_ACCESS,
@@ -2293,6 +2301,137 @@ describe("making a project in a folder", () => {
       200, 409,
     ]);
     expect(await readdir(projectsFolder)).toEqual(["twice"]);
+  });
+
+  const answering = (name: string | undefined) => {
+    const spy = spyOn(aiModule, "completeText").mockResolvedValue(name);
+    spies.push(spy);
+    return spy;
+  };
+
+  test.each([
+    ["the prompt", "problemStatement"],
+    ["a prompt that goes later with files", "nameFrom"],
+  ])(
+    "names a project and its folder from %s with the Low model",
+    async (_label, field) => {
+      const answer = answering('"Run Club"');
+      const tell = spyOn(Session.prototype, "tell");
+      spies.push(tell);
+      const prompt = "I want to build an app\nfor my running club";
+      const { status, projectId } = await mutate("create_project", {
+        [field]: prompt,
+      });
+      expect(status).toBe(200);
+      expect(recordOf(projectId)).toMatchObject({
+        title: "Run Club",
+        appFolder: { path: join(projectsFolder, "run-club") },
+      });
+      const [model, asked] = answer.mock.calls[0] ?? [];
+      expect(model).toBe(LOW_MODEL);
+      expect(asked?.text).toBe(prompt);
+      expect(tell).toHaveBeenCalledTimes(field === "nameFrom" ? 0 : 1);
+    },
+  );
+
+  test("the coordinator can name a New Project once, and never one that has a name", async () => {
+    answering(undefined);
+    const sessions = openedSessions();
+    const setTitle = (index: number) => {
+      const session = sessions[index];
+      return (
+        session &&
+        coordinatorTools(session).find((tool) => tool.name === "set_title")
+      );
+    };
+    const { projectId } = await mutate("create_project", {
+      nameFrom: "Track my plants\nand water them",
+    });
+    const prompted = join(projectsFolder, "track-my-plants-and-water-them");
+    expect(recordOf(projectId)?.appFolder?.path).toBe(prompted);
+    const offered = setTitle(0);
+    const call = { cwd: root, signal: new AbortController().signal };
+    const session = sessions[0];
+    if (!session) throw new Error("The project did not open.");
+    const message = spyOn(session.project, "message").mockResolvedValue({
+      seq: 1,
+      at: "",
+    });
+    spies.push(message);
+    const told = async () => {
+      await session.tell("Go on");
+      return message.mock.lastCall?.[1];
+    };
+    expect(await told()).toContain("\nTitle: none yet.");
+    expect(await told()).toStartWith("Title: none yet.");
+    const heard: Heard[] = [];
+    sessions[0]?.project.subscribe((event) => heard.push(event));
+    expect(await offered?.run({ title: "Run Club" }, call)).toMatchObject({
+      data: { title: "Run Club" },
+    });
+    // Its empty folder takes the name too.
+    const named = join(projectsFolder, "run-club");
+    expect(recordOf(projectId)).toMatchObject({
+      title: "Run Club",
+      appFolder: { path: named },
+    });
+    expect(existsSync(prompted)).toBe(false);
+    expect(setTitle(0)).toBeUndefined();
+    expect(await told()).toContain('\nTitle: "Run Club"\n');
+    expect(await told()).toBe("");
+    await Bun.sleep(0);
+    expect(heard).toContainEqual({ run: { type: "project.changed" } });
+
+    await mutate("rename_project", { title: "New Project" }, projectId);
+    expect(await offered?.run({ title: "Other" }, call)).toMatchObject({
+      isError: true,
+    });
+    expect(recordOf(projectId)?.title).toBe("New Project");
+    await mutate("rename_project", { title: "Runs\n## Rules" }, projectId);
+    expect(await told()).toContain('\nTitle: "Runs ## Rules"\n');
+    expect(recordOf(projectId)?.appFolder?.path).toBe(named);
+    await createNew("Named");
+    expect(setTitle(1)).toBeUndefined();
+  });
+
+  test("a folder that holds files keeps its name when its project gets one", async () => {
+    answering(undefined);
+    const { projectId } = await mutate("create_project", { nameFrom: "hi" });
+    const path = join(projectsFolder, "hi");
+    await writeFile(join(path, "notes.txt"), "Mondays");
+    await mutate("rename_project", { title: "Run Club" }, projectId);
+    expect(recordOf(projectId)).toMatchObject({
+      title: "Run Club",
+      appFolder: { path },
+    });
+    expect((await readdir(projectsFolder)).includes("run-club")).toBe(false);
+  });
+
+  test("a folder of the person's names its project, and a title that is given stays", async () => {
+    const answer = answering("Run Club");
+    const path = join(root, "habit-tracker");
+    await mkdir(path);
+    const opened = await mutate("create_project", {
+      problemStatement: "Add a dark mode",
+      appFolder: { path },
+    });
+    expect(recordOf(opened.projectId)?.title).toBe("Habit tracker");
+    const { projectId } = await createNew("Mine");
+    expect(recordOf(projectId)?.title).toBe("Mine");
+    expect(answer).not.toHaveBeenCalled();
+  });
+
+  test("two requests with one id make one project while it is being named", async () => {
+    answering("Run Club");
+    spies.push(spyOn(localSession, "isSingleUserMode").mockReturnValue(false));
+    const both = await Promise.all(
+      [1, 2].map(() =>
+        mutate("create_project", { nameFrom: "Go" }, "proj-named-twice"),
+      ),
+    );
+    expect(both.map(({ status }) => status).sort((a, b) => a - b)).toEqual([
+      200, 409,
+    ]);
   });
 
   test("keeps the app in the server's storage where folders are not taken", async () => {

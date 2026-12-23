@@ -105,6 +105,8 @@ export type Target = {
   paths: TargetPaths;
   /** Shows the model a host folder at `name` inside its workspace, such as agents/<id> or app. */
   link(name: string, host: string): Promise<void>;
+  /** Replaces `readable` for every later command. Only a target on this machine has it. */
+  setReadable?(readable: readonly string[]): Promise<void>;
   /** The host path a model's path names, read from the folder `from` the model gave it in. */
   hostPath(path: string, from: string): string;
   /** Text for the model with every host path it can reach written as it sees it, never absolute. */
@@ -578,10 +580,15 @@ export async function createTarget(options: TargetOptions): Promise<Target> {
   await installCommands(paths.bin, options.commands);
   const runnerFiles = targetRunnerFiles(paths);
   const proxied = proxiedPorts(options);
-  await writeFile(
-    runnerFiles.settings,
-    JSON.stringify(sandboxSettings(options, BUN_DIRECTORY, proxied)),
-  );
+  // The runner reads these again for each command.
+  const setReadable = (readable: readonly string[]) =>
+    writeFile(
+      runnerFiles.settings,
+      JSON.stringify(
+        sandboxSettings({ ...options, readable }, BUN_DIRECTORY, proxied),
+      ),
+    );
+  await setReadable(options.readable ?? []);
   const login = sandboxed ? undefined : options.loginEnvironment;
   if (sandboxed) prepareSandboxRunner(runnerFiles);
 
@@ -669,6 +676,7 @@ export async function createTarget(options: TargetOptions): Promise<Target> {
 
   return {
     paths,
+    setReadable,
     async link(name, host) {
       // Relative, so listing the link shows no host path.
       const to = relative(dirname(join(paths.workspace, name)), host);
