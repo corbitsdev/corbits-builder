@@ -2,11 +2,20 @@ import { Switch } from "@corbits/react-ui";
 import { InfoTooltip } from "@corbits-builder/plugin-ui/tooltip";
 import {
   DEFAULT_NOTIFICATIONS,
-  type NotificationKind,
+  NOTIFICATION_KINDS,
   type NotificationPlace,
   type NotificationPreferences,
 } from "@corbits-builder/schemas/notifications";
-import type { QuestionsPreference } from "@corbits-builder/schemas/settings";
+import {
+  PERSONALITIES,
+  QUESTIONS,
+  TECHNICAL_SPEAKS,
+  VERBOSITIES,
+  type Personality,
+  type QuestionsPreference,
+  type TechnicalSpeak,
+  type Verbosity,
+} from "@corbits-builder/schemas/settings";
 import { Fragment, useId, type ReactNode } from "react";
 import { wording } from "../../config.ts";
 import styles from "./preferences.module.css";
@@ -20,47 +29,12 @@ import {
 import { SettingsRow, SettingsSelectRow } from "./settings-row.tsx";
 import { SettingsGroup } from "./settings-section.tsx";
 import type {
-  BuilderPersonality,
   BuilderPreferencesValue,
   BuilderPreferencesViewProps,
-  BuilderTechnicalSpeak,
-  BuilderVerbosity,
   PreferencesSaveState,
 } from "./preferences.types.ts";
 
 const text = wording.settings.preferences;
-
-const PERSONALITIES: readonly BuilderPersonality[] = [
-  "warm",
-  "direct",
-  "playful",
-  "formal",
-];
-
-const VERBOSITIES: readonly BuilderVerbosity[] = [
-  "terse",
-  "balanced",
-  "detailed",
-];
-
-const TECHNICAL_SPEAKS: readonly BuilderTechnicalSpeak[] = [
-  "plain",
-  "mixed",
-  "technical",
-];
-
-const QUESTIONS: readonly QuestionsPreference[] = [
-  "every_decision",
-  "essentials",
-  "decide_for_me",
-];
-
-const NOTIFICATION_KINDS: readonly NotificationKind[] = [
-  "decision",
-  "answer",
-  "failed",
-  "step",
-];
 
 const SAVE_TONES: Record<Exclude<PreferencesSaveState, "idle">, Tone> = {
   saving: "loading",
@@ -193,9 +167,9 @@ function TalkPreferencesGroup({
   preferences: BuilderPreferencesValue;
   saveState: PreferencesSaveState;
   saveError: string | null;
-  onChangePersonality: (value: BuilderPersonality) => void;
-  onChangeVerbosity: (value: BuilderVerbosity) => void;
-  onChangeTechnicalSpeak: (value: BuilderTechnicalSpeak) => void;
+  onChangePersonality: (value: Personality) => void;
+  onChangeVerbosity: (value: Verbosity) => void;
+  onChangeTechnicalSpeak: (value: TechnicalSpeak) => void;
 }) {
   return (
     <SettingsGroup title={text.talk} lead={saveLead(saveState)}>

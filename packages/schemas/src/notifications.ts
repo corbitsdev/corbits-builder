@@ -21,9 +21,13 @@ export const ProjectStanding = type({
 });
 export type ProjectStanding = typeof ProjectStanding.infer;
 
-export const NotificationKind = type(
-  "'decision' | 'answer' | 'failed' | 'step'",
-);
+export const NOTIFICATION_KINDS = [
+  "decision",
+  "answer",
+  "failed",
+  "step",
+] as const;
+export const NotificationKind = type.enumerated(...NOTIFICATION_KINDS);
 export type NotificationKind = typeof NotificationKind.infer;
 export const NotificationPlace = type("'builder' | 'computer' | 'browser'");
 export type NotificationPlace = typeof NotificationPlace.infer;

@@ -2,15 +2,14 @@ import { RULES_HEADING } from "@corbits-builder/ai/compaction";
 import { toolList, type HostTool } from "@corbits-builder/isolation/tools";
 import {
   DEFAULT_QUESTIONS,
+  Personality,
+  TechnicalSpeak,
+  Verbosity,
+  type BuilderPreferences,
   type QuestionsPreference,
 } from "@corbits-builder/schemas/settings";
 import type { ApprovalGates } from "@corbits-builder/schemas/plan";
 import type { Rule } from "../projects/project-types.ts";
-import type { BuilderPreferences } from "../settings/settings-records.ts";
-
-type Personality = "warm" | "direct" | "playful" | "formal";
-type Verbosity = "terse" | "balanced" | "detailed";
-type TechnicalSpeak = "plain" | "mixed" | "technical";
 
 export type PersonaSettings = {
   personality: Personality;
@@ -112,35 +111,23 @@ Run builder <name> --help for a command's guidance and flags before you first us
   builder execute <plugin> <action> --input '{"instruction":"…"}'
   builder files save agents/agent-1234/out/document.md --kind product_requirements`;
 
-const isPersonality = (value: unknown): value is Personality =>
-  value === "warm" ||
-  value === "direct" ||
-  value === "playful" ||
-  value === "formal";
-
-const isVerbosity = (value: unknown): value is Verbosity =>
-  value === "terse" || value === "balanced" || value === "detailed";
-
-const isTechnicalSpeak = (value: unknown): value is TechnicalSpeak =>
-  value === "plain" || value === "mixed" || value === "technical";
-
 function parseRulePersona(rules: readonly Rule[]): Partial<PersonaSettings> {
   const found: Partial<PersonaSettings> = {};
   for (const { rule } of rules) {
     const lower = rule.toLowerCase();
     const personalityMatch =
       /\bpersonality\s*[:=]\s*(warm|direct|playful|formal)\b/.exec(lower);
-    if (personalityMatch && isPersonality(personalityMatch[1]))
+    if (personalityMatch && Personality.allows(personalityMatch[1]))
       found.personality = personalityMatch[1];
 
     const verbosityMatch =
       /\bverbosity\s*[:=]\s*(terse|balanced|detailed)\b/.exec(lower);
-    if (verbosityMatch && isVerbosity(verbosityMatch[1]))
+    if (verbosityMatch && Verbosity.allows(verbosityMatch[1]))
       found.verbosity = verbosityMatch[1];
 
     const techMatch =
       /\btechnical[_\s-]?speak\s*[:=]\s*(plain|mixed|technical)\b/.exec(lower);
-    if (techMatch && isTechnicalSpeak(techMatch[1]))
+    if (techMatch && TechnicalSpeak.allows(techMatch[1]))
       found.technicalSpeak = techMatch[1];
   }
   return found;
@@ -152,15 +139,16 @@ function parseValuesPersona(
   const found: Partial<PersonaSettings> = {};
   const personality =
     values["persona.personality"] ?? values["coordinator.personality"];
-  if (isPersonality(personality)) found.personality = personality;
+  if (Personality.allows(personality)) found.personality = personality;
   const verbosity =
     values["persona.verbosity"] ?? values["coordinator.verbosity"];
-  if (isVerbosity(verbosity)) found.verbosity = verbosity;
+  if (Verbosity.allows(verbosity)) found.verbosity = verbosity;
   const technicalSpeak =
     values["persona.technicalSpeak"] ??
     values["persona.technical_speak"] ??
     values["coordinator.technicalSpeak"];
-  if (isTechnicalSpeak(technicalSpeak)) found.technicalSpeak = technicalSpeak;
+  if (TechnicalSpeak.allows(technicalSpeak))
+    found.technicalSpeak = technicalSpeak;
   return found;
 }
 

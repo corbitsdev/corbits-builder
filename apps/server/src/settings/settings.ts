@@ -14,6 +14,7 @@ import {
   type WorkAdmission,
   type WorkStanding,
 } from "@corbits-builder/schemas/plugin-settings";
+import type { BuilderPreferences } from "@corbits-builder/schemas/settings";
 import { type } from "arktype";
 import { personOf, requireWorkspaceChange } from "../auth/auth.ts";
 import {
@@ -69,7 +70,6 @@ import {
   saveSettingsRecord,
   scopeRecord,
   selectDefaultProfile,
-  type BuilderPreferences,
 } from "./settings-records.ts";
 
 export type PluginAccess = ReturnType<Settings["pluginAccess"]>;

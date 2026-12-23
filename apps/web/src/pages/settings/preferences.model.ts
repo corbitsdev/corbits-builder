@@ -1,9 +1,9 @@
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { NotificationPreferences } from "@corbits-builder/schemas/notifications";
+import type { NotificationPreferences } from "@corbits-builder/schemas/notifications";
 import {
+  BuilderPreferences,
   DEFAULT_QUESTIONS,
-  QuestionsPreference,
 } from "@corbits-builder/schemas/settings";
 import { type } from "arktype";
 import { workspaceTenantId } from "../../api/auth.ts";
@@ -32,18 +32,8 @@ const DEFAULT_PREFERENCES: BuilderPreferencesValue = {
   askBeforeBuild: true,
 };
 
-const BuilderPreferencesSchema = type({
-  "personality?": "'warm' | 'direct' | 'playful' | 'formal'",
-  "verbosity?": "'terse' | 'balanced' | 'detailed'",
-  "technicalSpeak?": "'plain' | 'mixed' | 'technical'",
-  "questions?": QuestionsPreference,
-  "askBeforeDesign?": "boolean",
-  "askBeforeBuild?": "boolean",
-  "notifications?": NotificationPreferences,
-});
-
 const PreferencesFieldSchema = type({
-  value: BuilderPreferencesSchema.or("null"),
+  value: BuilderPreferences.onUndeclaredKey("ignore").or("null"),
   version: "number.integer >= 0",
 });
 

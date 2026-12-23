@@ -12,10 +12,9 @@ import {
   ownValue,
   PluginSettingsValue,
 } from "@corbits-builder/schemas/plugin-settings";
-import { NotificationPreferences } from "@corbits-builder/schemas/notifications";
 import {
   AppFolderSettings,
-  QuestionsPreference,
+  BuilderPreferences,
 } from "@corbits-builder/schemas/settings";
 import { type } from "arktype";
 import { json, readJsonBody, refuse } from "../auth/router.ts";
@@ -65,18 +64,6 @@ const ScopeRecordSchema = type({
   "appFolders?": FieldSchema,
   "plugins?": { "[string]": FieldSchema },
 });
-
-export const BuilderPreferences = type({
-  "+": "reject",
-  "personality?": "'warm' | 'direct' | 'playful' | 'formal'",
-  "verbosity?": "'terse' | 'balanced' | 'detailed'",
-  "technicalSpeak?": "'plain' | 'mixed' | 'technical'",
-  "questions?": QuestionsPreference,
-  "askBeforeDesign?": "boolean",
-  "askBeforeBuild?": "boolean",
-  "notifications?": NotificationPreferences,
-});
-export type BuilderPreferences = typeof BuilderPreferences.infer;
 
 const CustomProviderSchema = type({
   id: "string",
