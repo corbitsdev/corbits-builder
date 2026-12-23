@@ -243,10 +243,11 @@ export function formFactorPass(
       idea: idea(formFactors),
       webPage: formFactors.some(({ key }) => key === WEB_APP),
     },
-    formFactors: formFactors.map(({ key, label, sizes }) => ({
+    formFactors: formFactors.map(({ key, label, sizes, basedOn }) => ({
       key,
       label,
       sizes,
+      ...(basedOn === undefined ? {} : { basedOn }),
     })),
   };
 }

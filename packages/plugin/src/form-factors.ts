@@ -58,6 +58,7 @@ export type FormFactor = {
   sizes: FormFactorSize[];
   platforms: Readonly<Record<string, string>>;
   start: Readonly<Record<string, string>>;
+  basedOn?: string;
 };
 
 /**
@@ -170,6 +171,7 @@ export function writtenFormFactors(
       sizes: sizes ?? base.sizes,
       platforms: { ...base.platforms, ...platforms },
       start: base.start,
+      basedOn: own.basedOn,
     };
   }
   // Each name, and each name with one of its platforms, is a folder of a design, so no two are one.
@@ -224,6 +226,7 @@ export function projectFormFactors(
           ? factor.label
           : `${factor.label}, ${titleOf(platformRules ?? "", platform)}`,
       sizes: factor.sizes,
+      ...(factor.basedOn === undefined ? {} : { basedOn: factor.basedOn }),
       rules: {
         "FORM-FACTOR.md": factor.rules,
         "sizes.json": `${JSON.stringify(factor.sizes, null, 2)}\n`,

@@ -329,6 +329,8 @@ export const DesignFormFactor = type({
   key: "string > 0",
   label: "string > 0",
   sizes: FormFactorSize.array().atLeastLength(1),
+  // The one of Builder's form factors a project's own is based on, whose device it is shown on.
+  "basedOn?": "string > 0",
 });
 export type DesignFormFactor = typeof DesignFormFactor.infer;
 

@@ -44,11 +44,13 @@
 .toolbar {
   display: flex;
   flex-direction: inherit;
-  align-items: center;
+  align-items: stretch;
   gap: var(--row-gap);
   flex-shrink: 0;
   padding: var(--space-1);
-  border-radius: 999px;
+  /* Half a 36px button and the padding: the bar follows its end buttons' own round ends, where a full
+     pill would cut across the corners of a stack. */
+  border-radius: calc(18px + var(--space-1));
   background: var(--surface-overlay);
   box-shadow: var(--wb-floating-shadow);
 }
@@ -58,7 +60,20 @@
   color: var(--wb-muted-foreground);
 }
 
+/* Fill alone sets the pressed one apart, as in a set of segments. */
+.toolButton[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--surface-fill);
+  color: var(--wb-foreground);
+}
+
+/* An icon alone keeps its circle in the middle of a stack of wider buttons. */
+.toolbar > a {
+  align-self: center;
+}
+
 .commentButton {
+  justify-content: flex-start;
   gap: var(--space-2);
   padding-inline: var(--space-2) var(--space-3);
   font-size: var(--font-size-ui);
@@ -136,7 +151,11 @@
   height: 100%;
 }
 
+/* Out of flow, so a tall picture fills the tile and is cropped to the pin instead of stretching the
+   preview's row to its own height, which would leave its top showing under every dot. */
 .pinTile img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   max-width: none;
   height: 100%;

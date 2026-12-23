@@ -6,35 +6,3 @@
   border: 0;
   background: var(--background);
 }
-
-.room {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  padding: var(--space-4);
-  overflow: auto;
-}
-
-/* Auto margins centre the box and still let a smaller room scroll to its start. */
-.sized {
-  flex: none;
-  margin: auto;
-}
-
-.caption {
-  margin: 0 0 var(--space-2);
-  font-size: var(--font-size-ui);
-  color: var(--wb-muted-foreground);
-}
-
-.caption strong {
-  font-weight: 500;
-  color: var(--wb-foreground);
-}
-
-/* The size is the page's own, so the edge is drawn outside it. */
-.box {
-  position: relative;
-  outline: 1px solid var(--wb-border);
-}

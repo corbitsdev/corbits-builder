@@ -26,7 +26,12 @@ import {
   type ScreenshotPinsProps,
 } from "@corbits-builder/plugin-ui/comment-layer";
 import type { Comments } from "@corbits-builder/plugin-ui/comments";
-import { PageFrame, SizedPage } from "@corbits-builder/plugin-ui/page-frame";
+import {
+  DeviceRow,
+  DeviceStage,
+  LivePage,
+} from "@corbits-builder/plugin-ui/device";
+import { PageFrame } from "@corbits-builder/plugin-ui/page-frame";
 import {
   factorOfShot,
   sizeText,
@@ -57,7 +62,7 @@ const sizedFormFactors = (formFactors: FormFactors): SizedFormFactor[] =>
 
 /**
  * The form factor and size the preview stands at: the one picked, or the only form factor's first.
- * With several and none picked, the design's own page shows them all.
+ * With several and none picked, they all stand side by side.
  */
 export function sizedAt(
   formFactors: FormFactors | undefined,
@@ -223,24 +228,42 @@ function Stage({
   slot?: string;
 }) {
   if (shot !== null && "files" in page) {
+    const picture = (
+      <img
+        src={page.files.url + shot}
+        alt={shotLabel(shot, page.files.formFactors)}
+        onError={() => onShotError(shot)}
+      />
+    );
+    const placingProps = {
+      "data-placing": placing ? "" : undefined,
+      role: placing ? "group" : undefined,
+      "aria-label": placing ? wording.preview.commentHint : undefined,
+    };
+    if (sized !== undefined)
+      return (
+        <div className={styles.stage} data-slot={slot}>
+          <DeviceStage {...sized}>
+            <div {...placingProps}>
+              {pins === undefined ? (
+                picture
+              ) : (
+                <ScreenshotPins {...pins} disabled={!placing}>
+                  {picture}
+                </ScreenshotPins>
+              )}
+            </div>
+          </DeviceStage>
+        </div>
+      );
     const img = (
       <div className={styles.shotStage} data-slot="preview-shot-stage">
-        <img
-          src={page.files.url + shot}
-          alt={shotLabel(shot, page.files.formFactors)}
-          onError={() => onShotError(shot)}
-        />
+        {picture}
       </div>
     );
     return (
       <div className={styles.stage} data-slot={slot}>
-        <div
-          className={styles.shotScroll}
-          style={sized && { maxWidth: sized.size.width, marginInline: "auto" }}
-          data-placing={placing ? "" : undefined}
-          role={placing ? "group" : undefined}
-          aria-label={placing ? wording.preview.commentHint : undefined}
-        >
+        <div className={styles.shotScroll} {...placingProps}>
           {pins === undefined ? (
             img
           ) : (
@@ -266,9 +289,15 @@ function Stage({
   return (
     <div className={styles.stage} data-slot={slot}>
       {sized !== undefined && "files" in page ? (
-        <SizedPage files={page.files} {...sized}>
+        <DeviceStage {...sized}>
+          <LivePage files={page.files} {...sized} />
           {pinLayer}
-        </SizedPage>
+        </DeviceStage>
+      ) : "files" in page && page.files.formFactors !== undefined ? (
+        <>
+          <DeviceRow files={page.files} formFactors={page.files.formFactors} />
+          {pinLayer}
+        </>
       ) : (
         <>
           <Page page={page} allow={allow} />
@@ -453,7 +482,7 @@ export function DevicePreview({
       : [];
   const formFactors = "files" in page ? page.files.formFactors : undefined;
   const picked = sizedAt(formFactors, device);
-  // A design for form factors stands in boxes of its own sizes, so the frame keeps its full width.
+  // A design for form factors stands on devices of its own sizes, so the frame keeps its full width.
   const deviceWidth = formFactors === undefined ? device : "desktop";
   const [firstShot = null] =
     picked === undefined

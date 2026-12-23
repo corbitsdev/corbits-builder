@@ -34,13 +34,17 @@ export const text = {
   title: "Review your design",
   intro:
     "Below are all the various screens in the app. Click on any of them to see it enlarged. You can ask questions or request changes before approving.",
+  introEach:
+    "Your app has screens for each device below. Click on any of them to see it enlarged. You can ask questions or request changes before approving all of them.",
   states: (count: number) =>
     count === 1 ? "1 state" : `${String(count)} states`,
   defaultState: "Default",
-  enlarged: (screen: string, state: string) => `${screen} — ${state}`,
+  enlarged: (screen: string, state: string) => `${screen}, ${state}`,
+  onFormFactor: (name: string, label: string) => `${name} on ${label}`,
   actions: "Design actions",
   download: "Download",
   back: "Back to all screens",
+  formFactors: "Form factors",
   desktop: "Try it on desktop",
   phone: "Try it on a phone",
   showAt: (size: string) => `Show at ${size}`,

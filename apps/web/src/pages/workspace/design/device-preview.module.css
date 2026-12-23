@@ -78,6 +78,23 @@
   background: #fff;
 }
 
+.stage > :is([data-slot="device-stage"], [data-slot="device-row"]) {
+  height: 65dvh;
+  min-height: 480px;
+}
+
+.preview[data-fill]
+  > .bezel
+  > .stage
+  > :is([data-slot="device-stage"], [data-slot="device-row"]),
+.expanded
+  .bezel
+  > .stage
+  > :is([data-slot="device-stage"], [data-slot="device-row"]) {
+  height: auto;
+  min-height: 0;
+}
+
 /* Filling the pane or the expanded view, the page takes exactly the stage's box; sized by flex,
    Safari lets a page using vw or vh overflow it. */
 .preview[data-fill] > .bezel > .stage > :is(.frame, [data-slot="page-frame"]),

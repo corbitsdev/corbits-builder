@@ -13,8 +13,11 @@ export const spoken = (name: string) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-export const sizeText = ({ name, width, height }: FormFactorSize) =>
-  `${spoken(name)}, ${String(width)} by ${String(height)}`;
+export const measurementsText = ({ width, height }: FormFactorSize) =>
+  `${String(width)} by ${String(height)}`;
+
+export const sizeText = (size: FormFactorSize) =>
+  `${spoken(size.name)}, ${measurementsText(size)}`;
 
 /** The form factor a picture belongs to, and the picture's route in that form factor's page. */
 export function factorOfShot(
