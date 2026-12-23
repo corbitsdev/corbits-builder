@@ -103,6 +103,8 @@ export const ArtifactVersion = type({
   "attachedAs?": "string",
   // The version's bytes in the project run's blobs.
   "blob?": BlobDescriptor,
+  // A saved app's bytes instead, as app-version.ts reads them.
+  "app?": { listing: BlobDescriptor, "pack?": BlobDescriptor },
   // A version saved as a folder: its files are that version of the Files folder, not the content.
   // A design's names the form factors it has screens for. One without them is a web page.
   "files?": {

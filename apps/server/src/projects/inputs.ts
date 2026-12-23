@@ -7,12 +7,10 @@ import {
   DOCUMENTS_DIRECTORY,
   PROTECTED_PATHS,
   BOOKKEEPING_MARK,
-  bundleFiles,
   holdsApp,
   INPUTS_DIRECTORY,
 } from "@corbits-builder/schemas/app-files";
 import {
-  AppBundle,
   type DesignFormFactor,
   MATERIAL_KIND,
 } from "@corbits-builder/schemas/artifact";
@@ -261,6 +259,17 @@ export async function writeInputs(
         cache.set(item.artifactId, { sha256: item.sha256, path: item.path });
         return;
       }
+      if (item.kind === "app" && !item.artifact.versions.at(-1)?.files) {
+        const saved = await session.project.appFiles(item.artifact);
+        if (!saved) return;
+        await writeBundle(
+          workspace,
+          Object.fromEntries(saved.files),
+          item.path,
+        );
+        cache.set(item.artifactId, { sha256: item.sha256, path: item.path });
+        return;
+      }
       const read = await session.project.content(item.artifact);
       if (!read) return;
       if (item.kind === "design") {
@@ -283,12 +292,6 @@ export async function writeInputs(
           session.core,
           read.version.files,
           workspace,
-          item.path,
-        );
-      } else if (item.kind === "app") {
-        await writeBundle(
-          workspace,
-          bundleFiles(AppBundle.assert(JSON.parse(read.content))),
           item.path,
         );
       } else {
@@ -521,12 +524,10 @@ export async function hydrateAppFolder(
   if (!restore) return holdsPersonsFiles(appFolder);
   if ((await appFiles(appFolder)).length > 0) return true;
   const app = project.artifact("app");
-  const read = app && (await project.content(app));
-  if (!read) return false;
+  const saved = app && (await project.appFiles(app));
+  if (!saved) return false;
   const isAppFile = await appFileFilter(appFolder);
-  for (const [path, data] of Object.entries(
-    bundleFiles(AppBundle.assert(JSON.parse(read.content))),
-  ))
+  for (const [path, data] of saved.files)
     if (await isAppFile(path)) await safeWriteInside(appFolder, path, data);
   return true;
 }

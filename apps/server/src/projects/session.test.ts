@@ -42,6 +42,7 @@ import { openCore } from "../core/runtime.ts";
 import { migrate } from "../db/db.ts";
 import type { ProjectRecord } from "../db/store.ts";
 import { failRun } from "./agent-output.ts";
+import { fileFolder } from "./files.ts";
 import { agentsCommand, spawn } from "./agents.ts";
 import {
   clearInputsCache,
@@ -588,6 +589,43 @@ describe("session.answer rerun error recovery", () => {
       await session.close();
     }
   });
+});
+
+test("agents get an app that was saved from another folder", async () => {
+  const dataDirectory = await mkdtemp(join(tmpdir(), "builder-inputs-app-"));
+  tempDirs.push(dataDirectory);
+  const { session } = await openTestSession({
+    projectId: "proj-inputs-app",
+    dataDirectory,
+    forwarder,
+  });
+  const folder = join(dataDirectory, "site");
+  const workspace = join(dataDirectory, "inputs-workspace");
+  try {
+    await mkdir(folder);
+    await writeFile(join(folder, "index.html"), "hello");
+    const { project } = session;
+    const files = await fileFolder(session.core, project.id, folder);
+    const { artifactId } = await project.file({
+      kind: "app",
+      title: "App",
+      content: "",
+      files,
+    });
+    await writeInputs(session, workspace, DESIGN_INPUTS, false);
+    const copy = join(workspace, ".inputs/saved", artifactId, "index.html");
+    expect(await readFile(copy, "utf8")).toBe("hello");
+
+    const page = new Map([["index.html", new TextEncoder().encode("new")]]);
+    const next = await project.file({
+      kind: "app",
+      title: "App",
+      content: page,
+    });
+    expect(next.version).toBe(2);
+  } finally {
+    await session.close();
+  }
 });
 
 describe("writeInputs SHA-256 caching", () => {

@@ -10,6 +10,7 @@ import {
   AskedQuestion,
   type QuestionAnswer,
 } from "@corbits-builder/schemas/conversation";
+import type { AppFiles } from "@corbits-builder/schemas/app-files";
 import { type } from "arktype";
 import {
   builderModule,
@@ -31,6 +32,7 @@ import {
   type ChildMeta,
 } from "../core/project-module.ts";
 import { createSerialQueue } from "../db/serial-queue.ts";
+import { appContent, packApp, unpackApp } from "./app-version.ts";
 import {
   ArtifactVersion,
   type Artifact,
@@ -226,10 +228,14 @@ export async function readProjectBytes(
   return readRunBytes(core, runId, descriptor);
 }
 
-export type ArtifactReader = (
+type Read<Kept> = (
   artifact: Artifact,
   version?: number,
-) => Promise<{ version: ArtifactVersion; content: string } | undefined>;
+) => Promise<({ version: ArtifactVersion } & Kept) | undefined>;
+/** Reads a saved version's content, or with `app` the files of a saved app. */
+export type ArtifactReader = Read<{ content: string }> & {
+  app: Read<{ files: AppFiles }>;
+};
 
 /** Reads one version's stored content for an artifact of the project. */
 export async function readArtifactContent(
@@ -239,6 +245,10 @@ export async function readArtifactContent(
   version?: number,
 ): Promise<{ version: ArtifactVersion; content: string } | undefined> {
   const entry = versionOf(artifact, version);
+  if (entry?.app) {
+    const saved = await artifactReader(core, projectId).app(artifact, version);
+    return saved && { version: entry, content: appContent(saved.files) };
+  }
   if (!entry?.blob) return undefined;
   const raw = await readProjectBytes(core, projectId, entry.blob);
   if (!raw) return undefined;
@@ -247,10 +257,23 @@ export async function readArtifactContent(
   return { version: entry, content: decoder.decode(raw) };
 }
 
-/** Binds `readArtifactContent` to one project. */
+/** Binds reading saved versions to one project. */
 export function artifactReader(core: Core, projectId: string): ArtifactReader {
-  return (artifact, version) =>
-    readArtifactContent(core, projectId, artifact, version);
+  return Object.assign(
+    (artifact: Artifact, version?: number) =>
+      readArtifactContent(core, projectId, artifact, version),
+    {
+      app: async (artifact: Artifact, version?: number) => {
+        const entry = versionOf(artifact, version);
+        const files =
+          entry &&
+          (await unpackApp(artifact.versions, entry, (blob) =>
+            readProjectBytes(core, projectId, blob),
+          ));
+        return files && { version: entry, files };
+      },
+    },
+  );
 }
 
 function addWorkedStretch(entry: RunRecord, at: string): number {
@@ -776,7 +799,8 @@ export class Project {
     entry: {
       kind: string;
       title: string;
-      content: string;
+      /** An app is filed as its files, or as the whole bundle an import brings. */
+      content: string | AppFiles;
       artifactId?: string;
       files?: VersionFiles;
       openQuestions?: unknown;
@@ -802,12 +826,26 @@ export class Project {
         throw new Error(`${entry.artifactId} is not filed`);
       const artifactId =
         artifact?.artifactId ?? `a-${crypto.randomUUID().slice(0, 12)}`;
-      const hash = sha256(
-        entry.files
-          ? `${entry.files.id}:${String(entry.files.version)}:${entry.content}`
-          : entry.content,
-      );
+      const { content } = entry;
       const last = artifact?.versions.at(-1);
+      const stored =
+        typeof content === "string"
+          ? {
+              sha256: sha256(
+                entry.files
+                  ? `${entry.files.id}:${String(entry.files.version)}:${content}`
+                  : content,
+              ),
+              // An app's content is its JSON bundle; every other kind's is Markdown.
+              blob: bytes(
+                new TextEncoder().encode(content),
+                entry.kind === APP_KIND ? "application/json" : "text/markdown",
+              ),
+            }
+          : await packApp(content, last, (blob) =>
+              readRunBytes(this.core, this.coreRunId, blob),
+            );
+      const hash = stored.sha256;
       // Same content under a new title is a rename: record it, but keep the version.
       const sameContent = last?.sha256 === hash;
       if (sameContent && artifact?.title === entry.title)
@@ -820,10 +858,6 @@ export class Project {
         };
       const version = sameContent ? last.version : (last?.version ?? 0) + 1;
       const filedAt = new Date().toISOString();
-      const raw = new TextEncoder().encode(entry.content);
-      // An app's content is its JSON bundle; every other kind's is Markdown.
-      const mediaType =
-        entry.kind === APP_KIND ? "application/json" : "text/markdown";
       await this.commitChange({
         type: "artifact.filed",
         artifactId,
@@ -831,8 +865,8 @@ export class Project {
         title: entry.title,
         version: {
           version,
-          sha256: hash,
           filedAt,
+          ...stored,
           ...(writtenFor
             ? { writtenFor: { step: writtenFor.step, version, at: filedAt } }
             : {}),
@@ -843,7 +877,6 @@ export class Project {
             ? { approaches: entry.approaches }
             : {}),
           ...(entry.files ? { files: entry.files } : {}),
-          blob: bytes(raw, mediaType),
         },
       });
       return {
@@ -957,6 +990,11 @@ export class Project {
     version?: number,
   ): Promise<{ version: ArtifactVersion; content: string } | undefined> {
     return readArtifactContent(this.core, this.id, artifact, version);
+  }
+
+  /** The files of the saved app. */
+  appFiles(app: Artifact) {
+    return artifactReader(this.core, this.id).app(app);
   }
 
   approve(
