@@ -1,4 +1,10 @@
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import {
   ComposerBridgeProvider,
@@ -15,8 +21,8 @@ import { ScreenSendAt, type ScreenSend } from "../screens/question-outcome.tsx";
  * What a screen can reach in the prompt box from wherever it is drawn: the slot where Send stands,
  * the box's placeholder and what Send sends. A card waiting inside the box hands over its whole row
  * of buttons; a screen in the plugin space beside the box hands over its row and its forward action
- * alike, whichever it draws, so the box keeps the one main action, and may ask one question above
- * the typing row and show its pick and what goes with it as chips in it.
+ * alike, whichever it draws, so the box keeps the one main action, and may ask one question or stand
+ * its own controls above the typing row and show its pick and what goes with it as chips in it.
  */
 
 export type BoxPorts = {
@@ -32,6 +38,9 @@ export type BoxPorts = {
   /** The question a screen over the page asks in the box, if any. */
   ask: PromptAsk | undefined;
   setAsk: PromptSlot<PromptAsk>;
+  /** What holds the controls a screen over the page keeps in the box, if any. */
+  panel: HTMLElement | undefined;
+  setPanel: PromptSlot<HTMLElement>;
   /** What a screen over the page shows as chips in the typing row, its pick first, if any. */
   tokens: readonly PromptToken[] | undefined;
   setTokens: PromptSlot<readonly PromptToken[]>;
@@ -43,11 +52,28 @@ export type BoxPorts = {
   setScreenSend: PromptSlot<ScreenSend>;
 };
 
+/** Draws a screen's controls in an element of their own, which the box holds while they are shown. */
+function InPanel({
+  setPanel,
+  children,
+}: {
+  setPanel: PromptSlot<HTMLElement>;
+  children: ReactNode;
+}) {
+  const [element] = useState(() => document.createElement("div"));
+  useEffect(() => {
+    setPanel(element);
+    return () => setPanel(undefined);
+  }, [setPanel, element]);
+  return createPortal(children, element);
+}
+
 export function useBoxPorts(): BoxPorts {
   const [actionsAt, setActionsAt] = useState<HTMLDivElement | null>(null);
   const [placeholder, setPlaceholder] = useState<string>();
   const [offer, setOffer] = useState<PromptOffer>();
   const [ask, setAsk] = useState<PromptAsk>();
+  const [panel, setPanel] = useState<HTMLElement>();
   const [tokens, setTokens] = useState<readonly PromptToken[]>();
   const [comments, setComments] = useState<PromptComments>();
   const [screenSend, setScreenSend] = useState<ScreenSend>();
@@ -66,6 +92,8 @@ export function useBoxPorts(): BoxPorts {
       setOffer,
       ask,
       setAsk,
+      panel,
+      setPanel,
       tokens,
       setTokens,
       comments,
@@ -73,7 +101,7 @@ export function useBoxPorts(): BoxPorts {
       screenSend,
       setScreenSend,
     }),
-    [toRow, placeholder, offer, ask, tokens, comments, screenSend],
+    [toRow, placeholder, offer, ask, panel, tokens, comments, screenSend],
   );
 }
 
@@ -94,6 +122,9 @@ export function InBox({
     () => ({
       renderActions: on ? ports.toRow : null,
       renderPrimaryAction: isSpace ? ports.toRow : null,
+      renderPanel: isSpace
+        ? (controls) => <InPanel setPanel={ports.setPanel}>{controls}</InPanel>
+        : null,
       setPlaceholder: on ? ports.setPlaceholder : null,
       setOffer: on ? ports.setOffer : null,
       setAsk: isSpace ? ports.setAsk : null,

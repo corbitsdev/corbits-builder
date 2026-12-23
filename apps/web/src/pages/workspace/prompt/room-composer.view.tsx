@@ -266,12 +266,14 @@ export function RoomComposerView(props: RoomComposerViewProps) {
   const hasPanel =
     props.waiting !== undefined ||
     ports.ask !== undefined ||
+    ports.panel !== undefined ||
     sub.screenState !== null ||
     hasBlockedComments;
   const bare =
     props.actionOnly &&
     props.cardAsk === null &&
     ports.ask === undefined &&
+    ports.panel === undefined &&
     sub.screenState === null &&
     !hasBlockedComments;
 

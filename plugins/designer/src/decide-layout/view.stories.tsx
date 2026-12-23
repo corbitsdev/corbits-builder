@@ -76,6 +76,7 @@ function RoomComposerFrame({ children }: { children: ReactNode }) {
   const bridge = useMemo<ComposerBridge>(
     () => ({
       renderActions: null,
+      renderPanel: null,
       renderPrimaryAction,
       setPlaceholder: null,
       setOffer: null,

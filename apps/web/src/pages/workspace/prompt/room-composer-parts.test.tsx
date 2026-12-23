@@ -60,6 +60,8 @@ const screenPorts = (label: string | null): BoxPorts => ({
   setOffer: () => {},
   ask: undefined,
   setAsk: () => {},
+  panel: undefined,
+  setPanel: () => {},
   tokens: [{ label: "1 pick", disabled: false, onRemove: () => {} }],
   setTokens: () => {},
   comments: undefined,
@@ -116,6 +118,8 @@ function portsWith(comments: PromptComments | undefined): BoxPorts {
     setOffer: ignore,
     ask: undefined,
     setAsk: ignore,
+    panel: undefined,
+    setPanel: ignore,
     tokens: undefined,
     setTokens: ignore,
     comments,
@@ -124,6 +128,24 @@ function portsWith(comments: PromptComments | undefined): BoxPorts {
     setScreenSend: ignore,
   };
 }
+
+test("the box draws a panel for a screen's own controls only while the screen keeps some there", () => {
+  const drawn = (panel: BoxPorts["panel"]) =>
+    renderToStaticMarkup(
+      <RoomComposerView
+        {...baseComposer}
+        ports={{ ...portsWith(undefined), panel }}
+      />,
+    );
+  // The box only holds the element, which a server render never reads.
+  const held = {} as HTMLElement;
+  const html = drawn(held);
+  expect(html).toContain('data-slot="screen-panel"');
+  expect(html.indexOf('data-slot="screen-panel"')).toBeLessThan(
+    html.indexOf('data-slot="prompt-input-submit"'),
+  );
+  expect(drawn(undefined)).not.toContain('data-slot="screen-panel"');
+});
 
 const NO_DRAFTS = {
   comments: 0,

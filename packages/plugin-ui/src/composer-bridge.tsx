@@ -70,6 +70,8 @@ export type ComposerBridge = {
   renderActions: ((buttons: ReactNode) => ReactNode) | null;
   /** Renders a single forward action when the surface covers the page. */
   renderPrimaryAction: ((action: ReactNode) => ReactNode) | null;
+  /** Renders a surface's own controls above the typing row, where a question stands. */
+  renderPanel: ((controls: ReactNode) => ReactNode) | null;
   /** Overrides the prompt input placeholder while the surface is active. */
   setPlaceholder: PromptSlot<string> | null;
   /** Captures submitted text from the prompt box when the surface handles feedback. */

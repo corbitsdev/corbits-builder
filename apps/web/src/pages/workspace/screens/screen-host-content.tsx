@@ -124,17 +124,19 @@ function OpenScreenFrame<Out>({
         };
   const heldSlot = held(slot);
   const heldAction = held(action);
+  const heldPanel = held(bridge?.renderPanel ?? null);
   const frameBridge = useMemo<ComposerBridge>(
     () => ({
       renderActions: heldSlot,
       renderPrimaryAction: heldAction,
+      renderPanel: heldPanel,
       setPlaceholder: bridge?.setPlaceholder ?? null,
       setOffer: bridge?.setOffer ?? null,
       setAsk: bridge?.setAsk ?? null,
       setTokens: bridge?.setTokens ?? null,
       setComments: bridge?.setComments ?? null,
     }),
-    [heldSlot, heldAction, bridge],
+    [heldSlot, heldAction, heldPanel, bridge],
   );
   return (
     <ScreenRow

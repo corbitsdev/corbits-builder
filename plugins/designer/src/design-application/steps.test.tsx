@@ -92,6 +92,7 @@ test("the scorecard holds a slider in each section and moves on with the default
   let action: ReactNode;
   const bridge: ComposerBridge = {
     renderActions: null,
+    renderPanel: null,
     renderPrimaryAction: (node) => {
       action = node;
       return node;

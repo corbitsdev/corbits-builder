@@ -50,6 +50,7 @@ function renderWithBridge({
 
   const bridge: ComposerBridge = {
     renderActions: null,
+    renderPanel: null,
     renderPrimaryAction: (action) => {
       primaryCalls += 1;
       capturedAction = action;
