@@ -503,7 +503,7 @@ export const settingsWording = {
       themeHint: `Pick a look for ${productName}.`,
       themes: { light: "Light", system: "System", dark: "Dark" },
       appIcon: "App icon",
-      appIconHint: `Pick the icon ${productName} shows in the Dock.`,
+      appIconHint: `Pick an icon for ${productName}.`,
       appIcons: {
         blueprint: "Blueprint",
         whiteout: "Whiteout",
