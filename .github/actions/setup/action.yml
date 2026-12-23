@@ -1,5 +1,9 @@
 name: Setup
 description: Bun at the pinned version and the workspace's packages, restored from a cache of the installed folders.
+inputs:
+  cache:
+    description: Restore and save the installed folders. Off for a runner whose installed folders differ from the OS's others (the cache key holds the OS, not the architecture).
+    default: "true"
 runs:
   using: composite
   steps:
@@ -10,6 +14,7 @@ runs:
       run: echo "modules=installed-${{ runner.os }}-1.4.5-${{ hashFiles('bun.lock', 'patches/**', '**/package.json') }}" >> "$GITHUB_OUTPUT"
       shell: bash
     - id: modules
+      if: inputs.cache == 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
@@ -20,7 +25,7 @@ runs:
       run: bun install --frozen-lockfile
       shell: bash
     # Saved straight after the install, before a test can leave anything in these folders.
-    - if: steps.modules.outputs.cache-hit != 'true'
+    - if: inputs.cache == 'true' && steps.modules.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
