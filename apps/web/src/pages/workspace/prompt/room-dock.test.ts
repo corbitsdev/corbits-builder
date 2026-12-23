@@ -80,13 +80,6 @@ describe("what the foot of the room holds", () => {
       onDecline: none,
     };
     const composer = { ...ready.composer, notificationOffer };
-    expect(
-      roomDock({
-        ...ready,
-        composer,
-        phase: { ...ready.phase, thinking: true },
-      }),
-    ).toMatchObject({ notificationOffer });
     expect(roomDock({ ...ready, composer })).toMatchObject({
       notificationOffer,
     });

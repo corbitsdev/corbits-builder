@@ -54,10 +54,13 @@ export async function acceptInBrowser(does: {
 
 /** The offer, or null once put away and where there is nothing to allow. */
 export function useNotificationOffer(): NotificationOffer | null {
-  const { data: preferences } = useQuery(preferencesQuery);
+  const away = useStoredPreference(OFFER_AWAY_KEY, String, "") !== "";
+  const { data: preferences } = useQuery({
+    ...preferencesQuery,
+    enabled: !away,
+  });
   const browser = useBrowserNotifies();
   const { saveError, update } = usePreferencesSave();
-  const away = useStoredPreference(OFFER_AWAY_KEY, String, "") !== "";
   const tryNotification = desktopBridge?.tryNotification;
   const chosen = preferences?.value.notifications ?? DEFAULT_NOTIFICATIONS;
   const offered =
