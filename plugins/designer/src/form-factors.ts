@@ -53,13 +53,17 @@ function withFrame(
   own: Readonly<Record<string, unknown>>,
 ): Readonly<Record<string, unknown>> | string {
   const { frame: named, ...rest } = own;
-  if (named === undefined) return own;
+  const builders = [...FRAMES.keys()].join(" and ");
   if (own["basedOn"] !== undefined)
-    return `${is} is based on one of Builder's form factors, whose device the preview draws. Leave frame out, or write ${is} whole.`;
+    return named === undefined
+      ? own
+      : `${is} is based on one of Builder's form factors, whose device the preview draws. Leave frame out, or write ${is} whole.`;
+  if (named === undefined)
+    return `${is} has no frame, so the preview would show it in a plain box. Give it frame: the name of one of Builder's frames, which are ${builders}, or one you write as an object with html, width, height, left and top.`;
   if (typeof named !== "string") return own;
   const frame = FRAMES.get(named);
   if (frame === undefined)
-    return `${named} is not one of Builder's frames, which are ${[...FRAMES.keys()].join(" and ")}. Name one of them, or write the frame as an object.`;
+    return `${named} is not one of Builder's frames, which are ${builders}. Name one of them, or write the frame as an object.`;
   const [screen]: unknown[] = Array.isArray(own["sizes"]) ? own["sizes"] : [];
   // Without a usable size the form factor is refused for that, which says more.
   if (!FormFactorSize.allows(screen)) return rest;

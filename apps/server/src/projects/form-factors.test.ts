@@ -538,7 +538,13 @@ test("a kind of screen Builder lacks is refused with how to write it, then used 
     rules: "# Menu bar panel\n\n- One column.",
     sizes: [{ name: "panel", width: 360, height: 20 }],
   };
-  expect(await project.mockup([panel])).toContain("must be at least 64");
+  // One written whole says what the preview draws around it, and has a size that can be shown.
+  expect(await project.mockup([panel])).toContain(
+    "menu-bar-panel has no frame, so the preview would show it in a plain box. Give it frame: the name of one of Builder's frames, which are mac-menu-bar and mac-window, or one you write as an object with html, width, height, left and top.",
+  );
+  expect(await project.mockup([{ ...panel, frame: "mac-menu-bar" }])).toContain(
+    "must be at least 64",
+  );
   expect(project.values()).toEqual({});
 
   const wide = { name: "wide", width: 400, height: 480 };
@@ -654,6 +660,7 @@ test("a written form factor sent again for another platform keeps the one it has
     label: "Desktop app",
     rules: "# Desktop app",
     sizes: [{ name: "window", width: 1280, height: 800 }],
+    frame: "mac-window",
   };
   const on = (platform: string) => ({
     ...desktop,
@@ -700,6 +707,7 @@ test("a call drops only what the project had, in any order and when it is sent a
     label: is,
     rules: `# ${is}`,
     sizes: [{ name: "window", width: 1280, height: 800 }],
+    frame: "mac-window",
   });
   const on = (is: string, platform: string) => ({
     ...whole(is),

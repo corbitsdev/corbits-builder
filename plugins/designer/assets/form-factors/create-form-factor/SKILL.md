@@ -14,7 +14,7 @@ One JSON object:
 - `sizes`: one to six of `{ "name", "width", "height" }`, the default first, each side 64 to 4096 CSS pixels.
 - `platforms`, optional: extra rules by platform, `{ "<platform>": "<Markdown>" }`, each at most 2,000 characters.
 - `basedOn`, optional: one of Builder's form factors.
-- `frame`, optional and only for one written whole: what the preview draws around the screen. The name of one of Builder's frames, or one you write.
+- `frame`, for one written whole and not for one based on another: what the preview draws around the screen, so the person sees the design where it lives. The name of one of Builder's frames, or one you write.
 
 Names, of sizes and platforms too, are lowercase words joined by hyphens.
 
