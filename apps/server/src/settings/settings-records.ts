@@ -422,11 +422,6 @@ export function parsePluginSettingsValue(
   return parsed instanceof type.errors ? null : parsed;
 }
 
-export function parseBuilderPreferences(value: unknown): BuilderPreferences {
-  const parsed = BuilderPreferences(value);
-  return parsed instanceof type.errors ? {} : parsed;
-}
-
 export function parseAppFolderSettings(value: unknown): AppFolderSettings {
   const parsed = AppFolderSettings(value);
   return parsed instanceof type.errors ? {} : parsed;

@@ -103,6 +103,16 @@ export const BuilderPreferences = type({
   "notifications?": NotificationPreferences,
 });
 export type BuilderPreferences = typeof BuilderPreferences.infer;
+
+// Another version of Builder may have saved a value that this one does not know. Only that one is
+// dropped, so the person keeps the rest.
+export function readBuilderPreferences(saved: unknown): BuilderPreferences {
+  const known = Object.entries(saved ?? {}).filter(([name, value]) =>
+    BuilderPreferences.allows({ [name]: value }),
+  );
+  return BuilderPreferences.assert(Object.fromEntries(known));
+}
+
 export const ProviderAvailability = type.or(
   { "+": "reject", state: "'configured'" },
   {

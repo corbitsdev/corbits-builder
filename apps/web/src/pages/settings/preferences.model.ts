@@ -2,8 +2,8 @@ import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { NotificationPreferences } from "@corbits-builder/schemas/notifications";
 import {
-  BuilderPreferences,
   DEFAULT_QUESTIONS,
+  readBuilderPreferences,
 } from "@corbits-builder/schemas/settings";
 import { type } from "arktype";
 import { workspaceTenantId } from "../../api/auth.ts";
@@ -33,7 +33,7 @@ const DEFAULT_PREFERENCES: BuilderPreferencesValue = {
 };
 
 const PreferencesFieldSchema = type({
-  value: BuilderPreferences.onUndeclaredKey("ignore").or("null"),
+  value: "unknown",
   version: "number.integer >= 0",
 });
 
@@ -65,18 +65,9 @@ function personalSettingsUrl(tenantId: string): string {
 function normalizeField(
   field: typeof PreferencesFieldSchema.infer | undefined,
 ): PreferencesField {
-  if (field === undefined) {
-    return { value: DEFAULT_PREFERENCES, version: 0 };
-  }
-  if (field.value === null) {
-    return { value: DEFAULT_PREFERENCES, version: field.version };
-  }
   return {
-    value: {
-      ...DEFAULT_PREFERENCES,
-      ...field.value,
-    },
-    version: field.version,
+    value: { ...DEFAULT_PREFERENCES, ...readBuilderPreferences(field?.value) },
+    version: field?.version ?? 0,
   };
 }
 
