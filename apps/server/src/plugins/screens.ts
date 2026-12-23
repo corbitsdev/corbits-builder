@@ -7,12 +7,9 @@ import type {
   ShownScreen,
 } from "@corbits-builder/schemas/project";
 import type { PlanView } from "@corbits-builder/schemas/plan";
-import { removalInSession, removalOf } from "../projects/removal.ts";
 import type { Session } from "../projects/session.ts";
 
 const SOONEST_REREAD_MS = 1000;
-// A removal was started and nothing blocks it now.
-const REMOVAL_READY = "removal_ready";
 
 function forPlugin(
   read: ProjectRead,
@@ -37,15 +34,8 @@ export function projectRead(
       ? step.steps.map((child) => ({ ...child, plan: step.plan }))
       : [{ ...step, plan: undefined }],
   );
-  // Read by plugins but declared to none, so no plugin can require it.
-  const facts =
-    project.data.removal !== undefined &&
-    removalOf(removalInSession(session), settings).status === "ready"
-      ? new Set([...recorded.facts, REMOVAL_READY])
-      : recorded.facts;
   return {
     ...recorded,
-    facts,
     value: (name) =>
       !includePrivate && session.isPrivateValue(name)
         ? null
