@@ -23,7 +23,7 @@ export function EnlargedHeader({
   live: boolean;
   onBack: (() => void) | undefined;
 }) {
-  const named = shot !== "" && (device !== undefined || !live);
+  const named = device !== undefined || !live;
   return (
     <PageTop
       start={

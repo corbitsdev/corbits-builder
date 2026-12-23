@@ -144,6 +144,44 @@ describe("DevicePreview and Files design pins", () => {
     expect(picture).toContain('data-device="watch"');
   });
 
+  test("a form factor that brings a frame stands in it at its first size, and in a plain box at another", () => {
+    const panel = {
+      key: "menu-bar-panel",
+      label: "Menu bar panel",
+      sizes: [
+        { name: "panel", width: 360, height: 480 },
+        { name: "wide", width: 400, height: 480 },
+      ],
+      frame: {
+        html: "<p>Menu bar</p>",
+        width: 524,
+        height: 556,
+        left: 150,
+        top: 36,
+      },
+    };
+    const page = {
+      files: { ...FOLDER_WITH_SHOTS, formFactors: [panel] },
+      title: "Design",
+    };
+    const bar = spyOn(paneBar, "PaneBar");
+    const picked = mock<ComponentProps<typeof DevicePreview>["onDevice"]>();
+    const first = renderPreview({ page, onDevice: picked });
+    const sizes = bar.mock.lastCall?.[0].groups[0]?.[0]?.row;
+    bar.mockRestore();
+    expect(first).toContain('data-device="frame"');
+    expect(first).toMatch(/<iframe[^>]* sandbox=""[^>]* srcDoc="[^"]*Menu bar/);
+
+    sizes?.at(-1)?.onSelect?.();
+    const wide = renderPreview({
+      page,
+      device: picked.mock.lastCall?.[0] ?? "desktop",
+    });
+    expect(wide).toContain("--page-width:400px");
+    expect(wide).toContain('data-device="box"');
+    expect(wide).not.toContain('data-slot="device-frame"');
+  });
+
   test("a screenshot takes comments at once, while the live page and a screenshot without pins do not", () => {
     const shot = ".shots/home.png";
     expect(renderPreview({ shot })).toContain("data-placing");

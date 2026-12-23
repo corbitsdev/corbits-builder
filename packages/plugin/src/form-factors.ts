@@ -1,8 +1,10 @@
 import { type } from "arktype";
 import {
+  FormFactorFrame as Frame,
   FormFactorName as Name,
   FormFactorSize as Size,
   type DesignFormFactor,
+  type FormFactorFrame,
   type FormFactorSize,
 } from "@corbits-builder/schemas/artifact";
 
@@ -49,6 +51,8 @@ const WrittenFormFactor = type({
         ctx.mustBe("sizes with a name each of their own"),
     ),
   "platforms?": type.Record(Name, "0 < string <= 2000"),
+  // The limit is here, on what an agent writes: a record's own schema bounds no length.
+  "frame?": Frame.and({ html: "string <= 12000" }),
 });
 
 /** A kind of screen: its rules, its sizes, its platforms' rules and the files its screens start from. */
@@ -59,6 +63,7 @@ export type FormFactor = {
   platforms: Readonly<Record<string, string>>;
   start: Readonly<Record<string, string>>;
   basedOn?: string;
+  frame?: FormFactorFrame;
 };
 
 /**
@@ -155,7 +160,24 @@ export function writtenFormFactors(
         );
         return `${name} has no ${lacking.join(", no ")}. Add what it lacks, or a basedOn that names the one of Builder's form factors to take it from.`;
       }
-      written[name] = { label, rules, sizes, platforms, start: {} };
+      const { frame } = own;
+      const [screen] = sizes;
+      // The preview puts the screen in its frame at the first size, so the frame has room for all of it.
+      if (
+        frame !== undefined &&
+        screen !== undefined &&
+        (frame.left + screen.width > frame.width ||
+          frame.top + screen.height > frame.height)
+      )
+        return `${name}'s frame is ${String(frame.width)}x${String(frame.height)}, and its screen, ${String(screen.width)}x${String(screen.height)} at left ${String(frame.left)} and top ${String(frame.top)}, reaches outside it. Make the frame larger or move the screen.`;
+      written[name] = {
+        label,
+        rules,
+        sizes,
+        platforms,
+        start: {},
+        ...(frame === undefined ? {} : { frame }),
+      };
       continue;
     }
     const base = builtIn[own.basedOn];
@@ -227,6 +249,7 @@ export function projectFormFactors(
           : `${factor.label}, ${titleOf(platformRules ?? "", platform)}`,
       sizes: factor.sizes,
       ...(factor.basedOn === undefined ? {} : { basedOn: factor.basedOn }),
+      ...(factor.frame === undefined ? {} : { frame: factor.frame }),
       rules: {
         "FORM-FACTOR.md": factor.rules,
         "sizes.json": `${JSON.stringify(factor.sizes, null, 2)}\n`,
@@ -264,8 +287,7 @@ export function heldAndLacking(
   const formFactors = projectFormFactors(values, builtIn);
   if (typeof formFactors === "string" || formFactors.length === 0)
     return undefined;
-  // A version that names no form factors, such as every one filed before Builder had them, is one web
-  // page at the design's root.
+  // A version that names no form factors is one web page at the design's root.
   const designed: HeldAndLacking["held"] =
     design === undefined
       ? []

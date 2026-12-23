@@ -1,12 +1,6 @@
-import {
-  Fragment,
-  type ComponentType,
-  type ReactNode,
-  type RefObject,
-} from "react";
-import { Button } from "@corbits/react-ui";
+import type { RefObject } from "react";
 import { Monitor } from "lucide-react";
-import { deviceProps, TileDevice } from "@corbits-builder/plugin-ui/device";
+import { Device, deviceProps } from "@corbits-builder/plugin-ui/device";
 import { ChoiceSegments } from "@corbits-builder/plugin-ui/choice-segments";
 import { usePageScroll } from "@corbits-builder/plugin-ui/page";
 import {
@@ -45,10 +39,21 @@ function Screens({
   failed,
   onOpen,
   onFail,
-  frame: Frame = Fragment,
-}: Pictures & {
-  frame?: ComponentType<{ children: ReactNode }>;
-}) {
+  device,
+}: Pictures & { device?: DesignFormFactor }) {
+  const picture = (shot: string) =>
+    failed.has(shot) ? (
+      <span className={grid.tileFallback} aria-hidden="true">
+        <Monitor size={20} />
+      </span>
+    ) : (
+      <img
+        src={fileUrl + shot}
+        alt=""
+        loading="lazy"
+        onError={() => onFail(shot)}
+      />
+    );
   return screensOf(shots).map(([key, states]) => (
     <section key={key} className={grid.screen}>
       <h3 className={grid.screenName}>
@@ -63,20 +68,13 @@ function Screens({
               className={grid.tile}
               onClick={() => onOpen(hashOf(shot))}
             >
-              <Frame>
-                {failed.has(shot) ? (
-                  <span className={grid.tileFallback} aria-hidden="true">
-                    <Monitor size={20} />
-                  </span>
-                ) : (
-                  <img
-                    src={fileUrl + shot}
-                    alt=""
-                    loading="lazy"
-                    onError={() => onFail(shot)}
-                  />
-                )}
-              </Frame>
+              {device === undefined ? (
+                picture(shot)
+              ) : (
+                <Device as="span" frame={device.frame}>
+                  {picture(shot)}
+                </Device>
+              )}
               <span className={grid.tileName}>{stateOf(shot)}</span>
             </button>
           </li>
@@ -159,16 +157,7 @@ export function Gallery({
           {...deviceProps(active, size)}
         >
           <Controls factors={formFactors} active={active} onActive={onTab} />
-          {shots.length === 0 && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => pictures.onOpen(`#/${active.key}__`)}
-            >
-              {text.openFormFactor(active.label)}
-            </Button>
-          )}
-          <Screens {...pictures} shots={shots} frame={TileDevice} />
+          <Screens {...pictures} shots={shots} device={active} />
         </section>
       )}
     </div>

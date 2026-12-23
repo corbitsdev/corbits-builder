@@ -25,14 +25,6 @@ export const formFactorFiles = (): Record<string, string> =>
     files(FORM_FACTORS).sort(([a], [b]) => a.localeCompare(b)),
   );
 
-// The web app form factor's starting files: what the design of a web app alone starts from.
-export const designStarterFiles = (): Record<string, string> =>
-  Object.fromEntries(
-    files(join(FORM_FACTORS, "web-app", "start")).sort(([a], [b]) =>
-      a.localeCompare(b),
-    ),
-  );
-
 // The web app form factor's rules as the designer's instructions take them: its layout rules, and
 // what to look over besides the pictures. A design filed before any form factor was saved is for a web app.
 export const webAppRules = (): { layout: string[]; check: string } => {

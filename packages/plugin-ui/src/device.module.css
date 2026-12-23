@@ -65,17 +65,45 @@
   background: var(--wb-muted);
   width: 100%;
   aspect-ratio: var(--page-ratio);
-  border-radius: 0;
 }
 
-/* A kind of screen with no device of its own is a plain box. */
-[data-device="box"] .deviceBody {
+/* A kind of screen with no device of its own is a plain box, or the frame it brings. */
+:is([data-device="box"], [data-device="frame"]) .deviceBody {
   border-radius: var(--radius-control);
   outline: 1px solid var(--wb-border);
 }
 
 [data-device="box"] .deviceScreen {
   border-radius: inherit;
+}
+
+/* A frame the form factor brings: its own page, drawn at the device's width, with the screen where
+   the frame says. Only the page is cut to the device's corners, so a comment may reach past it. */
+[data-device="frame"] .deviceBody {
+  padding: var(--frame-inset);
+  background: none;
+}
+
+[data-device="frame"] .deviceScreen {
+  background: none;
+  border-radius: var(--frame-radius);
+}
+
+.frame {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.frame iframe {
+  width: var(--frame-width);
+  height: var(--frame-height);
+  border: 0;
+  transform: scale(tan(atan2(100cqi, var(--frame-width))));
+  transform-origin: 0 0;
 }
 
 [data-device="phone"] .deviceBody {

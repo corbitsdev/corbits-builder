@@ -190,6 +190,12 @@
   --device-width: 27rem;
 }
 
+/* A frame is drawn under its own size and under the least an opened one gets, so its screen opens
+   larger than its tile. */
+.formFactor[data-device="frame"] {
+  --device-width: min(22rem, 0.8 * var(--frame-width));
+}
+
 .formFactor :is(.screen, .tiles) {
   display: contents;
 }
@@ -280,7 +286,11 @@
 
 /* A device wide enough to reach the bar of actions beside it stays clear of it. */
 .opened
-  [data-slot="device-stage"]:is([data-device="box"], [data-device="laptop"]) {
+  [data-slot="device-stage"]:is(
+    [data-device="box"],
+    [data-device="laptop"],
+    [data-device="frame"]
+  ) {
   --side: 10rem;
 }
 

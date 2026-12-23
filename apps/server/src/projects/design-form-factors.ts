@@ -133,14 +133,19 @@ export async function carriedDesign(
 }
 
 // The page the design opens on: every form factor in a plain box of its first size. It names each with
-// all its sizes, so a design for other sizes is another version of the folder, as of the design.
+// all its sizes and marks its frame, so a design for other sizes or in another frame is another
+// version of the folder, as of the design.
 function overviewPage(title: string, formFactors: readonly DesignFormFactor[]) {
   const boxes = formFactors
-    .map(({ key, label, sizes }) => {
+    .map(({ key, label, sizes, frame }) => {
       const [size] = sizes;
       const width = String(size?.width ?? 0);
       const height = String(size?.height ?? 0);
-      return `<section><h2>${Bun.escapeHTML(label)} <small>${sizesText(sizes)}</small></h2><iframe title="${Bun.escapeHTML(label)}" src="${pageOf(key)}" width="${width}" height="${height}"></iframe></section>`;
+      const framed =
+        frame === undefined
+          ? ""
+          : ` data-frame="${Bun.hash(JSON.stringify([frame.html, frame.width, frame.height, frame.left, frame.top, frame.radius ?? 0])).toString(36)}"`;
+      return `<section${framed}><h2>${Bun.escapeHTML(label)} <small>${sizesText(sizes)}</small></h2><iframe title="${Bun.escapeHTML(label)}" src="${pageOf(key)}" width="${width}" height="${height}"></iframe></section>`;
     })
     .join("\n");
   return `<!doctype html>

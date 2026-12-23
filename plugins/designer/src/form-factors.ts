@@ -13,6 +13,7 @@ import {
   type FormFactorEntry,
   type ProjectFormFactor,
 } from "@corbits-builder/plugin";
+import { FormFactorSize } from "@corbits-builder/schemas/artifact";
 import type { FormFactorsGiven } from "./mockup/definition.ts";
 import { formFactorFiles } from "./skills.ts" with { type: "macro" };
 
@@ -23,6 +24,62 @@ const FILES = formFactorFiles();
 export const BUILT_IN = formFactorsIn(FILES);
 // How to write a form factor of the project's own, for a call that names one Builder lacks.
 const CREATE_ONE = FILES["create-form-factor/SKILL.md"] ?? "";
+
+// The frames the plugin brings, each from its folder in assets/form-factors/frames/: a page that
+// fills whatever size it is shown at, and the room it keeps around the screen.
+type Frame = {
+  html: string;
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  radius: number;
+};
+const FRAMES = new Map(
+  Object.entries(FILES).flatMap(([path, text]): [string, Frame][] => {
+    const name = /^frames\/([^/]+)\/frame\.json$/.exec(path)?.[1];
+    if (name === undefined) return [];
+    const html = FILES[`frames/${name}/frame.html`] ?? "";
+    return [[name, { ...(JSON.parse(text) as Omit<Frame, "html">), html }]];
+  }),
+);
+
+/**
+ * A form factor as written, with a frame it names replaced by that one of Builder's, which takes the
+ * room it keeps around the first size. Or why it has no frame.
+ */
+function withFrame(
+  is: string,
+  own: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> | string {
+  const { frame: named, ...rest } = own;
+  const builders = [...FRAMES.keys()].join(" and ");
+  if (own["basedOn"] !== undefined)
+    return named === undefined
+      ? own
+      : `${is} is based on one of Builder's form factors, whose device the preview draws. Leave frame out, or write ${is} whole.`;
+  if (named === undefined)
+    return `${is} has no frame, so the preview would show it in a plain box. Give it frame: the name of one of Builder's frames, which are ${builders}, or one you write as an object with html, width, height, left and top.`;
+  if (typeof named !== "string") return own;
+  const frame = FRAMES.get(named);
+  if (frame === undefined)
+    return `${named} is not one of Builder's frames, which are ${builders}. Name one of them, or write the frame as an object.`;
+  const [screen]: unknown[] = Array.isArray(own["sizes"]) ? own["sizes"] : [];
+  // Without a usable size the form factor is refused for that, which says more.
+  if (!FormFactorSize.allows(screen)) return rest;
+  const { html, left, top, right, bottom, radius } = frame;
+  return {
+    ...rest,
+    frame: {
+      html,
+      width: left + screen.width + right,
+      height: top + screen.height + bottom,
+      left,
+      top,
+      radius,
+    },
+  };
+}
 
 const byKey = (entries: readonly FormFactorEntry[]) =>
   new Map(entries.map((entry) => [formFactorKey(entry), entry]));
@@ -52,8 +109,10 @@ export function formFactorValues(
   const written: Record<string, { platforms?: Record<string, string> }> = {
     ...Object(values[WRITTEN_FORM_FACTORS]),
   };
-  for (const { is, own } of wrote) {
-    const platforms = { ...written[is]?.platforms, ...own.platforms };
+  for (const { is, own: sent } of wrote) {
+    const own = withFrame(is, sent);
+    if (typeof own === "string") return own;
+    const platforms = { ...written[is]?.platforms, ...sent.platforms };
     written[is] =
       Object.keys(platforms).length > 0 ? { ...own, platforms } : own;
   }
@@ -75,7 +134,7 @@ export function formFactorValues(
   if (unknown.length > 0)
     return `${[...new Set(unknown)].join(" ")} The form factors are ${formFactorsText(known)}. When none fits, write it as below.\n\n${CREATE_ONE}`;
   const saved = SavedFormFactors(values[FORM_FACTOR]);
-  // A project with a design and nothing saved is for the web, as every one was.
+  // A project with a design and nothing saved is for the web.
   const web = designed ? [{ is: WEB_APP }] : [];
   const list = byKey(saved instanceof type.errors ? web : saved);
   // The ones an entry names: without a platform, every one it has.
@@ -243,11 +302,8 @@ export function formFactorPass(
       idea: idea(formFactors),
       webPage: formFactors.some(({ key }) => key === WEB_APP),
     },
-    formFactors: formFactors.map(({ key, label, sizes, basedOn }) => ({
-      key,
-      label,
-      sizes,
-      ...(basedOn === undefined ? {} : { basedOn }),
-    })),
+    formFactors: formFactors.map(
+      ({ rules: _rules, start: _start, ...factor }) => factor,
+    ),
   };
 }

@@ -538,11 +538,28 @@ test("a kind of screen Builder lacks is refused with how to write it, then used 
     rules: "# Menu bar panel\n\n- One column.",
     sizes: [{ name: "panel", width: 360, height: 20 }],
   };
-  expect(await project.mockup([panel])).toContain("must be at least 64");
+  // One written whole says what the preview draws around it, and has a size that can be shown.
+  expect(await project.mockup([panel])).toContain(
+    "menu-bar-panel has no frame, so the preview would show it in a plain box. Give it frame: the name of one of Builder's frames, which are mac-menu-bar and mac-window, or one you write as an object with html, width, height, left and top.",
+  );
+  expect(await project.mockup([{ ...panel, frame: "mac-menu-bar" }])).toContain(
+    "must be at least 64",
+  );
   expect(project.values()).toEqual({});
 
   const wide = { name: "wide", width: 400, height: 480 };
   panel.sizes = [{ name: "panel", width: 360, height: 480 }, wide];
+  // What the preview draws around it is the project's own too, and has room for the screen.
+  const html = "<style>body{margin:0;background:#e8e8ec}</style>";
+  const small = { html, width: 560, height: 500, left: 100, top: 36 };
+  expect(await project.mockup([{ ...panel, frame: small }])).toContain(
+    "menu-bar-panel's frame is 560x500, and its screen, 360x480 at left 100 and top 36, reaches outside it. Make the frame larger or move the screen.",
+  );
+  expect(project.values()).toEqual({});
+  expect(await project.mockup([{ ...panel, frame: "tv-stand" }])).toContain(
+    "tv-stand is not one of Builder's frames, which are mac-menu-bar and mac-window. Name one of them, or write the frame as an object.",
+  );
+  expect(project.values()).toEqual({});
   const pro = {
     is: "iphone-17-pro",
     platform: "ios",
@@ -550,7 +567,12 @@ test("a kind of screen Builder lacks is refused with how to write it, then used 
     label: "iPhone 17 Pro",
     sizes: [{ name: "pro", width: 402, height: 874 }],
   };
-  await project.mockup([panel, pro]);
+  expect(await project.mockup([{ ...pro, frame: "mac-window" }])).toContain(
+    "iphone-17-pro is based on one of Builder's form factors, whose device the preview draws. Leave frame out, or write iphone-17-pro whole.",
+  );
+  expect(project.values()).toEqual({});
+  // One of Builder's frames is named, and takes the room it keeps around the first size.
+  await project.mockup([{ ...panel, frame: "mac-menu-bar" }, pro]);
   expect(project.values()["design.written-form-factors"]).not.toHaveProperty([
     "menu-bar-panel",
     "platforms",
@@ -573,21 +595,58 @@ test("a kind of screen Builder lacks is refused with how to write it, then used 
     ...screens("menu-bar-panel"),
     ...screens("iphone-17-pro-ios"),
   });
-  // The preview draws the device of the one it is based on, so the design records it.
+  // The preview draws one in its frame and one on the device it is based on, so the design records
+  // them.
+  const menuBar = {
+    html: expect.stringContaining('class="slot"') as string,
+    width: 524,
+    height: 556,
+    left: 150,
+    top: 36,
+    radius: 12,
+  };
   expect(await project.served()).toMatchObject([
-    { key: "menu-bar-panel" },
+    { key: "menu-bar-panel", frame: menuBar },
     { key: "iphone-17-pro-ios", basedOn: "phone-app" },
   ]);
   await project.approve();
-  await project.mockup(["menu-bar-panel", "iphone-17-pro-ios"]);
+  expect(
+    await project.mockup(["menu-bar-panel", "iphone-17-pro-ios"]),
+  ).toContain("Started designer mockup");
   expect(project.told()).toContain("panel 360x480");
-  await project.stop();
-  // A size changed later is for the next version. The approved one keeps those it was made at.
-  wide.width = 500;
-  await project.mockup([panel]);
+  expect(await project.designed({})).toContain(
+    "- Menu bar panel (menu-bar-panel): as in version 1;",
+  );
+  expect(project.versions()).toEqual({ design: 1, folder: 1 });
+  // A frame changed later is for the next version, and so is a size. The approved one keeps those it
+  // was made at.
+  // Another page in the same place: a frame written whole.
+  const frame = { ...menuBar, html };
+  await project.mockup([{ ...panel, frame }]);
   await project.designed({});
   // The review finds the pictures of an earlier version by its number, which its folder shares.
   expect(project.versions()).toEqual({ design: 2, folder: 2 });
+  expect(await project.served()).toMatchObject([
+    { key: "menu-bar-panel", frame },
+    { key: "iphone-17-pro-ios" },
+  ]);
+  await project.mockup([{ ...panel, frame: "mac-window" }]);
+  await project.designed({});
+  expect(await project.served()).toMatchObject([
+    {
+      key: "menu-bar-panel",
+      frame: { width: 424, height: 588, left: 32, top: 68, radius: 0 },
+    },
+    { key: "iphone-17-pro-ios" },
+  ]);
+  wide.width = 500;
+  await project.mockup([{ ...panel, frame: "mac-window" }]);
+  await project.designed({});
+  expect(project.versions()).toEqual({ design: 4, folder: 4 });
+  expect(await project.served()).toMatchObject([
+    { key: "menu-bar-panel", sizes: [{ name: "panel" }, wide] },
+    { key: "iphone-17-pro-ios" },
+  ]);
   await project.build();
   expect(project.assignment()).toContain(
     'panel 360x480, wide 400x480, in design "Workbench" version 1:',
@@ -601,6 +660,7 @@ test("a written form factor sent again for another platform keeps the one it has
     label: "Desktop app",
     rules: "# Desktop app",
     sizes: [{ name: "window", width: 1280, height: 800 }],
+    frame: "mac-window",
   };
   const on = (platform: string) => ({
     ...desktop,
@@ -647,6 +707,7 @@ test("a call drops only what the project had, in any order and when it is sent a
     label: is,
     rules: `# ${is}`,
     sizes: [{ name: "window", width: 1280, height: 800 }],
+    frame: "mac-window",
   });
   const on = (is: string, platform: string) => ({
     ...whole(is),

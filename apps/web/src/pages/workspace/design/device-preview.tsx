@@ -19,7 +19,6 @@ import { useId, useState, type ReactNode, type Ref } from "react";
 import type {
   DesignFormFactor,
   FilesAddress,
-  FormFactorSize,
 } from "@corbits-builder/schemas/artifact";
 import {
   ScreenshotPins,
@@ -27,6 +26,7 @@ import {
 } from "@corbits-builder/plugin-ui/comment-layer";
 import type { Comments } from "@corbits-builder/plugin-ui/comments";
 import {
+  type ShownDevice,
   DeviceRow,
   DeviceStage,
   LivePage,
@@ -50,12 +50,10 @@ export type PreviewDevice =
 
 type FormFactors = readonly DesignFormFactor[];
 
-type SizedFormFactor = { factor: DesignFormFactor; size: FormFactorSize };
-
-const sizedDevice = ({ factor, size }: SizedFormFactor): PreviewDevice =>
+const sizedDevice = ({ factor, size }: ShownDevice): PreviewDevice =>
   `${factor.key} ${size.width}x${size.height}`;
 
-const sizedFormFactors = (formFactors: FormFactors): SizedFormFactor[] =>
+const sizedFormFactors = (formFactors: FormFactors): ShownDevice[] =>
   formFactors.flatMap((factor) =>
     factor.sizes.map((size) => ({ factor, size })),
   );
@@ -67,7 +65,7 @@ const sizedFormFactors = (formFactors: FormFactors): SizedFormFactor[] =>
 export function sizedAt(
   formFactors: FormFactors | undefined,
   device: PreviewDevice,
-): SizedFormFactor | undefined {
+): ShownDevice | undefined {
   if (formFactors === undefined) return undefined;
   const all = sizedFormFactors(formFactors);
   return (
@@ -157,7 +155,7 @@ function AppFrame({
 /** The control a design for form factors has in place of the desktop and phone switch: its own sizes. */
 function sizeGroup(
   formFactors: FormFactors,
-  shown: SizedFormFactor | undefined,
+  shown: ShownDevice | undefined,
   onDevice: (device: PreviewDevice) => void,
 ): PaneBarGroup {
   const sizes = sizedFormFactors(formFactors).map((item) => {
@@ -223,66 +221,57 @@ function Stage({
   pins: ScreenshotPinsProps | undefined;
   placing: boolean;
   shot: string | null;
-  sized: SizedFormFactor | undefined;
+  sized: ShownDevice | undefined;
   onShotError: (shot: string) => void;
   slot?: string;
 }) {
+  const placingProps = {
+    "data-placing": placing ? "" : undefined,
+    role: placing ? "group" : undefined,
+    "aria-label": placing ? wording.preview.commentHint : undefined,
+  };
   if (shot !== null && "files" in page) {
-    const picture = (
+    const img = (
       <img
         src={page.files.url + shot}
         alt={shotLabel(shot, page.files.formFactors)}
         onError={() => onShotError(shot)}
       />
     );
-    const placingProps = {
-      "data-placing": placing ? "" : undefined,
-      role: placing ? "group" : undefined,
-      "aria-label": placing ? wording.preview.commentHint : undefined,
-    };
-    if (sized !== undefined)
-      return (
-        <div className={styles.stage} data-slot={slot}>
-          <DeviceStage {...sized}>
-            <div {...placingProps}>
-              {pins === undefined ? (
-                picture
-              ) : (
-                <ScreenshotPins {...pins} disabled={!placing}>
-                  {picture}
-                </ScreenshotPins>
-              )}
-            </div>
-          </DeviceStage>
+    // On a device the picture is the screen; otherwise it stands in a box of its own.
+    const picture =
+      sized === undefined ? (
+        <div className={styles.shotStage} data-slot="preview-shot-stage">
+          {img}
         </div>
+      ) : (
+        img
       );
-    const img = (
-      <div className={styles.shotStage} data-slot="preview-shot-stage">
-        {picture}
-      </div>
-    );
+    const pinned =
+      pins === undefined ? (
+        picture
+      ) : (
+        <ScreenshotPins {...pins} disabled={!placing}>
+          {picture}
+        </ScreenshotPins>
+      );
     return (
       <div className={styles.stage} data-slot={slot}>
-        <div className={styles.shotScroll} {...placingProps}>
-          {pins === undefined ? (
-            img
-          ) : (
-            <ScreenshotPins {...pins} disabled={!placing}>
-              {img}
-            </ScreenshotPins>
-          )}
-        </div>
+        {sized === undefined ? (
+          <div className={styles.shotScroll} {...placingProps}>
+            {pinned}
+          </div>
+        ) : (
+          <DeviceStage {...sized}>
+            <div {...placingProps}>{pinned}</div>
+          </DeviceStage>
+        )}
       </div>
     );
   }
   // Beside the page, not around it, so placing a pin never reloads the frame.
   const pinLayer = pins !== undefined && (
-    <div
-      className={styles.pins}
-      data-placing={placing ? "" : undefined}
-      role={placing ? "group" : undefined}
-      aria-label={placing ? wording.preview.commentHint : undefined}
-    >
+    <div className={styles.pins} {...placingProps}>
       <ScreenshotPins {...pins} disabled={!placing} />
     </div>
   );
@@ -295,7 +284,7 @@ function Stage({
         </DeviceStage>
       ) : "files" in page && page.files.formFactors !== undefined ? (
         <>
-          <DeviceRow files={page.files} formFactors={page.files.formFactors} />
+          <DeviceRow files={page.files} />
           {pinLayer}
         </>
       ) : (
@@ -310,7 +299,7 @@ function Stage({
 
 function previewBarGroups(params: {
   formFactors: FormFactors | undefined;
-  sized: SizedFormFactor | undefined;
+  sized: ShownDevice | undefined;
   device: PreviewDevice;
   onDevice: (device: PreviewDevice) => void;
   shots: readonly string[];

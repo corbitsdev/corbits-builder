@@ -1,0 +1,173 @@
+<!doctype html><meta charset="utf-8" /><style>
+  html,
+  body {
+    height: 100%;
+    margin: 0;
+  }
+  body {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(155deg, #cfd9e8, #e4dfee 55%, #f1e4dd);
+  }
+  .bar {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 30px;
+    display: flex;
+    align-items: center;
+    background: rgba(255, 255, 255, 0.52);
+    box-shadow: 0 0.5px 0 rgba(0, 0, 0, 0.12);
+    color: #1d1d1f;
+    font:
+      500 13px/1 -apple-system,
+      "SF Pro Text",
+      Inter,
+      system-ui,
+      sans-serif;
+    white-space: nowrap;
+  }
+  /* Menus that do not fit wrap onto a second line, which the bar's height hides whole. */
+  .left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    flex: 1;
+    min-width: 0;
+    height: 30px;
+    overflow: hidden;
+  }
+  .left > * {
+    height: 30px;
+    display: flex;
+    align-items: center;
+  }
+  .left svg {
+    flex: none;
+    height: auto;
+    margin: 0 9px 0 19px;
+  }
+  .left b {
+    padding: 0 9px;
+    font-weight: 700;
+  }
+  .left span {
+    padding: 0 10px;
+  }
+  .right {
+    display: flex;
+    align-items: center;
+    flex: none;
+    padding-right: 15px;
+  }
+  .right span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 24px;
+    border-radius: 6px;
+  }
+  .right .on {
+    background: rgba(0, 0, 0, 0.1);
+  }
+  /* A narrow panel has no room for the date beside its own icon, which stays over the panel. */
+  @media (max-width: 500px) {
+    .right .date {
+      display: none;
+    }
+  }
+  /* Where the panel goes, with the shadow the system gives it. */
+  .slot {
+    position: absolute;
+    inset: 36px 14px 40px 150px;
+    border-radius: 12px;
+    box-shadow:
+      0 0 0 0.5px rgba(0, 0, 0, 0.24),
+      0 2px 6px rgba(0, 0, 0, 0.08),
+      0 8px 24px rgba(0, 0, 0, 0.22);
+  }
+</style>
+<div class="bar">
+  <div class="left">
+    <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
+      <circle cx="6" cy="6" r="5.2" /></svg
+    ><b>Finder</b><span>File</span><span>Edit</span><span>View</span
+    ><span>Go</span><span>Window</span><span>Help</span>
+  </div>
+  <div class="right">
+    <span class="on" style="width: 35px"
+      ><svg
+        width="16"
+        height="16"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.6"
+      >
+        <rect x="2" y="2" width="12" height="12" rx="3.5" />
+        <circle
+          cx="8"
+          cy="8"
+          r="2"
+          fill="currentColor"
+          stroke="none"
+        /></svg></span
+    ><span style="width: 41px"
+      ><svg width="25" height="12" viewBox="0 0 25 12" fill="currentColor">
+        <rect
+          x=".5"
+          y=".5"
+          width="21"
+          height="11"
+          rx="3.3"
+          fill="none"
+          stroke="currentColor"
+          opacity=".4"
+        />
+        <rect x="2" y="2" width="18" height="8" rx="1.9" />
+        <path
+          d="M23 4v4c.9-.3 1.5-1.1 1.5-2s-.6-1.7-1.5-2z"
+          opacity=".45"
+        /></svg></span
+    ><span style="width: 32px"
+      ><svg
+        width="17"
+        height="12"
+        viewBox="0 0 17 12"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+      >
+        <path d="M1.4 4.3a10.4 10.4 0 0 1 14.2 0M4 7.1a6.6 6.6 0 0 1 9 0" />
+        <circle
+          cx="8.5"
+          cy="10"
+          r="1.2"
+          fill="currentColor"
+          stroke="none"
+        /></svg></span
+    ><span style="width: 43px"
+      ><svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor">
+        <rect
+          x=".75"
+          y=".75"
+          width="12.5"
+          height="4.5"
+          rx="2.25"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+        />
+        <circle cx="3.4" cy="3" r="1.1" />
+        <rect y="8" width="14" height="6" rx="3" />
+        <circle
+          cx="10.8"
+          cy="11"
+          r="1.7"
+          fill="#fff"
+          opacity=".85"
+        /></svg></span
+    ><span class="date" style="width: 128px">Tue Jun 9&ensp;9:41&#8239;AM</span>
+  </div>
+</div>
+<div class="slot"></div>
