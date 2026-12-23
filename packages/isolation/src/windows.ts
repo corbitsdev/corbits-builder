@@ -1,3 +1,4 @@
+import { appendFileSync } from "node:fs";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -500,6 +501,38 @@ export function withBunShellEnvironment(
   ].join("\n");
 }
 
+const LOGGED_TEXT = 4000;
+
+/**
+ * Appends one JSON line per event to the file BUILDER_COMMAND_LOG names, or undefined when it is not
+ * set. The desktop app sets it under BUILDER_DEBUG=1. A command's own text can hold file contents,
+ * so each text is cut, and the file is for the person debugging on their own machine.
+ */
+export function commandLogger():
+  | ((event: Record<string, string | number>) => void)
+  | undefined {
+  const path = process.env["BUILDER_COMMAND_LOG"];
+  if (!path) return undefined;
+  return (event) => {
+    const cut = Object.fromEntries(
+      Object.entries(event).map(([key, value]) => [
+        key,
+        typeof value === "string" && value.length > LOGGED_TEXT
+          ? `${value.slice(0, LOGGED_TEXT)}... (${String(value.length)} characters)`
+          : value,
+      ]),
+    );
+    try {
+      appendFileSync(
+        path,
+        `${JSON.stringify({ time: new Date().toISOString(), ...cut })}\n`,
+      );
+    } catch {
+      // A log that cannot be written must not stop the command.
+    }
+  };
+}
+
 /** The Unix tools Builder supplies on Windows, where neither Windows nor Bun's shell has them. */
 export const UNIX_TOOLS = ["head", "tail", "wc", "grep", "printf"] as const;
 
@@ -797,8 +830,11 @@ export function windowsRunnerEnvironment(
 ): Record<string, string> & { PATH: string } {
   const system = windowsSystemEnvironment();
   const root = system["SystemRoot"] ?? "C:\\Windows";
+  // Where the runner appends what it ran, when the person turned that on (see commandLogger).
+  const log = process.env["BUILDER_COMMAND_LOG"];
   return {
     ...system,
+    ...(log ? { BUILDER_COMMAND_LOG: log } : {}),
     TEMP: tmp,
     TMP: tmp,
     PATH: [bunDirectory, join(root, "System32"), root].join(";"),

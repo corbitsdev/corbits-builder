@@ -5,6 +5,7 @@ import {
 import { isBlockedHost, unwrapHostname } from "./private-ip.ts";
 import {
   bunBinShell,
+  commandLogger,
   ensureWindowsSandbox,
   environmentOf,
   posixQuote,
@@ -15,6 +16,7 @@ import {
   windowsShimScripts,
   windowsSrtWin,
   withBunShellEnvironment,
+  withChainOperators,
   commandTooLongMessage,
   withHereDocuments,
   withShimCommands,
@@ -215,39 +217,43 @@ if (import.meta.main) {
   // the working folder when it builds the profile. The runner starts in a host-only folder so that
   // nothing it loads comes from the workspace, and moves there only now that everything is loaded.
   process.chdir(workspace);
-  const spawned = await orTooLong(
-    async () =>
-      windows
-        ? windowsShell() === "bun"
-          ? SandboxManager.wrapWithSandboxArgv(
-              withBunShellEnvironment(
-                // Temporary: Bun's shell loses output on `2>&1` and rejects heredocs on Windows; see
-                // withWorkingRedirects and withHereDocuments.
-                withShimCommands(
-                  withWorkingRedirects(withHereDocuments(command)),
-                  shimScripts,
-                  (name) => {
-                    const script = shimScripts.get(name);
-                    return `bun --no-env-file ${posixQuote(script ?? "")} ${name}`;
-                  },
-                ),
-                process.cwd(),
-              ),
-              bunBinShell(),
-              undefined,
-              undefined,
-              process.cwd(),
-            )
-          : SandboxManager.wrapWithSandboxArgv(
-              withWindowsEnvironment(command, process.cwd()),
-              WINDOWS_SHELL,
-              undefined,
-              undefined,
-              process.cwd(),
-            )
-        : undefined,
-    command.length,
-  );
+  // BUILDER_DEBUG=1 on the desktop app: what each command was, what was sent to the shell after
+  // the rewrites, and how it ended. The rewritten text is where a Windows shell bug shows.
+  const record = commandLogger();
+  let sent = command;
+  const spawned = await orTooLong(async () => {
+    if (!windows) return undefined;
+    const cwd = process.cwd();
+    // `sent` is the command after the rewrites and before the variables are exported in front of it:
+    // those hold Builder's tokens, which a log must not carry.
+    if (windowsShell() === "bun") {
+      sent = withShimCommands(
+        // Temporary: Bun's shell loses output on `2>&1` and rejects heredocs on Windows; see
+        // withWorkingRedirects and withHereDocuments.
+        withWorkingRedirects(withHereDocuments(command)),
+        shimScripts,
+        (name) => {
+          const script = shimScripts.get(name);
+          return `bun --no-env-file ${posixQuote(script ?? "")} ${name}`;
+        },
+      );
+      return SandboxManager.wrapWithSandboxArgv(
+        withBunShellEnvironment(sent, cwd),
+        bunBinShell(),
+        undefined,
+        undefined,
+        cwd,
+      );
+    }
+    sent = withChainOperators(command);
+    return SandboxManager.wrapWithSandboxArgv(
+      withWindowsEnvironment(command, cwd),
+      WINDOWS_SHELL,
+      undefined,
+      undefined,
+      cwd,
+    );
+  }, command.length);
   const baseWrapped = windows
     ? ""
     : await SandboxManager.wrapWithSandbox(command, "/bin/sh");
@@ -264,7 +270,22 @@ if (import.meta.main) {
   });
   for (const signal of ["SIGTERM", "SIGINT"] as const)
     process.on(signal, () => child.kill(signal));
+  record?.({
+    event: "start",
+    pid: process.pid,
+    shell: windows ? windowsShell() : "sh",
+    cwd: process.cwd(),
+    command,
+    ...(sent === command ? {} : { sent }),
+  });
+  const started = Date.now();
   const code = await child.exited;
+  record?.({
+    event: "end",
+    pid: process.pid,
+    exit: code,
+    ms: Date.now() - started,
+  });
   await SandboxManager.reset();
   process.exit(code);
 }

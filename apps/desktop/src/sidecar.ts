@@ -30,6 +30,8 @@ export type SidecarOptions = {
   /** The repository the server runs from. */
   root: string;
   log: (line: string) => void;
+  /** Added to the server's environment. */
+  extraEnvironment?: Readonly<Record<string, string>>;
   /** Called with the server's last output when a server this app started exits after reporting ready. */
   onExit: (detail: string) => void;
 };
@@ -46,6 +48,7 @@ export function startSidecar(options: SidecarOptions): Sidecar {
     cwd: options.root,
     env: {
       ...inheritedEnvironment,
+      ...options.extraEnvironment,
       BUILDER_SINGLE_USER: "1",
       BUILDER_STOP_ON_STDIN_EOF: "1",
     },

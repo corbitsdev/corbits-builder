@@ -1,3 +1,5 @@
+import { join } from "node:path";
+
 // The only module in the desktop app that reads the environment.
 const raw: Readonly<Record<string, string | undefined>> = process.env;
 
@@ -37,3 +39,11 @@ export function interfaceOverride(packaged: boolean): URL | undefined {
 
 /** The app's own environment, which the server inherits. */
 export const inheritedEnvironment = raw;
+
+/**
+ * With BUILDER_DEBUG=1, the file the server's command runner appends each agent command to: the
+ * command as written, as sent to the shell after the rewrites, and how it ended.
+ */
+export function commandLogFile(logs: string): string | undefined {
+  return raw.BUILDER_DEBUG === "1" ? join(logs, "commands.jsonl") : undefined;
+}

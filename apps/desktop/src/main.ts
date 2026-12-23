@@ -1,3 +1,4 @@
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -26,7 +27,12 @@ import {
   type DesktopCommand,
 } from "./commands.ts";
 import { FOLDER_CHANNEL } from "./folder.ts";
-import { bunExecutable, interfaceOverride } from "./environment.ts";
+import { fileLog } from "./app-log.ts";
+import {
+  bunExecutable,
+  commandLogFile,
+  interfaceOverride,
+} from "./environment.ts";
 import { keptChoice } from "./background/kept-choice.ts";
 import { allowsPermission, isAppURL, opensExternally } from "./navigation.ts";
 import { installNotifications } from "./notifications/notifications.ts";
@@ -90,7 +96,22 @@ let onQuit: OnQuit = "ask";
 /** The window the person last used, which a tray's menu acts on while another app is in front. */
 let lastUsed: BrowserWindow | undefined;
 
+// An installed app has no console, so its output goes to a file as well:
+// %APPDATA%\@corbits-builder\desktop\logs on Windows. Chromium's own log (renderer and GPU errors)
+// goes beside it, and BUILDER_DEBUG=1 adds the server's record of each agent command.
+const logsFolder = () => join(app.getPath("userData"), "logs");
+const writeLogFile = fileLog({
+  folder: logsFolder,
+  name: "desktop",
+  maxBytes: 5 * 1024 * 1024,
+  keep: 3,
+});
+mkdirSync(logsFolder(), { recursive: true });
+app.commandLine.appendSwitch("enable-logging", "file");
+app.commandLine.appendSwitch("log-file", join(logsFolder(), "chromium.log"));
+
 function log(line: string): void {
+  writeLogFile(line);
   process.stdout.write(`${line}\n`);
 }
 
@@ -218,10 +239,13 @@ function newProject(): void {
 }
 
 async function launch(): Promise<void> {
+  const commandLog = commandLogFile(logsFolder());
   const started = startSidecar({
     bun: bunExecutable(BUNDLED_BUN),
     root: SERVER_ROOT,
     log,
+    extraEnvironment:
+      commandLog === undefined ? {} : { BUILDER_COMMAND_LOG: commandLog },
     onExit: (detail) => {
       // A sidecar no longer current was stopped on purpose.
       if (sidecar !== started) return;

@@ -1,8 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  commandLogger,
   parseCarriedNames,
   restoreCarriedVariables,
   VALUE_CARRIER,
@@ -570,5 +571,33 @@ describe("carried variables", () => {
     expect(environment["TEMP"]).toBe("C:\\runner-tmp");
     expect(environment["TMP"]).toBe("C:\\runner-tmp");
     restoreEnvironment();
+  });
+});
+
+describe("commandLogger", () => {
+  const original = process.env["BUILDER_COMMAND_LOG"];
+  afterEach(() => {
+    if (original === undefined) delete process.env["BUILDER_COMMAND_LOG"];
+    else process.env["BUILDER_COMMAND_LOG"] = original;
+  });
+
+  test("is off unless BUILDER_COMMAND_LOG names a file", () => {
+    delete process.env["BUILDER_COMMAND_LOG"];
+    expect(commandLogger()).toBeUndefined();
+  });
+
+  test("appends one stamped JSON line per event and cuts long text", async () => {
+    const file = join(tmpdir(), `command-log-${crypto.randomUUID()}.jsonl`);
+    process.env["BUILDER_COMMAND_LOG"] = file;
+    const record = commandLogger();
+    record?.({ event: "start", command: "x".repeat(5000) });
+    record?.({ event: "end", exit: 0 });
+    const lines = (await Bun.file(file).text()).trim().split("\n");
+    await rm(file, { force: true });
+    expect(lines).toHaveLength(2);
+    const first = JSON.parse(lines[0] ?? "") as Record<string, string>;
+    expect(first["event"]).toBe("start");
+    expect(first["command"]).toContain("(5000 characters)");
+    expect(first["time"]).toMatch(/^\d{4}-\d\d-\d\dT/);
   });
 });

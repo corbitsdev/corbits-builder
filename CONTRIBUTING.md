@@ -23,6 +23,12 @@ bun run --cwd apps/web build-storybook
 - Do not bypass lint or boundary rules; fix the coupling instead.
 - Never commit secrets, tokens, or personal environment files.
 
+## Debugging the installed Windows app
+
+An installed app has no console. It keeps its own logs in `%APPDATA%\@corbits-builder\desktop\logs`: `desktop.log` (the app and the server's output, rolled over at 5 MB, three older files kept) and `chromium.log` (renderer and GPU errors). The one-time `local_token` is removed from `desktop.log`.
+
+For more, run [`apps/desktop/scripts/launch-logged.ps1`](apps/desktop/scripts/launch-logged.ps1). It starts the installed app with its output captured under `%LOCALAPPDATA%\corbits\builder-logs\<time>\` and `BUILDER_DEBUG=1`, which makes the server append each agent command to `commands.jsonl` in the logs folder: the command as written, the text sent to the shell after Builder's rewrites, the exit code and the time. Pass `-Env @{ BUILDER_WINDOWS_SHELL = 'powershell' }` (or `gitbash`, `busybox`, `bun`) to choose the shell for the run. Commands can contain file contents, so keep `commands.jsonl` to yourself unless you have read it.
+
 ## Releasing
 
 1. Bump `version` in `apps/web/package.json` in a pull request and merge it. The release tag, the interface and the desktop installers all take their version from that file.
