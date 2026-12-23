@@ -1,35 +1,45 @@
 import { useMemo } from "react";
-import { PageFrame } from "@corbits-builder/plugin-ui/page-frame";
-import {
-  fontSheetsOf,
-  type DesignNotes,
-  type Look,
-} from "@corbits-builder/schemas/theme-tokens";
+import { fontSheetsOf, type Look } from "@corbits-builder/schemas/theme-tokens";
 import { ChoiceCards, type Recommendation } from "../../choice-cards.tsx";
 import { text } from "../text.ts";
-import { guidedSlidersOf, type Draft } from "../draft.ts";
+import { guidedSlidersOf, type Draft, homeOf, lookOf } from "../draft.ts";
 import { STEP_SAMPLE } from "../look/sample-page.ts";
-import { homeOf, lookOf, pairingOptions, paletteOptions } from "./looks.ts";
-import { pageInQuickDesign } from "../look/page-look.ts";
 import { recommendedOn, type Element } from "../look/recommendation.ts";
 import { isPicked } from "../schema.ts";
 import { ThemeCard } from "./theme-card.tsx";
 import { TypeCard } from "./type-card.tsx";
 import styles from "./steps.module.css";
+import {
+  pairings,
+  palettes,
+  swatchesOf,
+  typefacesOf,
+} from "../look/palettes-and-pairings.ts";
+import { Preview } from "../look/preview.tsx";
 
-const PALETTE_CHOICES = paletteOptions.map((palette) => ({
-  ...palette,
+const PALETTE_CHOICES = palettes.map((palette) => ({
+  id: palette.id,
   label: palette.name,
+  name: palette.name,
+  description: palette.description,
+  swatches: swatchesOf(palette),
 }));
 
-const PAIRING_CHOICES = pairingOptions.map((pairing) => ({
-  ...pairing,
-  label: pairing.name,
-  description: pairing.fontsLabel,
-}));
+const PAIRING_CHOICES = pairings.map((pairing) => {
+  const { heading, body, names } = typefacesOf(pairing);
+  return {
+    id: pairing.id,
+    label: pairing.name,
+    name: pairing.name,
+    description: names.join(" + "),
+    headingFont: heading,
+    bodyFont: body,
+    headingWeight: pairing.headingWeight,
+  };
+});
 
 const PAIRING_FONT_SHEETS = fontSheetsOf(
-  pairingOptions.map((pairing) => ({
+  PAIRING_CHOICES.map((pairing) => ({
     "font-display": pairing.headingFont,
     "font-sans": pairing.bodyFont,
     "font-weight-heading": String(pairing.headingWeight),
@@ -41,29 +51,6 @@ type LookStepProps = {
   setDraft: (change: Draft) => void;
   disabled: boolean;
 };
-
-export function Preview({
-  sample,
-  look,
-  home,
-  classes = styles,
-}: {
-  sample: string;
-  look: Look;
-  home?: DesignNotes["home"] | undefined;
-  classes?: Readonly<Record<string, string>>;
-}) {
-  return (
-    <span className={classes.preview} inert>
-      <span className={classes.page}>
-        <PageFrame
-          title={text.sample.step.mark}
-          html={pageInQuickDesign(sample, { look, home })}
-        />
-      </span>
-    </span>
-  );
-}
 
 /**
  * The preview's place before anything is picked, at the preview's size, so the first pick shows the
@@ -78,7 +65,14 @@ function PreviewSpace({
 }) {
   if (look === undefined)
     return <span className={styles.preview} data-empty="" aria-hidden="true" />;
-  return <Preview sample={STEP_SAMPLE} look={look} home={homeOf(draft)} />;
+  return (
+    <Preview
+      classes={styles}
+      sample={STEP_SAMPLE}
+      look={look}
+      home={homeOf(draft)}
+    />
+  );
 }
 
 function recommendationOf(
@@ -160,7 +154,7 @@ export function TypographyStep({ draft, setDraft, disabled }: LookStepProps) {
         {(item, descriptionId) => (
           <TypeCard
             name={item.name}
-            fontsLabel={item.fontsLabel}
+            fontsLabel={item.description}
             headingFont={item.headingFont}
             bodyFont={item.bodyFont}
             headingWeight={item.headingWeight}

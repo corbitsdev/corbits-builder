@@ -20,7 +20,7 @@ import { text } from "./text.ts";
 import { pathChange, stepOf, sendTo, type Part } from "./draft.ts";
 import { answerOf, askingOf, pickedOf } from "./first-screen/prompt.ts";
 import { LOOK_SAMPLE } from "./look/sample-page.ts";
-import { Preview } from "./steps/look-steps.tsx";
+import { Preview } from "./look/preview.tsx";
 import { QuickDesignCard } from "./first-screen/quick-design-card.tsx";
 import { quickDesigns } from "./look/quick-designs.ts";
 import { CLEARED, type Input, type Output } from "./schema.ts";

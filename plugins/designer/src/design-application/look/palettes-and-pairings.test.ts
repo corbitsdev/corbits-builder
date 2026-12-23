@@ -7,8 +7,14 @@ import {
 import type { Position, SliderValues } from "../../aesthetic/schema.ts";
 import { scorecard } from "../../aesthetic/traits.ts";
 import { lookAnswers } from "../../look-answers.ts";
-import { GUIDED_START, NO_OVERRIDES, openingOn, pathChange } from "../draft.ts";
-import { homeOf, lookOf } from "../steps/looks.ts";
+import {
+  GUIDED_START,
+  NO_OVERRIDES,
+  openingOn,
+  pathChange,
+  homeOf,
+  lookOf,
+} from "../draft.ts";
 import {
   composeSet,
   pairingById,

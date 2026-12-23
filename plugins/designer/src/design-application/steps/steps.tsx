@@ -22,7 +22,6 @@ import {
   sendOn,
   slidersOf,
   unsentComments,
-  withInspirationImages,
   withoutInspirationImages,
   type Part,
   sendTo,
@@ -32,6 +31,10 @@ import type { Step } from "../schema.ts";
 import { stepBoxOf } from "./prompt.ts";
 import { StepHeading } from "../../step-heading.tsx";
 import styles from "./steps.module.css";
+import type {
+  DesignOverrides,
+  InspirationCard,
+} from "../../aesthetic/schema.ts";
 
 type Props = Part & { step: Step };
 
@@ -220,4 +223,28 @@ function StepBody({ inspiration, step, draft, setDraft, submitting }: Props) {
       />
     </>
   );
+}
+
+function withInspirationImages(
+  overrides: DesignOverrides,
+  resolved?: readonly InspirationCard[],
+): DesignOverrides {
+  if (resolved === undefined || overrides.inspiration.length === 0)
+    return overrides;
+  const byId = new Map<string, readonly string[]>();
+  for (const card of resolved) {
+    if (card.source === "inspiration" && card.images !== undefined)
+      byId.set(card.id, card.images);
+  }
+  if (byId.size === 0) return overrides;
+  let changed = false;
+  const inspiration = overrides.inspiration.map((card) => {
+    if (card.source !== "inspiration" || card.images !== undefined) return card;
+    const images = byId.get(card.id);
+    if (images === undefined) return card;
+    changed = true;
+    return { ...card, images: [...images] };
+  });
+  if (!changed) return overrides;
+  return { ...overrides, inspiration };
 }

@@ -9,7 +9,14 @@ import {
   type SliderValues,
 } from "../aesthetic/schema.ts";
 import { commentsOnCards, SLIDERS } from "../aesthetic/traits.ts";
-import { pairings, palettes } from "./look/palettes-and-pairings.ts";
+import {
+  pairings,
+  palettes,
+  composeSet,
+  pairingById,
+  paletteById,
+  type Pairing,
+} from "./look/palettes-and-pairings.ts";
 import { recommendedOn } from "./look/recommendation.ts";
 import {
   CLEARED,
@@ -22,6 +29,10 @@ import {
   type Step,
   type StepFill,
 } from "./schema.ts";
+import {
+  fromTokenFile,
+  type Look,
+} from "@corbits-builder/schemas/theme-tokens";
 
 type Answer = typeof Output.infer;
 export type Draft = Partial<Answer>;
@@ -63,30 +74,6 @@ export function overridesOf(
     inspiration: [...inspiration],
     comments: { comments: [], writing: null },
   });
-}
-
-export function withInspirationImages(
-  overrides: DesignOverrides,
-  resolved?: readonly InspirationCard[],
-): DesignOverrides {
-  if (resolved === undefined || overrides.inspiration.length === 0)
-    return overrides;
-  const byId = new Map<string, readonly string[]>();
-  for (const card of resolved) {
-    if (card.source === "inspiration" && card.images !== undefined)
-      byId.set(card.id, card.images);
-  }
-  if (byId.size === 0) return overrides;
-  let changed = false;
-  const inspiration = overrides.inspiration.map((card) => {
-    if (card.source !== "inspiration" || card.images !== undefined) return card;
-    const images = byId.get(card.id);
-    if (images === undefined) return card;
-    changed = true;
-    return { ...card, images: [...images] };
-  });
-  if (!changed) return overrides;
-  return { ...overrides, inspiration };
 }
 
 export const GUIDED_START: Draft = {
@@ -262,4 +249,28 @@ export function sendTo({ submit, setDraft }: Part, sent: Sent | undefined) {
   if ("answer" in sent) return submit(sent.answer);
   setDraft(sent.draft);
   return true;
+}
+
+// The preview shows the first pairing until one is picked.
+function pairingOf(draft: Draft): Pairing {
+  if (isPicked(draft.pairing)) return pairingById(draft.pairing);
+  const [first] = pairings;
+  if (first === undefined) throw new Error("There are no pairings");
+  return first;
+}
+
+export function lookOf(draft: Draft): Look | undefined {
+  if (!isPicked(draft.palette)) return undefined;
+  return fromTokenFile(
+    composeSet(
+      paletteById(draft.palette),
+      pairingOf(draft),
+      guidedSlidersOf(draft),
+    ),
+  );
+}
+
+export function homeOf(draft: Draft): "light" | "dark" | undefined {
+  if (!isPicked(draft.palette)) return undefined;
+  return paletteById(draft.palette).home;
 }

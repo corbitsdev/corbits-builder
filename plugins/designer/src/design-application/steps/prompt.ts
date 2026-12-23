@@ -3,7 +3,7 @@ import { unsentComments, type Draft } from "../draft.ts";
 import { pairingById, paletteById } from "../look/palettes-and-pairings.ts";
 import { CLEARED, isPicked, type Step } from "../schema.ts";
 
-export type StepBox = {
+type StepBox = {
   question: string | undefined;
   label: string | null;
   placeholder: string;
