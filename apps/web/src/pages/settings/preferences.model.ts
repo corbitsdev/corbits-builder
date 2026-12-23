@@ -22,6 +22,7 @@ import type {
 
 const PREFERENCES_QUERY_KEY = ["builderPreferences", "field"] as const;
 const ON_QUIT_QUERY_KEY = ["desktop", "onQuit"] as const;
+const BROWSER_BLOCKS_QUERY_KEY = ["browser", "blocksNotifications"] as const;
 
 const DEFAULT_PREFERENCES: BuilderPreferencesValue = {
   personality: "warm",
@@ -258,8 +259,6 @@ function useAfterQuit(): BuilderPreferencesViewProps["afterQuit"] {
   if (bridge === undefined || choice === null) return null;
   return {
     choice,
-    // Only the macOS app has the choice, so this is its key.
-    quitKey: "⌘Q",
     onChange: (keep) => {
       const next = keep ? "keep" : "quit";
       queryClient.setQueryData(ON_QUIT_QUERY_KEY, next);
@@ -268,8 +267,23 @@ function useAfterQuit(): BuilderPreferencesViewProps["afterQuit"] {
   };
 }
 
+/** Whether the person refused notifications here; read again when they come back from the browser's settings. */
+function useBrowserBlocks(): boolean {
+  const { data = false } = useQuery({
+    queryKey: BROWSER_BLOCKS_QUERY_KEY,
+    queryFn: () =>
+      desktopBridge === undefined &&
+      "Notification" in window &&
+      Notification.permission === "denied",
+    staleTime: 0,
+    meta: { persist: false },
+  });
+  return data;
+}
+
 export function useBuilderPreferences(): BuilderPreferencesViewProps {
   const afterQuit = useAfterQuit();
+  const browserBlocks = useBrowserBlocks();
   const { queryClient, saveState, saveError, enqueue } = usePreferencesQueue();
 
   const query = useQuery({
@@ -286,6 +300,11 @@ export function useBuilderPreferences(): BuilderPreferencesViewProps {
     enqueue(current, { ...current.value, ...patch });
   };
 
+  const askBrowser = async () => {
+    await Notification.requestPermission();
+    await queryClient.invalidateQueries({ queryKey: BROWSER_BLOCKS_QUERY_KEY });
+  };
+
   const onChangeNotifications = (notifications: NotificationPreferences) => {
     update({ notifications });
     // The browser allows the ask only from a click, and every change is one. Safari on iPhone has no Notification.
@@ -294,7 +313,7 @@ export function useBuilderPreferences(): BuilderPreferencesViewProps {
       "Notification" in window &&
       Notification.permission === "default"
     )
-      void Notification.requestPermission();
+      void askBrowser();
   };
 
   return {
@@ -309,6 +328,7 @@ export function useBuilderPreferences(): BuilderPreferencesViewProps {
     saveState,
     saveError,
     desktop: desktopBridge !== undefined,
+    browserBlocks,
     afterQuit,
     onRetryRead: () => void query.refetch(),
     onChangePersonality: (personality) => update({ personality }),

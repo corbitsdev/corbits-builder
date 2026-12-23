@@ -413,6 +413,7 @@ export const coreWording = {
       question: (title: string) => `${title}, has a question for you`,
       approval: (title: string) => `${title}, has a document to approve`,
       error: (title: string) => `${title}, stopped and needs you`,
+      done: (title: string) => `${title}, done`,
     },
   },
   projectShell: {

@@ -27,10 +27,11 @@ export type BuilderPreferencesViewProps = {
   saveState: PreferencesSaveState;
   saveError: string | null;
   desktop: boolean;
-  /** What the app does when the person quits it, and the key for that; null where it has no such choice. */
+  /** The person refused notifications from this page, which only the browser's own settings can change. */
+  browserBlocks: boolean;
+  /** What the app does when the person quits it; null where it has no such choice. */
   afterQuit: {
     choice: OnQuit;
-    quitKey: string;
     onChange: (keep: boolean) => void;
   } | null;
   onRetryRead: () => void;

@@ -87,16 +87,7 @@ type Notice = {
   body: string;
 };
 
-/** The states that wait on the person. */
-export type WaitingState = Extract<
-  ProjectState,
-  "question" | "approval" | "error"
->;
-const WAITING: readonly ProjectState[] = [
-  "question",
-  "approval",
-  "error",
-] satisfies WaitingState[];
+const WAITING: readonly ProjectState[] = ["question", "approval", "error"];
 
 /** The states each choice sends a notification of. */
 const SENT: Record<NotificationChoice, readonly ProjectState[]> = {
@@ -124,7 +115,7 @@ const SECTIONS: readonly [
 ];
 
 /** Whether a project in that state waits on the person. */
-export function needsYou(state: ProjectState): state is WaitingState {
+export function needsYou(state: ProjectState): boolean {
   return WAITING.includes(state);
 }
 

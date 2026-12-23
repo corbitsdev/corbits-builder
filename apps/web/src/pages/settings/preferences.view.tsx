@@ -283,31 +283,36 @@ function CheckInPreferencesGroup({
 function NotificationPreferencesGroup({
   notifications,
   desktop,
+  browserBlocks,
   afterQuit,
   onChange,
 }: {
   notifications: NotificationPreferences;
   desktop: boolean;
+  browserBlocks: boolean;
   afterQuit: BuilderPreferencesViewProps["afterQuit"];
   onChange: (next: NotificationPreferences) => void;
 }) {
   const words = text.notifications;
   const place = desktop ? "computer" : "browser";
+  const browserHint = browserBlocks ? words.browserBlocked : words.browserHint;
   return (
     <SettingsGroup title={words.title}>
       <SettingsSelectRow
         id="settings-pref-notifications"
         name={words.send}
-        hint={desktop ? undefined : words.browserHint}
+        hint={desktop ? undefined : browserHint}
         values={NOTIFICATION_CHOICES}
         options={words.choices}
-        value={notifications[place]}
+        // Blocked, nothing is sent whatever was chosen; the choice holds again once allowed.
+        value={browserBlocks ? "never" : notifications[place]}
+        disabled={browserBlocks}
         onChange={(choice) => onChange({ ...notifications, [place]: choice })}
       />
       {/* With the notifications: an app that quit cannot tell the person anything. */}
       {afterQuit === null ? null : (
         <SettingsRow
-          label={<KeyHint label={words.afterQuit} keys={[afterQuit.quitKey]} />}
+          label={<KeyHint label={words.afterQuit} keys={[words.quitKey]} />}
           hint={words.afterQuitHints[afterQuit.choice]}
           htmlFor="settings-pref-after-quit"
         >
@@ -329,6 +334,7 @@ export function BuilderPreferencesView({
   saveState,
   saveError,
   desktop,
+  browserBlocks,
   afterQuit,
   onRetryRead,
   onChangePersonality,
@@ -382,6 +388,7 @@ export function BuilderPreferencesView({
       <NotificationPreferencesGroup
         notifications={preferences.notifications ?? DEFAULT_NOTIFICATIONS}
         desktop={desktop}
+        browserBlocks={browserBlocks}
         afterQuit={afterQuit}
         onChange={onChangeNotifications}
       />

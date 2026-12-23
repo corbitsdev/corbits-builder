@@ -2,11 +2,11 @@ import {
   needsYou,
   waiting,
   type NotificationFeed,
-  type WaitingState,
 } from "@corbits-builder/schemas/notifications";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { workspaceTenantId } from "../api/auth.ts";
 import { followNotifications, reportPresence } from "../api/notifications.ts";
+import type { TabState } from "../components/shell-header/shell-header.types.ts";
 import { browserPlace } from "./browser-notifications.ts";
 import { desktopBridge } from "./desktop-bridge.ts";
 
@@ -15,14 +15,15 @@ const PRESENCE_MS = 30_000;
 
 /**
  * Follows the open workspace's feed: the page's title, the browser's notifications and the desktop
- * app show it, and the server hears whether the person is looking. Returns the state for the tab of
- * each project that waits on the person. Until `ready`, there is no workspace to follow.
+ * app show it, and the server hears whether the person is looking. Returns what each project's tab
+ * marks: that it waits on the person, or is done when they chose to hear of that. Until `ready`,
+ * there is no workspace to follow.
  */
 export function useNotifications(
   ready: boolean,
   selected: string | null,
   openProject: (projectId: string) => void,
-): ReadonlyMap<string, WaitingState> {
+): ReadonlyMap<string, TabState> {
   const [followed, setFollowed] = useState<{
     tenantId: string;
     feed?: NotificationFeed;
@@ -119,9 +120,13 @@ export function useNotifications(
     document.title = count > 0 ? `(${String(count)}) ${title}` : title;
   }, [count, title]);
 
+  const place = desktopBridge === undefined ? "browser" : "computer";
+  const hearsDone = feed?.preferences[place] === "finished";
   return new Map(
     feed?.projects.flatMap(({ projectId, state }) =>
-      needsYou(state) ? [[projectId, state] as const] : [],
+      state !== "working" && (needsYou(state) || hearsDone)
+        ? [[projectId, state] as const]
+        : [],
     ),
   );
 }

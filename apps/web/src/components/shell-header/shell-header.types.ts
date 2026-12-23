@@ -1,12 +1,15 @@
 import type { Ref } from "react";
-import type { WaitingState } from "@corbits-builder/schemas/notifications";
+import type { ProjectState } from "@corbits-builder/schemas/notifications";
+
+/** What a tab marks: work under way has no mark. */
+export type TabState = Exclude<ProjectState, "working">;
 
 /** A project open as a tab in the shell's header. */
 export type ProjectTab = {
   id: string;
   title: string;
-  /** What it waits on the person for, drawn as an icon; left out, the tab is its title alone. */
-  state?: WaitingState | undefined;
+  /** Where it stands, drawn as an icon; left out, the tab is its title alone. */
+  state?: TabState | undefined;
 };
 
 export type ShellHeaderViewProps = {

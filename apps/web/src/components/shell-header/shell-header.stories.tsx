@@ -50,7 +50,7 @@ export const OpenProjects: Story = {
 
 export const OpenProjectsDark: Story = { globals: { mode: "dark" } };
 
-/** A question and an approval share a mark, an error has its own, and the tab's name says which. */
+/** A question and an approval share a mark, the other states have their own, and the tab's name says which. */
 export const ProjectStates: Story = {
   args: {
     tabs: [
@@ -62,6 +62,7 @@ export const ProjectStates: Story = {
         state: "approval",
       },
       { id: "plants", title: "Plant swap sign-ups", state: "error" },
+      { id: "garden", title: "Garden planner", state: "done" },
     ],
   },
   play: async ({ canvasElement }) => {

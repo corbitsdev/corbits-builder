@@ -72,6 +72,7 @@ const meta = {
     saveState: "idle",
     saveError: null,
     desktop: false,
+    browserBlocks: false,
     afterQuit: null,
     onRetryRead: fn(),
     onChangePersonality: fn(),
@@ -102,8 +103,19 @@ export const DirectTechnicalHandsOff: Story = {
       notifications: { computer: "needed", browser: "never" },
     },
     desktop: true,
-    afterQuit: { choice: "keep", quitKey: "⌘Q", onChange: fn() },
+    afterQuit: { choice: "keep", onChange: fn() },
     saveState: "saved",
+  },
+};
+
+/** The person chose to hear of what is done, then pressed Block when the browser asked. */
+export const BrowserBlocks: Story = {
+  args: {
+    preferences: {
+      ...defaultPreferences,
+      notifications: { computer: "finished", browser: "finished" },
+    },
+    browserBlocks: true,
   },
 };
 
@@ -111,14 +123,14 @@ export const DirectTechnicalHandsOff: Story = {
 export const BeforeFirstQuit: Story = {
   args: {
     desktop: true,
-    afterQuit: { choice: "ask", quitKey: "⌘Q", onChange: fn() },
+    afterQuit: { choice: "ask", onChange: fn() },
   },
 };
 
 export const QuittingStopsWork: Story = {
   args: {
     desktop: true,
-    afterQuit: { choice: "quit", quitKey: "⌘Q", onChange: fn() },
+    afterQuit: { choice: "quit", onChange: fn() },
   },
 };
 
