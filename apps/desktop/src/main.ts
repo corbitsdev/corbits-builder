@@ -8,6 +8,7 @@ import {
   Menu,
   nativeImage,
   nativeTheme,
+  screen,
   session,
   shell,
   type MenuItemConstructorOptions,
@@ -98,6 +99,23 @@ function log(line: string): void {
 function appIconImage(): NativeImage {
   const variant = nativeTheme.shouldUseDarkColors ? "-dark" : "";
   return nativeImage.createFromPath(join(ICONS, `${appIcon}${variant}.png`));
+}
+
+/** The tray's item: a glyph in the macOS menu bar, the app's icon on Windows and Linux. */
+function trayIcon(): NativeImage {
+  if (process.platform === "darwin")
+    // macOS tints a glyph named "Template" for a light or a dark menu bar.
+    return nativeImage.createFromPath(join(ICONS, "trayTemplate.png"));
+  if (process.platform !== "win32")
+    return appIconImage().resize({ width: 32, height: 32 });
+  // The light drawing, because the dark one fades into a dark taskbar. The square is cut out of
+  // the empty border around it, as other Windows tray icons fill their space, and drawn in the
+  // tray's own size, 16px at a scale of 100%, so that Windows does not shrink it again.
+  const size = Math.round(16 * screen.getPrimaryDisplay().scaleFactor);
+  return nativeImage
+    .createFromPath(join(ICONS, `${appIcon}.png`))
+    .crop({ x: 50, y: 46, width: 412, height: 412 })
+    .resize({ width: size });
 }
 
 function showAppIcon(): void {
@@ -460,11 +478,7 @@ if (app.requestSingleInstanceLock()) {
     installMenu();
     installNotifications({
       origin: () => origin,
-      // macOS tints a glyph named "Template" for a light or a dark menu bar.
-      icon:
-        process.platform === "darwin"
-          ? nativeImage.createFromPath(join(ICONS, "trayTemplate.png"))
-          : appIconImage(),
+      icon: trayIcon(),
       preload: PRELOAD,
       openBuilder: () => {
         if (frontWindow() === undefined) openNewWindow();

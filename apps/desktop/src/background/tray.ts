@@ -39,10 +39,7 @@ export function trayTarget(
   /** What it was last told. Unset at launch: no page has yet named a workspace or said there is none. */
   let told: { feed: NotificationFeed | undefined } | undefined;
 
-  // The macOS menu bar takes a glyph in its own size; the other trays take the app's icon.
-  const tray = new Tray(
-    mac ? app.icon : app.icon.resize({ width: 32, height: 32 }),
-  );
+  const tray = new Tray(app.icon);
   // Only macOS keeps the app running with every window closed, so only there is Builder to open.
   const currentMenu = () =>
     trayMenu(told?.feed, mac && appWindows().length === 0, actions);
