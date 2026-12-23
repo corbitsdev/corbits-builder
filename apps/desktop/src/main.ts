@@ -108,9 +108,10 @@ function trayIcon(): NativeImage {
     return nativeImage.createFromPath(join(ICONS, "trayTemplate.png"));
   if (process.platform !== "win32")
     return appIconImage().resize({ width: 32, height: 32 });
-  // The light drawing, because the dark one fades into a dark taskbar. The square is cut out of
-  // the empty border around it, as other Windows tray icons fill their space, and drawn in the
-  // tray's own size, 16px at a scale of 100%, so that Windows does not shrink it again.
+  // The light drawing, because the dark one fades into a dark taskbar. The crop is the square
+  // inside the empty border, the same in all three 512px icons, so that the item fills its space
+  // like other Windows tray icons. It is drawn in the tray's own size, 16px at a scale of 100%,
+  // so that Windows does not shrink it again.
   const size = Math.round(16 * screen.getPrimaryDisplay().scaleFactor);
   return nativeImage
     .createFromPath(join(ICONS, `${appIcon}.png`))
