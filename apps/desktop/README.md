@@ -69,6 +69,8 @@ every window closed, it opens Builder too.
 On macOS the first Cmd+Q with a window open asks whether Builder stays in the menu bar or quits, and keeps the answer;
 Settings → Preferences changes it. Quit Builder in the tray's menu always ends it.
 
+On Windows a double-click on the tray's icon brings Builder's window to the front, and a right click opens the menu.
+
 ## Next step: packaging
 
 `bun build --compile` can't ship the server: it starts `.ts` files at run time, and plugins read
