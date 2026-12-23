@@ -87,7 +87,7 @@ let origin: string | undefined;
 let quitting = false;
 let appIcon: AppIcon = DEFAULT_APP_ICON;
 let onQuit: OnQuit = "ask";
-/** The window the person last used, which a tray's menu acts on while another app is in front. */
+/** The window the person last used, which the tray acts on while another app is in front. */
 let lastUsed: BrowserWindow | undefined;
 
 function log(line: string): void {
