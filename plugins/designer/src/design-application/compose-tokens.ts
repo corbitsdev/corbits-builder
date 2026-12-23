@@ -244,7 +244,12 @@ function withReadableText(
   for (const scheme of SCHEME_NAMES) {
     const isOwn = (name: string) =>
       own[`color.${scheme}.${name}`] !== undefined;
-    const tokens = JsonTree.assert(color[scheme]);
+    const tokens = { ...JsonTree.assert(color[scheme]) };
+    // Color field's button has a color of its own, which would hide the one a comment asked for.
+    if (isOwn("primary")) {
+      delete tokens["field-action"];
+      delete tokens["on-field-action"];
+    }
     const colors = FillColors.assert(tokens);
     const card = colors.card.$value;
     const foreground = colors.foreground.$value;

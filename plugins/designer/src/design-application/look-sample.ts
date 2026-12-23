@@ -106,8 +106,8 @@ export const STEP_SAMPLE = `<!doctype html>
   nav strong::before { content: ""; width: 2.25rem; height: 2.25rem; border-radius: var(--radius-sm); background: var(--on-field, var(--foreground)); }
   .tabs { display: flex; align-items: center; align-self: center; gap: max(0.5rem, var(--space-2, 0.5rem)); padding: max(0.375rem, var(--space-1, 0.375rem)); border-radius: var(--radius); background: var(--segmented-track, transparent); }
   .tabs span { display: flex; align-items: center; padding: max(0.5rem, var(--space-2, 0.5rem)) max(1.125rem, var(--space-4, 1rem)); border-radius: var(--radius-sm); line-height: 1.2; white-space: nowrap; color: var(--on-field-muted, var(--muted-foreground)); transition: color var(--duration-micro, 150ms) var(--ease-out); }
-  .tabs span:first-child { color: var(--on-field, var(--foreground)); font-weight: var(--font-weight-emphasis, 600); background: var(--segmented-thumb, transparent); box-shadow: inset 0 -0.1875rem 0 var(--field-action, var(--primary)); }
-  nav a { margin-left: auto; color: var(--field-action, var(--primary)); font-weight: var(--font-weight-emphasis, 600); }
+  .tabs span:first-child { color: var(--on-field, var(--foreground)); font-weight: var(--font-weight-emphasis, 600); background: var(--segmented-thumb, transparent); box-shadow: inset 0 -0.1875rem 0 var(--field-action, var(--on-field, var(--primary))); }
+  nav a { margin-left: auto; color: var(--field-action, var(--on-field, var(--primary))); font-weight: var(--font-weight-emphasis, 600); }
   main { display: flex; flex: 1; align-items: center; gap: var(--space-16, 4rem); min-height: 0; padding: var(--space-4, 1rem) var(--space-12, 3rem); }
   .intro { display: flex; flex: 1; flex-direction: column; gap: var(--space-3, 0.75rem); min-width: 0; }
   .eyebrow { margin: 0; color: var(--scene-counter, var(--on-field-muted, var(--muted-foreground))); font-size: 1.125rem; text-transform: uppercase; letter-spacing: 0.08em; }

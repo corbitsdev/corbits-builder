@@ -5,6 +5,7 @@ import {
   readTokenSet,
   SPACE_STEPS,
   tokenValues,
+  type Scheme,
 } from "@corbits-builder/schemas/theme-tokens";
 import {
   MAX_NOTES_LENGTH,
@@ -32,11 +33,12 @@ import {
   sendOn,
   type Draft,
 } from "./guided.ts";
-import { scorecardLook, scorecardTokens } from "./looks.ts";
+import { lookOf, scorecardLook, scorecardTokens } from "./looks.ts";
 import {
   composeSet,
   pairingById,
   paletteById,
+  palettes,
 } from "./palettes-and-pairings.ts";
 import { Input, Output, VALUE, valueFault } from "./schema.ts";
 import { stepBoxOf } from "./step-box.ts";
@@ -1040,6 +1042,21 @@ test("the words on a button a comment colored stay readable", () => {
     "color.light.primary-foreground": "#713f12",
   });
   expect(own.light[text]).toBe("#713f12");
+});
+
+test("a button color a comment asked for shows in every palette's preview", () => {
+  const blue = "#2563eb";
+  const values = { "color.light.primary": blue, "color.dark.primary": blue };
+  const cards = { [BUTTONS]: { title: "Blue", not: "Not black", values } };
+  // The preview draws its button in the first of these a palette has.
+  const drawn = (scheme: Scheme = {}) =>
+    scheme["field-action"] ?? scheme["primary"];
+  for (const { id: palette } of palettes) {
+    const overrides = { ...NO_OVERRIDES, cardOverrides: cards };
+    const look = lookOf({ ...GUIDED_START, palette, overrides });
+    const buttons = [drawn(look?.light), drawn(look?.dark)];
+    expect([palette, ...buttons]).toEqual([palette, blue, blue]);
+  }
 });
 
 test("the answer names the fonts the design uses, not a pairing the scorecard outranks", () => {
