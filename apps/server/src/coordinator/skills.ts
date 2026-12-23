@@ -2,18 +2,22 @@ import { join } from "node:path";
 import { type } from "arktype";
 import { CATALOG, type Catalog } from "../plugins/catalog.ts";
 import { words } from "../plugins/discover.ts";
+import { isTurnedOff } from "../plugins/settings.ts";
 import type { HostTool } from "@corbits-builder/isolation/tools";
+import type { ResolvedPluginSettings } from "@corbits-builder/schemas/plugin-settings";
 import {
   safeMkdirInside,
   writeBundle,
 } from "@corbits-builder/isolation/safe-files";
-import { need, refused } from "../projects/shared.ts";
+import { refused } from "../projects/shared.ts";
 
 type Skill = {
   plugin: string;
   description: string;
   files: Readonly<Record<string, string>>;
 };
+
+type Skills = ReadonlyMap<string, Skill>;
 
 // As many as discover lists plugins.
 const MAX_FOUND = 5;
@@ -37,7 +41,7 @@ function describedBy(where: string, skillFile: string | undefined) {
 }
 
 /** Every skill by name; no two plugins bring a skill of the same name. */
-function skillsOf(catalog: Catalog): ReadonlyMap<string, Skill> {
+function skillsOf(catalog: Catalog): Skills {
   const skills = new Map<string, Skill>();
   for (const [name, { plugin, files }] of catalog.skills)
     skills.set(name, {
@@ -48,16 +52,23 @@ function skillsOf(catalog: Catalog): ReadonlyMap<string, Skill> {
   return skills;
 }
 
-export const SKILLS = skillsOf(CATALOG);
+const SKILLS = skillsOf(CATALOG);
+
+/** The skills of every plugin that is on. */
+export function availableSkills(plugins: ResolvedPluginSettings): Skills {
+  return new Map(
+    [...SKILLS].filter(([, { plugin }]) => !isTurnedOff(plugins, plugin)),
+  );
+}
 
 /** The skills that best fit a query: each asked word in a skill's name counts three, in its description one. */
-export function skillsFound(query: string) {
+export function skillsFound(skills: Skills, query: string) {
   const asked = words(query);
   const hits = (text: string) => {
     const field = words(text);
     return [...asked].filter((word) => field.has(word)).length;
   };
-  return [...SKILLS]
+  return [...skills]
     .map(([name, { description }]) => ({
       name,
       description,
@@ -69,8 +80,8 @@ export function skillsFound(query: string) {
     .map(({ name, description }) => ({ name, description }));
 }
 
-export function skillsForPlugin(plugin: string) {
-  return [...SKILLS]
+export function skillsForPlugin(skills: Skills, plugin: string) {
+  return [...skills]
     .filter(([, skill]) => skill.plugin === plugin)
     .map(([name, { description }]) => ({ name, description }));
 }
@@ -83,36 +94,41 @@ export function skillsText(
 }
 
 /** An agent's builder discover: the skills that fit what it needs. */
-export const discoverSkills: HostTool = {
-  name: "discover",
-  description:
-    "Finds the skills that fit what you need: --query with words for the work.",
-  inputSchema: {
-    type: "object",
-    properties: {
-      query: {
-        type: "string",
-        description: "Words for the work, such as: how long will this take.",
+export function discoverSkills(available: () => Skills): HostTool {
+  return {
+    name: "discover",
+    description:
+      "Finds the skills that fit what you need: --query with words for the work.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: {
+          type: "string",
+          description: "Words for the work, such as: how long will this take.",
+        },
       },
+      required: ["query"],
     },
-    required: ["query"],
-  },
-  run: async (raw) => {
-    const call = DiscoverSkillsCall(raw);
-    if (call instanceof type.errors || call.query.trim() === "")
-      return refused(
-        'Give your words: builder discover --query "what you need".',
-      );
-    const found = skillsFound(call.query);
-    return {
-      content: skillsText(found) || `No skill fits "${call.query}".`,
-      data: { skills: found },
-    };
-  },
-};
+    run: async (raw) => {
+      const call = DiscoverSkillsCall(raw);
+      if (call instanceof type.errors || call.query.trim() === "")
+        return refused(
+          'Give your words: builder discover --query "what you need".',
+        );
+      const found = skillsFound(available(), call.query);
+      return {
+        content: skillsText(found) || `No skill fits "${call.query}".`,
+        data: { skills: found },
+      };
+    },
+  };
+}
 
 /** workspace is the caller's folder on the host, which holds its .skills. */
-export function skillsCommand(workspace: string): HostTool {
+export function skillsCommand(
+  workspace: string,
+  available: () => Skills,
+): HostTool {
   return {
     name: "skills",
     description:
@@ -131,11 +147,12 @@ export function skillsCommand(workspace: string): HostTool {
     run: async (raw) => {
       const call = SkillsGetCall(raw);
       if (call instanceof type.errors) return refused(call.summary);
-      if (!SKILLS.has(call.name))
+      const skill = available().get(call.name);
+      if (skill === undefined)
         return refused(
           `No skill ${call.name}. builder discover --query "what you need" finds them.`,
         );
-      const { files } = need(SKILLS.get(call.name));
+      const { files } = skill;
       const folder = join(".skills", call.name);
       try {
         await safeMkdirInside(workspace, folder);
