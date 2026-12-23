@@ -1,5 +1,6 @@
 import { ImageIcon, Inbox } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
+import type { Scheme } from "@corbits-builder/schemas/theme-tokens";
 import { text } from "../design-application/definition.ts";
 import type { InspirationCard } from "./schema.ts";
 import type { Look } from "./traits.ts";
@@ -7,12 +8,11 @@ import styles from "./graphic.module.css";
 
 type Vars = CSSProperties & Record<`--${string}`, string>;
 
-const TONES = ["okay", "warn", "late"] as const;
+const STATUSES = ["success", "warning"] as const;
 const TRAIL = ["faint", "half", "full"] as const;
 const NO_IMAGES = ["first", "second"] as const;
 const SPACED_LINES = ["first", "second", "third"] as const;
 
-const px = (value: number) => `${String(value)}px`;
 const percent = (value: number) => `${String(value)}%`;
 
 function Lines({ count, accent = 0 }: { count: number; accent?: number }) {
@@ -31,18 +31,11 @@ function Lines({ count, accent = 0 }: { count: number; accent?: number }) {
   );
 }
 
-function StatusScene({ tint, solid }: Extract<Look, { kind: "status" }>) {
-  const style: Vars = { "--tint": percent(tint) };
+function StatusScene() {
   return (
     <span className={styles.row}>
-      {TONES.map((tone) => (
-        <span
-          key={tone}
-          className={styles.status}
-          data-tone={tone}
-          data-solid={solid || undefined}
-          style={style}
-        />
+      {STATUSES.map((status) => (
+        <span key={status} className={styles.status} data-status={status} />
       ))}
     </span>
   );
@@ -90,28 +83,19 @@ function LayoutScene(look: Extract<Look, { kind: "layout" }>) {
   );
 }
 
-function TypefaceScene({ heading, body }: Extract<Look, { kind: "typeface" }>) {
+function TypefaceScene() {
   return (
     <span className={styles.type}>
-      <span className={styles.specimen} data-family={heading}>
-        {text.pictures.specimen}
-      </span>
-      <span className={styles.body} data-family={body}>
-        {text.pictures.body}
-      </span>
+      <span className={styles.specimen}>{text.pictures.specimen}</span>
+      <span className={styles.body}>{text.pictures.body}</span>
     </span>
   );
 }
 
-function Scene({ look }: { look: Look }) {
+function Scene({ look, label }: { look: Look; label: string }) {
   switch (look.kind) {
     case "corners":
-      return (
-        <span
-          className={styles.corners}
-          style={{ "--corner-radius": px(look.radius) } as Vars}
-        />
-      );
+      return <span className={styles.corners} />;
     case "tone":
       return (
         <span className={styles.tone} data-voice={look.voice}>
@@ -120,13 +104,10 @@ function Scene({ look }: { look: Look }) {
         </span>
       );
     case "status":
-      return <StatusScene {...look} />;
+      return <StatusScene />;
     case "accent":
       return (
-        <span
-          className={styles.accentPanel}
-          style={{ "--tint": percent(look.tint) } as Vars}
-        >
+        <span className={styles.accentPanel}>
           <Lines count={3} accent={look.bar} />
         </span>
       );
@@ -134,14 +115,14 @@ function Scene({ look }: { look: Look }) {
       return <EmptyStatesScene {...look} />;
     case "motion":
       return (
-        <span className={styles.motion} data-motion={look.motion}>
+        <span className={styles.motion}>
           {TRAIL.map((step) => (
             <span key={step} className={styles.dot} data-step={step} />
           ))}
         </span>
       );
     case "typeface":
-      return <TypefaceScene {...look} />;
+      return <TypefaceScene />;
     case "layout":
       return <LayoutScene {...look} />;
     case "decoration":
@@ -154,22 +135,15 @@ function Scene({ look }: { look: Look }) {
       );
     case "buttons":
       return (
-        <span
-          className={styles.button}
-          data-style={look.style}
-          style={{ height: look.height, fontSize: look.label }}
-        >
-          {text.pictures.button}
+        <span className={styles.button} data-style={look.style}>
+          {label}
         </span>
       );
     case "vocabulary":
       return <span className={styles.words}>{look.sample}</span>;
     case "spacing":
       return (
-        <span
-          className={styles.spacing}
-          style={{ "--gap": px(look.gap) } as Vars}
-        >
+        <span className={styles.spacing}>
           {SPACED_LINES.map((line) => (
             <span key={line} className={styles.bar} />
           ))}
@@ -183,21 +157,47 @@ function Scene({ look }: { look: Look }) {
 function Panel({
   children,
   decorative = true,
+  vars,
 }: {
   children: ReactNode;
   decorative?: boolean;
+  vars?: Vars;
 }) {
   return (
-    <span className={styles.graphic} aria-hidden={decorative || undefined}>
+    <span
+      className={styles.graphic}
+      aria-hidden={decorative || undefined}
+      data-design={vars !== undefined || undefined}
+      style={vars}
+    >
       {children}
     </span>
   );
 }
 
-export function TraitGraphic({ look }: { look: Look }) {
+/** Draws in the design's own tokens, so a picture shows what the design will be. */
+export function TraitGraphic({
+  look,
+  words,
+  label,
+  tokens,
+}: {
+  look: Look;
+  /** Shown in place of the picture. */
+  words: string | undefined;
+  label: string;
+  tokens: Scheme;
+}) {
+  const vars: Vars = Object.fromEntries(
+    Object.entries(tokens).map(([name, value]) => [`--${name}`, value]),
+  );
   return (
-    <Panel>
-      <Scene look={look} />
+    <Panel vars={vars} decorative={words === undefined}>
+      {words === undefined ? (
+        <Scene look={look} label={label} />
+      ) : (
+        <span className={styles.words}>{words}</span>
+      )}
     </Panel>
   );
 }

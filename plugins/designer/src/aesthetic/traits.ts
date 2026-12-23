@@ -53,7 +53,6 @@ const Look = type.or(
     "+": "reject",
     kind: "'buttons'",
     height: Px,
-    label: Px,
     style: "'filled' | 'outlined' | 'quiet'",
   },
   { "+": "reject", kind: "'vocabulary'", sample: Words },
@@ -61,6 +60,16 @@ const Look = type.or(
 );
 export type Look = typeof Look.infer;
 export type Kind = Look["kind"];
+
+/** The kinds whose words tell the designer what no design token holds. */
+export const PROSE_KINDS: ReadonlySet<Kind> = new Set<Kind>([
+  "buttons",
+  "decoration",
+  "empty-states",
+  "layout",
+  "tone",
+  "vocabulary",
+]);
 
 const Stop = type({ "+": "reject", title: Words, not: Words, look: Look });
 
@@ -99,24 +108,6 @@ type Side = "left" | "right";
 
 export type Strength = "strongly" | "somewhat";
 
-/** The key holds no stop, so a comment on the card outlasts a moved slider. */
-export type TraitCard = {
-  key: string;
-  title: string;
-  not: string;
-  look: Look;
-};
-
-export type Section = {
-  id: SliderId;
-  lead: string;
-  other: string;
-  strength: Strength;
-  position: Position;
-  summary: string;
-  cards: readonly TraitCard[];
-};
-
 const LEADS: AtEachStop<Side> = ["left", "left", "right", "right"];
 const OTHER: Record<Side, Side> = { left: "right", right: "left" };
 const STRENGTHS: AtEachStop<Strength> = [
@@ -131,7 +122,8 @@ const cardKey = (slider: SliderId, kind: Kind) => `${slider}/${kind}`;
 export const inspirationKey = (card: InspirationCard) =>
   `inspiration/${card.id}`;
 
-// A card draws one kind of look at every stop, so its key never changes.
+// A card draws one kind of look at every stop, so its key never changes and a comment on it
+// outlasts a moved slider.
 export const SLIDER_CARD_KEYS = SLIDERS.flatMap((slider) =>
   slider.cards.map(({ stops }) => cardKey(slider.id, stops[0].look.kind)),
 );
@@ -161,8 +153,8 @@ export function commentsOnCards({
 }
 
 /**
- * The scorecard's sections for the sliders where the person left them, in the sliders' order.
- * Computed from the slider values every time, never saved.
+ * The scorecard's sections for the sliders where the person left them, in the sliders' order. What
+ * Builder changed on a card outlasts a moved slider.
  */
 export function scorecard(values: SliderValues, overrides: CardOverrides = {}) {
   return SLIDERS.map((slider) => {
@@ -170,6 +162,7 @@ export function scorecard(values: SliderValues, overrides: CardOverrides = {}) {
     const lead = atStop(LEADS, position);
     return {
       id: slider.id,
+      slider,
       lead: slider[lead],
       other: slider[OTHER[lead]],
       strength: atStop(STRENGTHS, position),
@@ -177,8 +170,113 @@ export function scorecard(values: SliderValues, overrides: CardOverrides = {}) {
       summary: atStop(slider.summaries, position),
       cards: slider.cards.map(({ stops }) => {
         const key = cardKey(slider.id, stops[0].look.kind);
-        return { key, ...atStop(stops, position), ...overrides[key] };
+        const own = overrides[key];
+        const customized = own !== undefined;
+        return { key, customized, ...atStop(stops, position), ...own };
       }),
     };
   });
+}
+
+type ScorecardCard = ReturnType<typeof scorecard>[number]["cards"][number];
+
+/**
+ * The words a changed card shows in place of its picture. No design value draws a prose card, so a
+ * preset picture would contradict what Builder changed on it.
+ */
+export function wordsOn({
+  customized,
+  look,
+  sample,
+  title,
+  values,
+}: ScorecardCard) {
+  if (!customized || values !== undefined) return undefined;
+  if (PROSE_KINDS.has(look.kind)) return sample ?? title;
+  return sample;
+}
+
+// The design's CSS properties each picture in graphic.module.css draws from.
+const DRAWN: Readonly<Record<string, readonly string[]>> = {
+  corners: ["radius"],
+  tone: ["radius", "border", "shadow-card", "space-2", "space-3"],
+  status: [
+    "success",
+    "success-foreground",
+    "warning",
+    "warning-foreground",
+    "radius-sm",
+    "space-2",
+  ],
+  accent: ["accent", "primary", "radius", "space-2"],
+  "empty-states/lively-shapes": [
+    "primary",
+    "warning-foreground",
+    "radius-sm",
+    "space-3",
+  ],
+  "empty-states/shapes": [
+    "primary",
+    "warning-foreground",
+    "radius-sm",
+    "space-3",
+  ],
+  "empty-states/icon": ["muted-foreground"],
+  "empty-states/text": ["primary", "radius-control", "space-2"],
+  motion: ["primary", "duration-large", "ease-out", "space-2"],
+  typeface: [
+    "font-display",
+    "font-weight-heading",
+    "font-size-display",
+    "font-sans",
+    "font-size-body",
+    "line-height-body",
+    "muted-foreground",
+    "space-1",
+  ],
+  layout: ["radius-sm", "space-2"],
+  "decoration/glow": ["primary", "warning-foreground", "radius-lg", "space-2"],
+  "decoration/gradient": ["primary", "border", "radius-lg", "space-2"],
+  "decoration/rule": ["space-2"],
+  "decoration/none": ["space-2"],
+  "buttons/filled": [
+    "primary",
+    "primary-foreground",
+    "radius-control",
+    "control-height",
+    "font-size-body",
+    "font-sans",
+  ],
+  "buttons/outlined": [
+    "border",
+    "radius-control",
+    "control-height",
+    "font-size-body",
+    "font-sans",
+  ],
+  "buttons/quiet": [
+    "muted-foreground",
+    "radius-control",
+    "control-height",
+    "font-size-body",
+    "font-sans",
+  ],
+  vocabulary: ["border", "radius", "font-sans"],
+  spacing: ["space-3"],
+};
+// The panel behind every picture is mixed from these.
+const ON_EVERY_CARD = ["foreground", "card"];
+
+function variantOf(look: Look) {
+  if (look.kind === "empty-states") return `${look.kind}/${look.scene}`;
+  if (look.kind === "decoration") return `${look.kind}/${look.decoration}`;
+  if (look.kind === "buttons") return `${look.kind}/${look.style}`;
+  return look.kind;
+}
+
+/** Whether a card's picture, rather than words in its place, draws from a CSS property. */
+export function draws(card: ScorecardCard, property: string): boolean {
+  if (wordsOn(card) !== undefined) return false;
+  if (ON_EVERY_CARD.includes(property)) return true;
+  return DRAWN[variantOf(card.look)]?.includes(property) ?? false;
 }

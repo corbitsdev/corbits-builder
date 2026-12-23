@@ -1,4 +1,5 @@
 import { type } from "arktype";
+import { ThemeTokenFile } from "@corbits-builder/schemas/theme-tokens";
 import {
   CardOverrides,
   DesignOverrides,
@@ -7,7 +8,8 @@ import {
 } from "../aesthetic/schema.ts";
 import { SLIDER_CARD_KEYS } from "../aesthetic/traits.ts";
 import { MAX_WORDS_LENGTH, Words } from "../decide-layout/schema.ts";
-import { pairings, palettes } from "./palettes-and-pairings.ts";
+import { valuesOn } from "./card-values.ts";
+import { composeTree, pairings, palettes } from "./palettes-and-pairings.ts";
 import { quickDesigns } from "./quick-designs.ts";
 
 // These names match the project values the manifest declares.
@@ -30,9 +32,8 @@ export const PATHS = {
     ],
   },
   guided: {
-    before: [],
+    before: ["sliders"],
     steps: [
-      ["sliders", "sliders"],
       ["scorecard", "overrides"],
       ["color", "palette"],
       ["typography", "pairing"],
@@ -71,7 +72,10 @@ export const Input = type({
     (cards, ctx) =>
       Object.keys(cards).every((key) => SLIDER_CARD_KEYS.includes(key)) ||
       ctx.reject({ expected: `keyed by ${SLIDER_CARD_KEYS.join(", ")}` }),
-  ),
+  ).narrow((cards, ctx) => {
+    const fault = valueFault(cards);
+    return fault === undefined || ctx.reject({ problem: fault });
+  }),
 });
 
 // Flat, so the host reads a draft back field by field. A union's draft would not read back.
@@ -105,6 +109,30 @@ export const Output = type({
     })
   );
 });
+
+// The palette and pairing come later, so the tokens have to read with every one.
+function valueFault(cards: CardOverrides): string | undefined {
+  const names = Object.keys(valuesOn(cards));
+  const unknown = new Set(names);
+  for (const palette of palettes)
+    for (const pairing of pairings) {
+      const placed = composeTree(palette, pairing, undefined, cards);
+      if (placed.wrong.length > 0)
+        return `${placed.wrong.join(", ")} cannot hold that value. Write it as the scorecard's list of design values does`;
+      const file = ThemeTokenFile(placed.tree);
+      // Without the value at fault, which for a bad token is the whole file.
+      if (file instanceof type.errors)
+        return file
+          .map(({ path, expected }) =>
+            `${path.join(".")} must be ${expected}`.trim(),
+          )
+          .join("; ");
+      for (const name of names)
+        if (!placed.missing.includes(name)) unknown.delete(name);
+    }
+  if (unknown.size === 0) return undefined;
+  return `no design value is named ${[...unknown].join(", ")}. The scorecard's list of design values has the names`;
+}
 
 function oneOf(ids: readonly string[]) {
   return type("string").matching(new RegExp(`^(${ids.join("|")})$`));

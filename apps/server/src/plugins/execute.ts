@@ -67,6 +67,22 @@ export type ExecutePause = {
   resume: "result" | "rerun";
 };
 
+/** What the person sees on the screen a call opened, for the agent that opened it. */
+export async function seenOn(
+  catalog: Catalog,
+  project: Project,
+  { plugin, action, input }: ExecutePause,
+): Promise<string | undefined> {
+  const screen = catalog.surfaces.find(
+    (each) => each.plugin === plugin && each.action === action,
+  );
+  if (screen === undefined) return undefined;
+  return screen.sees(
+    input,
+    await readValues(project, screen.builder.reads ?? []),
+  );
+}
+
 type ExecuteCall =
   | { refused: string }
   | {

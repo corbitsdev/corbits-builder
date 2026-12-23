@@ -23,6 +23,7 @@ import { quickDesigns } from "./quick-designs.ts";
 
 const CARD_TOKENS = new Set([
   "accent",
+  "control-height",
   "radius",
   "radius-control",
   "radius-lg",

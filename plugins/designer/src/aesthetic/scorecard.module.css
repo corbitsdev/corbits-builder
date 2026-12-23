@@ -49,15 +49,10 @@
 }
 
 .dash {
-  width: 18px;
-  height: 4px;
-  border-radius: var(--radius-xs);
-  background: color-mix(in oklab, var(--wb-foreground) 12%, transparent);
-}
-
-.chip .dash {
   width: 22px;
   height: 5px;
+  border-radius: var(--radius-xs);
+  background: color-mix(in oklab, var(--wb-foreground) 12%, transparent);
 }
 
 .dash[data-on] {
@@ -107,9 +102,6 @@
 }
 
 .strength {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
   color: var(--wb-muted-foreground);
   font-size: var(--font-size-ui);
 }
@@ -119,6 +111,10 @@
   color: var(--wb-muted-foreground);
   font-size: var(--font-size-content);
   line-height: 1.25rem;
+}
+
+.section > [data-slot="aesthetic-slider"] {
+  margin-bottom: var(--space-2);
 }
 
 .cards {

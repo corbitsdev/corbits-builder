@@ -433,7 +433,6 @@
             "look": {
               "kind": "buttons",
               "height": 48,
-              "label": 16,
               "style": "filled"
             }
           },
@@ -443,7 +442,6 @@
             "look": {
               "kind": "buttons",
               "height": 44,
-              "label": 15,
               "style": "filled"
             }
           },
@@ -453,7 +451,6 @@
             "look": {
               "kind": "buttons",
               "height": 40,
-              "label": 14,
               "style": "outlined"
             }
           },
@@ -463,7 +460,6 @@
             "look": {
               "kind": "buttons",
               "height": 36,
-              "label": 13,
               "style": "quiet"
             }
           }

@@ -5,24 +5,13 @@ import {
   DesignSliders,
   type InspirationCard,
 } from "./aesthetic/schema.ts";
-import { inspirationKey, scorecard, type Kind } from "./aesthetic/traits.ts";
+import { inspirationKey, PROSE_KINDS, scorecard } from "./aesthetic/traits.ts";
 
 const INSPIRATION_SOURCE: Record<InspirationCard["source"], string> = {
   inspiration: "Inspiration",
   objected: "Objected",
   said: "Said",
 };
-
-// The other kinds set tokens the stylesheet already holds, so naming them too would give the
-// designer two sources that can disagree.
-const PROSE_KINDS: ReadonlySet<Kind> = new Set<Kind>([
-  "buttons",
-  "decoration",
-  "empty-states",
-  "layout",
-  "tone",
-  "vocabulary",
-]);
 
 const LEAD =
   "The person's answers on the look, which this mockup follows: each slider where they left it, and what its cards ask beyond tokens.css.";
@@ -38,14 +27,21 @@ export function lookAnswers(
   const added = DesignOverrides(overrides);
   if (saved instanceof type.errors || added instanceof type.errors)
     return undefined;
+  // The tokens in use are still those of the set before these sliders.
+  if (saved.unfinished) return undefined;
   const titles = new Map<string, string>();
   const lines = [LEAD];
   for (const section of scorecard(saved.values, added.cardOverrides)) {
     const asks: string[] = [];
     for (const card of section.cards) {
       titles.set(card.key, card.title);
-      if (PROSE_KINDS.has(card.look.kind) || added.cardOverrides?.[card.key])
-        asks.push(`${card.title} (${card.not})`);
+      // The other kinds set tokens the stylesheet already holds, so naming them too would give the
+      // designer two sources that can disagree.
+      if (!PROSE_KINDS.has(card.look.kind) && !card.customized) continue;
+      let ask = `${card.title} (${card.not})`;
+      if (card.sample !== undefined)
+        ask = `${ask}, for example ${quoted(card.sample)}`;
+      asks.push(ask);
     }
     lines.push(
       `- ${section.lead} over ${section.other}, ${section.strength}: ${asks.join("; ")}`,

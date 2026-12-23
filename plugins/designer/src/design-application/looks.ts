@@ -1,8 +1,9 @@
 import {
   fromTokenFile,
   type Look,
+  type ThemeTokenFile,
 } from "@corbits-builder/schemas/theme-tokens";
-import { guidedSlidersOf, type Draft } from "./guided.ts";
+import { guidedChoicesOf, openingOn, type Draft } from "./guided.ts";
 import {
   composeSet,
   pairingById,
@@ -13,7 +14,7 @@ import {
   typefacesOf,
   type Pairing,
 } from "./palettes-and-pairings.ts";
-import { isPicked } from "./schema.ts";
+import { CLEARED, isPicked } from "./schema.ts";
 
 export const paletteOptions = palettes.map((palette) => ({
   id: palette.id,
@@ -42,16 +43,29 @@ function pairingOf(draft: Draft): Pairing {
   return first;
 }
 
+function tokensOf(draft: Draft, palette: string): ThemeTokenFile {
+  const { sliders, cards } = guidedChoicesOf(draft);
+  return composeSet(paletteById(palette), pairingOf(draft), sliders, cards);
+}
+
 export function lookOf(draft: Draft): Look | undefined {
   if (!isPicked(draft.palette)) return undefined;
-  return fromTokenFile(
-    composeSet(
-      paletteById(draft.palette),
-      pairingOf(draft),
-      guidedSlidersOf(draft),
-    ),
-  );
+  return fromTokenFile(tokensOf(draft, draft.palette));
 }
+
+/**
+ * The look the scorecard's cards draw, with what the next steps would open on. The lettering card
+ * names what its slider asks for, so the fonts are that slider's even after the person picked some.
+ */
+export function scorecardTokens(draft: Draft): ThemeTokenFile {
+  const unpaired = { ...draft, pairing: CLEARED };
+  const colored = { ...unpaired, ...openingOn(unpaired, "color") };
+  const opened = { ...colored, ...openingOn(colored, "typography") };
+  return tokensOf(opened, opened.palette ?? "");
+}
+
+export const scorecardLook = (draft: Draft): Look =>
+  fromTokenFile(scorecardTokens(draft));
 
 export function homeOf(draft: Draft): "light" | "dark" | undefined {
   if (!isPicked(draft.palette)) return undefined;

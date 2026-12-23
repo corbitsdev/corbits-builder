@@ -309,8 +309,8 @@ a {
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  min-height: 44px;
-  padding: 0 var(--space-4);
+  min-height: var(--control-height, 44px);
+  padding: 0 calc(var(--control-height, 40px) * 0.4);
   border: 1px solid transparent;
   border-radius: var(--radius-control, var(--radius));
   background: var(--primary);
@@ -327,7 +327,7 @@ a {
 }
 @media (pointer: fine) {
   .button {
-    min-height: 36px;
+    min-height: var(--control-height, 36px);
   }
 }
 @media (hover: hover) and (pointer: fine) {

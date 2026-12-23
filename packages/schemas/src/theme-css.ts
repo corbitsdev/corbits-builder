@@ -76,6 +76,7 @@ const FILE_TOKEN_TYPES: ReadonlyMap<string, TokenType> = new Map([
   ["radius-sm", "dimension"],
   ["radius-lg", "dimension"],
   ["radius-control", "dimension"],
+  ["control-height", "dimension"],
   ["font-display", "fontFamily"],
   ["font-weight-heading", "number"],
   ["font-weight-body", "number"],

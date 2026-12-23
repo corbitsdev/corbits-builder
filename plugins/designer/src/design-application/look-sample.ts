@@ -116,7 +116,7 @@ export const STEP_SAMPLE = `<!doctype html>
   h2 { font-size: 2.125rem; line-height: var(--line-height-heading, 1.2); }
   .intro p { margin: 0; color: var(--on-field-muted, var(--muted-foreground)); }
   .actions { display: flex; gap: var(--space-4, 1.25rem); }
-  button { flex: none; padding: var(--space-4, 1rem) var(--space-8, 2rem); border-radius: var(--radius-control, var(--radius)); font: inherit; font-weight: var(--font-weight-emphasis, 600); transition: background var(--duration-standard, 200ms) var(--ease-in-out); }
+  button { flex: none; min-height: var(--control-height, 44px); padding: var(--space-4, 1rem) var(--space-8, 2rem); border-radius: var(--radius-control, var(--radius)); font: inherit; font-weight: var(--font-weight-emphasis, 600); transition: background var(--duration-standard, 200ms) var(--ease-in-out); }
   .primary { border: 1px solid var(--field-action, var(--primary)); background: var(--field-action, var(--primary)); color: var(--on-field-action, var(--primary-foreground)); }
   .secondary { border: 1px solid var(--field-line, var(--border)); background: var(--card); color: var(--foreground); }
   .tiles { display: flex; gap: var(--space-3, 0.75rem); }

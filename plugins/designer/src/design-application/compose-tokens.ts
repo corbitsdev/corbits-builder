@@ -2,12 +2,13 @@ import { type } from "arktype";
 import type { JsonObject } from "@corbits-builder/schemas/plugin-settings";
 import {
   SPACE_STEPS,
+  ThemeTokenFile,
   type DesignNotes,
-  type ThemeTokenFile,
 } from "@corbits-builder/schemas/theme-tokens";
 import {
   atStop,
   startingValue,
+  type CardOverrides,
   type Position,
   type SliderValues,
 } from "../aesthetic/schema.ts";
@@ -16,6 +17,7 @@ import {
   type Kind,
   type Look as CardLook,
 } from "../aesthetic/traits.ts";
+import { valuesOn, withValues, type Placed } from "./card-values.ts";
 
 export type Palette = {
   readonly id: string;
@@ -59,6 +61,7 @@ const PaletteSchemes = type({ light: SchemeColors, dark: SchemeColors });
 const ROUNDEST_PX = 20;
 // A composed set's small radius sits 4px under its radius.
 const SMALL_UNDER_PX = 4;
+const PX_PER_REM = 16;
 const SCHEME_NAMES = ["light", "dark"] as const;
 const STATUS_NAMES = ["success", "warning"] as const;
 // The designer has to confirm these timings: sliders.json names each motion but gives no values.
@@ -75,6 +78,7 @@ const SPACE_UNIT_PX = 4;
 const UNIT_GAP_PX = 12;
 
 export type TokenKind =
+  | "buttons"
   | "corners"
   | "status"
   | "accent"
@@ -97,8 +101,9 @@ type SchemeColors = typeof SchemeColors.infer;
 
 type SchemeTokens = Readonly<Record<(typeof SCHEME_NAMES)[number], JsonObject>>;
 
+// CSS sizes here hold four decimals, and 6.4 - 4 has sixteen.
 function px(value: number) {
-  return { $value: { value, unit: "px" } };
+  return { $value: { value: Number(value.toFixed(4)), unit: "px" } };
 }
 
 function ms(value: number) {
@@ -158,10 +163,14 @@ function statusOf(
   return tokens;
 }
 
-function cornersAt(position: Position): JsonObject {
-  const radius = Math.min(lookAt("corners", position).radius, ROUNDEST_PX);
+function cornersAt(position: Position, own: string | undefined): JsonObject {
+  let radius = Math.min(lookAt("corners", position).radius, ROUNDEST_PX);
+  // The other corners follow a radius Builder set, unless it set them too.
+  if (own !== undefined) radius = Number.parseFloat(own) || 0;
+  if (own?.endsWith("rem")) radius *= PX_PER_REM;
   let lg = 0;
-  if (radius > 0) lg = Math.min(radius + SMALL_UNDER_PX, ROUNDEST_PX);
+  if (radius > 0)
+    lg = Math.max(radius, Math.min(radius + SMALL_UNDER_PX, ROUNDEST_PX));
   return {
     $type: "dimension",
     md: px(radius),
@@ -221,12 +230,15 @@ function spacingAt(position: Position): JsonObject {
   return space;
 }
 
-export function composeSet(
+/** The set before its check, so a value Builder got wrong can be named to it. */
+export function composeTree(
   palette: Palette,
   pairing: Pairing,
   values?: SliderValues,
-): ThemeTokenFile {
+  cards?: CardOverrides,
+): Placed {
   const active = values ?? startingValue(SLIDERS);
+  const own = valuesOn(cards);
   const schemes = schemesOf(palette);
   const status = statusAt(palette, stopOf(active, "status"));
   const accent = accentAt(palette, stopOf(active, "accent"));
@@ -238,16 +250,27 @@ export function composeSet(
       ...accent[scheme],
     };
   // Without sliders (inspiration path), keep the chosen palette's own corners.
-  let radius = cornersAt(stopOf(active, "corners"));
+  let radius = cornersAt(stopOf(active, "corners"), own["radius.md"]);
   if (values === undefined && palette.radius !== undefined)
     radius = palette.radius;
-  return {
+  const composed = {
     $description: `${palette.name} colors with ${pairing.name} fonts.`,
     color,
     ...palette.surfaces,
     font: pairing.fonts,
     motion: motionAt(stopOf(active, "motion")),
     radius,
+    size: {
+      $type: "dimension",
+      control: px(lookAt("buttons", stopOf(active, "buttons")).height),
+    },
     space: spacingAt(stopOf(active, "spacing")),
   };
+  return withValues(composed, own);
+}
+
+export function composeSet(
+  ...parts: Parameters<typeof composeTree>
+): ThemeTokenFile {
+  return ThemeTokenFile.assert(composeTree(...parts).tree);
 }

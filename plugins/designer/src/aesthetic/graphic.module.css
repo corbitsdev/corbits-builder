@@ -4,11 +4,18 @@
   justify-content: center;
   box-sizing: border-box;
   height: 120px;
-  padding: var(--space-4);
+  /* Not from the scales, which data-design replaces with the design's. */
+  padding: 16px;
   overflow: hidden;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-tile);
   background: var(--wb-muted);
   color: var(--wb-foreground);
+}
+
+.graphic[data-design] {
+  background: color-mix(in oklab, var(--foreground) 5%, var(--card));
+  color: var(--foreground);
+  font-family: var(--font-sans);
 }
 
 .row {
@@ -28,7 +35,7 @@
   display: block;
   height: 4px;
   border-radius: var(--radius-xs);
-  background: color-mix(in oklab, var(--wb-foreground) 16%, transparent);
+  background: color-mix(in oklab, var(--foreground) 16%, transparent);
 }
 
 .bar[data-accent]::after {
@@ -37,35 +44,41 @@
   inset: 0 auto 0 0;
   width: var(--accent-width);
   border-radius: inherit;
-  background: var(--wb-action);
+  background: var(--primary);
 }
 
 .corners {
   width: 96px;
   height: 52px;
-  border: 2px solid var(--wb-foreground);
-  border-radius: var(--corner-radius);
-  background: var(--wb-card);
+  border: 2px solid var(--foreground);
+  border-radius: var(--radius);
+  background: var(--card);
 }
 
 .status {
-  --hue: var(--wb-okay);
-  width: 36px;
-  height: 18px;
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--hue) var(--tint), var(--wb-card));
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 22px;
+  border-radius: var(--radius-sm);
 }
 
-.status[data-tone="warn"] {
-  --hue: var(--warn);
+.status::after {
+  content: "";
+  width: 24px;
+  height: 4px;
+  border-radius: var(--radius-xs);
+  background: currentColor;
 }
 
-.status[data-tone="late"] {
-  --hue: var(--wb-destructive);
+.status[data-status="success"] {
+  background: var(--success);
+  color: var(--success-foreground);
 }
 
-.status[data-solid] {
-  background: var(--hue);
+.status[data-status="warning"] {
+  background: var(--warning);
+  color: var(--warning-foreground);
 }
 
 .accentPanel {
@@ -74,8 +87,8 @@
   justify-content: center;
   width: 128px;
   height: 72px;
-  border-radius: var(--radius-md);
-  background: color-mix(in oklab, var(--wb-action) var(--tint), var(--wb-card));
+  border-radius: var(--radius);
+  background: var(--accent);
 }
 
 /* The box is wide enough for the longest travel of the trail. */
@@ -89,93 +102,33 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: var(--wb-action);
+  background: var(--primary);
+  /* One pass takes the design's own time, then rests. */
+  animation: travel calc(var(--duration-large) * 5) infinite alternate;
 }
 
 .dot[data-step="faint"] {
-  background: color-mix(in oklab, var(--wb-action) 25%, var(--wb-card));
+  background: color-mix(in oklab, var(--primary) 25%, var(--card));
 }
 
 .dot[data-step="half"] {
-  background: color-mix(in oklab, var(--wb-action) 55%, var(--wb-card));
+  background: color-mix(in oklab, var(--primary) 55%, var(--card));
 }
 
-.motion[data-motion="bounce"] .dot {
-  animation: bounce 1.8s infinite alternate;
-}
-
-.motion[data-motion="glide"] .dot {
-  animation: glide 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
-}
-
-.motion[data-motion="nudge"] .dot {
-  animation: nudge 2.4s infinite;
-}
-
-.motion[data-motion="still"] {
-  justify-content: center;
-}
-
-@keyframes bounce {
-  0% {
-    transform: translate(0, 0);
-    animation-timing-function: cubic-bezier(0.33, 1, 0.67, 1);
-  }
-  20% {
-    transform: translate(18px, -26px);
-    animation-timing-function: cubic-bezier(0.33, 0, 0.67, 0);
-  }
-  40% {
-    transform: translate(36px, 0);
-    animation-timing-function: cubic-bezier(0.33, 1, 0.67, 1);
-  }
-  56% {
-    transform: translate(54px, -16px);
-    animation-timing-function: cubic-bezier(0.33, 0, 0.67, 0);
-  }
-  72% {
-    transform: translate(72px, 0);
-    animation-timing-function: cubic-bezier(0.33, 1, 0.67, 1);
-  }
-  82% {
-    transform: translate(81px, -7px);
-    animation-timing-function: cubic-bezier(0.33, 0, 0.67, 0);
-  }
-  92%,
-  100% {
-    transform: translate(90px, 0);
-  }
-}
-
-@keyframes glide {
+@keyframes travel {
   0%,
-  15% {
+  40% {
     transform: translateX(0);
+    animation-timing-function: var(--ease-out);
   }
-  85%,
+  60%,
   100% {
     transform: translateX(90px);
   }
 }
 
-@keyframes nudge {
-  0%,
-  45% {
-    transform: translateX(0);
-    animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
-  }
-  52%,
-  95% {
-    transform: translateX(36px);
-    animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
-  }
-  100% {
-    transform: translateX(0);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .motion[data-motion] .dot {
+  .dot {
     animation: none;
   }
 }
@@ -194,12 +147,12 @@
 
 .circle {
   border-radius: 50%;
-  background: color-mix(in oklab, var(--warn) 60%, var(--wb-card));
+  background: color-mix(in oklab, var(--warning-foreground) 60%, var(--card));
 }
 
 .square {
-  border-radius: var(--radius-md);
-  background: var(--wb-action);
+  border-radius: var(--radius-sm);
+  background: var(--primary);
 }
 
 .triangle {
@@ -207,7 +160,7 @@
   height: 0;
   border-right: 14px solid transparent;
   border-bottom: 24px solid
-    color-mix(in oklab, var(--wb-foreground) 25%, transparent);
+    color-mix(in oklab, var(--foreground) 25%, transparent);
   border-left: 14px solid transparent;
 }
 
@@ -220,7 +173,7 @@
 }
 
 .icon {
-  color: var(--wb-muted-on-fill);
+  color: var(--muted-foreground);
 }
 
 .plainEmpty {
@@ -238,14 +191,14 @@
   width: 56px;
   height: 7px;
   border-radius: var(--radius-xs);
-  background: color-mix(in oklab, var(--wb-foreground) 45%, transparent);
+  background: color-mix(in oklab, var(--foreground) 45%, transparent);
 }
 
 .smallButton {
   width: 40px;
   height: 14px;
-  border-radius: var(--radius-xs);
-  background: var(--wb-action);
+  border-radius: var(--radius-control);
+  background: var(--primary);
 }
 
 .type {
@@ -255,22 +208,17 @@
 }
 
 .specimen {
-  font-size: 2.75rem;
+  font-family: var(--font-display);
+  font-weight: var(--font-weight-heading);
+  /* The design's own headline is too big for the card, so it is drawn to scale. */
+  font-size: calc(var(--font-size-display) * 0.78);
   line-height: 1;
 }
 
 .body {
-  color: var(--wb-muted-on-fill);
-  font-size: var(--font-size-ui);
-  line-height: var(--line-height-ui);
-}
-
-.type [data-family="serif"] {
-  font-family: Georgia, "Times New Roman", serif;
-}
-
-.type [data-family="geometric"] {
-  font-family: Futura, "Century Gothic", "Avenir Next", var(--wb-font-ui);
+  color: var(--muted-foreground);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
 }
 
 .layout {
@@ -281,8 +229,8 @@
 }
 
 .block {
-  border-radius: var(--radius-xs);
-  background: color-mix(in oklab, var(--wb-foreground) 14%, var(--wb-card));
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklab, var(--foreground) 14%, var(--card));
 }
 
 .layout[data-layout="column"] {
@@ -319,36 +267,38 @@
 .button {
   display: inline-flex;
   align-items: center;
-  padding: 0 1.2em;
-  border-radius: 999px;
+  height: var(--control-height);
+  padding: 0 calc(var(--control-height) * 0.4);
+  font-size: var(--font-size-body);
+  border-radius: var(--radius-control);
   font-weight: 600;
   white-space: nowrap;
 }
 
 .button[data-style="filled"] {
-  background: var(--wb-action);
-  color: var(--wb-action-foreground);
+  background: var(--primary);
+  color: var(--primary-foreground);
 }
 
 .button[data-style="outlined"] {
-  border: 1px solid var(--wb-border-strong);
-  background: var(--wb-card);
+  border: 1px solid var(--border);
+  background: var(--card);
 }
 
 .button[data-style="quiet"] {
-  border-radius: var(--radius-md);
-  background: color-mix(in oklab, var(--wb-foreground) 8%, var(--wb-card));
-  color: var(--wb-muted-foreground);
+  background: color-mix(in oklab, var(--foreground) 8%, var(--card));
+  color: var(--muted-foreground);
   font-weight: 500;
 }
 
 .words {
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--wb-border);
-  border-radius: var(--radius-lg);
-  background: var(--wb-card);
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
   font-size: var(--text-sm);
-  white-space: nowrap;
+  text-align: center;
+  text-wrap: balance;
 }
 
 .thumb {
@@ -381,9 +331,10 @@
   display: grid;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--wb-border);
-  background: var(--wb-card);
-  box-shadow: var(--wb-shadow);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
 }
 
 .tone .lines {
@@ -391,24 +342,15 @@
 }
 
 .tone[data-voice="chat"] {
-  border-radius: var(--radius-2xl) var(--radius-2xl) var(--radius-2xl)
-    var(--radius-xs);
-}
-
-.tone[data-voice="warm"] {
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius) var(--radius) var(--radius) 0;
 }
 
 .tone[data-voice="plain"] {
-  border-color: var(--wb-border-strong);
-  border-radius: var(--radius-md);
   box-shadow: none;
 }
 
 .tone[data-voice="formal"] {
-  border-color: var(--wb-border-strong);
-  border-left: 3px solid var(--wb-foreground);
-  border-radius: var(--radius-xs);
+  border-left: 3px solid var(--foreground);
   box-shadow: none;
 }
 
@@ -417,14 +359,14 @@
   justify-items: center;
   gap: var(--space-2);
   width: 120px;
-  padding: var(--space-3);
+  padding: 12px;
   border-radius: var(--radius-lg);
 }
 
 .decoration .heading {
   width: 84px;
   height: 4px;
-  background: var(--wb-foreground);
+  background: var(--foreground);
 }
 
 .decoration .bar {
@@ -435,24 +377,24 @@
   display: none;
   width: 100%;
   height: 1px;
-  background: color-mix(in oklab, var(--wb-foreground) 30%, transparent);
+  background: color-mix(in oklab, var(--foreground) 30%, transparent);
 }
 
 .decoration[data-decoration="glow"] {
   background: linear-gradient(
     135deg,
-    color-mix(in oklab, var(--wb-action) 55%, var(--wb-card)),
-    color-mix(in oklab, var(--wb-destructive) 35%, var(--wb-card))
+    color-mix(in oklab, var(--primary) 55%, var(--card)),
+    color-mix(in oklab, var(--warning-foreground) 35%, var(--card))
   );
-  box-shadow: 0 0 24px color-mix(in oklab, var(--wb-action) 40%, transparent);
+  box-shadow: 0 0 24px color-mix(in oklab, var(--primary) 40%, transparent);
 }
 
 .decoration[data-decoration="gradient"] {
-  border: 1px solid var(--wb-border);
+  border: 1px solid var(--border);
   background: linear-gradient(
     180deg,
-    color-mix(in oklab, var(--wb-action) 16%, var(--wb-card)),
-    var(--wb-card)
+    color-mix(in oklab, var(--primary) 16%, var(--card)),
+    var(--card)
   );
 }
 
@@ -462,6 +404,6 @@
 
 .spacing {
   display: grid;
-  gap: var(--gap);
+  gap: var(--space-3);
   width: 112px;
 }

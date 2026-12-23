@@ -1,4 +1,6 @@
 .card {
+  display: grid;
+  grid-template-rows: 1fr;
   min-width: 0;
   border-radius: var(--tray-card-radius, var(--radius-2xl));
   background: var(--surface-overlay);
@@ -19,6 +21,12 @@
 .card > [data-slot="comment-area"] {
   height: 100%;
   border-radius: inherit;
+}
+
+/* Under the comment area, whose surface takes every press on the card itself. */
+.reset {
+  justify-self: start;
+  margin: 0 var(--space-2) var(--space-2);
 }
 
 .inner {

@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
+import { Button } from "@corbits/react-ui";
 import { CommentArea } from "@corbits-builder/plugin-ui/comment-layer";
+import { text } from "../design-application/definition.ts";
 import styles from "./trait-card.module.css";
 
 export type TraitCardProps = {
@@ -9,6 +11,8 @@ export type TraitCardProps = {
   not?: string | undefined;
   source?: string;
   wide?: boolean;
+  /** Gives a customized card back to its slider. */
+  reset?: { disabled: boolean; onReset: () => void };
 };
 
 export function TraitCard({
@@ -18,6 +22,7 @@ export function TraitCard({
   not,
   source,
   wide = false,
+  reset,
 }: TraitCardProps) {
   return (
     <div className={styles.card} data-wide={wide || undefined}>
@@ -35,6 +40,19 @@ export function TraitCard({
           </div>
         </article>
       </CommentArea>
+      {reset !== undefined && (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className={styles.reset}
+          aria-label={text.useSliderFor(title)}
+          disabled={reset.disabled}
+          onClick={reset.onReset}
+        >
+          {text.useSlider}
+        </Button>
+      )}
     </div>
   );
 }

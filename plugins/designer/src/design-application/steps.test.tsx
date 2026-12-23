@@ -7,7 +7,7 @@ import {
   type ComposerBridge,
 } from "@corbits-builder/plugin-ui/composer-bridge";
 import type { DesignOverrides } from "../aesthetic/schema.ts";
-import { slidersOf, type Draft } from "./guided.ts";
+import { NO_OVERRIDES, slidersOf, type Draft } from "./guided.ts";
 import { DesignStep, scorecardComments, type Part } from "./steps.tsx";
 
 const pin = (id: string, text: string) => ({
@@ -87,8 +87,8 @@ test("Remove closes a saved comment that was open", () => {
   expect(saved()).toEqual({ comments: [], writing: null });
 });
 
-test("sliders step puts Continue in the primary action slot and advances with default sliders", () => {
-  let draft: Draft = { path: "guided", step: "sliders" };
+test("the scorecard holds a slider in each section and moves on with the default sliders", () => {
+  let draft: Draft = { path: "guided", step: "scorecard" };
   let action: ReactNode;
   const bridge: ComposerBridge = {
     renderActions: null,
@@ -102,10 +102,10 @@ test("sliders step puts Continue in the primary action slot and advances with de
     setTokens: null,
     setComments: null,
   };
-  renderToStaticMarkup(
+  const page = renderToStaticMarkup(
     <ComposerBridgeProvider value={bridge}>
       <DesignStep
-        step="sliders"
+        step="scorecard"
         draft={draft}
         setDraft={(change) => {
           draft = { ...draft, ...change };
@@ -115,12 +115,13 @@ test("sliders step puts Continue in the primary action slot and advances with de
       />
     </ComposerBridgeProvider>,
   );
+  expect(page.match(/type="range"/g)).toHaveLength(4);
   if (!isValidElement<{ onClick?: () => void }>(action))
     throw new Error("Expected primary action button");
   action.props.onClick?.();
-  expect(draft).toEqual({
-    path: "guided",
-    step: "scorecard",
+  expect(draft).toMatchObject({
+    step: "color",
     sliders: slidersOf({}),
+    overrides: NO_OVERRIDES,
   });
 });

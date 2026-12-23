@@ -13,7 +13,7 @@ import {
   DesignSliders,
   type InspirationInputCard,
 } from "../aesthetic/schema.ts";
-import type { Strength } from "../aesthetic/traits.ts";
+import { SLIDER_CARD_KEYS, type Strength } from "../aesthetic/traits.ts";
 import {
   CUSTOM_SET,
   NO_OVERRIDES,
@@ -30,6 +30,7 @@ import {
 } from "./palettes-and-pairings.ts";
 import { quickDesignById, type QuickDesign } from "./quick-designs.ts";
 import { Input, Output, VALUE } from "./schema.ts";
+import { scorecardChange, scorecardSeen } from "./scorecard-seen.ts";
 
 type Answer = typeof Output.infer;
 
@@ -51,19 +52,11 @@ export const text = {
     `${palette} colors with ${pairing} fonts`,
   back: "Back",
   steps: {
-    sliders: {
-      eyebrow: "Let's get started",
-      title: "What aesthetic are you going for?",
-      intro:
-        "Move each slider toward the feel you want. There are no wrong answers—I will design around your choices.",
-      feel: "How should it feel?",
-      suggestion: "Suggested starting points for your app",
-      question: "Do these settings feel right?",
-      forward: "Continue",
-      placeholder: "Ask a question…",
-    },
     scorecard: {
       eyebrow: "Design scorecard",
+      title: "What aesthetic are you going for?",
+      intro:
+        "These are suggested starting points. Move a slider to change the cards under it, or comment on a card to ask for something else.",
       forward: "Looks right",
       send: "Send comments",
       sent: "Sent scorecard comments",
@@ -145,7 +138,6 @@ export const text = {
     },
   },
   // The scorecard cards' own words live in sliders.json.
-  scorecardTitle: "Review your chosen design aesthetic",
   over: "over",
   strength: {
     strongly: "Strongly",
@@ -160,6 +152,9 @@ export const text = {
     said: "You said",
     objected: "You objected",
   },
+  customized: "Customized",
+  useSlider: "Use slider setting",
+  useSliderFor: (title: string) => `Use slider setting for ${title}`,
   commentOn: (title: string) => `Comment on ${title}`,
   pin: (number: number, title: string) =>
     `Comment ${String(number)} on ${title}`,
@@ -170,7 +165,6 @@ export const text = {
     specimen: "Aa",
     body: "Body text",
     figure: "42",
-    button: "Pay now",
     quote: (words: string) => `“${words}”`,
   },
 };
@@ -225,7 +219,12 @@ function themeOf(output: Answer): string {
 function tokenFileOf(output: Answer): ThemeTokenFile {
   if (output.path === "quick") return designOf(output).tokens;
   const { palette, pairing } = partsOf(output);
-  return composeSet(palette, pairing, output.sliders?.values);
+  return composeSet(
+    palette,
+    pairing,
+    output.sliders?.values,
+    output.overrides?.cardOverrides,
+  );
 }
 
 function tokenSetsOf(output: Answer) {
@@ -260,12 +259,13 @@ function customDraft(project: ProjectValues): Draft {
   });
   if (!("look" in saved)) return draft;
   const values = draft.sliders?.values;
+  const cards = draft.overrides?.cardOverrides;
   for (const palette of palettes)
     for (const pairing of pairings)
       if (
         sameLook(
           saved.look,
-          fromTokenFile(composeSet(palette, pairing, values)),
+          fromTokenFile(composeSet(palette, pairing, values, cards)),
         )
       )
         return { ...draft, palette: palette.id, pairing: pairing.id };
@@ -280,6 +280,34 @@ function savedDraft(project: ProjectValues): Draft | null {
   return { path: "quick", design: theme };
 }
 
+// The scorecard this input opens, over what the project has saved of one.
+function draftFor(
+  input: Omit<typeof Input.infer, "sliders"> & { sliders?: object | undefined },
+  project: ProjectValues,
+): Draft | undefined {
+  if (!input.step && !input.sliders && !input.cardOverrides) return undefined;
+  const saved = DesignOverrides(project[VALUE.overrides]);
+  const sliders = DesignSliders(project[VALUE.sliders]);
+  const overrides = saved instanceof type.errors ? NO_OVERRIDES : saved;
+  const cardOverrides = { ...overrides.cardOverrides };
+  for (const [key, value] of Object.entries(input.cardOverrides ?? {}))
+    cardOverrides[key] = { ...cardOverrides[key], ...value };
+  return {
+    ...pathChange("guided"),
+    step: "scorecard",
+    sliders: {
+      ...slidersOf(sliders instanceof type.errors ? {} : { sliders }),
+      ...input.sliders,
+    },
+    overrides: {
+      ...overrides,
+      inspiration: input.inspiration ?? overrides.inspiration,
+      comments: NO_OVERRIDES.comments,
+      cardOverrides,
+    },
+  };
+}
+
 export default defineSurface({
   slot: "stage",
   reply: "Choose a look, or tell me what you would like instead.",
@@ -287,34 +315,24 @@ export default defineSurface({
   output: Output,
   settles: (output) => output.path !== "guided-feedback",
   prepare: (input, project): Prepared => {
-    if (input.step || input.sliders || input.cardOverrides) {
-      const rawO = DesignOverrides(project[VALUE.overrides]);
-      const rawS = DesignSliders(project[VALUE.sliders]);
-      const overrides = rawO instanceof type.errors ? NO_OVERRIDES : rawO;
-      const inspiration = input.inspiration ?? overrides.inspiration;
-      const cards = { ...overrides.cardOverrides };
-      for (const [key, value] of Object.entries(input.cardOverrides ?? {}))
-        cards[key] = { ...cards[key], ...value };
-      const { comments } = NO_OVERRIDES;
-      const next = { ...overrides, inspiration, comments };
-      if (Object.keys(cards).length > 0) next.cardOverrides = cards;
-      else delete next.cardOverrides;
-      const s = rawS instanceof type.errors ? {} : { sliders: rawS };
-      const sliders = slidersOf(s);
-      return {
-        saved: {
-          ...pathChange("guided"),
-          step: "scorecard",
-          sliders: { ...sliders, ...input.sliders },
-          overrides: next,
-        },
-        inspiration,
-      };
-    }
-    const prepared: Prepared = { saved: savedDraft(project) };
-    if (input.inspiration !== undefined)
-      prepared.inspiration = input.inspiration;
+    const scorecard = draftFor(input, project);
+    const prepared: Prepared = { saved: scorecard ?? savedDraft(project) };
+    const inspiration = scorecard?.overrides?.inspiration ?? input.inspiration;
+    if (inspiration !== undefined) prepared.inspiration = inspiration;
     return prepared;
+  },
+  sees: {
+    opened: (input, project) => {
+      const after = draftFor(input, project);
+      if (after === undefined) return undefined;
+      const before = draftFor({ step: "scorecard" }, project) ?? after;
+      const asked = Object.keys(input.cardOverrides ?? {});
+      return `${scorecardChange(before, after, asked)}\n\n${scorecardSeen(after)}`;
+    },
+    answered: (output) => {
+      if (output.path !== "guided-feedback") return undefined;
+      return scorecardSeen({ ...output, path: "guided" });
+    },
   },
   describe: {
     says: {
@@ -324,7 +342,7 @@ export default defineSurface({
       chose: (output) => (addsOwn(output) ? undefined : chosenOf(output)),
     },
     summary:
-      'Shows the person six quick designs over the whole page, each as a preview, and asks for their inspiration: take a quick design whole, be guided to a look of their own, or describe what they like. Quick, guided, and palette+pairing inspiration answers save the chosen design tokens, which design drafts then start from. The answer by path: { path: "quick", design, details }, the quick design whose id is design; { path: "inspiration", ideas, palette?, pairing?, details? }, the look they described, linked, or attached in ideas, optionally with a color palette and type pairing; { path: "guided", sliders, overrides, palette, pairing, details }, four aesthetic sliders and what they mean, then a palette and a pairing; { path: "guided-feedback", sliders, overrides, details? } chooses no look yet when the person comments on the scorecard. Pass ideas and details, when given, to the design draft as lookIdeas, and pass createTheme: true when inspiration was supplied without a palette and pairing. On guided-feedback, read overrides.comments.comments and details, adjust sliders (passing the person\'s values so unsaved moves stay) and/or cardOverrides ({ title?, not? } keyed by card target like "friendly-authority/corners"; prior overrides stay), and run builder execute designer design-application with step: "scorecard".',
+      'Shows the person six quick designs over the whole page, each as a preview, and asks for their inspiration: take a quick design whole, be guided to a look of their own, or describe what they like. Quick, guided, and palette+pairing inspiration answers save the chosen design tokens, which design drafts then start from. The answer by path: { path: "quick", design, details }, the quick design whose id is design; { path: "inspiration", ideas, palette?, pairing?, details? }, the look they described, linked, or attached in ideas, optionally with a color palette and type pairing; { path: "guided", sliders, overrides, palette, pairing, details }, four aesthetic sliders and what they mean, then a palette and a pairing; { path: "guided-feedback", sliders, overrides, details? } chooses no look yet when the person comments on the scorecard. Pass ideas and details, when given, to the design draft as lookIdeas, and pass createTheme: true when inspiration was supplied without a palette and pairing. On guided-feedback, read overrides.comments.comments and details, then run builder execute designer design-application with step: "scorecard" and the sliders or cardOverrides that answer them. The person\'s sliders and earlier card changes are saved, so pass only what changes.',
     when: "The person is to choose how their app looks before its design drafts: a new look or a redesign.",
     unless:
       "The person already chose a look and has not asked to change it, or asked to see a few ideas or directions, which designer mockup ideas show.",
@@ -336,9 +354,17 @@ export default defineSurface({
       step: { about: "'scorecard' reopens after guided-feedback." },
       sliders: {
         about:
-          '{ values: { "friendly-authority", "playful-serious", "young-mature", "mass-elite" }, notes? }. Each of the four values is 1, 2, 3 or 4. Start from the sliders in the guided-feedback answer.',
+          '{ values: { "friendly-authority", "playful-serious", "young-mature", "mass-elite" }, notes? }. Each of the four values is 1, 2, 3 or 4. Start from the sliders in the guided-feedback answer. A card in cardOverrides keeps its change when its slider moves.',
       },
-      cardOverrides: { about: "Word overrides ({ title?, not? }) by key." },
+      cardOverrides: {
+        about: [
+          `Changes to single cards, as { title, not, values?, sample? } by card: ${SLIDER_CARD_KEYS.join(", ")}.`,
+          "values sets any of the scorecard's design values by name, written as CSS. The pictures and the finished design both use them, over the sliders, palette and fonts. They replace the values the card had. A color has a light and a dark value; set both.",
+          'In --input: { "cardOverrides": { "<card>": { "title": "…", "not": "Not …", "values": { "<value name>": "<CSS>" } } } }.',
+          "sample is up to 40 characters of the app's own wording, for a card about words. title and not say what the card now shows.",
+          "The answer to this call says what changed and what the person sees. Tell them only that. To them the scorecard never closed, so say what changed on it, not that you reopened it.",
+        ].join(" "),
+      },
     },
   },
   writes: {
@@ -364,8 +390,9 @@ export default defineSurface({
     },
     // A set made on another path clears the sliders and overrides of an earlier guided set.
     [VALUE.sliders]: (output) => {
-      if (output.path === "guided-feedback") return undefined;
       if (output.sliders === undefined) return null;
+      if (output.path === "guided-feedback")
+        return { ...output.sliders, unfinished: true };
       return output.sliders;
     },
     [VALUE.overrides]: (output) => {

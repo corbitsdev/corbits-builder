@@ -6,7 +6,6 @@ import {
   type DesignOverrides,
   type DesignSliders,
   type InspirationCard,
-  type SliderValues,
 } from "../aesthetic/schema.ts";
 import { commentsOnCards, SLIDERS } from "../aesthetic/traits.ts";
 import { pairings, palettes, recommendedOn } from "./palettes-and-pairings.ts";
@@ -90,7 +89,7 @@ export function withInspirationImages(
 
 export const GUIDED_START: Draft = {
   ...pathChange("guided"),
-  step: "sliders",
+  step: "scorecard",
   sliders: slidersOf({}),
   overrides: NO_OVERRIDES,
 };
@@ -121,9 +120,9 @@ export function backFrom(draft: Draft): Draft {
 }
 
 // Only the guided path uses sliders; switching to inspiration leaves draft.sliders untouched.
-export function guidedSlidersOf(draft: Draft): SliderValues | undefined {
-  if (draft.path !== "guided") return undefined;
-  return draft.sliders?.values;
+export function guidedChoicesOf({ path, sliders, overrides }: Draft) {
+  if (path !== "guided") return { sliders: undefined };
+  return { sliders: sliders?.values, cards: overrides?.cardOverrides };
 }
 
 // A step opens on an option, so a preview shows and Send takes the option it shows.
@@ -132,13 +131,13 @@ export function openingOn(
   step: Step,
   inspiration?: readonly InspirationCard[],
 ): Draft {
-  if (step === "sliders")
+  if (step === "scorecard")
     return {
       step,
       sliders: slidersOf(draft),
       overrides: draft.overrides ?? overridesOf(inspiration),
     };
-  const sliders = guidedSlidersOf(draft);
+  const { sliders } = guidedChoicesOf(draft);
   if (step === "color" && !isPicked(draft.palette)) {
     const recommended = recommendedOn("palette", { ...draft, sliders });
     return { step, palette: recommended?.id ?? firstId(palettes) };
@@ -209,16 +208,10 @@ function typedOn(draft: Draft, words: string): Draft {
   return { notes: { ...draft.notes, [step]: typed } };
 }
 
-export function sendOn(
-  draft: Draft,
-  words: string,
-  attached = false,
-): Sent | undefined {
+export function sendOn(draft: Draft, words: string): Sent | undefined {
   const typed = words.trim();
   if (!canContinue(draft)) return undefined;
   const step = stepOf(draft);
-  // Words typed or files attached on the sliders step go to chat instead of advancing.
-  if (step === "sliders" && (typed !== "" || attached)) return undefined;
   if (step === "scorecard") {
     const comments = unsentComments(draft);
     if (typed === "" && comments.length === 0) return undefined;

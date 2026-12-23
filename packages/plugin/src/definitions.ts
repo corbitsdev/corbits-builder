@@ -175,6 +175,17 @@ export type Surface<In, Out, Prepared, Resources = unknown> = {
     project: ProjectValues,
   ) => readonly WrongField[];
   prepare?: (input: Type<In>["infer"], project: ProjectValues) => Prepared;
+  /**
+   * What the person has in front of them, in words, for the agent: with the call that opened the
+   * screen, what that call changed too, and with an answer, what the person answered from.
+   */
+  sees?: {
+    opened: (
+      input: Type<In>["infer"],
+      project: ProjectValues,
+    ) => string | undefined;
+    answered: (output: Type<Out>["infer"]) => string | undefined;
+  };
   describe: Describe<keyof Type<In>["inferIn"]> & {
     says?: SurfaceSays<Type<In>["infer"], Type<Out>["infer"]>;
   };

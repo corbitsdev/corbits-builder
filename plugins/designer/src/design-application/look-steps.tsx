@@ -7,7 +7,7 @@ import {
 } from "@corbits-builder/schemas/theme-tokens";
 import { ChoiceCards, type Recommendation } from "../choice-cards.tsx";
 import { text } from "./definition.ts";
-import { guidedSlidersOf, type Draft } from "./guided.ts";
+import { guidedChoicesOf, type Draft } from "./guided.ts";
 import { STEP_SAMPLE } from "./look-sample.ts";
 import { homeOf, lookOf, pairingOptions, paletteOptions } from "./looks.ts";
 import { pageInQuickDesign } from "./page-look.ts";
@@ -87,7 +87,7 @@ function recommendationOf(
 ): (Recommendation & { readonly label: string }) | undefined {
   const recommended = recommendedOn(element, {
     ...draft,
-    sliders: guidedSlidersOf(draft),
+    sliders: guidedChoicesOf(draft).sliders,
   });
   if (recommended === undefined) return undefined;
   let reason = text.recommendedFor[element](recommended.design.name);

@@ -5,15 +5,13 @@ import {
 } from "@corbits-builder/plugin-ui/comments";
 import {
   useComposerBridge,
-  type PromptAsk,
   type PromptComments,
   type PromptToken,
 } from "@corbits-builder/plugin-ui/composer-bridge";
 import { PageBack } from "@corbits-builder/plugin-ui/page";
 import type { InspirationCard } from "../aesthetic/schema.ts";
 import { Scorecard } from "../aesthetic/scorecard.tsx";
-import { AestheticStep } from "../aesthetic/step.tsx";
-import { commentsOnCards, SLIDERS } from "../aesthetic/traits.ts";
+import { commentsOnCards } from "../aesthetic/traits.ts";
 import { text } from "./definition.ts";
 import {
   backFrom,
@@ -29,6 +27,7 @@ import {
   type Sent,
 } from "./guided.ts";
 import { ColorStep, TypographyStep } from "./look-steps.tsx";
+import { scorecardLook } from "./looks.ts";
 import type { Output, Step } from "./schema.ts";
 import { stepBoxOf } from "./step-box.ts";
 import { StepHeading } from "../step-heading.tsx";
@@ -42,9 +41,6 @@ export type Part = {
   submitting: boolean;
 };
 type Props = Part & { step: Step };
-
-// A step's question has no options to pick, so the box only asks it.
-const ignore = () => undefined;
 
 export function sendTo({ submit, setDraft }: Part, sent: Sent | undefined) {
   if (sent === undefined) return false;
@@ -94,21 +90,9 @@ export function scorecardComments({
 export function DesignStep(props: Props) {
   const { step, draft, setDraft, submitting } = props;
   let active = draft;
-  if (step === "sliders" && draft.sliders === undefined)
-    active = { ...draft, sliders: slidersOf(draft) };
-  if (step === "scorecard" && draft.overrides === undefined)
-    active = { ...draft, overrides: overridesOf(props.inspiration) };
+  if (step === "scorecard")
+    active = { ...draft, ...openingOn(draft, step, props.inspiration) };
   const box = stepBoxOf(step, active);
-  let ask: PromptAsk | undefined;
-  if (box.question !== undefined)
-    ask = {
-      topic: "",
-      question: box.question,
-      options: [],
-      chosen: undefined,
-      disabled: submitting,
-      onPick: ignore,
-    };
   const chips: PromptToken[] = [];
   if (box.chip !== undefined)
     chips.push({
@@ -117,11 +101,10 @@ export function DesignStep(props: Props) {
       onRemove: () => setDraft(box.clear),
     });
   const bridge = useComposerBridge({
-    ask,
     tokens: chips,
     comments: scorecardComments(props),
     placeholder: box.placeholder,
-    send: (words, attached) => sendTo(props, sendOn(active, words, attached)),
+    send: (words) => sendTo(props, sendOn(active, words)),
     sendLabel: box.label,
   });
   const renderForward = bridge?.renderPrimaryAction ?? bridge?.renderActions;
@@ -129,18 +112,6 @@ export function DesignStep(props: Props) {
 
   return (
     <div className={styles.step} data-step={step}>
-      {step === "sliders" &&
-        renderForward?.(
-          <Button
-            type="button"
-            disabled={submitting}
-            onClick={() =>
-              setDraft({ ...active, ...openingOn(active, "scorecard") })
-            }
-          >
-            {text.steps.sliders.forward}
-          </Button>,
-        )}
       {step === "scorecard" &&
         renderForward?.(
           <Button
@@ -157,7 +128,7 @@ export function DesignStep(props: Props) {
             {text.steps.scorecard.forward}
           </Button>,
         )}
-      <StepBody {...props} />
+      <StepBody {...props} draft={active} />
     </div>
   );
 }
@@ -197,27 +168,7 @@ function StepBody({ inspiration, step, draft, setDraft, submitting }: Props) {
       </>
     );
   const sliders = slidersOf(draft);
-  if (step === "scorecard")
-    return (
-      <>
-        <StepHeading
-          eyebrow={text.steps.scorecard.eyebrow}
-          title={text.scorecardTitle}
-        />
-        <Scorecard
-          sliders={sliders.values}
-          value={withInspirationImages(
-            draft.overrides ?? overridesOf(inspiration),
-            inspiration,
-          )}
-          onChange={(overrides) =>
-            setDraft({ overrides: withoutInspirationImages(overrides) })
-          }
-          disabled={submitting}
-        />
-      </>
-    );
-  const words = text.steps.sliders;
+  const words = text.steps.scorecard;
   return (
     <>
       <StepHeading
@@ -225,12 +176,17 @@ function StepBody({ inspiration, step, draft, setDraft, submitting }: Props) {
         title={words.title}
         intro={words.intro}
       />
-      <AestheticStep
-        title={words.feel}
-        suggestion={words.suggestion}
-        axes={SLIDERS}
-        value={sliders.values}
-        onChange={(values) => setDraft({ sliders: { ...sliders, values } })}
+      <Scorecard
+        sliders={sliders.values}
+        onSliders={(values) => setDraft({ sliders: { ...sliders, values } })}
+        look={scorecardLook(draft).light}
+        value={withInspirationImages(
+          draft.overrides ?? overridesOf(inspiration),
+          inspiration,
+        )}
+        onChange={(overrides) =>
+          setDraft({ overrides: withoutInspirationImages(overrides) })
+        }
         disabled={submitting}
       />
     </>

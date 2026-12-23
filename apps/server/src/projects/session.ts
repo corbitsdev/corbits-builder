@@ -1184,6 +1184,7 @@ export class Session implements SessionContext {
           ]);
         }
         heard = `The person answered the ${screen.name} screen: ${json(delivered.output)}`;
+        if (answered.sees !== undefined) heard += `\n\n${answered.sees}`;
         // Builder opens a waited step's screen itself, so the coordinator may never have
         // discovered its plugin; an answer that leaves the step open carries what to do next.
         if (!shouldResume && question.resume?.mode === "rerun")

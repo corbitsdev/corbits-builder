@@ -1,5 +1,5 @@
 import { useState, type ComponentProps } from "react";
-import type { Draft } from "./guided.ts";
+import { NO_OVERRIDES, type Draft } from "./guided.ts";
 import { palettes } from "./palettes-and-pairings.ts";
 import DesignApplication from "./view.tsx";
 
@@ -21,12 +21,38 @@ export default meta;
 
 export const QuickDesigns: Story = {};
 
-export const Sliders: Story = {
-  args: { draft: { path: "guided", step: "sliders" } },
-};
-
 export const Scorecard: Story = {
   args: { draft: { path: "guided", step: "scorecard" } },
+};
+
+/** Pill buttons on nearly square corners, and a layout no token holds, so its card shows words. */
+export const ScorecardCustomized: Story = {
+  args: {
+    draft: {
+      path: "guided",
+      step: "scorecard",
+      overrides: {
+        ...NO_OVERRIDES,
+        cardOverrides: {
+          "friendly-authority/corners": {
+            title: "Nearly square corners",
+            not: "Not rounded",
+            values: { "radius.md": "2px" },
+          },
+          "young-mature/layout": {
+            title: "One long page",
+            not: "Not separate screens",
+            sample: "Everything on one page",
+          },
+          "mass-elite/buttons": {
+            title: "Pill buttons",
+            not: "Not square buttons",
+            values: { "radius.control": "20px" },
+          },
+        },
+      },
+    },
+  },
 };
 
 /** Nothing picked yet: the preview keeps its place above the cards. */

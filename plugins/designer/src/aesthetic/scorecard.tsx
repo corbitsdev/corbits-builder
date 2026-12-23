@@ -1,4 +1,8 @@
 import { useId, type ReactNode } from "react";
+import {
+  fontSheetsOf,
+  type Scheme,
+} from "@corbits-builder/schemas/theme-tokens";
 import { CommentLayer } from "@corbits-builder/plugin-ui/comment-layer";
 import type { Comments } from "@corbits-builder/plugin-ui/comments";
 import { text } from "../design-application/definition.ts";
@@ -9,8 +13,14 @@ import {
   type Position,
   type SliderValues,
 } from "./schema.ts";
+import { AestheticSlider } from "./slider.tsx";
 import { TraitCard, type TraitCardProps } from "./trait-card.tsx";
-import { commentsOnCards, inspirationKey, scorecard } from "./traits.ts";
+import {
+  commentsOnCards,
+  inspirationKey,
+  scorecard,
+  wordsOn,
+} from "./traits.ts";
 import styles from "./scorecard.module.css";
 
 type Part = {
@@ -18,12 +28,16 @@ type Part = {
   heading: ReactNode;
   aside?: ReactNode;
   summary: string;
+  slider?: ReactNode;
   cards: readonly TraitCardProps[];
   wideFirst: boolean;
 };
 
 type Props = {
   sliders: SliderValues;
+  onSliders?: (values: SliderValues) => void;
+  /** The design as it stands, which the pictures draw. */
+  look: Scheme;
   value: DesignOverrides;
   onChange?: (value: DesignOverrides) => void;
   disabled?: boolean;
@@ -64,6 +78,7 @@ function Section({
   heading,
   aside,
   summary,
+  slider,
   cards,
   wideFirst,
 }: Part & { anchor: string }) {
@@ -81,6 +96,7 @@ function Section({
         {aside}
       </header>
       <p className={styles.summary}>{summary}</p>
+      {slider}
       <div className={styles.cards}>
         {cards.map((card, index) => (
           <TraitCard key={card.target} {...card} wide={wide[index] ?? false} />
@@ -90,14 +106,29 @@ function Section({
   );
 }
 
-// The cards follow sliders and are never saved; only the comments go back through onChange.
+type Card = ReturnType<typeof scorecard>[number]["cards"][number];
+
+// The words on a button, as the vocabulary card shows them.
+function buttonLabel(cards: readonly Card[]): string {
+  for (const { look, sample } of cards)
+    if (look.kind === "vocabulary") return sample ?? look.sample;
+  throw new Error("No slider has a vocabulary card");
+}
+
 export function Scorecard({
   sliders,
+  onSliders,
+  look,
   value,
   onChange,
   disabled = false,
 }: Props) {
   const sections = scorecard(sliders, value.cardOverrides);
+  const label = buttonLabel(sections.flatMap(({ cards }) => cards));
+  const resetCard = (key: string) => {
+    const { [key]: _removed, ...cardOverrides } = value.cardOverrides ?? {};
+    onChange?.({ ...value, cardOverrides });
+  };
   const parts: Part[] = sections.map((section, index) => ({
     id: section.id,
     heading: (
@@ -109,17 +140,35 @@ export function Scorecard({
       </>
     ),
     aside: (
-      <span className={styles.strength}>
-        {text.strength[section.strength]}
-        <Meter position={section.position} />
-      </span>
+      <span className={styles.strength}>{text.strength[section.strength]}</span>
     ),
     summary: section.summary,
+    slider: (
+      <AestheticSlider
+        {...section.slider}
+        position={section.position}
+        onMove={(position) =>
+          onSliders?.({ ...sliders, [section.id]: position })
+        }
+        disabled={disabled}
+      />
+    ),
     cards: section.cards.map((card) => ({
       target: card.key,
-      graphic: <TraitGraphic look={card.look} />,
+      graphic: (
+        <TraitGraphic
+          look={card.look}
+          words={wordsOn(card)}
+          label={label}
+          tokens={look}
+        />
+      ),
       title: card.title,
       not: card.not,
+      ...(card.customized && {
+        source: text.customized,
+        reset: { disabled, onReset: () => resetCard(card.key) },
+      }),
     })),
     // The design alternates the wide card down the page.
     wideFirst: index % 2 === 0,
@@ -153,6 +202,9 @@ export function Scorecard({
       words={text}
       disabled={disabled}
     >
+      {fontSheetsOf([look]).map((href) => (
+        <link key={href} rel="stylesheet" href={href} precedence="default" />
+      ))}
       <Sheet sections={sections} parts={parts} />
     </CommentLayer>
   );

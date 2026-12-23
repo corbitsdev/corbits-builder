@@ -89,6 +89,8 @@ export type SurfaceAction = ActionBase & {
   status?: (state: unknown) => SurfaceStatus | undefined;
   fromProject?: (input: unknown, project: ProjectRead) => unknown;
   refusal: (input: unknown, project: ProjectValues) => string | undefined;
+  /** What the person sees once this input opens the screen. */
+  sees: (input: unknown, project: ProjectValues) => string | undefined;
   answer: (output: unknown) =>
     | {
         ok: true;
@@ -96,6 +98,7 @@ export type SurfaceAction = ActionBase & {
         approves: readonly Shown[];
         settles: boolean;
         declines: boolean;
+        sees: string | undefined;
       }
     | Refused;
   /** True when the surface declares its own on-screen decline/skip outcome. */
@@ -303,6 +306,8 @@ function installSurface(
       const validated = validateInput(name, screen, input, project);
       return validated.ok ? undefined : validated.text;
     },
+    sees: (input, project) =>
+      screen.sees?.opened(screen.input.assert(input), project),
     answer: (raw) => {
       const validated = validateOutput(name, screen, raw);
       if (!validated.ok) return validated;
@@ -317,6 +322,7 @@ function installSurface(
         approves: screen.approves?.(validated.output) ?? [],
         settles: screen.settles?.(validated.output) ?? true,
         declines: screen.declines?.(validated.output) ?? false,
+        sees: screen.sees?.answered(validated.output),
       };
     },
     canDecline: screen.declines !== undefined,

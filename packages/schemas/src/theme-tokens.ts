@@ -43,6 +43,7 @@ const SHARED_PROPERTIES: ReadonlyMap<string, string> = new Map([
   ["radius.sm", "radius-sm"],
   ["radius.lg", "radius-lg"],
   ["radius.control", "radius-control"],
+  ["size.control", "control-height"],
   ["material.blur", "material-blur"],
   ["material.saturation", "material-saturation"],
   ["motion.duration.micro", "duration-micro"],
@@ -145,6 +146,7 @@ export const ThemeTokenFile = type({
   "motion?": JsonObject,
   "radius?": JsonObject,
   "shadow?": JsonObject,
+  "size?": JsonObject,
   "space?": JsonObject,
 }).narrow((file, ctx) => {
   let look: Look;
@@ -329,6 +331,20 @@ function lookOf(file: Readonly<Record<string, unknown>>): Look {
 /** A file with no dark colors leaves the dark scheme to the design. */
 export function fromTokenFile(file: unknown): Look {
   return lookOf(ThemeTokenFile.assert(file));
+}
+
+/** Each token a design reads, by its path: the CSS property it sets and the value. */
+export function tokenValues(
+  file: Readonly<Record<string, unknown>>,
+): Map<string, { property: string; css: string }> {
+  const values = new Map<string, { property: string; css: string }>();
+  for (const [path, token] of tokensOf(file)) {
+    const property =
+      SHARED_PROPERTIES.get(path) ?? schemeProperty(path)?.property;
+    if (property !== undefined)
+      values.set(path, { property, css: cssOf(token) });
+  }
+  return values;
 }
 
 /** The home scheme and layout a design's file states of itself, when it states them. */

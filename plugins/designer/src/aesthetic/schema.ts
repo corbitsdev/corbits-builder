@@ -33,7 +33,7 @@ export type Axis<Id extends string = string> = {
   start: Position;
 };
 
-// The step and the scorecard show the sliders in this order.
+// The scorecard shows the sliders in this order.
 export const SLIDER_IDS = [
   "friendly-authority",
   "playful-serious",
@@ -59,6 +59,8 @@ export const DesignSliders = type({
   "+": "reject",
   values: SliderValues,
   "notes?": Notes,
+  // Sent with comments, before the person finished the set of tokens these sliders shape.
+  "unfinished?": "true",
 });
 export type DesignSliders = typeof DesignSliders.infer;
 
@@ -114,12 +116,15 @@ export const InspirationInputCards = InspirationInputCard.array()
   );
 export type InspirationInputCards = typeof InspirationInputCards.infer;
 
-/** One slider card's own words, keyed by the card's comment target. */
+/** What Builder changed on one slider card, keyed by the card's comment target. */
 export const CardOverrides = type({
   "[string]": {
     "+": "reject",
     "title?": "0 < string <= 120",
     "not?": "0 < string <= 120",
+    "sample?": "0 < string <= 40",
+    // Design values by name, written as CSS. They outrank the sliders, the palette and the pairing.
+    "values?": { "[string]": "0 < string <= 200" },
   },
 });
 export type CardOverrides = typeof CardOverrides.infer;

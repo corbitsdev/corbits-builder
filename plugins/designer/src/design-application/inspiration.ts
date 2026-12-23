@@ -73,7 +73,7 @@ export function answerOf(
   }
   if (draft.path === "guided") {
     if (typed === "")
-      return { draft: openingOn(draft, "sliders", inspiration) };
+      return { draft: openingOn(draft, "scorecard", inspiration) };
     return undefined;
   }
   const ideas = typed === "" && attachedNow ? text.sharedFiles : typed;

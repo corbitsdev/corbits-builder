@@ -1,6 +1,7 @@
 import { type } from "arktype";
 import { expect, test } from "bun:test";
 import { validateInput } from "@corbits-builder/plugin";
+import { readTokenSet } from "@corbits-builder/schemas/theme-tokens";
 import { MAX_NOTES_LENGTH, type SliderValues } from "../aesthetic/schema.ts";
 import { scorecard } from "../aesthetic/traits.ts";
 import { lookAnswers } from "../look-answers.ts";
@@ -14,6 +15,7 @@ import {
   sendOn,
   type Draft,
 } from "./guided.ts";
+import { scorecardLook } from "./looks.ts";
 import { Input, Output, VALUE } from "./schema.ts";
 import { stepBoxOf } from "./step-box.ts";
 
@@ -49,7 +51,7 @@ const ON_TYPOGRAPHY: Draft = {
 const WORDS = "Warm, never twee";
 const CORNERS = "friendly-authority/corners";
 const TONE = "friendly-authority/tone";
-
+const BUTTONS = "mass-elite/buttons";
 function advance(draft: Draft, words = ""): Draft {
   const sent = sendOn(draft, words);
   if (sent === undefined || !("draft" in sent)) throw new Error("Not sent");
@@ -89,14 +91,14 @@ test("Back preserves sliders and replaces retyped notes once before later notes"
 });
 
 test("long notes stay valid and path switches clear stale state", () => {
-  const onSliders: Draft = {
+  const onColor: Draft = {
     ...GUIDED_START,
+    step: "color",
     sliders: { values: MOVED, notes: "s".repeat(MAX_NOTES_LENGTH) },
     overrides: COMMENTED,
     palette: "glass",
     pairing: "console",
   };
-  const onColor: Draft = { ...advance(onSliders, ""), step: "color" };
   const onTypography = advance(onColor, "a".repeat(3000));
   const capped = answered(onTypography, "b".repeat(3000));
   expect(Output(capped)).not.toBeInstanceOf(type.errors);
@@ -122,22 +124,7 @@ test("long notes stay valid and path switches clear stale state", () => {
   ).toBe("");
 });
 
-test("sliders step leaves typed questions and attached files to chat and advances only without them", () => {
-  const onSliders: Draft = {
-    ...GUIDED_START,
-    sliders: { values: MOVED },
-  };
-  expect(
-    sendOn(onSliders, "which of these fits a weather app best?"),
-  ).toBeUndefined();
-  expect(sendOn(onSliders, "", true)).toBeUndefined();
-  expect(advance(onSliders, "")).toEqual({
-    ...onSliders,
-    step: "scorecard",
-  });
-});
-
-test("scorecard feedback carries the open comment and typed words, and saves only overrides", () => {
+test("scorecard feedback carries the open comment and typed words, and saves the sliders as unfinished", () => {
   const blank: Draft = {
     ...ON_TYPOGRAPHY,
     step: "scorecard",
@@ -168,9 +155,20 @@ test("scorecard feedback carries the open comment and typed words, and saves onl
   });
   const { writes, settles } = definition;
   expect(settles?.(answer)).toBe(false);
-  for (const key of [VALUE.theme, VALUE.tokens, VALUE.sliders])
+  for (const key of [VALUE.theme, VALUE.tokens])
     expect(writes?.[key]?.(answer)).toBeUndefined();
   expect(writes?.[VALUE.overrides]?.(answer)).toEqual(answer.overrides);
+
+  // The set in use is not the one these sliders shape, so its designer never reads them.
+  const sliders = writes?.[VALUE.sliders]?.(answer);
+  expect(sliders).toEqual({ values: MOVED, unfinished: true });
+  expect(lookAnswers(sliders, answer.overrides)).toBeUndefined();
+  const { saved } = definition.prepare?.(Input.assert({ step: "scorecard" }), {
+    [VALUE.sliders]: sliders,
+  }) ?? { saved: null };
+  expect(saved?.sliders?.values).toEqual(MOVED);
+  const finished = answered({ ...ON_TYPOGRAPHY, sliders: saved?.sliders });
+  expect(writes?.[VALUE.sliders]?.(finished)).toEqual({ values: MOVED });
 });
 
 test("card overrides reopen the scorecard merged with the saved ones, without the sent comments", () => {
@@ -205,6 +203,72 @@ test("card overrides reopen the scorecard merged with the saved ones, without th
   expect(lookAnswers({ values: MOVED }, saved?.overrides)).toContain(
     "Sharp corners (No sharp)",
   );
+});
+
+test("a card's tokens draw the pictures, outlast a moved slider, reach the saved set and reset alone", () => {
+  const input = Input.assert({
+    cardOverrides: {
+      [CORNERS]: {
+        title: "Nearly square corners",
+        values: { "radius.md": "2px" },
+      },
+      [BUTTONS]: {
+        title: "Pill buttons",
+        values: { "radius.control": "20px" },
+      },
+    },
+  });
+  const saved = definition.prepare?.(input, {}).saved;
+  if (saved === null || saved === undefined) throw new Error("Not prepared");
+  const moved: Draft = { ...saved, sliders: { values: MOVED } };
+  const asked = { radius: "2px", "radius-control": "20px" };
+  expect(scorecardLook(saved)?.light).toMatchObject(asked);
+  expect(scorecardLook(moved)?.light).toMatchObject(asked);
+
+  const answer = answered({
+    ...moved,
+    step: "typography",
+    palette: "glass",
+    pairing: "console",
+  });
+  const project = {
+    [VALUE.theme]: definition.writes?.[VALUE.theme]?.(answer),
+    [VALUE.tokens]: definition.writes?.[VALUE.tokens]?.(answer),
+    [VALUE.sliders]: definition.writes?.[VALUE.sliders]?.(answer),
+    [VALUE.overrides]: definition.writes?.[VALUE.overrides]?.(answer),
+  };
+  const read = readTokenSet({
+    sets: project[VALUE.tokens],
+    use: project[VALUE.theme],
+  });
+  expect("look" in read && read.look.light).toMatchObject(asked);
+  expect(definition.prepare?.(Input.assert({}), project).saved).toMatchObject({
+    palette: "glass",
+    pairing: "console",
+  });
+
+  const { [BUTTONS]: _reset, ...cardOverrides } =
+    saved.overrides?.cardOverrides ?? {};
+  const reset = { ...moved, overrides: { ...NO_OVERRIDES, cardOverrides } };
+  expect(scorecardLook(reset)?.light).toMatchObject({
+    radius: "2px",
+    "radius-control": "2px",
+  });
+});
+
+test("any size CSS can hold is taken, and a token it cannot hold is named", () => {
+  const cards = (values: unknown) =>
+    Input({ cardOverrides: { [CORNERS]: { values } } });
+  for (const size of ["6.4px", "0.4rem", "28px"])
+    expect(cards({ "radius.md": size })).not.toBeInstanceOf(type.errors);
+  for (const [name, css] of [
+    ["radius.md", "8pt"],
+    ["font.body", "Lora, serif"],
+  ] as const) {
+    const refused = cards({ [name]: css });
+    if (!(refused instanceof type.errors)) throw new Error("Not refused");
+    expect(refused.summary).toContain(name);
+  }
 });
 
 test("card overrides refuse unknown cards and fields", () => {
@@ -271,4 +335,39 @@ test("base64 inspiration images stay out of overrides and finished answers", () 
     overrides: { ...NO_OVERRIDES, inspiration: [card] },
   });
   expect(overrides?.inspiration).toEqual(seeded.inspiration);
+});
+
+test("Builder is told what the person sees, what its call changed, and when nothing did", () => {
+  const opened = (cardOverrides: unknown, project = {}) =>
+    definition.sees?.opened(Input.assert({ cardOverrides }), project) ?? "";
+  const pill = {
+    title: "Pill buttons",
+    not: "Not square",
+    values: { "radius.control": "20px" },
+  };
+  const [group] = scorecard({ ...MOVED, "friendly-authority": 4 });
+  expect(group?.position).toBe(4);
+  const square = {
+    [VALUE.sliders]: { values: { ...MOVED, "friendly-authority": 4 } },
+  };
+  const changed = opened({ [BUTTONS]: pill }, square);
+  expect(changed).toContain(
+    `radius.control from 0px to 20px, drawn on playful-serious/empty-states, ${BUTTONS}\n`,
+  );
+  expect(changed).toContain(`${BUTTONS}: Pill buttons. Not square.`);
+
+  const same = opened(
+    { [BUTTONS]: pill },
+    {
+      ...square,
+      [VALUE.overrides]: {
+        ...NO_OVERRIDES,
+        cardOverrides: { [BUTTONS]: pill },
+      },
+    },
+  );
+  expect(same).toContain("changed no design value");
+  expect(opened({ [BUTTONS]: { title: "Green buttons" } })).toContain(
+    `${BUTTONS} shows only the words "Green buttons"`,
+  );
 });

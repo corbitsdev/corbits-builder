@@ -117,24 +117,6 @@
     0 0 0 4px var(--wb-ring);
 }
 
-/* The captions share one cell, so the card is as tall as the longest caption at every stop. */
-.captions {
-  display: grid;
-}
-
-.caption {
-  grid-area: 1 / 1;
-  margin: 0;
-  font-size: var(--font-size-ui);
-  line-height: var(--line-height-ui);
-  color: var(--wb-foreground);
-  visibility: hidden;
-}
-
-.caption[data-shown] {
-  visibility: visible;
-}
-
 .slider[data-disabled] {
   opacity: 0.6;
 }

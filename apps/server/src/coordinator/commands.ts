@@ -11,7 +11,12 @@ import {
   type Discover,
   type Project as CoordinatedProject,
 } from "../plugins/discover.ts";
-import { execute, executePause, startAfter } from "../plugins/execute.ts";
+import {
+  execute,
+  executePause,
+  seenOn,
+  startAfter,
+} from "../plugins/execute.ts";
 import { resolveFacts } from "../plugins/facts.ts";
 import { isTurnedOff } from "../plugins/settings.ts";
 import { lookCommand } from "@corbits-builder/isolation/look";
@@ -610,8 +615,16 @@ async function executeCommand(
       asked: { plugin: pause.plugin, action: pause.action, input: pause.input },
       resume: { mode: pause.resume, call: input },
     });
+    const seen = await seenOn(
+      session.catalog,
+      adapter(session, undefined, undefined, epoch),
+      pause,
+    );
     return {
-      content: `Opened ${pause.plugin} ${pause.action} for the person. ${ENDED}`,
+      content: [
+        `Opened ${pause.plugin} ${pause.action} for the person. ${ENDED}`,
+        ...(seen === undefined ? [] : [seen]),
+      ].join("\n\n"),
       data: { ...called, card: question.id },
     };
   }
