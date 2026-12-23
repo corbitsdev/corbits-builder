@@ -288,6 +288,7 @@ async function quitOrKeep(): Promise<void> {
   if (does() === "ask") {
     const { response } = await dialog.showMessageBox({
       type: "question",
+      icon: appIconImage(),
       message: "Keep Builder running in the menu bar?",
       detail:
         "Your projects go on working, and Builder tells you when one needs you. You can change this in Settings.",
