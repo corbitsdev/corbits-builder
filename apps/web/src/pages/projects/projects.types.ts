@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from "react";
 import type { AttachmentItem, PromptInputModelOption } from "@corbits/react-ui";
 import type { ProjectFolderRow } from "../../components/composer/project-folder.ts";
+import type { AppFolderHolder } from "@corbits-builder/schemas/project";
 import type { LibraryProject } from "./project-cards.tsx";
 
 export type StartingRoomProps = {
@@ -50,6 +51,19 @@ export type ImportReview =
       onCancel: () => void;
     };
 
+/** The project that works in a folder the person picked, which the page offers to go to instead. */
+export type ExistingProject = AppFolderHolder & {
+  restoring: boolean;
+  /** Why it was not restored. */
+  fault: string | null;
+  /** Opens it, once restored if it is archived. */
+  onConfirm: () => void;
+  onCancel: () => void;
+};
+
+/** A folder the person picked that no project can ever work in, so the page keeps the one it had. */
+export type RefusedFolder = { reason: string; onClose: () => void };
+
 export type ProjectsViewProps = {
   /** What the page is busy with; the prompt, its folder and both imports wait until it is idle. */
   activity: "idle" | "starting" | "importing";
@@ -76,6 +90,8 @@ export type ProjectsViewProps = {
   canStart: boolean;
   /** The folder the new project works in; null where the server takes no folders. */
   projectFolder: ProjectFolderRow | null;
+  existingProject: ExistingProject | null;
+  refusedFolder: RefusedFolder | null;
   /** Dropping a folder on the prompt box picks it; null where a folder can't be picked. */
   onDropFolder: ((folder: File) => void) | null;
   /** Dropping what may be an export on the prompt box imports it; null in a browser. */

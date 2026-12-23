@@ -1,13 +1,16 @@
 import type { ReactElement } from "react";
 import {
+  useDeleteDialog,
   useExportDialog,
   useRenameDialog,
   useProjectMenu,
+  type DeleteDialogProps,
   type ExportDialogProps,
   type RenameDialogProps,
   type ProjectMenuHost,
 } from "./project-menu.model.ts";
 import {
+  DeleteDialogView,
   ExportDialogView,
   RenameDialogView,
   ProjectMenuView,
@@ -30,7 +33,8 @@ export function ProjectMenu({
   sideOffset = 4,
   ...host
 }: ProjectMenuProps) {
-  const { view, renameDialog, exportDialog } = useProjectMenu(host);
+  const { view, renameDialog, exportDialog, deleteDialog } =
+    useProjectMenu(host);
   return (
     <ProjectMenuView
       {...view}
@@ -44,12 +48,20 @@ export function ProjectMenu({
       exportDialog={
         exportDialog === null ? null : <ExportDialog {...exportDialog} />
       }
+      deleteDialog={
+        deleteDialog === null ? null : <DeleteDialog {...deleteDialog} />
+      }
     />
   );
 }
 
 function ExportDialog(props: ExportDialogProps) {
   return <ExportDialogView {...useExportDialog(props)} />;
+}
+
+/** The dialog that asks before a project is deleted, for its menu and its room. */
+export function DeleteDialog(props: DeleteDialogProps) {
+  return <DeleteDialogView {...useDeleteDialog(props)} />;
 }
 
 function RenameDialog(props: RenameDialogProps) {

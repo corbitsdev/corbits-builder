@@ -133,6 +133,11 @@ export const BUILDER_NOTE_LEAD = "Builder note, not from the person: ";
 export const IMPORTED_PROJECT_LEAD =
   "I imported this project from a file. Tell me in a few plain sentences what its documents establish and what comes next.";
 
+// The lead of the opening message of a project made from code that has no brief or requirements yet;
+// the conversation shows it as a divider too.
+export const EXISTING_CODE_LEAD =
+  "This project starts from code that already exists, in app/. Read it first: its README, manifests, source, tests and docs, and any documents already filed. Then write the problem brief, and after it the product requirements, from what the code establishes. Mark what you inferred, and put each to me for approval. Don't change the code, and don't ask me what it already answers. Finish by telling me in a few plain sentences what the project is and what comes next.";
+
 // The server tells the coordinator where the person's attached files are on a line before their
 // words. The model reads the line; the conversation shows the files, not the line.
 const ATTACHED_LEAD = "[The person attached ";

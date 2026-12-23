@@ -15,7 +15,7 @@ import {
   PublishHolding,
   PublishKeep,
   PublishRelease,
-  PublishTakeDown,
+  PublishTakeDowns,
   recordedFor,
   takeDownStands,
 } from "@corbits-builder/publish-contract";
@@ -25,6 +25,7 @@ import {
   PUBLISH_GROUP,
   PUBLISH_PLAN,
   PublishAsked,
+  unfinishedPublish,
 } from "../go-ahead.ts";
 
 // The fact Builder works out once the project has a saved app.
@@ -69,13 +70,15 @@ export type PublishKeepNotice = { link?: string; place: string } & (
 
 /**
  * Where publishing stands, the keep link and the holding shown over it while each is recorded, and
- * whether the person can ask to take down what is published or held.
+ * whether the person can ask to take down what is published or held. unfinished: a publish they agreed
+ * to was never recorded, so something may be online that these records do not show.
  */
 export type Publishing = {
   state: PublishState;
   keep: PublishKeepNotice | null;
   holding: PublishHolding | null;
   takeDown: boolean;
+  unfinished: boolean;
 };
 
 // The states that offer a take-down. None does while work is under way or the person is asked
@@ -86,6 +89,13 @@ const OFFERS_TAKE_DOWN = new Set<PublishState["state"]>([
   "failed",
   "stalled",
   "unpublished",
+]);
+
+// The states in which a publish or a take-down has not come to its end yet.
+const UNDER_WAY = new Set<PublishState["state"]>([
+  "publishing",
+  "needsYou",
+  "takingDown",
 ]);
 
 const NonEmptyString = type("string > 0");
@@ -111,25 +121,29 @@ type Records = {
   keep: PublishKeep | undefined;
   asked: PublishAsked | undefined;
   chosenPlan: string | undefined;
-  takeDownAsked: PublishTakeDown | undefined;
+  // The targets whose go-ahead to take down still applies: their removal is not done.
+  takeDownAsked: readonly string[];
+  unfinished: boolean;
 };
 
 /**
  * What publishing turns on; undefined while the tab has nothing to show. The tab shows once there
  * is an app filed after its checks and somewhere to publish it, and whenever something is
- * published, held or waiting to be kept, whatever else is true.
+ * published, held, waiting to be kept or left unfinished, whatever else is true.
  */
 function recordsOf(project: ProjectRead): Records | undefined {
   const offered = project.plans(PUBLISH_GROUP);
   const release = parsed(PublishRelease(project.value(PUBLISH_RELEASE)));
   const holding = parsed(PublishHolding(project.value(PUBLISH_HOLDING)));
   const keep = parsed(PublishKeep(project.value(PUBLISH_KEEP)));
+  const unfinished = unfinishedPublish(project);
   const publishable = project.facts.has(APP_FILED) && offered.length > 0;
   if (
     !publishable &&
     release === undefined &&
     holding === undefined &&
-    keep === undefined
+    keep === undefined &&
+    !unfinished
   )
     return undefined;
   const takeDowns = offered.flatMap(({ takeDown }) =>
@@ -139,6 +153,8 @@ function recordsOf(project: ProjectRead): Records | undefined {
     ...offered.flatMap(({ plugins }) => plugins),
     ...takeDowns.map(({ plugin }) => plugin),
   ]);
+  const askedTakeDowns =
+    parsed(PublishTakeDowns(project.value(PUBLISH_TAKE_DOWN))) ?? [];
   return {
     project,
     offered,
@@ -151,7 +167,10 @@ function recordsOf(project: ProjectRead): Records | undefined {
     keep,
     asked: parsed(PublishAsked(project.value(PUBLISH_ASKED))),
     chosenPlan: parsed(NonEmptyString(project.value(PUBLISH_PLAN))),
-    takeDownAsked: parsed(PublishTakeDown(project.value(PUBLISH_TAKE_DOWN))),
+    takeDownAsked: askedTakeDowns.flatMap(({ target }) =>
+      takeDownStands(askedTakeDowns, target, release, holding) ? [target] : [],
+    ),
+    unfinished,
   };
 }
 
@@ -179,6 +198,7 @@ export function publishState(project: ProjectRead): Publishing | undefined {
       (holding !== undefined || keep === null) &&
       OFFERS_TAKE_DOWN.has(state.state) &&
       records.takeDowns.some(({ plugin }) => plugin === target),
+    unfinished: records.unfinished && !UNDER_WAY.has(state.state),
   };
 }
 
@@ -202,10 +222,8 @@ const latestOf = (runs: readonly RunRead[]): RunRead | undefined =>
     (left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt),
   )[0];
 
-// The person's go-ahead to take down still applies to the target it names: the removal is not done.
-const askedToTakeDown = ({ takeDownAsked, release, holding }: Records) =>
-  takeDownAsked !== undefined &&
-  takeDownStands(takeDownAsked, takeDownAsked.target, release, holding);
+const askedToTakeDown = ({ takeDownAsked }: Records) =>
+  takeDownAsked.length > 0;
 
 const isExplicitPublishOrigin = (records: Records, origin: WorkOrigin) =>
   origin.plugin === PUBLISH_PLUGIN &&

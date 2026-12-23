@@ -3,3 +3,32 @@
   display: grid;
   gap: var(--space-2);
 }
+
+.consequences {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.blockers {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.blockers h3 {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 500;
+}
+
+.blockers ul {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-inline-start: var(--space-4);
+  list-style: disc;
+}
+
+/* A statement may hold an address too long for a line. */
+.blockers li {
+  overflow-wrap: anywhere;
+}

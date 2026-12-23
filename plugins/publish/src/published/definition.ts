@@ -17,6 +17,7 @@ const TAKING_DOWN = "Taking it down…";
 const UNDER_WAY =
   "This can take a few minutes, and Builder may ask you some questions.";
 const TRY_AGAIN = "Try again";
+const RETRY_OR_ASK = "You can try again, or ask Builder what happened.";
 const KEEP_YOUR_APP = "Keep your app";
 
 // What the person reads in the Publish tab and in its row in the project's sidebar.
@@ -63,13 +64,15 @@ export const text = {
   },
   failed: {
     title: "Publishing didn't finish",
-    lead: "Nothing new went out. You can try again, or ask Builder what happened.",
+    lead: `Nothing new went out. ${RETRY_OR_ASK}`,
+    // Beside the unfinished notice, which says that something may have gone out.
+    leadUnfinished: RETRY_OR_ASK,
     action: TRY_AGAIN,
   },
   takingDown: { title: TAKING_DOWN, lead: UNDER_WAY },
   takeDownFailed: {
     title: "Taking it down didn't finish",
-    lead: "Your app may still be online. You can try again, or ask Builder what happened.",
+    lead: `Your app may still be online. ${RETRY_OR_ASK}`,
     action: TRY_AGAIN,
     // For an app the person removed themselves, as by cancelling their server, which no take-down
     // can reach.
@@ -118,6 +121,12 @@ export const text = {
         "Publishing again makes a new copy at a new address, unless you connect your own account first.",
       action: "Publish again",
     },
+  },
+  // A publish the person agreed to and Builder never recorded, which can have left something online.
+  unfinished: {
+    heading: "A publish was not recorded as finished",
+    lead: "Something may be online that Builder cannot see. Check the account it went to.",
+    gone: "Nothing is left",
   },
   // Asks the coordinator to take the app down; the question it opens asks the person first.
   takeDown: {

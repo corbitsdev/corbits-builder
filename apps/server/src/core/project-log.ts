@@ -4,6 +4,7 @@ import { type, type Type } from "arktype";
 import type {
   ProjectEvent,
   Question,
+  RemovalStep,
   Stamped,
 } from "../projects/project-types.ts";
 import {
@@ -37,6 +38,10 @@ const RECORD_INPUT_KINDS: ReadonlySet<string> = new Set([
   "input.builder:ruleAdded",
   "input.builder:ruleRemoved",
   "input.builder:childSaved",
+  "input.builder:removalStarted",
+  "input.builder:preRemovalActionStarted",
+  "input.builder:preRemovalChecked",
+  "input.builder:removalCancelled",
 ]);
 const EVENT_WATCH_KINDS: ReadonlySet<string> = new Set([
   "builder:assistantTurnRecorded",
@@ -117,6 +122,49 @@ export function classifyCoreEvent(
   return undefined;
 }
 
+type RemovalActions = Map<string, { plugin: string; action: string }>;
+
+/** What an event did to the project's removal; a start notes the action of each of its blockers. */
+function removalStep(
+  event: Event,
+  actions: RemovalActions,
+): { step: RemovalStep; at: string } | undefined {
+  switch (event.kind) {
+    case "input.builder:removalStarted": {
+      const d = parseModule(event, builderInputs.removalStarted);
+      if (!d) return undefined;
+      actions.clear();
+      for (const { key, preRemovalAction } of d.blockers)
+        if (preRemovalAction !== undefined) actions.set(key, preRemovalAction);
+      return { step: { was: "started" }, at: d.at };
+    }
+    case "input.builder:preRemovalActionStarted": {
+      const d = parseModule(event, builderInputs.preRemovalActionStarted);
+      const action = d && actions.get(d.key);
+      return action && { step: { was: "action", ...action }, at: d.at };
+    }
+    case "input.builder:preRemovalChecked": {
+      const d = parseModule(event, builderInputs.preRemovalChecked);
+      return (
+        d && {
+          step: {
+            was: "checked",
+            outcome: d.outcome,
+            left: d.remaining.length,
+          },
+          at: d.at,
+        }
+      );
+    }
+    case "input.builder:removalCancelled": {
+      const d = parseModule(event, builderInputs.removalCancelled);
+      return d && { step: { was: "cancelled" }, at: d.at };
+    }
+    default:
+      return undefined;
+  }
+}
+
 /** Projects Core's durable event log for a project run into Builder's conversation log. */
 export function projectCoreEvents(
   events: readonly Event[],
@@ -125,6 +173,8 @@ export function projectCoreEvents(
   const activeWaking: number[] = [];
   let pendingNotes: number[] = [];
   const pendingWakingNotes: string[] = [];
+  // The action of each blocker of the removal under way, by the blocker's key.
+  const removalActions: RemovalActions = new Map();
   const push = (body: ProjectEvent, seq: number, at: string) =>
     output.push({ ...body, seq, at });
   const flush = (seq: number, at: string) => {
@@ -234,6 +284,11 @@ export function projectCoreEvents(
         seq,
         d.at,
       );
+      continue;
+    }
+    const removal = removalStep(event, removalActions);
+    if (removal) {
+      push({ type: "removal", step: removal.step }, seq, removal.at);
       continue;
     }
     if (event.kind === "input.builder:errorReported") {

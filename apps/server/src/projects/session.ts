@@ -22,6 +22,7 @@ import { mergeOrigins } from "../core/project-module.ts";
 import { openCore, totalUsage, type Core } from "../core/runtime.ts";
 import { refreshRefused } from "../credentials/chatgpt-oauth.ts";
 import { env, ISOLATION_MODE } from "../db/environment.ts";
+import { createSerialQueue } from "../db/serial-queue.ts";
 import { CATALOG, type Catalog } from "../plugins/catalog.ts";
 import { execute, executePause } from "../plugins/execute.ts";
 import { serveTarget, serveTargetHttp } from "@corbits-builder/isolation/host";
@@ -405,6 +406,7 @@ function applyLiveModel(
  */
 export class Session implements SessionContext {
   readonly live = new Map<string, Live>();
+  readonly handingOut = createSerialQueue();
   // Aborted when the person stops the coordinator's active turn.
   private turnAbort: AbortController | undefined;
   // Shared in-flight stop promise so concurrent stop() calls serialize cleanly.

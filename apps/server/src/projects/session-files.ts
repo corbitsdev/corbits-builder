@@ -13,6 +13,7 @@ import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { actionSteps } from "@corbits-builder/plan";
 import type { Fact } from "@corbits-builder/plugin";
 import {
+  PUBLISH_GO_AHEAD,
   PUBLISH_RELEASE,
   PublishRelease,
 } from "@corbits-builder/publish-contract";
@@ -24,7 +25,7 @@ import {
 import { holdsApp } from "@corbits-builder/schemas/app-files";
 import { AppRun } from "@corbits-builder/schemas/installed-workflows";
 import { type } from "arktype";
-import type { Catalog } from "../plugins/catalog.ts";
+import { isDirectorAction, type Catalog } from "../plugins/catalog.ts";
 import { forCount, missingText } from "../plugins/discover.ts";
 import { documentApprovalSteering } from "../plugins/execute.ts";
 import {
@@ -659,27 +660,32 @@ async function saveAsFolder(
   };
 }
 
-// Protected values that deploy skills may clear to null, but never set to a non-null value.
-const NULL_CLEARABLE_VALUES: ReadonlySet<string> = new Set([
-  "publish.keep",
-  "cloudflare.terms",
-  "digitalocean.choice",
-]);
-
-const PUBLISH_GO_AHEAD_KEY = "publish.go-ahead";
-
+/**
+ * Whether an agent may not save this value: one that is private or that the person's answers write.
+ * Clearing one, or the recorded release, is open only to the run that wrote the file when its
+ * action declares the value, as a take-down does. No other agent can then hide a live app from the
+ * check before a project is deleted.
+ */
 function isBlockedValue(
   catalog: Catalog,
   name: string,
   value: unknown,
+  run: RunRecord | undefined,
 ): boolean {
-  // Never allow clearing or corrupting publish.release to reactivate a consumed publish.go-ahead.
-  if (name === PUBLISH_RELEASE)
+  if (name === PUBLISH_RELEASE && value !== null)
     return PublishRelease(value) instanceof type.errors;
-  if (value === null && NULL_CLEARABLE_VALUES.has(name)) return false;
-  return (
-    catalog.values.get(name)?.private === true ||
-    catalog.protectedValues.has(name)
+  if (
+    name !== PUBLISH_RELEASE &&
+    catalog.values.get(name)?.private !== true &&
+    !catalog.protectedValues.has(name)
+  )
+    return false;
+  const action = run && catalog.action(run.plugin, run.action);
+  return !(
+    value === null &&
+    action !== undefined &&
+    isDirectorAction(action) &&
+    action.builder.writes.includes(name)
   );
 }
 
@@ -704,6 +710,7 @@ async function saveValues(
   const offered = PlainRecord(parsed);
   if (offered instanceof type.errors)
     return "the values file must hold one JSON object keyed by value name.";
+  const run = agentAt(session, path);
   const values: Record<string, unknown> = {};
   const blocked: string[] = [];
   const left: string[] = [];
@@ -713,7 +720,7 @@ async function saveValues(
       name === RUN_VALUE && declared !== null ? AppRun(declared) : declared;
     if (value instanceof type.errors)
       return `${name} is not a run command: ${value.summary}`;
-    if (isBlockedValue(session.catalog, name, value)) {
+    if (isBlockedValue(session.catalog, name, value, run)) {
       blocked.push(name);
     } else if (!session.catalog.values.has(name)) {
       left.push(name);
@@ -725,8 +732,8 @@ async function saveValues(
   if (saved.length > 0) {
     // Recording a completed release consumes the one-shot publish go-ahead in host-owned state.
     const recorded =
-      PUBLISH_RELEASE in values
-        ? { ...values, [PUBLISH_GO_AHEAD_KEY]: null }
+      (values[PUBLISH_RELEASE] ?? null) !== null
+        ? { ...values, [PUBLISH_GO_AHEAD]: null }
         : values;
     await session.project.record({ type: "values.saved", values: recorded });
   } else if (blocked.length > 0)

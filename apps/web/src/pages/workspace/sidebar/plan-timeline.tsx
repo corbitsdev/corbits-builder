@@ -49,6 +49,8 @@ export type SidebarRow = {
   summary: string | null;
   /** The steps the row covers; the next one to do says whether Builder pauses before it. */
   steps: readonly SidebarStep[];
+  /** What a click on it opens wherever it stands; absent, it opens what it made while it waits. */
+  onOpen?: () => void;
 };
 
 export type PlanTimelineProps = {
@@ -82,7 +84,7 @@ type RowDisplay = {
   state: SidebarStepState;
   /** True when a failed step also waits on the person, so screen readers announce both. */
   failedWhileWaiting: boolean;
-  /** Opens what it made; null unless it waits on the person and has something to show. */
+  /** What a click on it does; null while there is nothing to show. */
   onOpen: (() => void) | null;
 };
 
@@ -91,6 +93,8 @@ function rowDisplayOf(
   waitsOn: string | null,
   onOpenStep: (step: string, tab: string) => void,
 ): RowDisplay {
+  if (row.onOpen !== undefined)
+    return { state: row.state, failedWhileWaiting: false, onOpen: row.onOpen };
   if (row.state === "running") {
     return { state: "running", failedWhileWaiting: false, onOpen: null };
   }

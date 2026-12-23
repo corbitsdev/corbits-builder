@@ -6,6 +6,7 @@ import type { Access, Core } from "../core/runtime.ts";
 import type { WorkOrigin, Working } from "@corbits-builder/plugin";
 import type { PlanViewStep } from "@corbits-builder/schemas/plan";
 import type { Forwarder } from "../credentials/forward.ts";
+import type { SerialQueue } from "../db/serial-queue.ts";
 import type { Catalog } from "../plugins/catalog.ts";
 import type { Preview } from "@corbits-builder/isolation/preview-runner";
 import type { Target, TargetOptions } from "@corbits-builder/isolation/target";
@@ -68,6 +69,8 @@ export type SessionContext = {
   readonly isClosed: boolean;
   readonly isStopping: boolean;
   readonly stopEpoch: number;
+  /** Hands out a removal's actions one at a time, so two asks at once never get the same one. */
+  readonly handingOut: SerialQueue;
   waitStopped(): Promise<void>;
   linkAgent(runId: string, workspace: string): Promise<void>;
   sandbox(

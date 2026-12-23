@@ -64,12 +64,23 @@ export const PublishHolding = type({
 });
 export type PublishHolding = typeof PublishHolding.infer;
 
-// The project value with the person's go-ahead to take down what a target published or holds. Only
-// the person's answers write it: their go-ahead, or null when they keep it or agree to publish
-// again.
+// The project value for the person's go-ahead to publish, as { plan, at }: the handle of the
+// ready-made plan it is for and when the person gave it. Only the confirm screen writes it. It is
+// cleared once a release is recorded, once they agree to take the app down, and once they say that
+// nothing is left of a publish that was not recorded. The server lets a target publish while no
+// release was recorded after `at`.
+export const PUBLISH_GO_AHEAD = "publish.go-ahead";
+
+export const GoAhead = type({ plan: "string > 0", at: "string.date.iso" });
+export type GoAhead = typeof GoAhead.infer;
+
+// The project value with the person's go-ahead to take down what targets published or hold: a list
+// with one PublishTakeDown for each target. Only the person's answers write it: their go-ahead on
+// the take-down screen or on removing the whole project, or null when they keep it, agree to
+// publish again or cancel the removal.
 export const PUBLISH_TAKE_DOWN = "publish.take-down";
 
-// A go-ahead to take down, as the person's answer records it. release and holding are the at of the release
+// A go-ahead to take down what one target recorded, as the person's answer gives it. release and holding are the at of the release
 // and the since of the holding that the person was shown, so the go-ahead covers only those. Either
 // is absent when the target had none recorded.
 export const PublishTakeDown = type({
@@ -79,6 +90,7 @@ export const PublishTakeDown = type({
   "holding?": "string.date.iso",
 });
 export type PublishTakeDown = typeof PublishTakeDown.infer;
+export const PublishTakeDowns = PublishTakeDown.array();
 
 // The release and the holding of one target, by its at and its since, as a take-down covers them.
 type Recorded = { release?: string; holding?: string };
@@ -100,7 +112,7 @@ export function recordedFor(
 }
 
 /**
- * Whether the person's go-ahead in publish.take-down still applies to target. It must name target,
+ * Whether the person's go-ahead in publish.take-down still applies to target. It must list target,
  * target must have a release or a holding recorded, and each one recorded must be the one the
  * person was shown. Everything that acts on, checks or shows a requested take-down decides it
  * through this.
@@ -111,8 +123,10 @@ export function takeDownStands(
   release: Pick<PublishRelease, "target" | "at"> | null | undefined,
   holding: Pick<PublishHolding, "target" | "since"> | null | undefined,
 ): boolean {
-  const asked = parsed(PublishTakeDown(answer));
-  if (asked?.target !== target) return false;
+  const asked = parsed(PublishTakeDowns(answer))?.find(
+    (each) => each.target === target,
+  );
+  if (asked === undefined) return false;
   const now = recordedFor(target, release, holding);
   return (
     (now.release !== undefined || now.holding !== undefined) &&

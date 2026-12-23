@@ -52,6 +52,7 @@ import {
   skillsFound,
   skillsText,
 } from "./skills.ts";
+import { removalTools } from "./removal-command.ts";
 import { titleTools } from "./title-command.ts";
 
 const PropertiesSchema = type
@@ -572,6 +573,14 @@ export function coordinatorTools(session: SessionContext): HostTool[] {
     ...projectTools(session),
     ...conversationTools(session),
     ...titleTools(session),
+    ...removalTools(session, async (action) => {
+      const pause = await executePause(
+        session.catalog,
+        adapter(session),
+        action,
+      );
+      return typeof pause === "object";
+    }),
     ...searchTools(session.model, {
       fallbackEnabled: isSearchFallbackEnabled(session),
     }),

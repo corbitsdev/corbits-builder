@@ -8,7 +8,14 @@ const AT = "2026-11-26T11:00:00.000Z";
 const statusOf = (
   state: Publishing["state"],
   keep: Publishing["keep"] = null,
-) => published.status?.({ state, keep, holding: null, takeDown: true });
+) =>
+  published.status?.({
+    state,
+    keep,
+    holding: null,
+    takeDown: true,
+    unfinished: false,
+  });
 
 describe("the Publish tab's status", () => {
   test("each state shows how much it asks of the person", () => {

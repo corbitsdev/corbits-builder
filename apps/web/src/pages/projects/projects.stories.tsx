@@ -9,7 +9,11 @@ import {
 import { wording } from "../../config.ts";
 import type { ProjectFolderRow } from "../../components/composer/project-folder.ts";
 import type { LibraryProject } from "./project-cards.tsx";
-import type { ProjectsViewProps } from "./projects.types.ts";
+import type {
+  ExistingProject,
+  ProjectsViewProps,
+  RefusedFolder,
+} from "./projects.types.ts";
 import { ProjectsView } from "./projects.view.tsx";
 
 const profiles: readonly PromptInputModelOption[] = [
@@ -141,6 +145,8 @@ const meta = {
     importReview: null,
     canStart: true,
     projectFolder: null as ProjectFolderRow | null,
+    existingProject: null as ExistingProject | null,
+    refusedFolder: null as RefusedFolder | null,
     onDropFolder: null,
     onDropExport: null,
   },
@@ -204,6 +210,7 @@ const newFolder: ProjectFolderRow = {
     onPick: fn(),
   },
   asProject: null,
+  analyze: null,
   notes: [],
   refusal: null,
 };
@@ -246,12 +253,82 @@ export const FolderPickedProjectFileLeftOut: Story = {
   }),
 };
 
+/** The folder holds code and no project file, so Builder offers to convert it. */
+export const FolderPickedWithCode: Story = {
+  args: inFolder({
+    ...repository,
+    analyze: { checked: true, onChange: fn() },
+  }),
+};
+
+export const FolderConvertExplained: Story = {
+  args: FolderPickedWithCode.args!,
+  play: async ({ canvasElement }) => {
+    await userEvent.hover(
+      within(canvasElement).getByRole("button", { name: text.aboutAnalyze }),
+    );
+    await screen.findByRole("tooltip");
+  },
+};
+
+/** The home page keeps the folder it had while it offers the project that holds the picked one. */
+const heldBy = (existing: Partial<ExistingProject>) => ({
+  ...inFolder(newFolder),
+  existingProject: {
+    projectId: "bakery-orders",
+    title: "Bakery orders",
+    archived: true,
+    relation: "same" as const,
+    restoring: false,
+    fault: null,
+    onConfirm: fn(),
+    onCancel: fn(),
+    ...existing,
+  },
+});
+
+export const FolderOfArchivedProject: Story = { args: heldBy({}) };
+
+export const FolderOfActiveProject: Story = {
+  args: heldBy({ archived: false }),
+};
+
+export const FolderAroundAnotherProjects: Story = {
+  args: heldBy({ relation: "inside" }),
+};
+
+export const FolderInsideAnotherProjects: Story = {
+  args: heldBy({ archived: false, relation: "contains" }),
+};
+
+export const FolderProjectRestoring: Story = {
+  args: heldBy({ restoring: true }),
+};
+
+export const FolderProjectNotRestored: Story = {
+  args: heldBy({
+    fault: text.existing.restoreFailed(
+      "Bakery orders",
+      wording.fault.status.unreachable,
+    ),
+  }),
+};
+
+/** Picking the home folder leaves the page on the folder it had. */
+export const HomeFolderPicked: Story = {
+  args: {
+    ...inFolder(newFolder),
+    refusedFolder: {
+      reason: text.folderRefusal("home_or_ancestor"),
+      onClose: fn(),
+    },
+  },
+};
+
 export const FolderPickedRefused: Story = {
   args: inFolder({
     ...repository,
-    label: "ada",
-    path: "/Users/ada",
-    refusal: text.folderRefusal("home_or_ancestor"),
+    refusal: text.folderRefusal("not_writable"),
   }),
 };
 

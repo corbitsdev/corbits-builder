@@ -3,6 +3,7 @@ import type { ArtifactListItem } from "@corbits-builder/schemas/artifact";
 import type {
   ProjectExport,
   ProjectStage,
+  StartedRemovalStatus,
 } from "@corbits-builder/schemas/project";
 import type { HttpCredentialDeclaration } from "@corbits-builder/plugin";
 
@@ -77,6 +78,12 @@ export type ProjectSummary = {
   archivedAt: string | null;
   createdAt: string;
   lastActivityAt: string;
+  /** Only while a removal is started. */
+  removal?: {
+    status: StartedRemovalStatus;
+    /** The removal's start, which a delete that shows nothing sends back. */
+    startedAt: string;
+  };
 };
 
 /** One row of the artifact list route: the current version of a project document. */

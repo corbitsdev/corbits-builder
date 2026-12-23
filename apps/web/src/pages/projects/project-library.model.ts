@@ -43,6 +43,7 @@ export const libraryProject = (
   stage: project.archivedAt ? "archived" : project.stage,
   lastActivityAt: project.lastActivityAt,
   lastActive: formatRelativeTime(project.lastActivityAt),
+  removal: project.removal?.status,
   cover,
 });
 
@@ -133,6 +134,7 @@ export function useProjectLibrary({
         },
         onError,
         onNotice,
+        onRemovalStarted: () => onOpen(projectId),
       };
     },
   };

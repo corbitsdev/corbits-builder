@@ -9,6 +9,7 @@ const ready: DockRoom = {
   archived: false,
   restore: { restoring: false, fault: null, onRestore: none },
   folderMissing: null,
+  removal: null,
   providerMissing: false,
   phase: {
     busy: false,
@@ -94,6 +95,27 @@ describe("what the foot of the room holds", () => {
     expect(roomDock({ ...ready, archived: true, folderMissing })).toMatchObject(
       { kind: "archived" },
     );
+  });
+
+  test("a project ready to delete offers that in place of the composer, unless it is archived", () => {
+    const removal: DockRoom["removal"] = {
+      status: "ready",
+      approved: [],
+      left: 0,
+      actions: null,
+    };
+    expect(roomDock({ ...ready, removal })).toEqual({
+      kind: "removal_ready",
+      removal,
+    });
+    expect(roomDock({ ...ready, archived: true, removal })).toMatchObject({
+      kind: "archived",
+    });
+    const blocked = { ...removal, status: "blocked" } as const;
+    expect(roomDock({ ...ready, removal: blocked })).toMatchObject({
+      kind: "composer",
+      removal: blocked,
+    });
   });
 
   test("a missing provider keeps the composer, which offers to connect one", () => {

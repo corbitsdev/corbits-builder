@@ -2,6 +2,7 @@ import { join } from "node:path";
 import type { UserManual } from "@corbits-builder/schemas/artifact";
 import {
   AnswerQuestionBody,
+  BUILDER_NOTE_LEAD,
   clippedTurnText,
   ConversationQuestion,
   deliveredText,
@@ -28,6 +29,7 @@ import { type } from "arktype";
 import { json, readJsonBody, refuse, type Router } from "../auth/router.ts";
 import type { Core } from "../core/runtime.ts";
 import type { ProjectRecord } from "../db/store.ts";
+import { CATALOG, isDirectorAction } from "../plugins/catalog.ts";
 import { pendingDocumentApproval } from "./plan.ts";
 import {
   artifactReader,
@@ -40,6 +42,7 @@ import {
   type RunRecord,
   type Stamped,
 } from "./project.ts";
+import type { RemovalStep } from "./project-types.ts";
 import { isAppWorkflow, type Session } from "./session.ts";
 import {
   safeReadInside,
@@ -380,17 +383,7 @@ export function projectConversation(
   } = snapshot;
   const active = record.status === "active";
   const messages = log
-    .flatMap<ProjectConversation["messages"][number]>((event) => {
-      if (event.type !== "message" || event.text.trim() === "") return [];
-      return [
-        {
-          seq: event.seq,
-          role: event.from === "person" ? "person" : "assistant",
-          text: clippedTurnText(event.text),
-          at: event.at,
-        },
-      ];
-    })
+    .flatMap((event) => shownMessage(event) ?? [])
     .slice(-maxConversationTurns);
   const questions = projectQuestions(log, active);
   const hasOpenQuestion = questions.some((q) => q.status === "open");
@@ -538,6 +531,51 @@ export function streamStatusPayload(session: Session) {
   };
 }
 
+/**
+ * An event as the conversation shows it, or undefined when it shows none. A step of the removal is
+ * a note of Builder's, which the conversation draws as a line of its own.
+ */
+function shownMessage(
+  event: Log[number],
+): ProjectConversation["messages"][number] | undefined {
+  const { seq, at } = event;
+  if (event.type === "removal")
+    return {
+      seq,
+      role: "person",
+      text: `${BUILDER_NOTE_LEAD}${removalLine(event.step)}`,
+      at,
+    };
+  if (event.type !== "message" || event.text.trim() === "") return undefined;
+  return {
+    seq,
+    role: event.from === "person" ? "person" : "assistant",
+    text: clippedTurnText(event.text),
+    at,
+  };
+}
+
+function removalLine(step: RemovalStep): string {
+  const words = WORDING.removal;
+  switch (step.was) {
+    case "started":
+      return words.started;
+    case "cancelled":
+      return words.cancelled;
+    case "checked":
+      return step.outcome === "ready" ? words.ready : words.blocked(step.left);
+    case "action": {
+      const { plugin, action } = step;
+      const installed = CATALOG.action(plugin, action);
+      return (
+        (installed && isDirectorAction(installed)
+          ? installed.doing
+          : undefined) ?? `${plugin} ${action}`
+      );
+    }
+  }
+}
+
 function forwardEvent(
   send: SendSse,
   session: Session,
@@ -547,20 +585,14 @@ function forwardEvent(
   const id = String(event.seq);
   switch (event.type) {
     case "message":
-      if (event.text.trim() !== "") {
-        send(
-          "message.created",
-          {
-            seq: event.seq,
-            role: event.from === "person" ? "person" : "assistant",
-            text: clippedTurnText(event.text),
-            at: event.at,
-          },
-          id,
-        );
-      }
+    case "removal": {
+      const message = shownMessage(event);
+      if (message !== undefined) send("message.created", message, id);
+      // Where a removal stands is read with the project.
+      if (event.type === "removal") send("project.changed", {});
       if (includeStatus) send("status", streamStatusPayload(session));
       break;
+    }
     case "question":
       send(
         "question.opened",

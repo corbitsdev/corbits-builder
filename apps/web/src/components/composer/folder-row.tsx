@@ -4,6 +4,7 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  Info,
   TriangleAlert,
 } from "lucide-react";
 import { Checkbox } from "@corbits/react-ui";
@@ -205,6 +206,7 @@ export function FolderRow({
   disabled,
   choice,
   asProject,
+  analyze,
   notes,
   refusal,
 }: ProjectFolderRow) {
@@ -236,19 +238,38 @@ export function FolderRow({
             />
           </span>
         )}
+        {analyze === null ? null : (
+          <span className={styles.asProject}>
+            <Checkbox
+              label={text.analyze}
+              checked={analyze.checked}
+              disabled={disabled}
+              onCheckedChange={analyze.onChange}
+            />
+            <InfoTooltip
+              label={text.analyzeInfo}
+              triggerLabel={text.aboutAnalyze}
+            />
+          </span>
+        )}
       </div>
       {refusal === null ? null : (
         <div className={styles.said}>
           <Fault>{refusal}</Fault>
         </div>
       )}
-      {notes.map((note) => (
-        <div key={note} className={styles.said}>
-          <InlineNote>
-            <CodedText>{note}</CodedText>
-          </InlineNote>
+      {notes.length === 0 ? null : (
+        <div className={styles.notes}>
+          <Info aria-hidden="true" />
+          <div>
+            {notes.map((note) => (
+              <InlineNote key={note}>
+                <CodedText>{note}</CodedText>
+              </InlineNote>
+            ))}
+          </div>
         </div>
-      ))}
+      )}
     </div>
   );
 }

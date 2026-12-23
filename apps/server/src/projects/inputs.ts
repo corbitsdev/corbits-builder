@@ -1,13 +1,11 @@
-import { lstat, readdir } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import { appFiles } from "@corbits-builder/isolation/preview-runner";
 import type { Concept, Filed, FiledVersion } from "@corbits-builder/plugin";
 import {
   BOOKKEEPING_DIRECTORIES,
-  DOCUMENTS_DIRECTORY,
   PROTECTED_PATHS,
   BOOKKEEPING_MARK,
-  holdsApp,
   INPUTS_DIRECTORY,
 } from "@corbits-builder/schemas/app-files";
 import {
@@ -16,7 +14,7 @@ import {
 } from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
 import { carriedDesign } from "./design-form-factors.ts";
-import { documentsIn, isBuildersFolder, namesGit } from "./app-folder.ts";
+import { holdsPersonsFiles, namesGit } from "./app-folder.ts";
 import { readFiled, unpackFolder } from "./files.ts";
 import { FILE_KIND, readRunBytes, type Project } from "./project.ts";
 import {
@@ -448,38 +446,6 @@ export async function markWorkingFolders(
 }
 
 const SETUP_MS = 300_000;
-
-const BOOKKEEPING: ReadonlySet<string> = new Set(BOOKKEEPING_DIRECTORIES);
-
-/**
- * Whether a folder holds anything besides its repository, Builder's marked working folders and
- * documents, and what `holdsApp` counts as no app. It is read raw rather than through appFiles, so one
- * holding only files the app listing leaves out, such as a .env, is never written over by a starter.
- */
-export async function holdsPersonsFiles(folder: string): Promise<boolean> {
-  let entries;
-  try {
-    entries = await readdir(folder, { withFileTypes: true });
-  } catch (cause) {
-    if (isErrnoCode(cause, "ENOENT")) return false;
-    throw cause;
-  }
-  for (const entry of entries) {
-    if (entry.name === ".git" || !holdsApp([entry.name])) continue;
-    if (
-      BOOKKEEPING.has(entry.name) &&
-      (await isBuildersFolder(join(folder, entry.name)))
-    )
-      continue;
-    if (
-      entry.name === DOCUMENTS_DIRECTORY &&
-      (await documentsIn(folder)) !== undefined
-    )
-      continue;
-    return true;
-  }
-  return false;
-}
 
 // What a saved app may not write into in an app folder.
 const NOT_THE_APPS = [...PROTECTED_PATHS, ...BOOKKEEPING_DIRECTORIES] as const;

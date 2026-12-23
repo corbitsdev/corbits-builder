@@ -3,11 +3,13 @@ import type { ProjectRead, RunRead, WorkOrigin } from "@corbits-builder/plugin";
 import { fakeProjectRead } from "@corbits-builder/plugin/testing";
 import {
   APP_KIND,
+  PUBLISH_GO_AHEAD,
   PUBLISH_HOLDING,
   PUBLISH_KEEP,
   PUBLISH_RELEASE,
   PUBLISH_TAKE_DOWN,
 } from "@corbits-builder/publish-contract";
+import gone from "../gone/definition.ts";
 import { PUBLISH_ASKED, PUBLISH_GROUP, PUBLISH_PLAN } from "../go-ahead.ts";
 import { changesAt, publishState } from "./state.ts";
 
@@ -80,7 +82,15 @@ function project(
               about: "Publishes the app.",
               groups: [PUBLISH_GROUP],
               plugins: [target, "publish"],
-              takeDown: { plugin: target, action: "remove" },
+              takeDown: {
+                plugin: target,
+                action: "remove",
+                removes: {
+                  title: "Take down",
+                  what: "The app stops answering.",
+                  entered: "Entries stay.",
+                },
+              },
             },
           ]
         : [];
@@ -103,6 +113,7 @@ describe("when the Publish tab shows", () => {
       keep: null,
       holding: null,
       takeDown: false,
+      unfinished: false,
     });
   });
 
@@ -119,6 +130,30 @@ describe("when the Publish tab shows", () => {
       url: RELEASE.url,
       at: RELEASE.at,
     });
+  });
+});
+
+describe("a publish that was agreed and never recorded", () => {
+  const GO_AHEAD = { plan: PLAN, at: ago(60_000) };
+
+  test("shows once nothing is under way, even with nowhere left to publish", () => {
+    const values = { [PUBLISH_GO_AHEAD]: GO_AHEAD };
+    expect(publishState(project({ values }))?.unfinished).toBe(true);
+    expect(
+      publishState(project({ values, facts: [], offered: false }))?.unfinished,
+    ).toBe(true);
+    expect(
+      publishState(
+        project({ values, runs: [run("publish", "running", ago(5_000))] }),
+      )?.unfinished,
+    ).toBe(false);
+  });
+
+  test("saying nothing is left of it ends the go-ahead", () => {
+    const read = project({ values: { [PUBLISH_GO_AHEAD]: GO_AHEAD } });
+    expect(gone.run(read, { what: "unfinished" }).saves).toEqual([
+      { name: PUBLISH_GO_AHEAD, value: null },
+    ]);
   });
 });
 
@@ -409,7 +444,7 @@ describe("taking down", () => {
           on: [{ plugin: "publish", action: "take-down" }],
           values: {
             [PUBLISH_RELEASE]: RELEASE,
-            [PUBLISH_TAKE_DOWN]: { target: "host", release: RELEASE.at },
+            [PUBLISH_TAKE_DOWN]: [{ target: "host", release: RELEASE.at }],
           },
         }),
       ),
@@ -522,10 +557,9 @@ describe("taking down", () => {
           on: [{ plugin: "cloudflare", action: "account" }],
           values: {
             [PUBLISH_RELEASE]: cfRelease,
-            [PUBLISH_TAKE_DOWN]: {
-              target: "cloudflare",
-              release: cfRelease.at,
-            },
+            [PUBLISH_TAKE_DOWN]: [
+              { target: "cloudflare", release: cfRelease.at },
+            ],
           },
         }),
       ),

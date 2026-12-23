@@ -25,7 +25,7 @@
 }
 
 .quietState[data-words][data-tone="warning"] {
-  color: var(--warn);
+  color: var(--wb-foreground);
 }
 
 .quietState[data-words][data-tone="error"] {

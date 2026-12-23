@@ -1,6 +1,7 @@
 import { isDeclined } from "@corbits-builder/plan";
 import type { PlanView, PlanViewChild } from "@corbits-builder/schemas/plan";
 import type { LiveApp } from "@corbits-builder/schemas/artifact";
+import type { ApprovedRemovalStep } from "@corbits-builder/schemas/project";
 import { wording } from "../../../config.ts";
 import type { PaneDocument } from "../pane/pane-documents.ts";
 import { LIVE_TAB } from "../tab-follow.ts";
@@ -48,6 +49,8 @@ export type OutlineRow = {
   summary: string | null;
   /** The step it is, whose settings its menu changes. */
   steps: OutlineStep[];
+  /** What a click on it opens wherever it stands; absent, it opens what it made while it waits. */
+  onOpen?: () => void;
 };
 
 export type OutlineAppState =
@@ -56,6 +59,12 @@ export type OutlineAppState =
   | "running"
   | "stopped"
   | "failed";
+
+/** The steps of the project's started removal, and what a click on one opens. */
+export type RemovalPlan = {
+  steps: readonly ApprovedRemovalStep[];
+  onOpen: () => void;
+};
 
 export type OutlineInput = {
   plan: PlanView["steps"];
@@ -67,6 +76,7 @@ export type OutlineInput = {
     /** How the server says it runs; undefined until it has said. */
     state: LiveApp["state"] | undefined;
   };
+  removal?: RemovalPlan | undefined;
 };
 
 export type Outline = {
@@ -144,6 +154,19 @@ export function outlinePlan(
     );
 }
 
+/** A started removal's steps, which are read with the project and are never part of its saved plan. */
+const removalRows = ({ steps, onOpen }: RemovalPlan) =>
+  steps.map(({ key, title, statement, state, startedAt }): OutlineRow => ({
+    id: key,
+    name: title,
+    state,
+    opens: null,
+    startedAt: startedAt ?? null,
+    summary: statement,
+    steps: [],
+    onOpen,
+  }));
+
 /**
  * How the app stands: not built while the project has none to show; starting while the server has not
  * said, since keeping the project open starts it; else as the server says.
@@ -155,7 +178,10 @@ export function outlineApp(app: OutlineInput["app"]): OutlineAppState {
 
 export function projectOutline(input: OutlineInput): Outline {
   return {
-    plan: outlinePlan(input.plan, input.documents, input.app.shown),
+    plan: [
+      ...outlinePlan(input.plan, input.documents, input.app.shown),
+      ...(input.removal === undefined ? [] : removalRows(input.removal)),
+    ],
     app: outlineApp(input.app),
   };
 }

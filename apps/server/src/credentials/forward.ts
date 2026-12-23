@@ -10,6 +10,8 @@ import {
   type CredentialDeclaration,
 } from "@corbits-builder/plugin";
 import {
+  GoAhead,
+  PUBLISH_GO_AHEAD,
   PUBLISH_RELEASE,
   PublishRelease,
   takeDownAgreed,
@@ -61,12 +63,9 @@ type Declared = (
 ) => Readonly<Record<string, CredentialDeclaration>>;
 type Access = { note: string; close(): Promise<void> };
 
-// The person's go-ahead to publish, as the publish plugin's confirm screen records it.
-const PUBLISH_GO_AHEAD = "publish.go-ahead";
 const READS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 const BindBody = type("string.json.parse").to(ServerAddress);
-const GoAhead = type({ plan: "string > 0", at: "string.date.iso" });
 const JsonText = type("string.json.parse");
 const RecordSchema = type("Record<string, unknown>");
 

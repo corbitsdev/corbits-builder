@@ -3,6 +3,10 @@ import type {
   PromptQuestion,
   QuestionAnswer,
 } from "@corbits-builder/schemas/conversation";
+import type {
+  ProjectRemoval,
+  StartedRemovalStatus,
+} from "@corbits-builder/schemas/project";
 import type { RoomComposer } from "./room-composer-parts.tsx";
 
 export type BoxWaiting =
@@ -28,6 +32,21 @@ export type BoxWaiting =
       onOpen?: (() => void) | undefined;
     };
 
+/** Where the project's started removal stands, as the foot of its room says it. */
+export type RemovalBar = {
+  status: StartedRemovalStatus;
+  /** The approved steps, which the plan lists, and how much still blocks the removal. */
+  approved: ProjectRemoval["approved"];
+  left: number;
+  /** Null for a person who cannot change the project; they see only where it stands. */
+  actions: {
+    /** Deletes a project that is ready, and shows what is left of any other. */
+    onDelete: () => void;
+    onCancel: () => void;
+    busy: boolean;
+  } | null;
+};
+
 export type RoomDock =
   | {
       kind: "archived";
@@ -42,4 +61,9 @@ export type RoomDock =
       retrying: boolean;
       onRetry: () => void;
     }
-  | ({ kind: "composer" } & RoomComposer);
+  | {
+      /** A project with nothing left to do before it is deleted. */
+      kind: "removal_ready";
+      removal: RemovalBar;
+    }
+  | ({ kind: "composer"; removal?: RemovalBar | null } & RoomComposer);

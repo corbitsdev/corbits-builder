@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { EXISTING_CODE_LEAD } from "@corbits-builder/schemas/conversation";
 import type { AppFolderInspection } from "@corbits-builder/schemas/project";
 import { ApiFailure } from "../../api/types.ts";
 import { wording } from "../../config.ts";
@@ -31,6 +32,7 @@ const reading = (
             path: picked ?? "~/Builder",
             git: true,
             project: false,
+            files: false,
             isolation: "sandbox",
             ...inspection,
           },
@@ -56,7 +58,19 @@ describe("what the folder row says", () => {
       notes: [],
       refusal: null,
       offersImport: false,
+      offersAnalysis: false,
       canStart: true,
+    });
+  });
+
+  test("a folder with files and no project file is offered for conversion", () => {
+    expect(reading(PICKED, { files: true })).toMatchObject({
+      offersAnalysis: true,
+      offersImport: false,
+    });
+    expect(reading(PICKED, { files: true, project: true })).toMatchObject({
+      offersAnalysis: false,
+      offersImport: true,
     });
   });
 
@@ -102,7 +116,12 @@ describe("what the folder row says", () => {
       reading(
         PICKED,
         { project: true },
-        { refused: { message: "No project file.", ofFolder: false } },
+        {
+          refused: {
+            message: "No project file.",
+            ofFolder: false,
+          },
+        },
       ),
     ).toMatchObject({
       refusal: "No project file.",
@@ -114,7 +133,8 @@ describe("what the folder row says", () => {
 
 describe("which request a send makes", () => {
   const send = (
-    place: Pick<ProjectPlace, "path" | "asProject">,
+    place: Pick<ProjectPlace, "path" | "asProject"> &
+      Partial<Pick<ProjectPlace, "analyze">>,
     hasFiles = false,
     isolation: ProjectPlace["isolation"] = "sandbox",
   ) =>
@@ -122,7 +142,7 @@ describe("which request a send makes", () => {
       opening: "Sell bread\nto shops",
       hasFiles,
       profile: undefined,
-      place: { ...place, isolation },
+      place: { analyze: false, ...place, isolation },
     });
 
   test("a new folder goes with its mode alone", () => {
@@ -141,7 +161,12 @@ describe("which request a send makes", () => {
         opening: "Sell bread",
         hasFiles: false,
         profile: undefined,
-        place: { path: PICKED, asProject: false, isolation: undefined },
+        place: {
+          path: PICKED,
+          asProject: false,
+          analyze: false,
+          isolation: undefined,
+        },
       }).payload.appFolder,
     ).toEqual({ path: PICKED });
   });
@@ -152,7 +177,12 @@ describe("which request a send makes", () => {
         opening: "Sell bread",
         hasFiles: false,
         profile: undefined,
-        place: { path: null, asProject: false, isolation: undefined },
+        place: {
+          path: null,
+          asProject: false,
+          analyze: false,
+          isolation: undefined,
+        },
       }),
     ).toEqual({ via: "create", payload: { problemStatement: "Sell bread" } });
   });
@@ -166,6 +196,17 @@ describe("which request a send makes", () => {
           appFolder: { path: PICKED, isolation: "sandbox" },
         },
       });
+  });
+
+  test("code to analyze puts Builder's request before the prompt, which names the project alone", () => {
+    const place = { path: PICKED, asProject: false, analyze: true };
+    expect(send(place).payload).toMatchObject({
+      problemStatement: `${EXISTING_CODE_LEAD}\n\nSell bread\nto shops`,
+    });
+    expect(send(place, true).payload).toEqual({
+      nameFrom: "Sell bread\nto shops",
+      appFolder: { path: PICKED, isolation: "sandbox" },
+    });
   });
 
   test("waiting files take the prompt with them, so the creation is named from it", () => {
@@ -204,11 +245,23 @@ test("the saved default mode is shown and not taken for the person's choice", ()
   });
   queryClient.setQueryData<AppFolderInspection>(
     keys.appFolderInspection(null),
-    { path: "~/Builder", git: false, project: false, isolation: "none" },
+    {
+      path: "~/Builder",
+      git: false,
+      project: false,
+      files: false,
+      isolation: "none",
+    },
   );
   let folder: ReturnType<typeof useProjectFolder> | undefined;
   function Probe() {
-    folder = useProjectFolder({ busy: false, resumes: () => false });
+    folder = useProjectFolder({
+      busy: false,
+      idea: "",
+      onChanged: () => {},
+      onOpen: () => {},
+      resumes: () => false,
+    });
     return null;
   }
   renderToStaticMarkup(

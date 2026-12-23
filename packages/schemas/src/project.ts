@@ -24,17 +24,28 @@ export type AppFolderChoice = typeof AppFolderChoice.infer;
 // without it the projects folder, which a new folder would be made in.
 export const AppFolderInspect = type({ "+": "reject", "path?": "string > 0" });
 export type AppFolderInspect = typeof AppFolderInspect.infer;
+// The project that already works in a folder, in one inside it, or in one that contains it.
+export const AppFolderHolder = type({
+  "+": "reject",
+  projectId: ProjectId,
+  title: text,
+  archived: "boolean",
+  relation: "'same' | 'inside' | 'contains'",
+});
+export type AppFolderHolder = typeof AppFolderHolder.infer;
 // The folder, with the home folder written as ~ when it is the projects folder; why it is refused,
-// when it is, and the folder found in it that is not Builder's, when that is why; whether it holds a
-// .git and a project file of Builder's; and the mode a project made now would run in unless the
-// person chooses another.
+// when it is, with the folder found in it that is not Builder's or the project that holds it, when that
+// is why; whether it holds a .git, a project file of Builder's, and files of the person's; and the mode
+// a project made now would run in unless the person chooses another.
 export const AppFolderInspection = type({
   "+": "reject",
   path: "string > 0",
   "refused?": AppFolderAdmissionRefusal,
   "found?": "string > 0",
+  "holder?": AppFolderHolder,
   git: "boolean",
   project: "boolean",
+  files: "boolean",
   isolation: AppFolderIsolation,
 });
 export type AppFolderInspection = typeof AppFolderInspection.infer;
@@ -81,6 +92,68 @@ export const ProjectMutation = type.or(
 export type ProjectMutation = typeof ProjectMutation.infer;
 export const ProjectLifecycleStatus = type("'active' | 'archived'");
 export type ProjectLifecycleStatus = typeof ProjectLifecycleStatus.infer;
+// Something that must be dealt with before the project is deleted, as a plugin's check states it. key
+// names exactly what was stated, so the person's word to delete anyway covers only what they read.
+// preRemovalAction is the director action that clears it, absent when Builder cannot; its title names
+// that step in the plan, where the statement is too long.
+export const ProjectRemovalBlocker = type({
+  "+": "reject",
+  plugin: "string > 0",
+  key: "string > 0",
+  statement: "string > 0",
+  "preRemovalAction?": {
+    "+": "reject",
+    plugin: "string > 0",
+    action: "string > 0",
+    title: "string > 0",
+  },
+});
+export type ProjectRemovalBlocker = typeof ProjectRemovalBlocker.infer;
+// Starts the removal the person approved: the keys of the blockers they were shown.
+export const ProjectRemovalStart = type({
+  "+": "reject",
+  approved: "string[]",
+});
+export type ProjectRemovalStart = typeof ProjectRemovalStart.infer;
+// Deletes the project, leaving what the blockers with these keys name as it is. removal is the start
+// of the removal the person saw as ready, for a delete that asks nothing more.
+export const ProjectDeletion = type({
+  "+": "reject",
+  ignoredBlockers: "string[]",
+  "removal?": "string > 0",
+});
+export type ProjectDeletion = typeof ProjectDeletion.infer;
+// Why a removal was not started or a project not deleted: what blocks it is not what the person was
+// shown. These are the blockers that stand now.
+export const ProjectRemovalChanged = type({
+  code: "'removal_changed'",
+  blockers: ProjectRemovalBlocker.array(),
+});
+// Where a started removal stands: an action is still to run or running, something still blocks it
+// with nothing left to run, or nothing does.
+export const StartedRemovalStatus = type("'removing' | 'blocked' | 'ready'");
+export type StartedRemovalStatus = typeof StartedRemovalStatus.infer;
+// An approved step and where it stands. One that needs the person waits for them to sign in.
+export const ApprovedRemovalStep = type({
+  "+": "reject",
+  key: "string > 0",
+  title: "string > 0",
+  statement: "string > 0",
+  state: "'to_do' | 'running' | 'needs_you' | 'done' | 'failed'",
+  "startedAt?": "string > 0",
+});
+export type ApprovedRemovalStep = typeof ApprovedRemovalStep.infer;
+export const ProjectRemoval = type({
+  "+": "reject",
+  status: StartedRemovalStatus.or("'none'"),
+  // When the removal was started, which a delete that asks nothing more sends back.
+  "startedAt?": "string > 0",
+  // What blocks the removal now. Empty for a person who cannot change the project.
+  blockers: ProjectRemovalBlocker.array(),
+  // The approved steps that Builder does. Empty for a person who cannot change the project.
+  approved: ApprovedRemovalStep.array(),
+});
+export type ProjectRemoval = typeof ProjectRemoval.infer;
 export const ProjectView = type({
   "+": "reject",
   projectId: ProjectId,
@@ -88,11 +161,13 @@ export const ProjectView = type({
   title: text,
   status: ProjectLifecycleStatus,
   "versionOf?": { "+": "reject", projectId: ProjectId, title: text },
-  // The folder a folder project works in: where it is, how its coder runs and whether the server
-  // finds it now.
+  removal: ProjectRemoval,
+  // The folder a folder project works in: where it is, the same with the home folder written as ~,
+  // how its coder runs and whether the server finds it now.
   "appFolder?": {
     "+": "reject",
     path: "string > 0",
+    shortPath: "string > 0",
     isolation: AppFolderIsolation,
     available: "boolean",
   },
@@ -122,6 +197,12 @@ export const ProjectSummary = type({
   createdAt: "string > 0",
   updatedAt: "string > 0",
   lastActivityAt: "string > 0",
+  // Only while a removal is started.
+  "removal?": {
+    "+": "reject",
+    status: StartedRemovalStatus,
+    startedAt: "string > 0",
+  },
 });
 export type ProjectSummary = typeof ProjectSummary.infer;
 export const ProjectSummaryList = type({
@@ -174,10 +255,12 @@ export const ShownScreen = type({
   "status?": SurfaceStatus,
 });
 export type ShownScreen = typeof ShownScreen.infer;
-// What the person reads before agreeing to an action that removes what a plan made: what goes, and
-// whether what people entered in it is destroyed with it or kept.
+// What the person reads before agreeing to an action that removes what a plan made: its name in a few
+// words, as a thing still to do, what goes, and whether what people entered in it is destroyed with
+// it or kept.
 export const Removes = type({
   "+": "reject",
+  title: "string > 0",
   what: "string > 0",
   entered: "string > 0",
 });
@@ -201,7 +284,7 @@ export const ReadyPlanOffer = type({
     "+": "reject",
     plugin: "string > 0",
     action: "string > 0",
-    "removes?": Removes,
+    removes: Removes,
   },
 });
 export type ReadyPlanOffer = typeof ReadyPlanOffer.infer;

@@ -46,6 +46,8 @@ export type RoomComposerViewProps = RoomComposer & {
   chat: ReactNode;
   chatStart?: ChatStart | undefined;
   ports?: BoxPorts | undefined;
+  /** What stands above the box whatever is typed in it, such as the project's removal. */
+  standing?: ReactNode;
 };
 
 async function clearAfterOffer(
@@ -303,16 +305,19 @@ export function RoomComposerView(props: RoomComposerViewProps) {
         </ChatSheet>
       )}
       notes={
-        <ComposerNotes
-          attachFault={props.attachments.fault}
-          sendFault={props.sendFault}
-          conversationFault={props.conversationFault}
-          conversationFaultCode={props.conversationFaultCode}
-          onRetryConversation={props.onRetryConversation}
-          suggestedReplies={props.suggestedReplies}
-          needsProvider={props.needsProvider}
-          onReply={props.onReply}
-        />
+        <>
+          {props.standing}
+          <ComposerNotes
+            attachFault={props.attachments.fault}
+            sendFault={props.sendFault}
+            conversationFault={props.conversationFault}
+            conversationFaultCode={props.conversationFaultCode}
+            onRetryConversation={props.onRetryConversation}
+            suggestedReplies={props.suggestedReplies}
+            needsProvider={props.needsProvider}
+            onReply={props.onReply}
+          />
+        </>
       }
       foot={
         props.folder === undefined || props.folder === null ? null : (

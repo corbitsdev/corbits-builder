@@ -6,6 +6,7 @@ export default definePlugin({
   description:
     "Where the app is published, and the person's choice of place and go-ahead to publish or take it down; ready-made publish plans such as publish-to-server do the publishing.",
   when: "The person asks to publish their app or its changes, or to take it down. A ready-made publish plan does the work, one per kind of place; choose picks among several, confirm gives the go-ahead for each publish, and take-down the go-ahead to remove it.",
+  removal: "./src/removal.ts",
   values: {
     "publish.release": {
       about:
@@ -19,7 +20,7 @@ export default definePlugin({
     },
     "publish.go-ahead": {
       about:
-        'The person\'s go-ahead to publish, from publish confirm, as { "plan": the handle of the ready-made plan it is for, "at": when they gave it, as an ISO time }; null once they agreed to take the app down, and unset until they give one. It stands until a release is recorded after it. Only the publish plugin\'s screens set it.',
+        'The person\'s go-ahead to publish, from publish confirm, as { "plan": the handle of the ready-made plan it is for, "at": when they gave it, as an ISO time }; null once they agreed to take the app down or said nothing is left of that publish, and unset until they give one. It stands until a release is recorded after it. Only the publish plugin\'s screens set it; the person may also clear it from the Publish tab.',
       type: "json",
     },
     "publish.keep": {
@@ -35,7 +36,7 @@ export default definePlugin({
     },
     "publish.take-down": {
       about:
-        'The person\'s go-ahead to take down what a publish target published or holds, as { "target", "release": the at of the release shown, "holding": the since of the holding shown, each left out when there was none }; null when they kept it or agreed to publish again. Only the publish plugin\'s screens set it.',
+        'The person\'s go-ahead to take down what publish targets published or hold, as a list with one { "target", "release": the at of the release shown, "holding": the since of the holding shown, each left out when there was none } for each target; null when they kept it, agreed to publish again or cancelled deleting the project. Only the person\'s answers set it.',
       type: "json",
     },
     "publish.asked": {

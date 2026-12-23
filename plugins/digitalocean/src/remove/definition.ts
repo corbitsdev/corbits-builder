@@ -19,6 +19,7 @@ export default defineDirector({
       doing: "Deleting your server at DigitalOcean",
       done: "Your server at DigitalOcean is deleted",
       removes: {
+        title: "Delete DigitalOcean server",
         what: "Builder deletes your server at DigitalOcean, and your app stops answering at its address.",
         entered:
           "Everything on the server goes with it, including what people entered in the app, and it can't be brought back.",

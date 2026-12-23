@@ -3,6 +3,7 @@ import { DOCUMENT_LINK, Markdown } from "@corbits-builder/plugin-ui/markdown";
 import type { ConversationPart } from "@corbits/react-ui";
 import {
   attachedFiles,
+  EXISTING_CODE_LEAD,
   BUILDER_NOTE_LEAD,
   IMPORTED_PROJECT_LEAD,
   type AskedQuestion,
@@ -155,20 +156,30 @@ export const wordsOf = (parts: readonly ConversationPart[]) =>
     .trim();
 
 export function builderNoteLine(text: string): string | undefined {
+  if (!text.startsWith(BUILDER_NOTE_LEAD)) return undefined;
   return text.slice(BUILDER_NOTE_LEAD.length).split("\n\n", 1)[0];
 }
 
+// The requests Builder opens a project with on the person's behalf, each with the divider shown for it.
+const OPENINGS = [
+  { lead: IMPORTED_PROJECT_LEAD, divider: wording.projectImported },
+  { lead: EXISTING_CODE_LEAD, divider: wording.projectFromCode },
+];
+
 /**
- * What the person wrote themselves in the message that opens an imported project: the server puts
- * its own request, and a line naming the imported attachments, before their words.
+ * The message that opens an imported project or one made from existing code: the divider shown for
+ * it, and what the person wrote themselves. A line naming attached files comes before Builder's own
+ * request or between it and their words.
  */
-export const importedPrompt = (text: string): string =>
-  attachedFiles(text.slice(IMPORTED_PROJECT_LEAD.length).trim()).words;
-
-export type PersonTurnKind = "divider" | "notice" | "message";
-
-export function personTurnKind(text: string): PersonTurnKind {
-  if (text.startsWith(IMPORTED_PROJECT_LEAD)) return "divider";
-  if (text.startsWith(BUILDER_NOTE_LEAD)) return "notice";
-  return "message";
+export function projectOpening(
+  text: string,
+): { divider: string; prompt: string } | undefined {
+  const { words } = attachedFiles(text);
+  const opening = OPENINGS.find(({ lead }) => words.startsWith(lead));
+  return (
+    opening && {
+      divider: opening.divider,
+      prompt: attachedFiles(words.slice(opening.lead.length).trim()).words,
+    }
+  );
 }

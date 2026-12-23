@@ -1,5 +1,8 @@
 import type { ReactElement, ReactNode } from "react";
-import type { ExportSection } from "@corbits-builder/schemas/project";
+import type {
+  ExportSection,
+  ProjectRemovalBlocker,
+} from "@corbits-builder/schemas/project";
 
 export type ProjectMenuViewProps = {
   /** The element that opens the menu: the rail row's ellipsis, the top bar's title. */
@@ -7,7 +10,7 @@ export type ProjectMenuViewProps = {
   align: "start" | "end";
   side: "bottom" | "right";
   sideOffset: number;
-  /** An archived project refuses every change until it is unarchived, so it offers only that. */
+  /** An archived project refuses changes until it is restored, so it offers that instead of archiving. */
   archived: boolean;
   /** A shipped project offers to reopen rather than to mark it shipped. */
   shipped: boolean;
@@ -15,10 +18,45 @@ export type ProjectMenuViewProps = {
   onExport: () => void;
   onToggleShipped: () => void;
   onToggleArchived: () => void;
+  onDelete: () => void;
+  /** Deleting opens the dialog; a project ready to delete goes at once. */
+  asksBeforeDelete: boolean;
+  /** Null while no removal is started. */
+  onCancelRemoval: (() => void) | null;
   /** The rename dialog while it is open, else null. */
   renameDialog: ReactNode;
   /** The export dialog while it is open, else null. */
   exportDialog: ReactNode;
+  /** The dialog that confirms deleting, while it is open, else null. */
+  deleteDialog: ReactNode;
+};
+
+/** Something to deal with before the project is deleted, in its plugin's words. */
+type StatedBlocker = Pick<ProjectRemovalBlocker, "key" | "statement">;
+
+export type DeleteDialogViewProps = {
+  title: string;
+  /** The project is still being read, so what goes with it is not known yet. */
+  loading: boolean;
+  /** What is deleted and what stays, a paragraph each; empty until the project is read. */
+  consequences: readonly string[];
+  /** What an action can clear before the project is deleted, and what none can. */
+  before: readonly StatedBlocker[];
+  cannotDo: readonly StatedBlocker[];
+  /** Off until the project is read. */
+  canDelete: boolean;
+  deleting: boolean;
+  /** Has Builder do the first list; null when nothing is on it, or it is being done. */
+  start: {
+    /** The project is archived, so starting restores it. */
+    restores: boolean;
+    starting: boolean;
+    onStart: () => void;
+  } | null;
+  /** Why the project could not be read or deleted, or its removal not started. */
+  failure: string | null;
+  onDelete: () => void;
+  onClose: () => void;
 };
 
 export type ExportDialogViewProps = {

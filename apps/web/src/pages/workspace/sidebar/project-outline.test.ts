@@ -87,6 +87,35 @@ describe("the plan", () => {
     expect(projectOutline(newProject).plan).toEqual([]);
   });
 
+  test("lists a started removal's steps after the plan's own, and alone without a plan", () => {
+    const onOpen = () => {};
+    const removal = {
+      steps: [
+        {
+          key: "step",
+          title: "Take down",
+          statement: "Take down what is published.",
+          state: "running" as const,
+          startedAt: "2026-11-20T10:00:00Z",
+        },
+      ],
+      onOpen,
+    };
+    const row = {
+      name: "Take down",
+      state: "running",
+      startedAt: "2026-11-20T10:00:00Z",
+      summary: "Take down what is published.",
+      onOpen,
+    };
+    const { plan } = projectOutline({ ...coordinatorPlan, removal });
+    expect(plan.slice(0, -1)).toEqual(projectOutline(coordinatorPlan).plan);
+    expect(plan.at(-1)).toMatchObject(row);
+    expect(projectOutline({ ...newProject, removal }).plan).toMatchObject([
+      row,
+    ]);
+  });
+
   test("lists the unfinished steps of a plan the coordinator wrote, each named and standing as saved", () => {
     const rows = projectOutline(coordinatorPlan).plan;
     expect(rows.map((row) => [row.name, row.state])).toEqual([

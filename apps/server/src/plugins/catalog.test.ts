@@ -122,4 +122,34 @@ describe("catalog", () => {
       /facts-dup describes .+ which .+ describes too/,
     );
   });
+
+  test("a removal may save only values its own plugin declares", async () => {
+    const installed = await readPluginFolder(PLUGINS_FOLDER);
+    const publish = installed.find(
+      ({ manifest }) => (manifest as { handle: string }).handle === "publish",
+    );
+    if (publish === undefined) throw new Error("publish is not installed");
+    const removal = {
+      preRemovalCheck: () => ({ safe: true }),
+      approval: {
+        writes: ["cloudflare.terms"],
+        onApprove: () => ({}),
+        onCancel: () => ({}),
+      },
+    };
+    await expectReject(
+      loadCatalog(
+        installed.map((each) =>
+          each === publish
+            ? {
+                ...each,
+                module: async (path: string) =>
+                  path.endsWith("removal.ts") ? removal : each.module(path),
+              }
+            : each,
+        ),
+      ),
+      /publish's removal approval writes cloudflare\.terms/,
+    );
+  });
 });

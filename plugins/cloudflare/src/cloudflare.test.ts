@@ -776,7 +776,7 @@ const takenDown = {
     version: VERSION,
     at: START.toISOString(),
   },
-  "publish.take-down": { target: "cloudflare", release: START.toISOString() },
+  "publish.take-down": [{ target: "cloudflare", release: START.toISOString() }],
 };
 
 test("taking the app down with the person's own key deletes only the worker and clears what was published", async () => {
@@ -799,8 +799,8 @@ test("taking the app down with the person's own key deletes only the worker and 
 test("taking the app down without the person's go-ahead for what is published now does nothing", async () => {
   for (const answer of [
     null,
-    { target: "server", release: START.toISOString() },
-    { target: "cloudflare", release: "2026-11-18T08:00:00.000Z" },
+    [{ target: "server", release: START.toISOString() }],
+    [{ target: "cloudflare", release: "2026-11-18T08:00:00.000Z" }],
   ]) {
     const cf = cloudflare({ accounts: ["acc-own"] });
     const project = hub({

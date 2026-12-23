@@ -218,6 +218,7 @@ export const DirectorPlugin = type({
   "design?": DesignBuilder,
   credentials: Credentials.default(() => ({})),
   "pluginSettings?": "string > 0",
+  "removal?": "string > 0",
   "toggleable?": "true",
   actions: type({ "[string]": "object" }).default(() => ({})),
   plans: ReadyPlanDeclared.array().default(() => []),

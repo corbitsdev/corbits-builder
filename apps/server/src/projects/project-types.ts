@@ -5,6 +5,7 @@ import type {
   QuestionAnswer,
 } from "@corbits-builder/schemas/conversation";
 import { PlanStepApproval } from "@corbits-builder/schemas/plan";
+import type { ProjectRemovalBlocker } from "@corbits-builder/schemas/project";
 import { type } from "arktype";
 import { BlobDescriptor } from "../core/attachment.ts";
 
@@ -36,7 +37,15 @@ export type ProjectEvent =
   | { type: "question"; question: Question }
   | { type: "question-withdrawn"; id: string }
   | { type: "answer"; id: string; answer: QuestionAnswer }
+  | { type: "removal"; step: RemovalStep }
   | { type: "error"; code?: string; text: string };
+
+/** What happened to the removal of the project. It holds no statement, since every member reads it. */
+export type RemovalStep =
+  | { was: "started" }
+  | { was: "action"; plugin: string; action: string }
+  | { was: "checked"; outcome: RemovalOutcome; left: number }
+  | { was: "cancelled" };
 
 export type Stamped<E> = E & { seq: number; at: string };
 export type Input = Stamped<
@@ -173,6 +182,20 @@ export type RunRecord = RunStart & {
   error?: string;
 };
 
+/** What the last check of a started removal found. */
+type RemovalOutcome = "ready" | "blocked";
+
+/** The removal the person started, until it is cancelled or the project is deleted. */
+export type StoredRemoval = {
+  readonly startedAt: string;
+  /** What the person was shown and approved. */
+  readonly blockers: readonly ProjectRemovalBlocker[];
+  /** The keys of the blockers whose action was handed out since the start. */
+  readonly attempted: readonly string[];
+  /** Null until the first check. */
+  readonly outcome: RemovalOutcome | null;
+};
+
 /** One change to a project's durable Core builderModule state. */
 export type Change =
   | { type: "run.started"; run: RunStart }
@@ -199,7 +222,16 @@ export type Change =
   | { type: "following.set"; handles: string[] }
   | { type: "rule.added"; rule: Rule }
   | { type: "rule.removed"; id: string }
-  | { type: "app.saved" };
+  | { type: "app.saved" }
+  | { type: "removal.started"; blockers: ProjectRemovalBlocker[] }
+  | { type: "removal.action.started"; key: string }
+  | {
+      type: "removal.checked";
+      outcome: RemovalOutcome;
+      // The keys of the blockers that still stand.
+      remaining: string[];
+    }
+  | { type: "removal.cancelled" };
 
 /** What the plugin host reads of a project besides its conversation. */
 export type ProjectData = {
@@ -212,4 +244,6 @@ export type ProjectData = {
   rules: Rule[];
   /** When the coordinator last saved a folder project's app by hand. */
   appSavedAt?: string;
+  /** The removal the person started, while it is stored. */
+  removal?: StoredRemoval;
 };

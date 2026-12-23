@@ -1,28 +1,18 @@
 import type { ProjectRead } from "@corbits-builder/plugin";
 import { readyPlanGroups } from "@corbits-builder/plan";
-import { readyPlanOffers } from "./catalog.ts";
-import {
-  ownValue,
-  type ResolvedPluginSettings,
-} from "@corbits-builder/schemas/plugin-settings";
+import { recordedRead, settingLookup } from "./recorded-read.ts";
+import type { ResolvedPluginSettings } from "@corbits-builder/schemas/plugin-settings";
 import type {
   AskedScreen,
   ShownScreen,
 } from "@corbits-builder/schemas/project";
 import type { PlanView } from "@corbits-builder/schemas/plan";
-import { hostStatus } from "../projects/plan.ts";
+import { removalInSession, removalOf } from "../projects/removal.ts";
 import type { Session } from "../projects/session.ts";
 
 const SOONEST_REREAD_MS = 1000;
-
-function settingLookup(
-  settings: ResolvedPluginSettings | undefined,
-  plugin: string | undefined,
-) {
-  const values =
-    settings && plugin ? ownValue(settings, plugin)?.values : undefined;
-  return (key: string) => (values ? ownValue(values, key) : undefined);
-}
+// A removal was started and nothing blocks it now.
+const REMOVAL_READY = "removal_ready";
 
 function forPlugin(
   read: ProjectRead,
@@ -41,19 +31,25 @@ export function projectRead(
   includePrivate = true,
 ): ProjectRead {
   const { catalog, project } = session;
-  const offers = readyPlanOffers(catalog);
+  const recorded = recordedRead(catalog, project.data, settings, plugin);
   const plan = steps.flatMap((step) =>
     "steps" in step
       ? step.steps.map((child) => ({ ...child, plan: step.plan }))
       : [{ ...step, plan: undefined }],
   );
+  // Read by plugins but declared to none, so no plugin can require it.
+  const facts =
+    project.data.removal !== undefined &&
+    removalOf(removalInSession(session), settings).status === "ready"
+      ? new Set([...recorded.facts, REMOVAL_READY])
+      : recorded.facts;
   return {
+    ...recorded,
+    facts,
     value: (name) =>
       !includePrivate && session.isPrivateValue(name)
         ? null
-        : (project.data.values[name] ?? null),
-    setting: settingLookup(settings, plugin),
-    facts: session.facts().facts,
+        : recorded.value(name),
     plan: plan.map(
       ({ id, title, plugin, action, plan: group, state, summary }) => ({
         id,
@@ -70,31 +66,11 @@ export function projectRead(
       state,
       finished,
     })),
-    now: Date.now(),
     coordinator: {
       working: project.working(),
       on: project.activeWorkOrigins(),
     },
-    runs: project.data.runs.map(
-      ({ plugin, action, status, startedAt, endedAt }) => ({
-        plugin,
-        action,
-        status: hostStatus(status),
-        startedAt,
-        endedAt,
-      }),
-    ),
-    artifacts: session
-      .listed()
-      .map(({ artifactId, kind, version, filedAt, approvedVersion }) => ({
-        artifactId,
-        kind,
-        version,
-        filedAt,
-        ...(approvedVersion === undefined ? {} : { approvedVersion }),
-      })),
     asking: session.openScreens(),
-    plans: (group) => offers.filter(({ groups }) => groups.includes(group)),
   };
 }
 

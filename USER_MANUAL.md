@@ -119,6 +119,10 @@ In the folder:
 
 **Import as Builder project** appears when the folder you pick holds `builder-documents/project.json`. It brings back that project's documents, unapproved. Unticked, those documents are replaced by the new project's.
 
+**Convert to a Builder project** appears when the folder holds files but no project file. Builder inspects the code first and writes a problem brief and product requirements from it for you to approve, with what it inferred marked. It does the same when you import a project file that has neither document. Untick it to start with your own message alone.
+
+If a project already works in the folder you pick, in one inside it or in one that contains it, Builder names that project and offers to open it, or to restore it if it is archived. What you typed goes with you. **Cancel** keeps the folder you had.
+
 The sandbox control beside the folder sets how this project's coder runs its commands. Choose before you send the first message, or change it later under the project's prompt box:
 
 - **Sandboxed**: commands run in a macOS sandbox with write access to the project folder only, no read access to the rest of your home folder, and a read-only `.git`.
@@ -137,7 +141,7 @@ Also in a folder project:
 - Agents can read every file in the folder, `.env` included. Saved versions leave secrets out. Files that the folder's `.gitignore` covers are not saved, nor are those covered by one above it in the same repository, unless that one leaves out the whole folder. Other build output, such as `.build`, is saved with the code.
 - A native app has no web preview. The coder builds it, runs it in a simulator and returns screenshots; TestFlight, notarization and devices stay with you in Xcode.
 - If the folder is moved or deleted, the project opens read-only and says where it looked. Move the folder back and choose **Try again**.
-- Deleting or archiving a project leaves its folder. Renaming a project does not move its folder, except that a project without a name gives its first one to the folder too while the folder is still empty.
+- Deleting or archiving a project leaves its folder. Before it deletes a project, Builder writes the latest documents into `builder-documents`, so picking the folder again brings the project back as a new one. If it can't write them, nothing is deleted. Renaming a project does not move its folder, except that a project without a name gives its first one to the folder too while the folder is still empty.
 
 On any other server, projects have no folder. There, and in any browser, **Import a folder** copies one into a new project.
 
@@ -182,6 +186,22 @@ When the coder builds a web app, the **Live Preview** tab runs it for you:
 Once your app is built, open the **Publish** tab to deploy to **Cloudflare**, **DigitalOcean**, or **Your own server**. Builder walks you through connecting credentials, confirming costs, publishing updates, and taking the app down cleanly.
 
 Use the project menu (**...**) to rename, export (documents, designs, decks with their files, and code as a zip), mark as shipped, archive, or delete a project.
+
+**Archive** puts a project away until you restore it. **Delete** is permanent: the conversation, approvals and saved versions go, and so do the documents and code of a project without a folder of its own. A folder project's folder stays.
+
+If the project left something outside Builder, such as an app that is online, the dialog lists it before you delete:
+
+- **Before this project is deleted, Builder will perform the following actions** lists what Builder does for you once you start the removal, such as taking an app down, and what happens to what people entered in it.
+- **Things that Builder cannot do** lists what is left to you, such as an app on a temporary account.
+
+Then choose:
+
+- **Start removal** approves everything in the first list, and Builder does it in the chat. You may have to sign in to the service it was published to. Starting on an archived project restores it.
+- **Delete anyway** deletes the project and leaves everything listed as it is. Apps stay online and keep their hosting costs, and Builder can no longer update them or take them down.
+
+While a removal runs, its steps follow the plan's own steps in the plan panel, and each shows where it stands. Click one to read what you approved in full. A line above the prompt box says how far the removal is. When nothing is left on either list it says **Ready to delete**, and **Delete project** deletes it without asking again. If a step fails or you don't sign in, it says **Removal not finished**: choose **Show what is left** to start again or delete anyway. **Cancel removal** ends it at any time; what was already taken down stays down, and your plan is as it was.
+
+Neither **Start removal** nor deleting works while an agent is working. Stop it, or wait for it to finish. A project being removed can't be archived until the removal stops.
 
 ## 9. Self-Hosting & Upgrading
 

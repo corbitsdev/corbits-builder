@@ -41,6 +41,7 @@ import {
   ATTACHMENTS_DIRECTORY,
   checkAppFolder,
   documentsIn,
+  holdsPersonsFiles,
   namesGit,
   projectRoot,
   refuseFolder,
@@ -368,7 +369,7 @@ const withoutMark = (name: string) =>
  * import could not bring them back. Fails without changing anything while the folder's
  * builder-documents is not Builder's, and nothing is written or removed through a link.
  */
-async function fileDocuments(
+export async function fileDocuments(
   core: Core,
   record: ProjectRecord,
   data: ProjectData,
@@ -639,6 +640,8 @@ type ImportSource = {
   attachments: readonly NamedFile[];
   /** The folder the project file was read from, which the new project works in, and its mode. */
   appFolder?: ProjectFolderImport["appFolder"];
+  /** The folder holds code, and the project file neither says what problem it solves nor what it must do. */
+  needsAnalysis?: boolean;
   /** The person's own first message. */
   problemStatement?: string;
 };
@@ -683,6 +686,11 @@ async function folderSource(
     omitted: [],
     attachments: await attachmentsIn(join(path, DOCUMENTS_DIRECTORY)),
     appFolder: { ...body.appFolder, path },
+    needsAnalysis:
+      !project.documents.some(
+        ({ kind }) =>
+          kind === "problem_brief" || kind === "product_requirements",
+      ) && (await holdsPersonsFiles(path)),
     problemStatement: body.problemStatement,
   };
 }
@@ -989,7 +997,7 @@ async function importProjectResponse(
               title: read.file.title,
               profile,
               problemStatement: [
-                WORDING.imported,
+                read.needsAnalysis ? WORDING.existingCode : WORDING.imported,
                 materials.length > 0 ? WORDING.materialNote(materials) : "",
                 "",
                 read.problemStatement ?? "",

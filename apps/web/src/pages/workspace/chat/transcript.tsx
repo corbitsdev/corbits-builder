@@ -50,9 +50,8 @@ import {
 import {
   askedLabel,
   builderNoteLine,
-  importedPrompt,
   ChatProse,
-  personTurnKind,
+  projectOpening,
   shownParts,
   threadItems,
   threadSections,
@@ -248,19 +247,24 @@ function PersonSection({
   onOpenDocument?: ((id: string) => void) | undefined;
 }) {
   const itemId = turnItemId(turn, index);
-  const entry = personTurnKind(turn.text);
-  if (entry === "divider") {
-    const prompt = importedPrompt(turn.text);
+  const opening = projectOpening(turn.text);
+  if (opening !== undefined) {
+    const visible = [
+      ...visibleTurnParts(turn).filter((part) => part.kind === "file"),
+      ...(opening.prompt === ""
+        ? []
+        : [{ kind: "text" as const, text: opening.prompt }]),
+    ];
     return (
       <>
         <ConversationItem itemId={`${itemId}:imported`}>
-          <ConversationDivider>{wording.projectImported}</ConversationDivider>
+          <ConversationDivider>{opening.divider}</ConversationDivider>
         </ConversationItem>
-        {prompt === "" ? null : (
+        {visible.length === 0 ? null : (
           <ThreadMessage
             itemId={itemId}
             turn={turn}
-            visible={[{ kind: "text", text: prompt }]}
+            visible={visible}
             streaming={false}
             thinkingHere={false}
             documents={documents}
@@ -270,11 +274,12 @@ function PersonSection({
       </>
     );
   }
-  if (entry === "notice")
+  const note = builderNoteLine(turn.text);
+  if (note !== undefined)
     return (
       <ConversationItem itemId={itemId}>
         <ConversationNotice className={styles.notice}>
-          {builderNoteLine(turn.text)}
+          {note}
         </ConversationNotice>
       </ConversationItem>
     );

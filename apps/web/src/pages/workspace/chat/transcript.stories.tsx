@@ -1,11 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import {
+  EXISTING_CODE_LEAD,
   IMPORTED_PROJECT_LEAD,
   attachedNote,
   BUILDER_NOTE_LEAD,
   type PromptQuestion,
 } from "@corbits-builder/schemas/conversation";
-import { fn } from "storybook/test";
+import { expect, fn } from "storybook/test";
 import { RoomThread } from "./transcript.tsx";
 import type { TranscriptTurn } from "./visible-chat.ts";
 
@@ -150,6 +151,28 @@ export const BuilderNote: Story = {
   },
 };
 
+/** Each step of a removal is a line of its own. */
+export const Removal: Story = {
+  args: {
+    turns: [
+      ...opening,
+      ...[
+        "Removal started",
+        "Taking it down from Cloudflare",
+        "Removal not finished: 1 left",
+        "Removal cancelled",
+      ].map((line, index): TranscriptTurn => ({
+        role: "person",
+        text: `${BUILDER_NOTE_LEAD}${line}`,
+        at: 4 + index,
+      })),
+    ],
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText("Removal started")).toBeVisible();
+  },
+};
+
 export const ImportedProject: Story = {
   args: {
     turns: [
@@ -161,6 +184,24 @@ export const ImportedProject: Story = {
       {
         role: "assistant",
         text: "The import brought the **Problem brief**: phone orders get lost on busy Saturdays. Next I'll draft the requirements.",
+        at: 2,
+      },
+    ],
+  },
+};
+
+/** A project made from a folder of code, with a file the person attached. */
+export const ExistingCode: Story = {
+  args: {
+    turns: [
+      {
+        role: "person",
+        text: `${attachedNote(["inputs/prices.csv"])}\n${EXISTING_CODE_LEAD}\n\nAdd a page for wholesale orders.`,
+        at: 1,
+      },
+      {
+        role: "assistant",
+        text: "The code is a counter-order app for one bakery. I've drafted the **Problem brief** from it and marked what I inferred.",
         at: 2,
       },
     ],

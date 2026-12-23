@@ -16,9 +16,16 @@ import {
   MenuTrigger,
 } from "@corbits/react-ui/ui/menu";
 import { useId, useState, type ReactNode } from "react";
-import { Button, Fault, Field, MenuPanel } from "../components/primitives.tsx";
+import {
+  Button,
+  DangerMenuItem,
+  Fault,
+  Field,
+  MenuPanel,
+} from "../components/primitives.tsx";
 import styles from "./project-menu.module.css";
 import type {
+  DeleteDialogViewProps,
   ExportDialogViewProps,
   ProjectMenuViewProps,
   RenameDialogViewProps,
@@ -51,8 +58,12 @@ export function ProjectMenuView({
   onExport,
   onToggleShipped,
   onToggleArchived,
+  onDelete,
+  asksBeforeDelete,
+  onCancelRemoval,
   renameDialog,
   exportDialog,
+  deleteDialog,
 }: ProjectMenuViewProps) {
   // Archiving takes two clicks, both in the menu: the second item only exists
   // after the first, so a slip cannot hide a project.
@@ -100,10 +111,21 @@ export function ProjectMenuView({
               {wording.action.confirmArchive}
             </MenuItem>
           )}
+          {onCancelRemoval === null ? null : (
+            <MenuItem onSelect={onCancelRemoval}>
+              {wording.removal.cancel}
+            </MenuItem>
+          )}
+          <DangerMenuItem onSelect={onDelete}>
+            {asksBeforeDelete
+              ? `${wording.action.delete}…`
+              : wording.deleteProject.confirm}
+          </DangerMenuItem>
         </MenuPanel>
       </Menu>
       <DialogEventBoundary>{renameDialog}</DialogEventBoundary>
       <DialogEventBoundary>{exportDialog}</DialogEventBoundary>
+      <DialogEventBoundary>{deleteDialog}</DialogEventBoundary>
     </>
   );
 }
@@ -149,6 +171,101 @@ export function ExportDialogView({
           >
             {wording.exportProject.action}
           </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** What must be dealt with before the project is deleted, a statement each. */
+function Blockers({
+  heading,
+  blockers,
+}: {
+  heading: string;
+  blockers: DeleteDialogViewProps["before"];
+}) {
+  const headingId = useId();
+  if (blockers.length === 0) return null;
+  return (
+    <section className={styles.blockers} aria-labelledby={headingId}>
+      <h3 id={headingId}>{heading}</h3>
+      <ul>
+        {blockers.map(({ key, statement }) => (
+          <li key={key}>{statement}</li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Says what deleting removes, what stays and what is left undone before it can be confirmed. */
+export function DeleteDialogView({
+  title,
+  loading,
+  consequences,
+  before,
+  cannotDo,
+  canDelete,
+  deleting,
+  start,
+  failure,
+  onDelete,
+  onClose,
+}: DeleteDialogViewProps) {
+  const words = wording.deleteProject;
+  const starting = start?.starting === true;
+  const busy = deleting || starting;
+  const confirm =
+    before.length + cannotDo.length > 0 ? words.confirmAnyway : words.confirm;
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => (open || busy ? undefined : onClose())}
+    >
+      <DialogContent data-busy={busy || undefined}>
+        <DialogHeader>
+          <DialogTitle>{words.title(title)}</DialogTitle>
+        </DialogHeader>
+        <DialogBody>
+          {loading ? <p role="status">{words.reading}</p> : null}
+          <div className={styles.consequences}>
+            {consequences.map((consequence) => (
+              <p key={consequence}>{consequence}</p>
+            ))}
+          </div>
+          <Blockers heading={words.before} blockers={before} />
+          <Blockers heading={words.cannotDo} blockers={cannotDo} />
+          {start === null ? null : (
+            <div>
+              <p>{words.startLead}</p>
+              {start.restores ? <p>{words.startRestores}</p> : null}
+            </div>
+          )}
+          {failure === null ? null : <Fault>{failure}</Fault>}
+        </DialogBody>
+        <DialogFooter>
+          <Button disabled={busy} onClick={onClose}>
+            {wording.action.cancel}
+          </Button>
+          <Button
+            variant="destructive"
+            loading={deleting}
+            disabled={!canDelete || starting}
+            onClick={onDelete}
+          >
+            {deleting ? words.deleting : confirm}
+          </Button>
+          {start === null ? null : (
+            <Button
+              variant="primary"
+              loading={starting}
+              disabled={deleting}
+              onClick={start.onStart}
+            >
+              {starting ? words.starting : words.start}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

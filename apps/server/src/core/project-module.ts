@@ -12,6 +12,7 @@ import {
   Rule,
   type Artifact,
   type PlanStep,
+  type StoredRemoval,
 } from "../projects/project-types.ts";
 import { Attachment, BlobDescriptor } from "./attachment.ts";
 
@@ -38,6 +39,7 @@ export type BuilderModuleState = {
   readonly rules: readonly Rule[];
   // When the coordinator last saved the app folder by hand, which settles a coder's unfinished work.
   readonly appSavedAt?: string;
+  readonly removal?: StoredRemoval;
   readonly pendingNotes: readonly PendingNote[];
   readonly turnOrigins: readonly TurnOriginEntry[];
   readonly children: readonly ChildMeta[];
@@ -109,6 +111,13 @@ const ChildMetaShape = type({
   "origins?": WorkOriginShape.array(),
 });
 
+const ApprovedBlockerShape = type({
+  plugin: "string",
+  key: "string",
+  statement: "string",
+  "preRemovalAction?": { plugin: "string", action: "string", title: "string" },
+});
+
 export const QuestionResumeShape = type({
   mode: "'result' | 'rerun'",
   call: "Record<string, unknown>",
@@ -134,6 +143,17 @@ export const builderInputs = {
   ruleAdded: type({ rule: Rule }),
   ruleRemoved: type({ id: "string" }),
   appSaved: type({ at: "string" }),
+  removalStarted: type({
+    at: "string",
+    blockers: ApprovedBlockerShape.array(),
+  }),
+  preRemovalActionStarted: type({ key: "string", at: "string" }),
+  preRemovalChecked: type({
+    at: "string",
+    outcome: "'ready' | 'blocked'",
+    remaining: "string[]",
+  }),
+  removalCancelled: type({ at: "string" }),
   noteRecorded: type({
     text: "string",
     wakes: "boolean",
@@ -297,6 +317,15 @@ function reduceArtifactFiled(
   return { ...state, artifacts };
 }
 
+// A step or a check recorded as the removal was cancelled changes nothing.
+const withRemoval = (
+  state: BuilderModuleState,
+  change: (removal: StoredRemoval) => StoredRemoval,
+): BuilderModuleState =>
+  state.removal === undefined
+    ? state
+    : { ...state, removal: change(state.removal) };
+
 function stepAddedAt(step: PlanStep): string | null {
   if ("added" in step) return step.added;
   return null;
@@ -383,6 +412,30 @@ export function reduceBuilderModuleState(
       };
     case "appSaved":
       return { ...state, appSavedAt: event.data.at };
+    case "removalStarted":
+      return {
+        ...state,
+        removal: {
+          startedAt: event.data.at,
+          blockers: event.data.blockers,
+          attempted: [],
+          outcome: null,
+        },
+      };
+    case "preRemovalActionStarted":
+      return withRemoval(state, (removal) => ({
+        ...removal,
+        attempted: [...removal.attempted, event.data.key],
+      }));
+    case "preRemovalChecked":
+      return withRemoval(state, (removal) => ({
+        ...removal,
+        outcome: event.data.outcome,
+      }));
+    case "removalCancelled": {
+      const { removal: _removal, ...rest } = state;
+      return rest;
+    }
     case "noteRecorded":
       if (event.data.wakes) {
         return appendTurnOrigins(state, kernel, event.data.origins);

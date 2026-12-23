@@ -18,6 +18,8 @@ import {
   ComposerAttachmentStrip,
 } from "../../components/composer/composer-attachments.tsx";
 import { ProjectCards } from "./project-library.view.tsx";
+import { ExistingProjectDialog } from "./existing-project-dialog.view.tsx";
+import { RefusedFolderDialog } from "./refused-folder-dialog.view.tsx";
 import { ImportDialog } from "./import-dialog.view.tsx";
 import { mayBeExport, soleDrop } from "./dropped.ts";
 import type { ProjectsViewProps, StartingRoomProps } from "./projects.types.ts";
@@ -363,6 +365,12 @@ export function ProjectsView(props: ProjectsViewProps) {
       </section>
       {importReview === null ? null : (
         <ImportDialog review={importReview} busy={busy} />
+      )}
+      {props.existingProject === null ? null : (
+        <ExistingProjectDialog {...props.existingProject} />
+      )}
+      {props.refusedFolder === null ? null : (
+        <RefusedFolderDialog {...props.refusedFolder} />
       )}
     </div>
   );

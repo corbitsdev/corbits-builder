@@ -41,6 +41,19 @@
   display: none;
 }
 
+/* The status pill floats over what stands above the box, so the notes keep clear of it: its 32px
+   and the 8px under it, and the pull handle's row when the pill stands above that. */
+.composer:has([data-slot="chat-grip"] > [data-slot="pill"]) > .notes {
+  padding-bottom: 32px;
+}
+
+.composer:has(
+    [data-slot="chat-grip"] > [data-slot="pill"] + [data-slot="pull-handle"]
+  )
+  > .notes {
+  padding-bottom: 47px;
+}
+
 /* The rounded box: what waits on the person on top, the typing row beneath.
    It does not clip, so the attachment tray can float above the words; the
    panel rounds its own top corners instead. */
