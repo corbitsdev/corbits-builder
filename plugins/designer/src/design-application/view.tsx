@@ -16,15 +16,20 @@ import type {
 } from "../aesthetic/schema.ts";
 import { ChoiceCards } from "../choice-cards.tsx";
 import { chosenOf, text, type Prepared } from "./definition.ts";
-import { pathChange, stepOf } from "./guided.ts";
-import { answerOf, askingOf, pickedOf } from "./inspiration.ts";
-import { LOOK_SAMPLE } from "./look-sample.ts";
-import { Preview } from "./look-steps.tsx";
-import { QuickDesignCard } from "./quick-design-card.tsx";
-import { quickDesigns } from "./quick-designs.ts";
+import { pathChange, stepOf } from "./draft.ts";
+import { answerOf, askingOf, pickedOf } from "./first-screen/prompt.ts";
+import { LOOK_SAMPLE } from "./look/sample-page.ts";
+import { Preview } from "./steps/look-steps.tsx";
+import { QuickDesignCard } from "./first-screen/quick-design-card.tsx";
+import { quickDesigns } from "./look/quick-designs.ts";
 import { CLEARED, type Input, type Output } from "./schema.ts";
 import { StepHeading } from "../step-heading.tsx";
-import { DesignStep, DesignStepBack, sendTo, type Part } from "./steps.tsx";
+import {
+  DesignStep,
+  DesignStepBack,
+  sendTo,
+  type Part,
+} from "./steps/steps.tsx";
 import styles from "./view.module.css";
 
 export type Host = {

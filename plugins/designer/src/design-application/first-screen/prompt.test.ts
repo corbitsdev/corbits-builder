@@ -1,10 +1,10 @@
 import { type } from "arktype";
 import { expect, test } from "bun:test";
-import type { SliderValues } from "../aesthetic/schema.ts";
-import definition, { chosenOf, text } from "./definition.ts";
-import { NO_OVERRIDES } from "./guided.ts";
-import { answerOf, askingOf } from "./inspiration.ts";
-import { MAX_WORDS_LENGTH, Output, VALUE } from "./schema.ts";
+import type { SliderValues } from "../../aesthetic/schema.ts";
+import definition, { chosenOf, text } from "../definition.ts";
+import { NO_OVERRIDES } from "../draft.ts";
+import { answerOf, askingOf } from "./prompt.ts";
+import { MAX_WORDS_LENGTH, Output, VALUE } from "../schema.ts";
 
 const WORDS = "Warm, like example.com";
 const SAVED_VALUES: SliderValues = {

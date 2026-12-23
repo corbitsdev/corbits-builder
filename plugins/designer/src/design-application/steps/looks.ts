@@ -2,7 +2,7 @@ import {
   fromTokenFile,
   type Look,
 } from "@corbits-builder/schemas/theme-tokens";
-import { guidedSlidersOf, type Draft } from "./guided.ts";
+import { guidedSlidersOf, type Draft } from "../draft.ts";
 import {
   composeSet,
   pairingById,
@@ -12,8 +12,8 @@ import {
   swatchesOf,
   typefacesOf,
   type Pairing,
-} from "./palettes-and-pairings.ts";
-import { isPicked } from "./schema.ts";
+} from "../look/palettes-and-pairings.ts";
+import { isPicked } from "../schema.ts";
 
 export const paletteOptions = palettes.map((palette) => ({
   id: palette.id,

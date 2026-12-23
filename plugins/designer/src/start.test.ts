@@ -10,16 +10,16 @@ import {
 import { atStop, startingValue, type Position } from "./aesthetic/schema.ts";
 import { SLIDERS } from "./aesthetic/traits.ts";
 import { conceptAssignment, fullTheme } from "./contract.ts";
-import { slidersOf } from "./design-application/guided.ts";
+import { slidersOf } from "./design-application/draft.ts";
 import {
   composeSet,
   pairingById,
   paletteById,
-} from "./design-application/palettes-and-pairings.ts";
+} from "./design-application/look/palettes-and-pairings.ts";
 import {
   quickDesignById,
   quickDesigns,
-} from "./design-application/quick-designs.ts";
+} from "./design-application/look/quick-designs.ts";
 import prompt from "./prompt.ts";
 import starter from "./start.ts";
 

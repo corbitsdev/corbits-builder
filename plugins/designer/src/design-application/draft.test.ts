@@ -13,9 +13,9 @@ import {
   pathChange,
   sendOn,
   type Draft,
-} from "./guided.ts";
+} from "./draft.ts";
 import { Input, Output, VALUE } from "./schema.ts";
-import { stepBoxOf } from "./step-box.ts";
+import { stepBoxOf } from "./steps/prompt.ts";
 
 const MOVED: SliderValues = {
   "friendly-authority": 4,

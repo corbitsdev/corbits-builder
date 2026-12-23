@@ -6,7 +6,7 @@ import {
   type Look,
   type Scheme,
 } from "@corbits-builder/schemas/theme-tokens";
-import type { SliderValues } from "../aesthetic/schema.ts";
+import type { SliderValues } from "../../aesthetic/schema.ts";
 import {
   lookAt,
   stopOf,

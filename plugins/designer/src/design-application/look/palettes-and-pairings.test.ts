@@ -4,11 +4,11 @@ import {
   ThemeTokenFile,
   type Scheme,
 } from "@corbits-builder/schemas/theme-tokens";
-import type { Position, SliderValues } from "../aesthetic/schema.ts";
-import { scorecard } from "../aesthetic/traits.ts";
-import { lookAnswers } from "../look-answers.ts";
-import { GUIDED_START, NO_OVERRIDES, openingOn, pathChange } from "./guided.ts";
-import { homeOf, lookOf } from "./looks.ts";
+import type { Position, SliderValues } from "../../aesthetic/schema.ts";
+import { scorecard } from "../../aesthetic/traits.ts";
+import { lookAnswers } from "../../look-answers.ts";
+import { GUIDED_START, NO_OVERRIDES, openingOn, pathChange } from "../draft.ts";
+import { homeOf, lookOf } from "../steps/looks.ts";
 import {
   composeSet,
   pairingById,

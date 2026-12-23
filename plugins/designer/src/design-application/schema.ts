@@ -7,8 +7,8 @@ import {
 } from "../aesthetic/schema.ts";
 import { SLIDER_CARD_KEYS } from "../aesthetic/traits.ts";
 import { MAX_WORDS_LENGTH, Words } from "../decide-layout/schema.ts";
-import { pairings, palettes } from "./palettes-and-pairings.ts";
-import { quickDesigns } from "./quick-designs.ts";
+import { pairings, palettes } from "./look/palettes-and-pairings.ts";
+import { quickDesigns } from "./look/quick-designs.ts";
 
 // These names match the project values the manifest declares.
 export const VALUE = {

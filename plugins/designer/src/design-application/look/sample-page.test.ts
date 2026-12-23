@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { GUIDED_START } from "./guided.ts";
-import { LOOK_SAMPLE, STEP_SAMPLE } from "./look-sample.ts";
-import { lookOf } from "./looks.ts";
+import { GUIDED_START } from "../draft.ts";
+import { LOOK_SAMPLE, STEP_SAMPLE } from "./sample-page.ts";
+import { lookOf } from "../steps/looks.ts";
 import { pageInQuickDesign } from "./page-look.ts";
 import { pairings, palettes } from "./palettes-and-pairings.ts";
 import { quickDesigns } from "./quick-designs.ts";

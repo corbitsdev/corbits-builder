@@ -1,4 +1,4 @@
-import type { Swatches } from "./palettes-and-pairings.ts";
+import type { Swatches } from "../look/palettes-and-pairings.ts";
 import styles from "./theme-card.module.css";
 
 export type ThemeCardProps = {

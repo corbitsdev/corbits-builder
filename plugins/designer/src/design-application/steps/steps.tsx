@@ -10,11 +10,11 @@ import {
   type PromptToken,
 } from "@corbits-builder/plugin-ui/composer-bridge";
 import { PageBack } from "@corbits-builder/plugin-ui/page";
-import type { InspirationCard } from "../aesthetic/schema.ts";
-import { Scorecard } from "../aesthetic/scorecard.tsx";
-import { AestheticStep } from "../aesthetic/step.tsx";
-import { commentsOnCards, SLIDERS } from "../aesthetic/traits.ts";
-import { text } from "./definition.ts";
+import type { InspirationCard } from "../../aesthetic/schema.ts";
+import { Scorecard } from "../../aesthetic/scorecard.tsx";
+import { AestheticStep } from "../../aesthetic/step.tsx";
+import { commentsOnCards, SLIDERS } from "../../aesthetic/traits.ts";
+import { text } from "../definition.ts";
 import {
   backFrom,
   NO_OVERRIDES,
@@ -27,11 +27,11 @@ import {
   withoutInspirationImages,
   type Draft,
   type Sent,
-} from "./guided.ts";
+} from "../draft.ts";
 import { ColorStep, TypographyStep } from "./look-steps.tsx";
-import type { Output, Step } from "./schema.ts";
-import { stepBoxOf } from "./step-box.ts";
-import { StepHeading } from "../step-heading.tsx";
+import type { Output, Step } from "../schema.ts";
+import { stepBoxOf } from "./prompt.ts";
+import { StepHeading } from "../../step-heading.tsx";
 import styles from "./steps.module.css";
 
 export type Part = {

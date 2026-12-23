@@ -1,6 +1,6 @@
 import { useState, type ComponentProps } from "react";
-import type { Draft } from "./guided.ts";
-import { palettes } from "./palettes-and-pairings.ts";
+import type { Draft } from "./draft.ts";
+import { palettes } from "./look/palettes-and-pairings.ts";
 import DesignApplication from "./view.tsx";
 
 type StoryArgs = {

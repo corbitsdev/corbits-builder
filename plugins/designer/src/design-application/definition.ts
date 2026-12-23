@@ -20,15 +20,15 @@ import {
   pathChange,
   slidersOf,
   type Draft,
-} from "./guided.ts";
+} from "./draft.ts";
 import {
   composeSet,
   pairingById,
   pairings,
   paletteById,
   palettes,
-} from "./palettes-and-pairings.ts";
-import { quickDesignById, type QuickDesign } from "./quick-designs.ts";
+} from "./look/palettes-and-pairings.ts";
+import { quickDesignById, type QuickDesign } from "./look/quick-designs.ts";
 import { Input, Output, VALUE } from "./schema.ts";
 
 type Answer = typeof Output.infer;

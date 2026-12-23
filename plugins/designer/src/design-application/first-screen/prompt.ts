@@ -1,8 +1,8 @@
-import type { InspirationCard } from "../aesthetic/schema.ts";
-import { text } from "./definition.ts";
-import { openingOn, pathChange, type Draft, type Sent } from "./guided.ts";
-import { quickDesignById, type QuickDesign } from "./quick-designs.ts";
-import { isPicked, MAX_WORDS_LENGTH, type Path } from "./schema.ts";
+import type { InspirationCard } from "../../aesthetic/schema.ts";
+import { text } from "../definition.ts";
+import { openingOn, pathChange, type Draft, type Sent } from "../draft.ts";
+import { quickDesignById, type QuickDesign } from "../look/quick-designs.ts";
+import { isPicked, MAX_WORDS_LENGTH, type Path } from "../schema.ts";
 
 // A picked card is the quick way, so a card and the first option move together. The other ways
 // clear the pick, so a "Use …" chip never sends a design the person left.

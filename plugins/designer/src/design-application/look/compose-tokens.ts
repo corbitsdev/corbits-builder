@@ -10,12 +10,12 @@ import {
   startingValue,
   type Position,
   type SliderValues,
-} from "../aesthetic/schema.ts";
+} from "../../aesthetic/schema.ts";
 import {
   SLIDERS,
   type Kind,
   type Look as CardLook,
-} from "../aesthetic/traits.ts";
+} from "../../aesthetic/traits.ts";
 
 export type Palette = {
   readonly id: string;

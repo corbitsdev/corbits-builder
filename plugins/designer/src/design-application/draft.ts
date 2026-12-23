@@ -9,7 +9,11 @@ import {
   type SliderValues,
 } from "../aesthetic/schema.ts";
 import { commentsOnCards, SLIDERS } from "../aesthetic/traits.ts";
-import { pairings, palettes, recommendedOn } from "./palettes-and-pairings.ts";
+import {
+  pairings,
+  palettes,
+  recommendedOn,
+} from "./look/palettes-and-pairings.ts";
 import {
   CLEARED,
   fieldsOf,
