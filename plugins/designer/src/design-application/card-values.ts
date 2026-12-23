@@ -24,6 +24,24 @@ export function valuesOn(cards: CardOverrides = {}): Record<string, string> {
   );
 }
 
+const familyOf = (css?: string) =>
+  css?.split(",")[0]?.trim().replaceAll(/["']/g, "");
+
+/** The fonts Builder set on cards, by the name a person knows them by. */
+export function fontsOn(cards?: CardOverrides) {
+  const own = valuesOn(cards);
+  return {
+    title: familyOf(own["font.family.heading"]),
+    body: familyOf(own["font.family.body"]),
+  };
+}
+
+/** What the fonts are called: the pairing's name, or the fonts cards set in its place. */
+export function fontNames(pairing: string, cards?: CardOverrides): string {
+  const { title = pairing, body = pairing } = fontsOn(cards);
+  return [...new Set([title, body])].join(" and ");
+}
+
 function colorOf(css: string) {
   if (css === "transparent") return colorOf(CLEAR);
   if (!HEX.test(css)) return undefined;

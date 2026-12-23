@@ -1,8 +1,10 @@
 import { tokenValues } from "@corbits-builder/schemas/theme-tokens";
 import type { CardOverrides } from "../aesthetic/schema.ts";
 import {
+  CARD_PICTURES,
   draws,
   PROSE_KINDS,
+  samePicture,
   scorecard,
   wordsOn,
   type ScorecardCard,
@@ -20,6 +22,11 @@ const valuesOf = (draft: Draft) => tokenValues(scorecardTokens(draft));
 const sectionsOf = (draft: Draft) =>
   scorecard(slidersOf(draft).values, draft.overrides?.cardOverrides);
 
+const picturesOf = (key: string) =>
+  (CARD_PICTURES.get(key) ?? [])
+    .map((title, at) => `${String(at + 1)} ${title}`)
+    .join(", ");
+
 /** The scorecard as the person has it, card by card, with every value its pictures draw from. */
 export function scorecardSeen(draft: Draft): string {
   const lines = ["What the person sees on the scorecard now:"];
@@ -31,6 +38,8 @@ export function scorecardSeen(draft: Draft): string {
       if (words !== undefined)
         line += ` No picture, only the words "${words}".`;
       if (card.values !== undefined) line += ` You set ${listed(card.values)}.`;
+      const pictures = picturesOf(card.key);
+      if (pictures !== "") line += ` Its pictures: ${pictures}.`;
       lines.push(line);
     }
   }
@@ -58,6 +67,21 @@ function changedValues(before: Draft, after: Draft) {
     const on = cards.filter((card) => seenOn(card, name, property));
     return [{ name, from, css, on: on.map(({ key }) => key) }];
   });
+}
+
+/**
+ * Whether a call's choice of picture shows, against the card before the call and against the card
+ * its slider alone would leave, since a call can also hold a picture that a moved slider would change.
+ */
+function switches(card: ScorecardCard, before: Draft, after: Draft) {
+  const { [card.key]: _change, ...others } =
+    after.overrides?.cardOverrides ?? {};
+  const saved = before.overrides?.cardOverrides?.[card.key];
+  const cardOverrides = { ...others, ...(saved && { [card.key]: saved }) };
+  const left = scorecard(slidersOf(after).values, cardOverrides);
+  return [...cardsOf(before), ...left.flatMap(({ cards }) => cards)].some(
+    (was) => was.key === card.key && !samePicture(was, card),
+  );
 }
 
 /**
@@ -91,6 +115,9 @@ export function mismatches(
     const { title, not, sample, values = {} } = change;
     if (title === undefined || not === undefined || !/^Not\s/.test(not))
       return [`${key} needs a title and a not that starts with "Not"`];
+    const pictures = picturesOf(key);
+    if (change.picture !== undefined && pictures === "")
+      return [`${key} has no pictures to pick from, so leave out its picture`];
     const clashing = change.values && clash(key, after);
     if (clashing !== undefined) return [clashing];
     // Under words the card already had, its picture may only lose a value to a new one. The open page
@@ -106,6 +133,8 @@ export function mismatches(
         `${key} keeps its title but loses ${lost.join(", ")}, since values replace the ones a card had. Send the values it keeps too, or a new title and not`,
       ];
     }
+    if (change.picture !== undefined && switches(card, before, after))
+      return [];
     if (wordsOn(card) !== undefined) {
       if (look.kind === "buttons" && sample !== undefined) return [];
       if (look.kind !== "buttons" && PROSE_KINDS.has(look.kind)) return [];
@@ -116,9 +145,10 @@ export function mismatches(
     const drawn = [...valuesOf(after)]
       .filter(([name, { property }]) => seenOn(picture, name, property))
       .map(([name]) => name);
-    return [
-      `the picture on ${key} would not change with its title. It draws ${drawn.join(", ")}. If one of them can show what the title says, set it to a new value. If none can show it, leave out ${key}`,
-    ];
+    let fix = `the picture on ${key} would not change with its title. It draws ${drawn.join(", ")}. If one of them can show what the title says, set it to a new value.`;
+    if (pictures !== "")
+      fix += ` If another of its pictures shows it, set picture to that one's number: ${pictures}.`;
+    return [`${fix} If none can show it, leave out ${key}`];
   });
 }
 
@@ -134,14 +164,27 @@ export function scorecardChange(
     ({ name, from, css, on }) =>
       `- ${name} from ${from ?? "nothing"} to ${css}, drawn on ${on.join(", ") || "no card"}`,
   );
-  if (lines.length === 0) lines.push("Your call changed no design value.");
-  else lines.unshift("Your call changed these design values:");
-  for (const card of cardsOf(after)) {
+  const old = new Map(cardsOf(before).map((card) => [card.key, card]));
+  const cards = cardsOf(after);
+  const switched = cards.filter((card) => {
+    const was = old.get(card.key);
+    if (card.picture === undefined || !CARD_PICTURES.has(card.key))
+      return false;
+    return was !== undefined && !samePicture(was, card);
+  });
+  if (lines.length > 0) lines.unshift("Your call changed these design values:");
+  else if (switched.length === 0)
+    lines.push("Your call changed no design value.");
+  for (const { key, picture } of switched)
+    lines.push(
+      `The picture on ${key} is now picture ${String(picture)} of ${picturesOf(key)}.`,
+    );
+  for (const card of cards) {
     if (!asked.includes(card.key)) continue;
     const words = wordsOn(card);
     if (words !== undefined)
       lines.push(`${card.key} shows only the words "${words}", no picture.`);
-    else if (!redrawn.has(card.key))
+    else if (!redrawn.has(card.key) && !switched.includes(card))
       lines.push(`The picture on ${card.key} looks the same as before.`);
   }
   lines.push(

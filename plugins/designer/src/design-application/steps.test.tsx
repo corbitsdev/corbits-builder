@@ -7,6 +7,7 @@ import {
   type ComposerBridge,
 } from "@corbits-builder/plugin-ui/composer-bridge";
 import type { DesignOverrides } from "../aesthetic/schema.ts";
+import { text } from "./definition.ts";
 import { NO_OVERRIDES, slidersOf, type Draft } from "./guided.ts";
 import { DesignStep, scorecardComments, type Part } from "./steps.tsx";
 
@@ -127,4 +128,43 @@ test("the scorecard keeps its four sliders in the prompt box and moves on with t
     sliders: slidersOf({}),
     overrides: NO_OVERRIDES,
   });
+});
+
+test("the font step says when the scorecard's own fonts outrank a pairing", () => {
+  const page = (values: Record<string, string>) =>
+    renderToStaticMarkup(
+      <DesignStep
+        step="typography"
+        draft={{
+          path: "guided",
+          step: "typography",
+          sliders: slidersOf({}),
+          overrides: {
+            ...NO_OVERRIDES,
+            cardOverrides: {
+              "young-mature/typeface": {
+                title: "Serif",
+                not: "Not sans",
+                values,
+              },
+            },
+          },
+          palette: "glass",
+          pairing: "console",
+        }}
+        setDraft={() => undefined}
+        submit={async () => true}
+        submitting={false}
+      />,
+    );
+  const heading = { "font.family.heading": '"Merriweather", serif' };
+  const body = { "font.family.body": "Lora, serif" };
+  expect(page({ ...heading, ...body })).toContain(
+    text.steps.typography.fontsSet("Merriweather and Lora"),
+  );
+  expect(page(heading)).toContain(
+    text.steps.typography.titleSet("Merriweather"),
+  );
+  expect(page(body)).toContain(text.steps.typography.bodySet("Lora"));
+  expect(page({})).toContain(text.steps.typography.intro);
 });

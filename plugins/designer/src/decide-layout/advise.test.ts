@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { designThemes } from "../skills.ts";
 import { advise, type Advice } from "./advise.ts";
+import definition from "./definition.ts";
 import type { Outline } from "./schema.ts";
 
 const SIDEBAR_RULE =
@@ -84,3 +85,37 @@ test.each(THEMES)(
     ]).toEqual(["top-bar", "sidebar"]);
   },
 );
+
+test("an even grid asked for on the scorecard recommends cards over the outline's table", () => {
+  const recommended = (card?: object, unfinished?: true) => {
+    const advice = definition.prepare?.(
+      {},
+      {
+        "requirements.outline": outline({ lists: lists(true) }),
+        "design.sliders": {
+          values: {
+            "friendly-authority": 2,
+            "playful-serious": 2,
+            "young-mature": 2,
+            "mass-elite": 2,
+          },
+          ...(unfinished && { unfinished }),
+        },
+        "design.overrides": {
+          inspiration: [],
+          comments: { comments: [], writing: null },
+          ...(card && { cardOverrides: { "young-mature/layout": card } }),
+        },
+      },
+    );
+    return advice?.records;
+  };
+  const words = { title: "As asked", not: "Not as it was" };
+  const grid: Advice["records"] = { id: "cards", reason: "evenGrid" };
+  expect(recommended({ ...words, picture: 2 })).toEqual(grid);
+  expect(recommended({ ...words, picture: 4 })).toEqual(table);
+  // Words alone, a card left as it was and an unfinished scorecard ask for no grid.
+  expect(recommended(words)).toEqual(table);
+  expect(recommended()).toEqual(table);
+  expect(recommended({ ...words, picture: 2 }, true)).toEqual(table);
+});

@@ -6,10 +6,21 @@ import {
   SPACE_STEPS,
   tokenValues,
 } from "@corbits-builder/schemas/theme-tokens";
-import { MAX_NOTES_LENGTH, type SliderValues } from "../aesthetic/schema.ts";
-import { scorecard, wordsOn } from "../aesthetic/traits.ts";
+import {
+  MAX_NOTES_LENGTH,
+  type CardOverrides,
+  type Position,
+  type SliderValues,
+} from "../aesthetic/schema.ts";
+import {
+  samePicture,
+  scorecard,
+  SLIDER_CARD_KEYS,
+  SLIDERS,
+  wordsOn,
+} from "../aesthetic/traits.ts";
 import { lookAnswers } from "../look-answers.ts";
-import definition, { text } from "./definition.ts";
+import definition, { chosenOf, text } from "./definition.ts";
 import {
   backFrom,
   GUIDED_START,
@@ -56,6 +67,7 @@ const WORDS = "Warm, never twee";
 const CORNERS = "friendly-authority/corners";
 const TONE = "friendly-authority/tone";
 const BUTTONS = "mass-elite/buttons";
+const LAYOUT = "young-mature/layout";
 const TYPEFACE = "young-mature/typeface";
 const ACCENT = "playful-serious/accent";
 const PANELS = "young-mature/decoration";
@@ -657,6 +669,157 @@ test("every design value the scorecard lists is taken as it is listed", () => {
     expect(valueRefusal("shadow.light.card", css)).toBeDefined();
 });
 
+test("a comment that asks for another of a card's pictures gets it, with its slider left alone", () => {
+  const PANELS = "young-mature/decoration";
+  const EMPTY = "playful-serious/empty-states";
+  const values = { ...MOVED, "playful-serious": 2, "young-mature": 1 } as const;
+  const project = { [VALUE.sliders]: { values } };
+  const cases = [
+    [LAYOUT, 2, { title: "Even card grid", not: "Not uneven blocks" }],
+    [PANELS, 4, { title: "Flat panels", not: "Not shaded panels" }],
+    [EMPTY, 4, { title: "Plain empty screens", not: "Not illustrations" }],
+  ] as const;
+  for (const [key, picture, words] of cases) {
+    const cards = { [key]: { ...words, picture } };
+    expect([key, refusalOf(cards, project)]).toEqual([key, undefined]);
+    const input = Input.assert({ cardOverrides: cards });
+    const { saved } = definition.prepare?.(input, project) ?? { saved: null };
+    expect(saved?.sliders?.values).toEqual(values);
+    const shown = scorecard(values, saved?.overrides?.cardOverrides)
+      .flatMap((section) => section.cards)
+      .find((card) => card.key === key);
+    const own = SLIDERS.flatMap(({ cards: all }) => all).find(
+      ({ stops }) => stops[0].look.kind === shown?.look.kind,
+    );
+    expect(shown?.look).toEqual(own?.stops[picture - 1]?.look);
+    expect(shown).toMatchObject(words);
+    expect(shown && wordsOn(shown)).toBeUndefined();
+
+    const told = definition.sees?.opened(input, project) ?? "";
+    expect(told).toContain(`The picture on ${key} is now picture`);
+    expect(told).not.toContain("changed no design value");
+    expect(told).not.toContain("looks the same as before");
+    // The open page checks its input again once the answer is saved.
+    const answered = { ...project, [VALUE.overrides]: saved?.overrides };
+    expect(refusalOf(cards, answered)).toBeUndefined();
+  }
+});
+
+test("a picture the card already shows is no change, and other cards have none to pick", () => {
+  const project = {
+    [VALUE.sliders]: { values: { ...MOVED, "young-mature": 1 } },
+  };
+  const even = { title: "Even card grid", not: "Not uneven blocks" };
+  const same = refusalOf({ [LAYOUT]: { ...even, picture: 1 } }, project);
+  expect(same?.[0]?.problem).toContain(
+    "2 Card grid (even grid of equal cells)",
+  );
+  expect(
+    refusalOf({ [CORNERS]: { ...ROUNDER, picture: 1 } }, project),
+  ).toHaveLength(1);
+  // A slider moved in the same call would redraw the card, so its picture now holds it still.
+  const sliders = { sliders: { values: { ...MOVED, "young-mature": 4 } } };
+  const kept = { title: "Bold, uneven layout", not: "Not even grids" };
+  expect(
+    refusalOf({ [LAYOUT]: { ...kept, picture: 1 } }, project, sliders),
+  ).toBeUndefined();
+});
+
+test("a refused card change names the pictures its card has", () => {
+  const values = { "color.light.nav": "#eeeeee" };
+  const panels = { title: "Flat panels", not: "Not shaded panels", values };
+  const [wrong] = refusalOf({ "young-mature/decoration": panels }) ?? [];
+  expect(wrong?.problem).toContain("4 No decoration (none)");
+});
+
+test("a changed card keeps its picture when its slider moves, and an unchanged one follows it", () => {
+  const change = {
+    title: "As asked",
+    not: "Not as it was",
+    values: { "color.light.primary": "#a13e0b" },
+  };
+  const at = (stop: Position) => ({
+    values: {
+      "friendly-authority": stop,
+      "playful-serious": stop,
+      "young-mature": stop,
+      "mass-elite": stop,
+    },
+  });
+  const cardAt = (stop: Position, cards: CardOverrides, key: string) => {
+    const shown = scorecard(at(stop).values, cards).flatMap(
+      (section) => section.cards,
+    );
+    const card = shown.find((one) => one.key === key);
+    if (card === undefined) throw new Error(`No card ${key}`);
+    return card;
+  };
+  const stops = [1, 2, 3, 4] as const;
+  for (const key of SLIDER_CARD_KEYS)
+    for (const from of stops) {
+      const input = Input.assert({ cardOverrides: { [key]: change } });
+      // A card saved before its picture was, and one changed by this call.
+      const saved = { ...NO_OVERRIDES, cardOverrides: { [key]: change } };
+      for (const [asked, overrides] of [
+        [input, NO_OVERRIDES],
+        [Input.assert({ step: "scorecard" }), saved],
+      ] as const) {
+        const draft = definition.prepare?.(asked, {
+          [VALUE.sliders]: at(from),
+          [VALUE.overrides]: overrides,
+        }).saved;
+        const cards = draft?.overrides?.cardOverrides ?? {};
+        const shown = cardAt(from, { [key]: change }, key);
+        const moved = stops.map((to) => cardAt(to, cards, key));
+        expect([
+          key,
+          from,
+          moved.map((card) => samePicture(shown, card)),
+        ]).toEqual([key, from, [true, true, true, true]]);
+      }
+    }
+  const accent = (stop: Position) =>
+    cardAt(stop, {}, "playful-serious/accent").look;
+  expect(accent(1)).not.toEqual(accent(4));
+});
+
+test("a new title on its own takes the place of a picture an earlier comment picked", () => {
+  const grid = { title: "Even grid", not: "Not a list", picture: 2 };
+  const bento = { title: "Bento-style tiles", not: "Not equal cells" };
+  const after = (saved: object, change: object) => {
+    const project = {
+      [VALUE.overrides]: {
+        ...NO_OVERRIDES,
+        cardOverrides: { [LAYOUT]: saved },
+      },
+    };
+    expect(refusalOf({ [LAYOUT]: change }, project)).toBeUndefined();
+    const input = Input.assert({ cardOverrides: { [LAYOUT]: change } });
+    const draft = definition.prepare?.(input, project).saved;
+    return draft?.overrides?.cardOverrides?.[LAYOUT];
+  };
+  expect(after(grid, bento)).toEqual(bento);
+  // The open page checks its input again, by then against the change itself.
+  expect(after(bento, bento)).toEqual(bento);
+  expect(after(grid, { title: grid.title, not: grid.not })?.picture).toBe(2);
+});
+
+test("a comment on a card leaves no project rule behind", () => {
+  const seen = (path: "guided" | "guided-feedback") =>
+    definition.sees?.answered?.(
+      Output.assert({
+        path,
+        sliders: { values: MOVED },
+        overrides: COMMENTED,
+        ...(path === "guided" && { palette: "glass", pairing: "console" }),
+      }),
+    );
+  expect(seen("guided-feedback")).toContain("save no project rule");
+  expect(seen("guided")).toContain("builder rules remove");
+  // The agent can only tell which rule was undone by comparing it with the cards.
+  expect(seen("guided")).toContain(TONE);
+});
+
 test("two cards cannot set one design value differently, whichever comes first", () => {
   const primary = (title: string, light: string, dark: string) => ({
     title,
@@ -770,4 +933,27 @@ test("the words on a button a comment colored stay readable", () => {
     "color.light.primary-foreground": "#713f12",
   });
   expect(own.light[text]).toBe("#713f12");
+});
+
+test("the answer names the fonts the design uses, not a pairing the scorecard outranks", () => {
+  const named = (values: Record<string, string>) => {
+    const own = { title: "Own fonts", not: "Not the pairing", values };
+    const answer = answered({
+      ...ON_TYPOGRAPHY,
+      overrides: { ...NO_OVERRIDES, cardOverrides: { [TYPEFACE]: own } },
+    });
+    const sets = definition.writes?.[VALUE.tokens]?.(answer);
+    return [chosenOf(answer), JSON.stringify(sets)] as const;
+  };
+  const body = { "font.family.body": "Lora, serif" };
+  const both = { "font.family.heading": '"Inter", sans-serif', ...body };
+  for (const [values, fonts] of [
+    [both, "Inter and Lora"],
+    [body, "Console and Lora"],
+    [{ "font.weight.heading": "700" }, "Console"],
+  ] as const) {
+    const [says, saved] = named(values);
+    expect(says).toBe(text.custom("Glass", fonts));
+    expect(saved).toContain(`Glass colors with ${fonts} fonts.`);
+  }
 });

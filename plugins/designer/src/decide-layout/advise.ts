@@ -13,7 +13,7 @@ const SIDEBAR_FROM = 4;
 
 export type NavigationReason = "nestedPages" | "fewSections" | "manySections";
 
-export type RecordsReason = "compared" | "browsed";
+export type RecordsReason = "compared" | "browsed" | "evenGrid";
 
 export type Recommended<Id extends string, Reason extends string> = {
   readonly id: Id;
@@ -62,21 +62,25 @@ function unpickedNavigation({ sections }: Outline): LofiNavigation {
 }
 
 // One compare view among browsed lists does not make every list in the app a table.
-function adviseRecords({ lists }: Outline): Advice["records"] {
+function adviseRecords(
+  { lists }: Outline,
+  askedForGrid: boolean,
+): Advice["records"] {
   const shown = distinct(lists, (list) => list.name).filter(
     (list) =>
       distinct(list.fields, (field) => field).length >= ASK_RECORDS_FROM,
   );
   if (shown.length === 0) return null;
+  if (askedForGrid) return { id: "cards", reason: "evenGrid" };
   const compared = shown.filter((list) => list.compared).length;
   if (compared * 2 > shown.length) return { id: "table", reason: "compared" };
   return { id: "cards", reason: "browsed" };
 }
 
-export function advise(outline: Outline): Advice {
+export function advise(outline: Outline, askedForGrid = false): Advice {
   return {
     navigation: adviseNavigation(outline),
     unpickedNavigation: unpickedNavigation(outline),
-    records: adviseRecords(outline),
+    records: adviseRecords(outline, askedForGrid),
   };
 }

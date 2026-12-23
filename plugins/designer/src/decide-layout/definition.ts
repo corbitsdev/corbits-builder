@@ -5,6 +5,8 @@ import {
   type WrongField,
 } from "@corbits-builder/plugin";
 import { withWriting } from "@corbits-builder/plugin-ui/comments";
+import { DesignOverrides, DesignSliders } from "../aesthetic/schema.ts";
+import { asksForGrid, scorecard } from "../aesthetic/traits.ts";
 import {
   advise,
   type Advice,
@@ -25,6 +27,8 @@ type Question = NonNullable<Answer["step"]>;
 
 // These names must match the project values the manifest declares.
 const OUTLINE = "requirements.outline";
+const SLIDERS = "design.sliders";
+const OVERRIDES = "design.overrides";
 const NAVIGATION = "layout.navigation";
 const RECORDS = "layout.records";
 const DETAILS = "layout.details";
@@ -84,6 +88,8 @@ export const text = {
       "Most of your lists are for finding or comparing items, so a table fits.",
     browsed:
       "At least half of your lists show items one at a time, so cards give each one room.",
+    evenGrid:
+      "You asked for an even grid on the scorecard, and cards fill one.",
   } satisfies Record<NavigationReason | RecordsReason, string>,
   recommended: "Recommended",
   enlarge: (title: string) => `Enlarge ${title}`,
@@ -124,6 +130,16 @@ export function chosen(output: Answer) {
   return titles.join(", ");
 }
 
+// A look chosen without the sliders saves none, which leaves the outline to recommend.
+function askedForGrid(project: ProjectValues) {
+  const sliders = DesignSliders(project[SLIDERS]);
+  const overrides = DesignOverrides(project[OVERRIDES]);
+  if (sliders instanceof type.errors || overrides instanceof type.errors)
+    return false;
+  if (sliders.unfinished) return false;
+  return asksForGrid(scorecard(sliders.values, overrides.cardOverrides));
+}
+
 // The host stores any JSON as the outline, so this checks it.
 function asking(project: ProjectValues): Advice | WrongField {
   const saved = project[OUTLINE];
@@ -137,7 +153,7 @@ function asking(project: ProjectValues): Advice | WrongField {
       ),
       otherwise: text.refused.unfit.otherwise,
     };
-  const advice = advise(outline);
+  const advice = advise(outline, askedForGrid(project));
   if (advice.navigation === null && advice.records === null)
     return { field: OUTLINE, ...text.refused.nothingToAsk };
   return advice;
@@ -299,7 +315,7 @@ export default defineSurface({
       chose: chosen,
     },
     summary:
-      'Asks the person how the app\'s screens are laid out, before its mockups: a sidebar or a top bar between its sections, and a table or cards for its lists of records, each with a recommendation from the requirements\' outline. It asks only what the outline leaves open. The answer is { navigation: "sidebar" | "top-bar", records: "table" | "cards", details }, holding only the questions asked, with details when the person added words.',
+      'Asks the person how the app\'s screens are laid out, before its mockups: a sidebar or a top bar between its sections, and a table or cards for its lists of records, each with a recommendation from the requirements\' outline, or cards when the person asked for an even grid on the scorecard. It asks only what the outline leaves open. The answer is { navigation: "sidebar" | "top-bar", records: "table" | "cards", details }, holding only the questions asked, with details when the person added words.',
     when: "The product requirements are filed and mockups are about to start, first or new ones. The answer shapes the mockups started after it; filed designs keep their layout.",
     unless:
       "The person already settled the layout and has not asked to change it, wants mockups straight away, or the app is one screen with no lists.",

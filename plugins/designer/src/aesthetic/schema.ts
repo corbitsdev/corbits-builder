@@ -123,6 +123,8 @@ export const CardOverrides = type({
     "title?": "0 < string <= 120",
     "not?": "0 < string <= 120",
     "sample?": "0 < string <= 40",
+    // Which of the card's own pictures it shows, by the stop that has it, wherever its slider is.
+    "picture?": Position,
     // Design values by name, written as CSS. They outrank the sliders, the palette and the pairing.
     "values?": { "[string]": "0 < string <= 200" },
   },

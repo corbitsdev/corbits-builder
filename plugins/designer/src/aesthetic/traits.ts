@@ -72,6 +72,11 @@ export const PROSE_KINDS: ReadonlySet<Kind> = new Set<Kind>([
   "vocabulary",
 ]);
 
+// No design value draws these, so a comment picks from the pictures the card's stops have. The
+// vocabulary card's picture is its words, which a sample sets.
+const hasPictures = (kind: Kind) =>
+  PROSE_KINDS.has(kind) && kind !== "vocabulary";
+
 const Stop = type({ "+": "reject", title: Words, not: Words, look: Look });
 
 const Card = type({
@@ -127,6 +132,36 @@ export const inspirationKey = (card: InspirationCard) =>
 // outlasts a moved slider.
 export const SLIDER_CARD_KEYS = SLIDERS.flatMap((slider) =>
   slider.cards.map(({ stops }) => cardKey(slider.id, stops[0].look.kind)),
+);
+
+// Named closely enough that a bento or masonry layout is not taken for one of them.
+const LAYOUT_DRAWINGS = {
+  uneven: "one big number beside text",
+  grid: "even grid of equal cells",
+  columns: "three equal columns",
+  column: "single column",
+};
+
+// What a picture draws, which its title does not always say.
+function drawingOf(look: Look) {
+  if (look.kind === "tone") return look.voice;
+  if (look.kind === "empty-states") return look.scene;
+  if (look.kind === "layout") return LAYOUT_DRAWINGS[look.layout];
+  if (look.kind === "decoration") return look.decoration;
+  if (look.kind === "buttons") return look.style;
+  return look.kind;
+}
+
+/** The pictures a card can be switched to, in its stops' order, by card. */
+export const CARD_PICTURES: ReadonlyMap<string, readonly string[]> = new Map(
+  SLIDERS.flatMap(({ id, cards }) =>
+    cards
+      .filter(({ stops }) => hasPictures(stops[0].look.kind))
+      .map(({ stops }) => [
+        cardKey(id, stops[0].look.kind),
+        stops.map(({ title, look }) => `${title} (${drawingOf(look)})`),
+      ]),
+  ),
 );
 
 /**
@@ -194,11 +229,29 @@ export function scorecard(values: SliderValues, overrides: CardOverrides = {}) {
         const inked = own?.values?.["color.light.primary"] !== undefined;
         // A panel is flat until a comment gives the panels themselves a shadow.
         const raised = own?.values?.["shadow.light.card"] !== undefined;
-        const stop = atStop(stops, position);
+        const stop = atStop(stops, own?.picture ?? position);
         return { key, customized, gray, inked, raised, ...stop, ...own };
       }),
     };
   });
+}
+
+/**
+ * Changed cards with the picture each is on now. A card's new title describes that picture, so a
+ * slider moved later must not redraw it. Words alone in a picture's place have none to hold.
+ */
+export function holdPictures(
+  values: SliderValues,
+  overrides: CardOverrides = {},
+): CardOverrides {
+  const held = { ...overrides };
+  for (const { position, cards } of scorecard(values, overrides))
+    for (const { key } of cards) {
+      const own = overrides[key];
+      if (own?.values !== undefined && own.picture === undefined)
+        held[key] = { ...own, picture: position };
+    }
+  return held;
 }
 
 type Section = ReturnType<typeof scorecard>[number];
@@ -221,6 +274,7 @@ export function buttonLabel(sections: readonly Section[]): string {
 export function wordsOn({
   customized,
   look,
+  picture,
   sample,
   title,
   values,
@@ -228,9 +282,22 @@ export function wordsOn({
   if (!customized) return undefined;
   // Its picture is words, so the app's own always stand there.
   if (look.kind === "vocabulary" && sample !== undefined) return sample;
-  if (values !== undefined) return undefined;
+  if (values !== undefined || picture !== undefined) return undefined;
   if (PROSE_KINDS.has(look.kind)) return sample ?? title;
   return sample;
+}
+
+/** Whether a comment put the layout card on its even grid. */
+export function asksForGrid(sections: readonly Section[]): boolean {
+  return sections.some(({ cards }) =>
+    cards.some(
+      (card) =>
+        card.customized &&
+        card.look.kind === "layout" &&
+        card.look.layout === "grid" &&
+        wordsOn(card) === undefined,
+    ),
+  );
 }
 
 // The design's CSS properties each picture in graphic.module.css draws from.
@@ -357,6 +424,14 @@ function sceneOf(card: ScorecardCard, label: string) {
   if (look.kind === "vocabulary") return [look.sample];
   if (look.kind === "buttons") return [variantOf(card), label];
   return [variantOf(card)];
+}
+
+/** Whether two states of a card show the same picture, whatever colors and sizes it is drawn in. */
+export function samePicture(one: ScorecardCard, other: ScorecardCard) {
+  const [a, b] = [one, other].map((card) =>
+    JSON.stringify(wordsOn(card) ?? sceneOf(card, "")),
+  );
+  return a === b;
 }
 
 /** What each card's picture shows, by card, to tell which pictures a change redraws. */

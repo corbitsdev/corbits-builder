@@ -13,7 +13,13 @@ import {
   DesignSliders,
   type InspirationInputCard,
 } from "../aesthetic/schema.ts";
-import { SLIDER_CARD_KEYS, type Strength } from "../aesthetic/traits.ts";
+import {
+  CARD_PICTURES,
+  holdPictures,
+  SLIDER_CARD_KEYS,
+  type Strength,
+} from "../aesthetic/traits.ts";
+import { fontNames } from "./card-values.ts";
 import {
   CUSTOM_SET,
   NO_OVERRIDES,
@@ -38,14 +44,23 @@ import {
 
 type Answer = typeof Output.infer;
 
+// Every later agent reads the rules, so one that repeats a card would outlast that card's Undo.
+const NO_CARD_RULES =
+  "The scorecard keeps what a comment changed on a card and hands it to the design, and the person can undo it there. So save no project rule for a comment on a card.";
+const DROP_CARD_RULES =
+  "These cards are final, and the design gets them as they stand. If a rule saved from a comment on one of them now says the opposite of that card, the person undid that comment: remove that one rule by its id with builder rules remove, and leave its request out of lookIdeas. Keep every other rule, above all one that no card covers or that they stated outside the scorecard.";
+
 const CARD_OVERRIDES = [
-  `Changes to single cards, as { title, not, values?, sample? } by card: ${SLIDER_CARD_KEYS.join(", ")}.`,
+  `Changes to single cards, as { title, not, picture?, values?, sample? } by card: ${SLIDER_CARD_KEYS.join(", ")}.`,
   'Give every card you change its title and its not each time. title says what the card now shows; not starts with "Not" and names what that rules out, as in "Slightly rounded corners" with "Not pill shapes".',
   "values sets any of the scorecard's design values by name, written as CSS. The pictures and the finished design both use them, over the sliders, palette and fonts. They replace the values the card had. A color has a light and a dark value; set both, and the pictures show the light one.",
-  "A card with a picture needs a value that changes it: radius.md for corners, size.control and radius.control for buttons, space.3 for spacing. The decoration card also shows a drop shadow on panels, set with shadow.light.card and shadow.dark.card. A change that would leave the picture as it was is refused.",
+  "The title and the picture have to change together, and a change that would leave the picture as it was is refused. Corners, status, accent, motion, typeface and spacing change by value: radius.md for corners, space.3 for spacing. The decoration card also shows a drop shadow on panels, set with shadow.light.card and shadow.dark.card.",
   "The design has one of each value, so two cards cannot set the same one differently: the accent and the buttons share color.light.primary. When a comment changes a value another changed card set, send that card too, with the new value and a title that is still true.",
-  'The picture has to show what the title says. When no value can show what a comment asks for, do not change another value to get the card taken: leave that card out, run this again with only step: "scorecard", and tell the person what the scorecard cannot show.',
-  'In --input: { "cardOverrides": { "<card>": { "title": "…", "not": "Not …", "values": { "<value name>": "<CSS>" } } } }.',
+  "The tone, empty-states, layout, decoration and buttons cards each have four pictures, which the scorecard lists by number, with what each draws in brackets. No design value changes what those show, so when a comment asks for something another picture shows, such as an even grid, no illustrations or no shaded panels, set picture to its number. Go by what the brackets say it draws: when none draws what the comment asks for, as with a bento or masonry layout, set no picture. The slider stays where it is. On the buttons card a picture changes only filled, outlined or quiet; size.control and radius.control set size and shape.",
+  "When neither a value nor a picture shows what a comment asks for, a tone, empty-states, layout or decoration card can still say it: send only a new title and not, and the title stands in place of the picture.",
+  NO_CARD_RULES,
+  'On any other card, do not change another value to get the card taken: leave that card out, run this again with only step: "scorecard", and tell the person what the scorecard cannot show.',
+  'In --input: { "cardOverrides": { "<card>": { "title": "…", "not": "Not …", "picture": 2, "values": { "<value name>": "<CSS>" } } } }, with only the fields it needs.',
   "sample is up to 40 characters of the app's own wording, for a card about words or for the words on the buttons card. On the vocabulary card make it a button's words, two or three of them, since the buttons card shows them too unless it has a sample of its own.",
   "The answer to this call says what changed and what the person sees. Tell them only that. To them the scorecard never closed, so say what changed on it, not that you reopened it.",
 ].join(" ");
@@ -100,6 +115,13 @@ export const text = {
         subtitle: "Subtitle",
         body: "Paragraph text that is easy to read.",
       },
+      // In place of the intro once a comment on the scorecard set the fonts, which outrank a pairing.
+      fontsSet: (fonts: string) =>
+        `Your scorecard sets both fonts to ${fonts}, so these change only sizes and weights. To pick other fonts, go back and undo the font card.`,
+      titleSet: (font: string) =>
+        `Your scorecard sets the title font to ${font}, so these change the paragraph font and not the title.`,
+      bodySet: (font: string) =>
+        `Your scorecard sets the paragraph font to ${font}, so these change the title font and not the paragraphs.`,
     },
   },
   recommended: "Recommended",
@@ -225,7 +247,8 @@ export function chosenOf(output: Answer): string {
   )
     return "Your inspiration";
   const { palette, pairing } = partsOf(output);
-  return text.custom(palette.name, pairing.name);
+  const cards = output.overrides?.cardOverrides;
+  return text.custom(palette.name, fontNames(pairing.name, cards));
 }
 
 function themeOf(output: Answer): string {
@@ -297,6 +320,16 @@ function savedDraft(project: ProjectValues): Draft | null {
   return { path: "quick", design: theme };
 }
 
+type CardChange = NonNullable<(typeof Input.infer)["cardOverrides"]>[string];
+
+// A new title on its own is for what no picture draws, so it takes the place of the saved one.
+const saysOnly = (key: string, change: CardChange, saved?: CardChange) =>
+  CARD_PICTURES.has(key) &&
+  change.title !== saved?.title &&
+  change.picture === undefined &&
+  change.values === undefined &&
+  change.sample === undefined;
+
 // The scorecard this input opens, over what the project has saved of one.
 function draftFor(
   input: Omit<typeof Input.infer, "sliders"> & { sliders?: object | undefined },
@@ -306,21 +339,24 @@ function draftFor(
   const saved = DesignOverrides(project[VALUE.overrides]);
   const sliders = DesignSliders(project[VALUE.sliders]);
   const overrides = saved instanceof type.errors ? NO_OVERRIDES : saved;
-  const cardOverrides = { ...overrides.cardOverrides };
-  for (const [key, value] of Object.entries(input.cardOverrides ?? {}))
-    cardOverrides[key] = { ...cardOverrides[key], ...value };
+  const left = slidersOf(sliders instanceof type.errors ? {} : { sliders });
+  const next = { ...left, ...input.sliders };
+  const cardOverrides = holdPictures(left.values, overrides.cardOverrides);
+  for (const [key, change] of Object.entries(input.cardOverrides ?? {})) {
+    const kept = cardOverrides[key];
+    cardOverrides[key] = saysOnly(key, change, kept)
+      ? change
+      : { ...kept, ...change };
+  }
   return {
     ...pathChange("guided"),
     step: "scorecard",
-    sliders: {
-      ...slidersOf(sliders instanceof type.errors ? {} : { sliders }),
-      ...input.sliders,
-    },
+    sliders: next,
     overrides: {
       ...overrides,
       inspiration: input.inspiration ?? overrides.inspiration,
       comments: NO_OVERRIDES.comments,
-      cardOverrides,
+      cardOverrides: holdPictures(next.values, cardOverrides),
     },
   };
 }
@@ -362,8 +398,10 @@ export default defineSurface({
       return `${scorecardChange(before, after, asked)}\n\n${scorecardSeen(after)}`;
     },
     answered: (output) => {
-      if (output.path !== "guided-feedback") return undefined;
-      return scorecardSeen({ ...output, path: "guided" });
+      if (output.path !== "guided" && output.path !== "guided-feedback")
+        return undefined;
+      const rules = output.path === "guided" ? DROP_CARD_RULES : NO_CARD_RULES;
+      return `${scorecardSeen({ ...output, path: "guided" })}\n${rules}`;
     },
   },
   describe: {

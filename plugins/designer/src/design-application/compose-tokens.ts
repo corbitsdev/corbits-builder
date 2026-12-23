@@ -19,6 +19,7 @@ import {
   type Look as CardLook,
 } from "../aesthetic/traits.ts";
 import {
+  fontNames,
   isSeeThrough,
   valuesOn,
   withValues,
@@ -320,7 +321,7 @@ export function composeTree(
   if (values === undefined && palette.radius !== undefined)
     radius = palette.radius;
   const composed = {
-    $description: `${palette.name} colors with ${pairing.name} fonts.`,
+    $description: `${palette.name} colors with ${fontNames(pairing.name, cards)} fonts.`,
     color,
     ...palette.surfaces,
     font: pairing.fonts,
