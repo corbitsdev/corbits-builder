@@ -25,12 +25,14 @@ import { atInside, isErrnoCode } from "./safe-files.ts";
 import {
   commandTooLongMessage,
   hostPathVariable,
+  posixQuote,
   UNIX_TOOLS,
   VALUE_CARRIER,
   windowsRunnerEnvironment,
   windowsSrtWin,
   windowsSystemEnvironment,
 } from "./windows.ts";
+import { chooseWindowsShell } from "./windows-shell.ts";
 
 export type FilesystemPolicy = Readonly<{
   denyRead: readonly string[];
@@ -275,6 +277,9 @@ export async function linkTarget(path: string): Promise<string | undefined> {
 
 async function installCommands(bin: string, commands: readonly string[]) {
   await mkdir(bin, { recursive: true });
+  const posixShell =
+    process.platform === "win32" &&
+    ["gitbash", "busybox"].includes(chooseWindowsShell().kind);
   if (process.platform === "win32") {
     // Windows has no head, tail, wc, grep or printf, and Bun's shell does not either.
     for (const tool of UNIX_TOOLS) {
@@ -291,6 +296,12 @@ async function installCommands(bin: string, commands: readonly string[]) {
         join(bin, `${name}.cmd`),
         `@echo off\r\n"${process.execPath}" --no-env-file "${SHIM}" ${name} %*\r\n`,
       );
+      // A POSIX shell does not look for `.cmd`: it needs the bare name, as a script it can run.
+      if (posixShell)
+        await writeFile(
+          join(bin, name),
+          `#!/bin/sh\nexec ${posixQuote(process.execPath)} --no-env-file ${posixQuote(SHIM)} ${name} "$@"\n`,
+        );
       continue;
     }
     const path = join(bin, name);

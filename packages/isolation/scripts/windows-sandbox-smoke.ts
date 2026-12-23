@@ -217,7 +217,7 @@ try {
       r.code === 0 &&
       /^2$/m.test(r.output) &&
       r.output.includes("three") &&
-      r.output.includes("head.cmd"),
+      /head/.test(r.output),
   );
   await check(
     "grep and printf work, alone and in pipelines",

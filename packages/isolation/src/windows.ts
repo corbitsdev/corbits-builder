@@ -17,25 +17,6 @@ import {
 /** The srt-win binary that ships with the sandbox runtime. Windows needs it named explicitly. */
 export const windowsSrtWin = { path: VENDORED_SRT_WIN_EXE } as const;
 
-/** The shell commands run in. PowerShell ships with every Windows, so nothing else is installed. */
-export const WINDOWS_SHELL = "powershell";
-
-/**
- * The shell that runs a sandboxed command on Windows. Bun's own shell is the default: it is already
- * bundled and speaks the Unix syntax models write (`&&`, `||`, `2>/dev/null`, pipes, `export`).
- * BUILDER_WINDOWS_SHELL=powershell falls back to Windows PowerShell 5.1.
- */
-export function windowsShell(): "bun" | "powershell" {
-  return process.env.BUILDER_WINDOWS_SHELL === "powershell"
-    ? "powershell"
-    : "bun";
-}
-
-/** `bun exec <script>`: the running Bun as the inner shell of the sandbox. */
-export function bunBinShell(): { exe: string; args: string[] } {
-  return { exe: process.execPath, args: ["exec"] };
-}
-
 const COMMAND_KEYWORDS = new Set([
   "if",
   "then",
@@ -481,7 +462,10 @@ export function commandTooLongMessage(length: number): string {
 export const posixQuote = (value: string) =>
   `'${value.replaceAll("'", "'\\''")}'`;
 
-/** The Bun-shell counterpart of {@link withWindowsEnvironment}: exports, then a move into `cwd`. */
+/**
+ * The POSIX-shell counterpart of {@link withWindowsEnvironment}: exports, then a move into `cwd`.
+ * Bun's shell, Git Bash and BusyBox all read it.
+ */
 export function withBunShellEnvironment(
   command: string,
   cwd: string,
@@ -495,6 +479,9 @@ export function withBunShellEnvironment(
     .map(([name, value]) => `export ${name}=${posixQuote(value)}`);
   return [
     ...assignments,
+    // Git Bash rewrites arguments that look like paths (`cmd /c` becomes `cmd C:/`); other shells
+    // ignore this.
+    "export MSYS_NO_PATHCONV=1",
     `export PWD=${posixQuote(cwd)}`,
     `cd ${posixQuote(cwd)}`,
     command,
@@ -531,6 +518,19 @@ export function commandLogger():
       // A log that cannot be written must not stop the command.
     }
   };
+}
+
+/**
+ * Writes `script` where the sandbox user can read it, for a shell that cannot take it as an argument.
+ * The command's home folder is the one place the runner shares with it.
+ */
+export async function writeCommandScript(script: string): Promise<string> {
+  const path = join(
+    process.env["HOME"] ?? tmpdir(),
+    `command-${crypto.randomUUID()}.sh`,
+  );
+  await writeFile(path, script);
+  return path;
 }
 
 /** The Unix tools Builder supplies on Windows, where neither Windows nor Bun's shell has them. */
@@ -663,6 +663,13 @@ export async function withSetupLock<T>(
 
 // Windows programs, srt-win among them, fail without these. They are copied by name instead of
 // inheriting the whole server environment, which can hold secrets.
+const SHELL_CHOICE_VARIABLES = [
+  "BUILDER_COMMAND_LOG",
+  "BUILDER_WINDOWS_SHELL",
+  "BUILDER_GIT_BASH",
+  "BUILDER_BUSYBOX",
+];
+
 const SYSTEM_VARIABLES = [
   "SystemRoot",
   "SystemDrive",
@@ -830,11 +837,16 @@ export function windowsRunnerEnvironment(
 ): Record<string, string> & { PATH: string } {
   const system = windowsSystemEnvironment();
   const root = system["SystemRoot"] ?? "C:\\Windows";
-  // Where the runner appends what it ran, when the person turned that on (see commandLogger).
-  const log = process.env["BUILDER_COMMAND_LOG"];
+  // The runner picks the shell (chooseWindowsShell) and may log commands (commandLogger), so what
+  // steers those has to reach it.
+  const shellChoice: Record<string, string> = {};
+  for (const name of SHELL_CHOICE_VARIABLES) {
+    const value = process.env[name];
+    if (value) shellChoice[name] = value;
+  }
   return {
     ...system,
-    ...(log ? { BUILDER_COMMAND_LOG: log } : {}),
+    ...shellChoice,
     TEMP: tmp,
     TMP: tmp,
     PATH: [bunDirectory, join(root, "System32"), root].join(";"),

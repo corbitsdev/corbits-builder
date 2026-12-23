@@ -18,7 +18,15 @@ if (!plugin || (!socket && !hostUrl)) {
 
 // The folder as the model sees it: the shell's PWD keeps the links it walked through, such as
 // agents/<id>, while process.cwd() is the physical folder behind them. The host maps either.
-const walked = readEnv("PWD");
+// Git Bash hands its children the folder in its own form, /c/Users/..., which Windows does not know.
+const msysPath = (path: string | undefined) =>
+  process.platform === "win32" && path
+    ? path.replace(
+        /^\/([a-zA-Z])(?=\/|$)/,
+        (_, drive: string) => `${drive.toUpperCase()}:`,
+      )
+    : path;
+const walked = msysPath(readEnv("PWD"));
 // realpathSync checks every parent folder, which the Windows sandbox user may not look at; the
 // native form asks Windows for the folder's final path and needs access to that folder only.
 const real = (path: string) =>

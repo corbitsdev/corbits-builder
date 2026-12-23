@@ -1,19 +1,19 @@
+import { rm } from "node:fs/promises";
 import {
   SandboxManager,
   SandboxRuntimeConfigSchema,
 } from "@anthropic-ai/sandbox-runtime";
 import { isBlockedHost, unwrapHostname } from "./private-ip.ts";
+import { chooseWindowsShell } from "./windows-shell.ts";
 import {
-  bunBinShell,
   commandLogger,
   ensureWindowsSandbox,
   environmentOf,
   posixQuote,
-  WINDOWS_SHELL,
-  windowsShell,
   parseCarriedNames,
   restoreCarriedVariables,
   windowsShimScripts,
+  writeCommandScript,
   windowsSrtWin,
   withBunShellEnvironment,
   withChainOperators,
@@ -217,16 +217,43 @@ if (import.meta.main) {
   // the working folder when it builds the profile. The runner starts in a host-only folder so that
   // nothing it loads comes from the workspace, and moves there only now that everything is loaded.
   process.chdir(workspace);
+  const shell = windows ? chooseWindowsShell() : undefined;
+  if (shell?.warning) console.error(`builder: ${shell.warning}`);
+  const inner = shell && { exe: shell.exe, args: shell.args };
   // BUILDER_DEBUG=1 on the desktop app: what each command was, what was sent to the shell after
   // the rewrites, and how it ended. The rewritten text is where a Windows shell bug shows.
   const record = commandLogger();
+  // `sent` is the command after the rewrites and before the variables are exported in front of it:
+  // those hold Builder's tokens, which a log must not carry.
   let sent = command;
+  let scriptFile: string | undefined;
   const spawned = await orTooLong(async () => {
-    if (!windows) return undefined;
+    if (!shell || !inner) return undefined;
     const cwd = process.cwd();
-    // `sent` is the command after the rewrites and before the variables are exported in front of it:
-    // those hold Builder's tokens, which a log must not carry.
-    if (windowsShell() === "bun") {
+    // A real POSIX shell takes the command as written. The two fallbacks need it rewritten.
+    if (shell.kind === "busybox")
+      return SandboxManager.wrapWithSandboxArgv(
+        withBunShellEnvironment(command, cwd),
+        inner,
+        undefined,
+        undefined,
+        cwd,
+      );
+    if (shell.kind === "gitbash") {
+      // Git Bash cuts the text of `bash -c` at about 8 KB, in the middle of a long heredoc. A script
+      // file has no such limit; it sits in the command's home folder, which the sandbox user can read.
+      scriptFile = await writeCommandScript(
+        withBunShellEnvironment(command, cwd),
+      );
+      return SandboxManager.wrapWithSandboxArgv(
+        scriptFile,
+        { exe: shell.exe, args: [] },
+        undefined,
+        undefined,
+        cwd,
+      );
+    }
+    if (shell.kind === "bun") {
       sent = withShimCommands(
         // Temporary: Bun's shell loses output on `2>&1` and rejects heredocs on Windows; see
         // withWorkingRedirects and withHereDocuments.
@@ -239,7 +266,7 @@ if (import.meta.main) {
       );
       return SandboxManager.wrapWithSandboxArgv(
         withBunShellEnvironment(sent, cwd),
-        bunBinShell(),
+        inner,
         undefined,
         undefined,
         cwd,
@@ -248,7 +275,7 @@ if (import.meta.main) {
     sent = withChainOperators(command);
     return SandboxManager.wrapWithSandboxArgv(
       withWindowsEnvironment(command, cwd),
-      WINDOWS_SHELL,
+      "powershell",
       undefined,
       undefined,
       cwd,
@@ -273,7 +300,7 @@ if (import.meta.main) {
   record?.({
     event: "start",
     pid: process.pid,
-    shell: windows ? windowsShell() : "sh",
+    shell: shell?.kind ?? "sh",
     cwd: process.cwd(),
     command,
     ...(sent === command ? {} : { sent }),
@@ -286,6 +313,7 @@ if (import.meta.main) {
     exit: code,
     ms: Date.now() - started,
   });
+  if (scriptFile) await rm(scriptFile, { force: true });
   await SandboxManager.reset();
   process.exit(code);
 }
