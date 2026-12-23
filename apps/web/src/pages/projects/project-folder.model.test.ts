@@ -120,7 +120,6 @@ describe("which request a send makes", () => {
   ) =>
     startRequest({
       opening: "Sell bread\nto shops",
-      title: "Sell bread",
       hasFiles,
       profile: undefined,
       place: { ...place, isolation },
@@ -140,7 +139,6 @@ describe("which request a send makes", () => {
     expect(
       startRequest({
         opening: "Sell bread",
-        title: "Sell bread",
         hasFiles: false,
         profile: undefined,
         place: { path: PICKED, asProject: false, isolation: undefined },
@@ -152,7 +150,6 @@ describe("which request a send makes", () => {
     expect(
       startRequest({
         opening: "Sell bread",
-        title: "Sell bread",
         hasFiles: false,
         profile: undefined,
         place: { path: null, asProject: false, isolation: undefined },
@@ -171,11 +168,11 @@ describe("which request a send makes", () => {
       });
   });
 
-  test("waiting files take the prompt with them, so the creation carries the title", () => {
+  test("waiting files take the prompt with them, so the creation is named from it", () => {
     expect(send({ path: PICKED, asProject: false }, true)).toEqual({
       via: "create",
       payload: {
-        title: "Sell bread",
+        nameFrom: "Sell bread\nto shops",
         appFolder: { path: PICKED, isolation: "sandbox" },
       },
     });

@@ -1,10 +1,13 @@
 import { type } from "arktype";
 import {
   AppStarter,
+  formFactorText,
   starterValues,
   StartRefusal,
   defineStarter,
   taskMessage,
+  type HeldAndLacking,
+  type Filed,
   type Kept,
 } from "@corbits-builder/plugin";
 import {
@@ -28,6 +31,39 @@ const CoderStartInput = type({
   instruction: "string",
   "[string]": "unknown",
 });
+
+/**
+ * A coder's opening: startHere names the filed documents and the design in the host's own words,
+ * with a line for each form factor the approved design holds; note says which form factors await
+ * their design. A design that holds none of the project's form factors is not one to follow.
+ */
+function openingOf(filed: Filed, formFactors: HeldAndLacking | undefined) {
+  const startHere = filed.startHere(
+    CODER_INPUTS,
+    formFactors?.held.length !== 0,
+  );
+  if (formFactors === undefined) return { startHere, note: "" };
+  const { held, lacking } = formFactors;
+  const waiting = lacking.map(formFactorText).join("; ");
+  const design = filed.versions.get("design");
+  if (startHere === undefined || design === undefined || held.length === 0)
+    return {
+      startHere,
+      note: `The project is for ${waiting} and has no approved design for it.${design ? " The design in .builder/ is not for it." : ""}\n\n`,
+    };
+  const approved = `design "${filed.document(design).title}" version ${String(design.version)}`;
+  const lines = held.map(
+    (factor) =>
+      `  - ${formFactorText(factor)}, in ${approved}: .builder/${factor.folder}index.html is the mockup of its screens.`,
+  );
+  return {
+    startHere: `${[startHere.trimEnd(), ...lines].join("\n")}\n\n`,
+    note:
+      lacking.length === 0
+        ? ""
+        : `Do not build what the project is also for but has no approved design yet: ${waiting}.\n\n`,
+  };
+}
 
 // The project values a first build saves for the starter it names, or for none.
 function startedFrom(name: unknown) {
@@ -67,15 +103,13 @@ export default defineStarter(
   async ({ correlation, app }, input, project, skills) => {
     let changeNote = "";
     let keep: (() => Kept) | undefined;
+    const { facts, formFactors } = await project.state();
     if (app === "existing") changeNote = APP_CHANGE_NOTE;
     if (app === "new") {
-      if (input["starter"] === "web-app") {
-        const { facts } = await project.state();
-        if (!facts.has("filed:build_plan")) {
-          throw new StartRefusal(
-            'coder build with the "web-app" starter requires a filed build_plan so it is seeded at .inputs/build-plan.md. Next: save the build plan with builder files save <path> --kind build_plan, then run builder execute coder build again (or use starter "bare" for a small single-package project).',
-          );
-        }
+      if (input["starter"] === "web-app" && !facts.has("filed:build_plan")) {
+        throw new StartRefusal(
+          'coder build with the "web-app" starter requires a filed build_plan so it is seeded at .inputs/build-plan.md. Next: save the build plan with builder files save <path> --kind build_plan, then run builder execute coder build again (or use starter "bare" for a small single-package project).',
+        );
       }
       keep = () => ({ values: startedFrom(input["starter"]) });
     }
@@ -86,11 +120,16 @@ export default defineStarter(
       correlation,
       // The filed documents a coder works from and the chosen design; with none, the note that the
       // instruction is the whole assignment.
-      assignment: (filed) =>
-        withWorkspaceMap(filed.startHere(CODER_INPUTS, true), hasWorkspaceMap) +
-        skills +
-        changeNote +
-        taskMessage(input.instruction),
+      assignment: (filed) => {
+        const { startHere, note } = openingOf(filed, formFactors);
+        return (
+          withWorkspaceMap(startHere, hasWorkspaceMap) +
+          note +
+          skills +
+          changeNote +
+          taskMessage(input.instruction)
+        );
+      },
       keep,
     });
     return { runs: [{ runId }], notStarted: [] };

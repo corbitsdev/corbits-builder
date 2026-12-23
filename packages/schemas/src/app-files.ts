@@ -224,15 +224,15 @@ export function addBundleFile(
   }
 }
 
-// A bundle's files as they are written to disk: text as is, binaries decoded.
-export function bundleFiles(bundle: {
-  files: Readonly<Record<string, string>>;
-  binary?: Readonly<Record<string, string>>;
-}): Record<string, string | Uint8Array> {
-  const files: Record<string, string | Uint8Array> = { ...bundle.files };
-  if (bundle.binary)
-    for (const [path, data] of Object.entries(bundle.binary))
-      files[path] = base64Decode(data);
+/** An app's files by path, as they are written to disk. */
+export type AppFiles = ReadonlyMap<string, Uint8Array<ArrayBuffer>>;
+
+export function bundleFiles(bundle: AppBundle): AppFiles {
+  const files = new Map<string, Uint8Array<ArrayBuffer>>();
+  for (const [path, text] of Object.entries(bundle.files))
+    files.set(path, encoder.encode(text));
+  for (const [path, data] of Object.entries(bundle.binary ?? {}))
+    files.set(path, base64Decode(data));
   return files;
 }
 

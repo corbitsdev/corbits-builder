@@ -17,6 +17,7 @@ import {
   mkdtemp,
   readdir,
   realpath,
+  rename,
   rm,
   writeFile,
 } from "node:fs/promises";
@@ -502,6 +503,37 @@ describeSeatbelt("the sandbox runner under Seatbelt", () => {
       expect(swap.code).not.toBe(0);
       expect((await lstat(folder)).isDirectory()).toBe(true);
       expect(existsSync(join(folder, "kept"))).toBe(true);
+    }
+  }, 30_000);
+});
+
+describeSandboxed("a readable folder that is renamed", () => {
+  test("is read by its new name, and nothing beside it is", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "renamed-")));
+    try {
+      const projects = join(root, "projects");
+      await mkdir(join(projects, "hi"), { recursive: true });
+      await mkdir(join(projects, "other"));
+      await writeFile(join(projects, "other", "a.txt"), "other");
+      const target = await createTarget(
+        optionsIn(root, {
+          commands: [],
+          denyRead: [projects],
+          readable: [join(projects, "hi")],
+        }),
+      );
+      await target.link("app", join(projects, "hi"));
+      const named = join(projects, "run-club");
+      await rename(join(projects, "hi"), named);
+      await writeFile(join(named, "a.txt"), "Mondays");
+      await target.setReadable?.([named]);
+      await target.link("app", named);
+      expect((await target.exec("cat app/a.txt")).output).toBe("Mondays");
+      expect((await target.exec("echo x > app/a.txt")).code).not.toBe(0);
+      const beside = await target.exec(`cat ${projects}/other/a.txt`);
+      expect(beside.code).not.toBe(0);
+    } finally {
+      await rm(root, { recursive: true, force: true });
     }
   }, 30_000);
 });

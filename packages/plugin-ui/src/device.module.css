@@ -1,0 +1,326 @@
+/* A device's measures, as shares of its width so it keeps its shape at any size: the bezel around the
+   screen, and how far a laptop's base reaches past the lid and below it. Straps are a length. */
+[data-device] {
+  --bezel: 0;
+  --overhang: 0;
+  --base: 0;
+  --strap: 0rem;
+
+  /* What they leave the screen of the width, and add to the height around it. */
+  --screen: calc(1 - 2 * (var(--bezel) + var(--overhang)));
+  --rim: calc(2 * var(--bezel) + var(--base));
+  --straps: calc(2 * var(--strap));
+}
+
+[data-device="phone"] {
+  --bezel: 0.03;
+
+  /* Corners and camera keep a phone's own size on a wider page, such as a folding phone's. */
+  --phone: min(1, tan(atan2(430px, var(--page-width))));
+}
+
+[data-device="watch"] {
+  --bezel: 0.07;
+  --strap: 1.25rem;
+}
+
+[data-device="laptop"] {
+  --bezel: 0.0175;
+  --overhang: 0.06;
+  --base: 0.025;
+}
+
+.device {
+  display: block;
+  width: 100%;
+  container-type: inline-size;
+}
+
+.deviceBody {
+  --device-body: var(--neutral-900);
+  --device-base: var(--neutral-700);
+
+  position: relative;
+  display: block;
+  padding: calc(var(--bezel) * 100cqi);
+  background: var(--device-body);
+}
+
+/* A lighter body keeps the device visible on a dark page. */
+:global(:root.dark) .deviceBody {
+  --device-body: var(--neutral-700);
+  --device-base: var(--neutral-600);
+}
+
+.deviceScreen {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  background: var(--device-body);
+}
+
+/* A picture still loading shows as a blank page; the screen under it is the body's own color, so
+   no light line shows at its rounded edge. */
+.deviceScreen img {
+  background: var(--wb-muted);
+  width: 100%;
+  aspect-ratio: var(--page-ratio);
+}
+
+/* A kind of screen with no device of its own is a plain box, or the frame it brings. */
+:is([data-device="box"], [data-device="frame"]) .deviceBody {
+  border-radius: var(--radius-control);
+  outline: 1px solid var(--wb-border);
+}
+
+[data-device="box"] .deviceScreen {
+  border-radius: inherit;
+}
+
+/* A frame the form factor brings: its own page, drawn at the device's width, with the screen where
+   the frame says. Only the page is cut to the device's corners, so a comment may reach past it. */
+[data-device="frame"] .deviceBody {
+  padding: var(--frame-inset);
+  background: none;
+}
+
+[data-device="frame"] .deviceScreen {
+  background: none;
+  border-radius: var(--frame-radius);
+}
+
+.frame {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.frame iframe {
+  width: var(--frame-width);
+  height: var(--frame-height);
+  border: 0;
+  transform: scale(tan(atan2(100cqi, var(--frame-width))));
+  transform-origin: 0 0;
+}
+
+[data-device="phone"] .deviceBody {
+  border-radius: calc(12cqi * var(--phone) + 3cqi);
+}
+
+[data-device="phone"] .deviceScreen {
+  border-radius: calc(12cqi * var(--phone));
+}
+
+/* The camera, in the room a phone app's screens leave for the status bar. */
+[data-device="phone"][data-camera] .deviceScreen::after {
+  content: "";
+  position: absolute;
+  inset-block-start: calc(3cqi * var(--phone));
+  inset-inline: 0;
+  width: calc(4.5cqi * var(--phone));
+  height: calc(4.5cqi * var(--phone));
+  margin-inline: auto;
+  border-radius: 999px;
+  background: var(--neutral-900);
+  pointer-events: none;
+}
+
+[data-device="phone"][data-camera="island"] .deviceScreen::after {
+  width: calc(27cqi * var(--phone));
+  height: calc(7cqi * var(--phone));
+}
+
+/* The straps stand behind the case, in room the device keeps for them. */
+[data-device="watch"] .device {
+  padding-block: var(--strap);
+}
+
+[data-device="watch"] .deviceBody {
+  border-radius: 28cqi;
+}
+
+[data-device="watch"] .deviceScreen {
+  border-radius: 21cqi;
+}
+
+[data-device="watch"] .deviceBody::before,
+[data-device="watch"] .deviceBody::after {
+  content: "";
+  position: absolute;
+  inset-inline: 20%;
+  height: var(--strap);
+  background: var(--surface-fill);
+}
+
+[data-device="watch"] .deviceBody::before {
+  inset-block-end: 100%;
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+}
+
+[data-device="watch"] .deviceBody::after {
+  inset-block-start: 100%;
+  border-radius: 0 0 var(--radius-control) var(--radius-control);
+}
+
+/* The lid stands on a base a little wider than it. */
+[data-device="laptop"] .deviceBody {
+  margin: 0 calc(var(--overhang) * 100cqi) calc(var(--base) * 100cqi);
+  border-radius: 2.5cqi 2.5cqi 0 0;
+}
+
+[data-device="laptop"] .deviceScreen {
+  border-radius: 1cqi;
+}
+
+[data-device="laptop"] .deviceBody::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline: calc(var(--overhang) * -100cqi);
+  height: calc(var(--base) * 100cqi);
+  border-radius: 0 0 2.5cqi 2.5cqi;
+  background: var(--device-base);
+}
+
+/* An opened screen's device takes the height the page has, or the width when that runs out first,
+   and never draws the page above its own size. In a short window it stays larger than its tile,
+   at --least, and the room scrolls to the rest. */
+.deviceRoom {
+  --side: var(--space-4);
+  --least: 24rem;
+
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  container-type: size;
+  overflow: auto;
+}
+
+.deviceRoom[data-device="phone"] {
+  --least: 19rem;
+}
+
+.deviceRoom[data-device="watch"] {
+  --least: 13rem;
+}
+
+.deviceRoom[data-device="laptop"] {
+  --least: 32rem;
+}
+
+/* --foot is what floats along the page's foot, a note or a narrow page's bar, with a gap over it. */
+.deviceSpace {
+  --foot: calc(
+    var(--page-foot-height, 0px) +
+      min(var(--page-foot-height, 0px), var(--space-3))
+  );
+
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 100%;
+  padding-block: var(--space-3) calc(var(--space-3) + var(--foot));
+}
+
+.deviceSpace > .device {
+  flex: none;
+  width: min(
+    100cqw - 2 * var(--side),
+    var(--page-width) / var(--screen),
+    max(
+      var(--least),
+      (100cqh - 2 * var(--space-3) - var(--foot) - var(--straps)) /
+        (var(--screen) * var(--page-tallness) + var(--rim))
+    )
+  );
+}
+
+/* The page keeps its own size, so it lays out as it was made, and is drawn at the screen's. */
+.livePage {
+  container-type: inline-size;
+  aspect-ratio: var(--page-ratio);
+  overflow: hidden;
+}
+
+.livePageSize {
+  width: var(--page-width);
+  height: var(--page-height);
+  transform: scale(tan(atan2(100cqw, var(--page-width))));
+  transform-origin: 0 0;
+}
+
+/* A comment's box may reach past the screen, so the picture is rounded instead of cut. */
+.deviceScreen:has([data-slot="comment-layer"]) {
+  overflow: visible;
+}
+
+.deviceScreen > div,
+.deviceScreen
+  :is([data-slot="comment-layer"], [data-slot="comment-area"], img) {
+  border-radius: inherit;
+}
+
+.deviceScreen [data-slot="comment-area"] img {
+  display: block;
+}
+
+/* Several devices in the middle of the room, each whole at the height there is, on as many rows as
+   they need. --name is the line over each. */
+.row {
+  --name: calc(1.25rem + var(--space-3));
+
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-content: safe center;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--space-8);
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  height: 100%;
+  padding: var(--space-5);
+  overflow: auto;
+}
+
+.rowRoom {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  container-type: size;
+}
+
+.item {
+  flex: none;
+  width: min(
+    100cqw - 2 * var(--space-5),
+    var(--page-width) / var(--screen),
+    max(
+      15rem,
+      (100cqh - 2 * var(--space-5) - var(--name) - var(--straps)) /
+        (var(--screen) * var(--page-tallness) + var(--rim))
+    )
+  );
+}
+
+.item[data-device="watch"] {
+  width: min(
+    100cqw - 2 * var(--space-5),
+    max(var(--page-width) / var(--screen), 10rem)
+  );
+}
+
+.name {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-ui);
+  font-weight: 500;
+  line-height: 1.25rem;
+  text-align: center;
+  color: var(--wb-foreground);
+}

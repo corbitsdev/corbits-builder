@@ -4,9 +4,11 @@ import type {
   PlanViewChild,
   PlanViewStep,
 } from "@corbits-builder/schemas/plan";
+import { type HeldAndLacking, formFactorText } from "@corbits-builder/plugin";
 import { inputPath, isInputKind, materialPath } from "./inputs.ts";
 import type { Artifact, ProjectData, RunRecord } from "./project-types.ts";
 import type { Question } from "./project.ts";
+import type { ProjectName } from "./shared.ts";
 import { safeWriteInside } from "@corbits-builder/isolation/safe-files";
 
 export const FULL_MAP_MAX_BYTES = 12_288;
@@ -16,12 +18,14 @@ const COMPACT_FOOTER =
 
 export type ProjectMapInput = {
   data: ProjectData;
+  name: ProjectName;
   planSteps?: readonly PlanViewStep[];
   pendingArtifactId?: string;
   openQuestions?: readonly Question[];
   preview?: LiveApp;
   appFiles?: readonly string[];
   revision?: number;
+  formFactors?: HeldAndLacking | undefined;
 };
 
 export type ProjectMap = { markdown: string; compact: string; hash: string };
@@ -98,6 +102,12 @@ function artifactPath(artifact: Artifact): string {
     ? inputPath(artifact.kind)
     : `.inputs/${artifact.kind}.md`;
 }
+
+/** The project's title for the coordinator: quoted, short and on one line, as a person may write any. */
+export const titleLine = (name: ProjectName) =>
+  name.state === "named"
+    ? `Title: ${JSON.stringify(clipChars(name.title.replace(/\s+/gu, " "), 72))}`
+    : 'Title: none yet. Set it with builder set-title "<two to four words>" once it is clear what the person wants.';
 
 function renderOpenCards(
   questions: readonly Question[],
@@ -196,6 +206,26 @@ function renderArtifacts(
   return ["## Filed Artifacts", ...fitLines(capped, 750)];
 }
 
+// What the project is designed for, and which of it can be built. A project with no form factor saved
+// has no such section.
+function renderFormFactors({ data, formFactors }: ProjectMapInput): string[] {
+  if (formFactors === undefined) return [];
+  const design = data.artifacts.find(({ kind }) => kind === "design");
+  const version = design?.versions.at(-1);
+  const { held, lacking } = formFactors;
+  return [
+    "## Form Factors",
+    "What this project is designed for. A new kind of screen is designed and approved before it is built: start a design that names it. A design's HTML only previews it; the build uses the stack agreed with the person.",
+    ...held.map(
+      (factor) =>
+        `- ${formFactorText(factor)}: approved in design "${clipChars(design?.title ?? "", 48)}" v${String(version?.version ?? 0)}`,
+    ),
+    ...lacking.map(
+      (factor) => `- ${formFactorText(factor)}: no approved design yet`,
+    ),
+  ];
+}
+
 function formatRun(run: RunRecord): string {
   let detail: string = run.status;
   if (run.status === "paused" && run.pausedReason)
@@ -277,10 +307,12 @@ export function buildProjectMap(input: ProjectMapInput): ProjectMap {
   const render = (compact: boolean) =>
     [
       [header],
+      [titleLine(input.name)],
       renderOpenCards(questions, compact ? 350 : 1_024),
       renderPlan(input.data, input.planSteps, compact),
       renderRules(input.data, compact),
       renderArtifacts(input, compact),
+      renderFormFactors(input),
       renderAgents(input.data, compact),
       renderAppPreview(input.data, input.preview, input.appFiles, compact),
       ...(compact ? [[COMPACT_FOOTER]] : []),

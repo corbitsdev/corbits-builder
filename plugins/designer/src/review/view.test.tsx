@@ -10,11 +10,12 @@ import {
   type Comments,
 } from "@corbits-builder/plugin-ui/comments";
 import { PageLayersProvider } from "@corbits-builder/plugin-ui/page";
+import type { DesignFormFactor } from "@corbits-builder/schemas/artifact";
 import reviewDefinition, { parseFeedback, text } from "./definition.ts";
 import { Output } from "./schema.ts";
+import { EnlargedHeader } from "./header.tsx";
+import { ShotStage } from "./opened.tsx";
 import MockupReview, {
-  EnlargedHeader,
-  ShotStage,
   feedbackMessage,
   reviewComposerConfig,
 } from "./view.tsx";
@@ -81,12 +82,14 @@ function toolButtonsIn(node: ReactNode): ToolButton[] {
 
 function renderReview({
   shots,
+  formFactors,
   answer,
   version = 1,
   approval = { option: "opt-1" },
   onAside,
 }: {
   shots?: string[];
+  formFactors?: DesignFormFactor[];
   answer?: typeof Output.infer;
   version?: number;
   approval?: { option: string } | { unavailable: string };
@@ -104,6 +107,7 @@ function renderReview({
               url: `http://127.0.0.1:8101/opt/${String(version)}/`,
               download: `http://127.0.0.1:8101/opt/${String(version)}.zip`,
               ...(shots === undefined ? {} : { shots }),
+              ...(formFactors === undefined ? {} : { formFactors }),
             },
             version,
             approval,
@@ -206,7 +210,7 @@ describe("designer review screen", () => {
     expect(html).toContain("--pin-y:70%");
     expect(html.indexOf("<img")).toBeLessThan(html.indexOf("Larger price"));
     expect(wordsIn(html)).toEqual([
-      "Items — Detail",
+      "Items, Detail",
       "Larger price",
       "And more motion",
     ]);
@@ -312,21 +316,36 @@ describe("designer review screen", () => {
     }
   });
 
-  test("with a gallery, the enlarged header offers Back and names the picture but not a live page", () => {
-    for (const [live, name] of [
-      [false, "Threads — Settings error"],
-      [true, text.title],
-    ] as const) {
-      const html = renderToStaticMarkup(
+  test("with a gallery, the enlarged header offers Back and names the opened screen and its state, on its form factor", () => {
+    const factor: DesignFormFactor = {
+      key: "phone-app-ios",
+      label: "Phone app, iOS",
+      sizes: [{ name: "phone", width: 390, height: 844 }],
+    };
+    const [size] = factor.sizes;
+    const headerOf = (shot: string, onDevice: boolean, live = false) =>
+      renderToStaticMarkup(
         <EnlargedHeader
-          shot=".shots/threads/settings-error.png"
+          shot={shot}
           live={live}
           onBack={() => {}}
+          {...(onDevice &&
+            size && { formFactors: [factor], device: { factor, size } })}
         />,
       );
-      expect(wordsIn(html)).toEqual([name]);
-      expect(html).toContain(`aria-label="${text.back}"`);
-    }
+    const web = headerOf(".shots/threads/settings-error.png", false);
+    expect(wordsIn(web)).toEqual(["Threads, Settings error"]);
+    expect(web).toContain(`aria-label="${text.back}"`);
+    expect(wordsIn(headerOf(".shots/threads.png", false))).toEqual([
+      "Threads, Default",
+    ]);
+    expect(
+      wordsIn(headerOf(".shots/phone-app-ios__entry/friday.png", true)),
+    ).toEqual(["Entry, Friday", "Phone app, iOS"]);
+    // A live web page may have been clicked through to another screen.
+    expect(wordsIn(headerOf(".shots/threads.png", false, true))).toEqual([
+      text.title,
+    ]);
   });
 
   test("ShotStage wraps the enlarged route PNG in ScreenshotPins and renders numbered pins", () => {
@@ -353,6 +372,155 @@ describe("designer review screen", () => {
     expect(html).not.toContain(text.pin(2, "items/detail"));
     expect(html).toContain("left:42%");
     expect(html).toContain("top:19%");
+  });
+
+  test("form factors are switched between in one row over the screens, with the shown one's size", () => {
+    const html = renderReview({
+      shots: [".shots/phone-app-ios__today.png", ".shots/watch-app__today.png"],
+      formFactors: [
+        {
+          key: "watch-app",
+          label: "Watch app",
+          sizes: [{ name: "watch", width: 198, height: 242 }],
+        },
+        {
+          key: "phone-app-ios",
+          label: "Phone app, iOS",
+          sizes: [{ name: "phone", width: 390, height: 844 }],
+        },
+      ],
+    });
+    const switcher = html.slice(
+      html.indexOf('data-slot="review-controls"'),
+      html.indexOf(`<h3`),
+    );
+    expect(wordsIn(switcher)).toEqual([
+      "Watch app",
+      "Phone app, iOS",
+      "198 by 242",
+    ]);
+  });
+
+  test("a form factor is drawn on the device it names, one of the project's own on the device it is based on", () => {
+    const drawn = (key: string, size = "phone", basedOn?: string) => {
+      const html = renderReview({
+        shots: [`.shots/${key}__today.png`, `.shots/${key}__history.png`],
+        formFactors: [
+          {
+            key,
+            label: "App",
+            sizes: [{ name: size, width: 390, height: 844 }],
+            ...(basedOn === undefined ? {} : { basedOn }),
+          },
+        ],
+      });
+      return [
+        /data-device="(\w+)"/.exec(html)?.[1],
+        /data-camera="(\w+)"/.exec(html)?.[1],
+      ];
+    };
+    expect(drawn("phone-app-ios")).toEqual(["phone", "island"]);
+    expect(drawn("phone-app-android")).toEqual(["phone", "hole"]);
+    expect(drawn("watch-app", "watch")).toEqual(["watch", undefined]);
+    expect(drawn("web-app", "desktop")).toEqual(["laptop", undefined]);
+    expect(drawn("web-app", "phone")).toEqual(["phone", undefined]);
+    expect(drawn("iphone-17-pro-ios", "pro", "phone-app")).toEqual([
+      "phone",
+      "island",
+    ]);
+    // A phone's own size does not make it one.
+    expect(drawn("menu-bar-panel", "panel")).toEqual(["box", undefined]);
+    // One that brings a frame stands in it: a page that runs nothing.
+    const framed = renderReview({
+      shots: [
+        ".shots/menu-bar-panel__today.png",
+        ".shots/menu-bar-panel__history.png",
+      ],
+      formFactors: [
+        {
+          key: "menu-bar-panel",
+          label: "Menu bar panel",
+          sizes: [{ name: "panel", width: 360, height: 480 }],
+          frame: {
+            html: "<p>Menu bar</p>",
+            width: 524,
+            height: 556,
+            left: 150,
+            top: 36,
+          },
+        },
+      ],
+    });
+    expect(framed).toContain('data-device="frame"');
+    expect(framed).toMatch(
+      /<iframe[^>]* sandbox=""[^>]* srcDoc="[^"]*default-src &#x27;none&#x27;[^"]*Menu bar/,
+    );
+  });
+
+  test("a design for form factors is reviewed one at a time, under names a person can read", () => {
+    const formFactors: DesignFormFactor[] = [
+      {
+        key: "phone-app-ios",
+        label: "Phone app, iOS",
+        sizes: [{ name: "phone", width: 390, height: 844 }],
+      },
+      {
+        key: "watch-app",
+        label: "Watch app",
+        sizes: [{ name: "watch", width: 198, height: 242 }],
+      },
+    ];
+    const watchPause = ".shots/watch-app__today/paused.png";
+    // Each comes first in turn, since the first is the one the review opens on.
+    const [phone, watchFirst] = [formFactors, formFactors.toReversed()].map(
+      (listed) => {
+        const html = renderReview({
+          shots: [".shots/phone-app-ios__today.png", watchPause],
+          formFactors: listed,
+        });
+        const sections = html.split('data-slot="review-form-factor"').slice(1);
+        expect(sections).toHaveLength(1);
+        return sections[0]?.slice(sections[0].indexOf("<h3")) ?? "";
+      },
+    );
+    expect(wordsIn(phone ?? "")).toEqual(["Today", "1 state", "Default"]);
+    expect(wordsIn(watchFirst ?? "")).toEqual(["Today", "1 state", "Paused"]);
+    expect(watchFirst).toContain(
+      `src="http://127.0.0.1:8101/opt/1/${watchPause}"`,
+    );
+
+    // One opened alone is its own live page, laid out at its exact size on its device, not a web page's two widths.
+    const watch = renderWithToolbar({
+      shots: [watchPause],
+      formFactors: formFactors.slice(1),
+    });
+    expect(watch.html).toContain("--page-width:198px;--page-height:242px");
+    expect(watch.html).toContain('data-device="watch"');
+    expect(watch.html).toContain(
+      'src="http://127.0.0.1:8101/opt/1/form-factors/watch-app/index.html#/today/paused"',
+    );
+    expect(watch.buttons.map(({ label }) => label)).toEqual([
+      text.commentTitle,
+    ]);
+
+    // A pin tells the designer which form factor it is on, and the person sees only its name.
+    const message = feedbackMessage(
+      [{ ...PIN_HOME, target: watchPause }],
+      "",
+      formFactors,
+    );
+    expect(message).toBe(
+      `${watchPause} (42%, 19%) on Watch app (198x242, form-factors/watch-app/): Darker header`,
+    );
+    // It keeps that name after the project renames or drops the form factor.
+    const settled = renderReview({
+      answer: { ...CHANGES, option: "opt-1", message },
+      formFactors: formFactors.slice(0, 1),
+    });
+    expect(wordsIn(settled)).toEqual([
+      "Today, Paused on Watch app",
+      "Darker header",
+    ]);
   });
 
   test("composer bridge stays untouched with no comments, hints while commenting, and shows the saved ones as the comments chip", () => {

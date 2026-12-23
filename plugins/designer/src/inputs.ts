@@ -1,15 +1,18 @@
-import { lookOf } from "@corbits-builder/plugin";
+import {
+  WEB_APP,
+  isOneWebPage,
+  lookOf,
+  projectFormFactors,
+} from "@corbits-builder/plugin";
 import { readTokenSet } from "@corbits-builder/schemas/theme-tokens";
 import plugin from "../plugin.ts";
+import { BUILT_IN, formFactorInputs } from "./form-factors.ts";
 import { CREATE_THEME_GUIDE, THEMES_GUIDE } from "./prompt.ts";
-import {
-  designStarterFiles,
-  designThemes,
-  linksScript,
-} from "./skills.ts" with { type: "macro" };
+import { designThemes, linksScript } from "./skills.ts" with { type: "macro" };
 import { withSet } from "./token-css.ts";
 
-const STARTER = designStarterFiles();
+// What the design of a web app alone starts from.
+const STARTER = BUILT_IN[WEB_APP]?.start ?? {};
 const THEMES = designThemes();
 const LINKS = linksScript();
 const { design } = plugin;
@@ -44,6 +47,18 @@ function fileOf(files: Readonly<Record<string, string>>, name: string) {
  */
 export default async function designInputs(
   _workspace: string,
+  seed: DesignSeed,
+): Promise<Record<string, string>> {
+  const plain = await designInputsOf(seed);
+  const formFactors = projectFormFactors(seed.values, BUILT_IN);
+  // The designer's start refused form factors it cannot read.
+  if (typeof formFactors === "string") throw new Error(formFactors);
+  return isOneWebPage(formFactors)
+    ? plain
+    : formFactorInputs(plain, formFactors);
+}
+
+async function designInputsOf(
   seed: DesignSeed,
 ): Promise<Record<string, string>> {
   const guides = {

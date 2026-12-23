@@ -19,6 +19,7 @@ import {
 import {
   isBundleKind,
   isDocumentKind,
+  isDesignFolder,
 } from "@corbits-builder/schemas/artifact";
 import { holdsApp } from "@corbits-builder/schemas/app-files";
 import { AppRun } from "@corbits-builder/schemas/installed-workflows";
@@ -35,11 +36,12 @@ import {
   standingOf,
 } from "../plugins/facts.ts";
 import {
-  appBundle,
   appFiles,
+  readApp,
   VALUES_FILE,
 } from "@corbits-builder/isolation/preview-runner";
 import type { ToolResult } from "@corbits-builder/isolation/tools";
+import { readyDesign } from "./design-form-factors.ts";
 import { appFolderReading } from "./app-folder.ts";
 import { fileFolder } from "./files.ts";
 import {
@@ -75,6 +77,8 @@ type Saved = {
   kind: string;
   title: string;
   version: number;
+  // What a design saved for form factors holds of each.
+  holds?: string;
 };
 
 const RUN_VALUE = "stack.run";
@@ -244,7 +248,10 @@ function formatSaveReply(
       `Left out ${valued.left.join(", ")}: no plugin declares them as values a model may save.`,
     );
   return {
-    content: said.join(" "),
+    content:
+      saved.holds === undefined
+        ? said.join(" ")
+        : `${said.join(" ")}\n${saved.holds}`,
     data: {
       id: saved.artifactId,
       version: saved.version,
@@ -430,7 +437,7 @@ export async function fileAppFolder(
   if (!holdsApp(files.map(({ path }) => path))) return { outcome: "empty" };
   const app = session.project.artifact("app");
   const before = app?.versions.at(-1)?.version;
-  const content = await appBundle(session.appFolder, files, reading);
+  const content = readApp(session.appFolder, files, reading);
   // A coder may have started while the folder was read; its half-written tree is never filed.
   if (held()) return { outcome: "held" };
   const artifact = await session.project.file(
@@ -612,7 +619,7 @@ async function saveAsFolder(
     content: string;
     run: RunRecord | undefined;
   },
-): Promise<Saved> {
+): Promise<Saved | string> {
   const prior =
     given.previous ??
     (given.kind === FILE_KIND
@@ -622,18 +629,23 @@ async function saveAsFolder(
             each.kind === given.kind &&
             (given.kind !== "design_option" || each.title === given.title),
         ));
+  const last = prior?.versions.at(-1);
+  const ready = isDesignFolder(given.kind)
+    ? await readyDesign(session, folder, given.title, given.run, last)
+    : undefined;
+  if (typeof ready === "string") return ready;
   const files = await fileFolder(
     session.core,
     session.project.id,
     folder,
-    prior?.versions.at(-1)?.files?.id,
+    last?.files?.id,
   );
   const filed = await session.project.file(
     {
       kind: given.kind,
       title: given.title,
       content: given.content,
-      files,
+      files: ready ? { ...files, formFactors: ready.holds } : files,
       ...(given.previous ? { artifactId: given.previous.artifactId } : {}),
     },
     writtenFor(given.run),
@@ -643,6 +655,7 @@ async function saveAsFolder(
     kind: given.kind,
     title: filed.title,
     version: filed.version,
+    ...(ready ? { holds: ready.says } : {}),
   };
 }
 

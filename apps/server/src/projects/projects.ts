@@ -1,4 +1,5 @@
 import { rm } from "node:fs/promises";
+import { basename } from "node:path";
 import type { Model } from "@corbits-builder/ai";
 import { holdsApp } from "@corbits-builder/schemas/app-files";
 import type { AppSnapshotState } from "@corbits-builder/schemas/artifact";
@@ -8,9 +9,11 @@ import {
   AppFolderInspect,
   ProjectId,
   ProjectMutation,
+  UNNAMED_PROJECT,
   type AppFolderIsolation,
   type ProjectView,
 } from "@corbits-builder/schemas/project";
+import { humanize } from "@corbits-builder/schemas/repository-import";
 import { type } from "arktype";
 import { mayChange, personOf, requireWorkspaceChange } from "../auth/auth.ts";
 import {
@@ -41,6 +44,7 @@ import {
   ACCEPTANCE,
   appFile,
   atWork,
+  deriveStatus,
   MANUAL,
   manualPictures,
   mountConversationRoutes,
@@ -65,7 +69,9 @@ import {
   makeAppFolder,
   projectRoot,
   refuseFolder,
+  renameAppFolder,
 } from "./app-folder.ts";
+import { nameProject } from "./project-name.ts";
 import { cardsFromLog, effectiveApprovalGates, planFor } from "./plan.ts";
 import {
   artifactReader,
@@ -74,10 +80,12 @@ import {
   wakingUnhandled,
   type ProjectData,
   type ProjectEvent,
+  type Question,
   type Stamped,
 } from "./project.ts";
 import { appFolderHeld, fileAppFolder } from "./session-files.ts";
 import { projectValues, Session } from "./session.ts";
+import { sessionStanding, Standings } from "./standings.ts";
 import { documentsFiler } from "./transfer.ts";
 import { WORDING } from "./wording.ts";
 
@@ -115,6 +123,10 @@ function requireAppFolders(): void {
 
 /** The projects of every workspace, each an open session while anyone looks at it. */
 export class Projects {
+  readonly standings = new Standings(
+    () => this.store.state.projects,
+    (record) => this.unopenedStanding(record),
+  );
   private running = new Map<string, Promise<Session>>();
   private closing = new Map<string, Promise<void>>();
   private deleting = new Set<string>();
@@ -167,6 +179,16 @@ export class Projects {
     return record;
   }
 
+  /** The person a session acts for when nobody who may change the project opened it. */
+  private ownerOf(record: ProjectRecord): string | undefined {
+    return (
+      record.createdBy ??
+      this.store.state.workspaces.find(
+        (workspace) => workspace.id === record.tenantId,
+      )?.ownerId
+    );
+  }
+
   private open(record: ProjectRecord, userId?: string): Promise<Session> {
     validateProjectId(record.projectId);
     if (this.stopped)
@@ -178,12 +200,7 @@ export class Projects {
     const isArchived = () => record.status === "archived";
     if (isArchived())
       throw new Refused(409, "project_archived", WORDING.archived);
-    const ownerId =
-      userId ??
-      record.createdBy ??
-      this.store.state.workspaces.find(
-        (workspace) => workspace.id === record.tenantId,
-      )?.ownerId;
+    const ownerId = userId ?? this.ownerOf(record);
     const savedModel = (): Promise<Model | undefined> => {
       const profile = this.settings.profileFor(
         record.tenantId,
@@ -241,6 +258,16 @@ export class Projects {
           ...(ownerId !== undefined ? { userId: ownerId } : {}),
           forwarder: this.forwarder,
           core: this.core(),
+          projectName: () =>
+            record.unnamed
+              ? {
+                  state: "unnamed",
+                  set: async (title) => {
+                    await this.retitle(record, title);
+                    await this.store.save();
+                  },
+                }
+              : { state: "named", title: record.title },
           ...(record.appFolder
             ? {
                 appFolder: {
@@ -269,6 +296,7 @@ export class Projects {
         }
         if (!this.creating.has(record.projectId))
           this.keepDocumentsFiled(record, session);
+        this.standings.opened(record, session);
         return session;
       } catch (cause) {
         if (this.running.get(record.projectId) === holder.current)
@@ -305,7 +333,11 @@ export class Projects {
       if (priorClose) await priorClose;
       if (open) {
         const session = await open.catch(() => undefined);
-        if (session) await session.close();
+        if (session) {
+          // Before the session closes, so the work it cuts off is not shown as done.
+          this.standings.closed(projectId);
+          await session.close();
+        }
         await this.filers.get(projectId)?.();
         this.filers.delete(projectId);
       }
@@ -352,10 +384,7 @@ export class Projects {
       switchedOn ? this.stopAppWriter(record.projectId) : undefined,
     ]);
     // The mode is set even when the project fails to open.
-    const session = await this.running
-      .get(record.projectId)
-      ?.catch(() => undefined);
-    session?.project.live({ type: "project.changed" });
+    await this.announceChange(record.projectId);
   }
 
   private async stopAppWriter(projectId: string): Promise<void> {
@@ -415,10 +444,42 @@ export class Projects {
     return session ? session.working().length : 0;
   }
 
+  /** Where a project nobody has opened stands, from the same reading its page gets. */
+  private async unopenedStanding(record: ProjectRecord) {
+    const snapshot = await this.conversationSnapshot(record);
+    const {
+      data,
+      planSteps,
+      approvalGates,
+      openQuestions: questions,
+    } = snapshot;
+    const current = deriveStatus(
+      record.status === "active",
+      snapshot.log,
+      questions.length > 0,
+      snapshot.runningRuns,
+      snapshot.handoffWorking,
+    );
+    return sessionStanding(
+      {
+        data,
+        questions,
+        steps: planSteps,
+        approvalGates,
+      },
+      // Nothing works without a session: the turn the server stopped in waits for the project to be opened.
+      {
+        ...current,
+        status: current.status === "working" ? "idle" : current.status,
+      },
+    );
+  }
+
+  /** With no request, the approval settings are those of the person a session would act for. */
   private async conversationSnapshot(
     record: ProjectRecord,
-    request: Request,
-  ): Promise<ConversationSnapshot> {
+    request?: Request,
+  ): Promise<ConversationSnapshot & { openQuestions: readonly Question[] }> {
     const session = await this.activeSession(record.projectId);
     if (session) {
       return {
@@ -431,16 +492,18 @@ export class Projects {
           (run) => run.status === "running",
         ),
         handoffWorking: session.project.hasActiveHandoff(),
+        openQuestions: session.project.openQuestions(),
       };
     }
-    const { state, log } = await this.core().readSnapshotByProject(
-      record.projectId,
-    );
+    const { state, log, openQuestions } =
+      await this.core().readSnapshotByProject(record.projectId);
     const data = projectDataFromModuleState(state);
-    const person = personOf(this.store, request);
+    const userId = request
+      ? personOf(this.store, request)?.id
+      : this.ownerOf(record);
     const prefs = this.settings
       .pluginAccess(record.tenantId)
-      .preferences(person?.id);
+      .preferences(userId);
     const planSteps = planFor(
       CATALOG,
       data,
@@ -453,6 +516,7 @@ export class Projects {
       planSteps,
       approvalGates: effectiveApprovalGates(data, prefs),
       runningRuns: [],
+      openQuestions,
     };
   }
 
@@ -667,10 +731,10 @@ export class Projects {
     const now = new Date().toISOString();
     const person = personOf(this.store, request);
     if (body.command === "rename_project") {
-      const record = this.record(tenantId, validProjectId);
-      record.title = body.payload.title;
-      record.updatedAt = now;
-      void this.filers.get(validProjectId)?.();
+      await this.retitle(
+        this.record(tenantId, validProjectId),
+        body.payload.title,
+      );
     } else {
       const asked =
         body.command === "create_project" ? body.payload : undefined;
@@ -699,11 +763,25 @@ export class Projects {
         body.command === "version_project"
           ? this.record(tenantId, body.payload.sourceProjectId)
           : undefined;
+      const prompt = (asked?.nameFrom ?? asked?.problemStatement)?.trim();
+      const name =
+        body.payload.title ??
+        (await this.nameFor(
+          tenantId,
+          profile,
+          person?.id,
+          chosen?.path,
+          prompt,
+        ));
+      // The same request may have come twice and been named meanwhile.
+      refuseExisting();
+      const title = name ?? UNNAMED_PROJECT;
       const created = (appFolder?: ProjectRecord["appFolder"]) => {
         const record: ProjectRecord = {
           projectId: validProjectId,
           tenantId,
-          title: body.payload.title,
+          title,
+          ...(name === undefined ? { unnamed: true } : {}),
           status: "active",
           shippedAt: null,
           profile,
@@ -729,7 +807,7 @@ export class Projects {
           return admitAppFolder(chosen.path, records, this.dataDirectory);
         const made = await makeAppFolder(
           this.settings.appFolders(tenantId, person?.id).root,
-          body.payload.title,
+          name ?? prompt ?? title,
           records,
           this.dataDirectory,
         );
@@ -777,6 +855,57 @@ export class Projects {
       mutationId: body.mutationId,
       projectId: validProjectId,
     });
+  }
+
+  private async retitle(record: ProjectRecord, title: string) {
+    const first = record.unnamed === true;
+    record.title = title;
+    delete record.unnamed;
+    record.updatedAt = new Date().toISOString();
+    if (first) await this.renameFolder(record);
+    void this.filers.get(record.projectId)?.();
+    void this.announceChange(record.projectId);
+  }
+
+  /** Gives a project's folder its first name, while no agent works there and it holds no files of the person's. */
+  private async renameFolder(record: ProjectRecord) {
+    const { appFolder } = record;
+    if (appFolder === undefined) return;
+    const session = await this.activeSession(record.projectId);
+    const renamed = await this.admitting(() =>
+      renameAppFolder(
+        appFolder,
+        record.title,
+        this.store.state.projects,
+        this.dataDirectory,
+        async () =>
+          (await holdsPersonsFiles(appFolder.path)) ||
+          session?.activeAppWriter() !== undefined,
+      ),
+    );
+    if (renamed) await session?.followAppFolder();
+  }
+
+  private async announceChange(projectId: string) {
+    const session = await this.running.get(projectId)?.catch(() => undefined);
+    session?.project.live({ type: "project.changed" });
+  }
+
+  /** The name of a project created without a title, if one is found. */
+  private async nameFor(
+    tenantId: string,
+    profile: string,
+    userId: string | undefined,
+    path: string | undefined,
+    prompt: string | undefined,
+  ): Promise<string | undefined> {
+    if (path !== undefined) return humanize(basename(path));
+    if (!prompt)
+      throw new Refused(400, "invalid_mutation", "A project needs a title.");
+    return nameProject(
+      () => this.settings.modelFor(tenantId, profile, userId, "low"),
+      prompt,
+    );
   }
 
   /** Opens a project just recorded and sends its first message. One that fails leaves no record. */
@@ -1242,7 +1371,7 @@ export class Projects {
                 kind: artifact.kind,
                 title: artifact.title,
                 content: read.content,
-                files,
+                files: { ...saved, ...files },
                 artifactId: artifact.artifactId,
               });
               if (halted()) return json({ ok: true });

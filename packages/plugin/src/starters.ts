@@ -1,4 +1,6 @@
 import { type, type Type } from "arktype";
+import type { HeldAndLacking } from "./form-factors.ts";
+import type { DesignFormFactor } from "@corbits-builder/schemas/artifact";
 import type { ApprovalGates } from "@corbits-builder/schemas/plan";
 import type { DirectorActionBuilder, Fact } from "./manifest.ts";
 import type { AppStarter } from "./stack.ts";
@@ -54,12 +56,14 @@ export type Concept = { label: string; direction: string };
 
 /**
  * What a start keeps for a run before its assignment: a record of the run, of the shape the action's
- * definition declares, stored against the run for whatever reads it back by the run; and project
- * values the action writes, saved as the run's own report_values would save them.
+ * definition declares, stored against the run for whatever reads it back by the run; project values
+ * the action writes, saved as the run's own report_values would save them; and the form factors a
+ * designer is started for, which its design is filed for however the project's change meanwhile.
  */
 export type Kept = {
   record?: unknown;
   values?: Readonly<Record<string, unknown>>;
+  formFactors?: DesignFormFactor[];
 };
 
 /** What a starter may do in the project it starts work in, which only the host can do. */
@@ -68,12 +72,13 @@ export type StarterProject = {
   appStarters: ReadonlyMap<string, AppStarter>;
   // What is true of the project, from what the host stores; the go-ahead facts that the person's own
   // answers made true, not counting approvals left to Builder; which optional approval gates are on;
-  // and each filed artifact's kind and title.
+  // each filed artifact's kind and title; and with form factors saved, which the design holds.
   state(): Promise<{
     facts: ReadonlySet<Fact>;
     personFacts: ReadonlySet<Fact>;
     approvalGates: ApprovalGates;
     artifacts?: readonly { readonly kind: string; readonly title: string }[];
+    formFactors?: HeldAndLacking | undefined;
   }>;
   // Each named project value as stored, null where the project has none yet.
   values(names: readonly string[]): Promise<Readonly<Record<string, unknown>>>;
@@ -98,6 +103,7 @@ export type StarterProject = {
     correlation: string;
     concepts: readonly Concept[];
     assignment(filed: Filed, concept: Concept): string;
+    keep?: ((filed: Filed) => Kept | Promise<Kept>) | undefined;
   }): Promise<
     readonly (
       | { concept: string; runId: string }

@@ -5,6 +5,7 @@ import { Button } from "@corbits/react-ui";
 import { Tooltip } from "@corbits-builder/plugin-ui/tooltip";
 import { wording } from "../../config.ts";
 import { SIDEBAR_ID, SIDEBAR_SHORTCUT } from "../../lib/sidebar-setting.ts";
+import { ProjectMark } from "../project-mark.tsx";
 import styles from "./shell-header.module.css";
 import type { ProjectTab, ShellHeaderViewProps } from "./shell-header.types.ts";
 
@@ -152,6 +153,10 @@ function TabItem({
   const closeOnMiddle = (event: MouseEvent) => {
     if (event.button === 1) onClose?.();
   };
+  const name =
+    tab.state === undefined
+      ? undefined
+      : wording.shell.tabState[tab.state](tab.title);
   return (
     <div
       className={styles.tab}
@@ -162,7 +167,8 @@ function TabItem({
       <Tabs.Trigger
         value={tab.id}
         className={styles.trigger}
-        title={tab.title}
+        title={name ?? tab.title}
+        aria-label={name}
         // There is no panel for it to name.
         aria-controls={undefined}
         onKeyDown={closeOnKey}
@@ -170,6 +176,8 @@ function TabItem({
         <span className={styles.label} data-overflow="fade">
           {tab.title}
         </span>
+        {/* Hidden from screen readers: the tab's name says it. */}
+        {tab.state === undefined ? null : <ProjectMark state={tab.state} />}
       </Tabs.Trigger>
       {/* A tablist holds only tabs, so the close is for the pointer alone; the keyboard closes a
           tab with Delete. */}

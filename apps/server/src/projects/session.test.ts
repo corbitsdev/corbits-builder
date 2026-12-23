@@ -42,6 +42,7 @@ import { openCore } from "../core/runtime.ts";
 import { migrate } from "../db/db.ts";
 import type { ProjectRecord } from "../db/store.ts";
 import { failRun } from "./agent-output.ts";
+import { fileFolder } from "./files.ts";
 import { agentsCommand, spawn } from "./agents.ts";
 import {
   clearInputsCache,
@@ -590,6 +591,43 @@ describe("session.answer rerun error recovery", () => {
   });
 });
 
+test("agents get an app that was saved from another folder", async () => {
+  const dataDirectory = await mkdtemp(join(tmpdir(), "builder-inputs-app-"));
+  tempDirs.push(dataDirectory);
+  const { session } = await openTestSession({
+    projectId: "proj-inputs-app",
+    dataDirectory,
+    forwarder,
+  });
+  const folder = join(dataDirectory, "site");
+  const workspace = join(dataDirectory, "inputs-workspace");
+  try {
+    await mkdir(folder);
+    await writeFile(join(folder, "index.html"), "hello");
+    const { project } = session;
+    const files = await fileFolder(session.core, project.id, folder);
+    const { artifactId } = await project.file({
+      kind: "app",
+      title: "App",
+      content: "",
+      files,
+    });
+    await writeInputs(session, workspace, DESIGN_INPUTS, false);
+    const copy = join(workspace, ".inputs/saved", artifactId, "index.html");
+    expect(await readFile(copy, "utf8")).toBe("hello");
+
+    const page = new Map([["index.html", new TextEncoder().encode("new")]]);
+    const next = await project.file({
+      kind: "app",
+      title: "App",
+      content: page,
+    });
+    expect(next.version).toBe(2);
+  } finally {
+    await session.close();
+  }
+});
+
 describe("writeInputs SHA-256 caching", () => {
   test("skips redundant blob reads on unchanged artifacts and removes stale files", async () => {
     const rng = mulberry32(424242);
@@ -870,6 +908,7 @@ describe("turn-end ordering, fast stop abort, and route status agreement", () =>
 
     try {
       const session = await Session.open("proj-stop-abort", {
+        projectName: () => ({ state: "named", title: "Test" }),
         dataDirectory,
         coreDbPath: ":memory:",
         tenantId: "ws-stop-abort",
@@ -1087,6 +1126,7 @@ describe("Session.close() non-blocking shutdown and interrupted subagent status"
 
     try {
       const session = await Session.open("proj-close-inflight", {
+        projectName: () => ({ state: "named", title: "Test" }),
         dataDirectory,
         coreDbPath: ":memory:",
         tenantId: "ws-close-test",
@@ -1189,6 +1229,7 @@ describe("Core hard cutover and failure surfacing regressions", () => {
 
     try {
       const session = await Session.open("proj-idle-stop", {
+        projectName: () => ({ state: "named", title: "Test" }),
         dataDirectory,
         coreDbPath: ":memory:",
         tenantId: "ws-idle-stop",
@@ -1297,6 +1338,7 @@ describe("Core hard cutover and failure surfacing regressions", () => {
 
     try {
       const session = await Session.open("proj-turn1-cancel", {
+        projectName: () => ({ state: "named", title: "Test" }),
         dataDirectory,
         coreDbPath: ":memory:",
         tenantId: "ws-turn1-cancel",
@@ -1761,7 +1803,10 @@ describe("Core hard cutover and failure surfacing regressions", () => {
       expect(signOffState()).toBe("done");
       expect(lastNote()).not.toContain(guidance);
       expect(project.openQuestions()).toHaveLength(0);
-      expect(session.working()).toHaveLength(1);
+      // The test model finishes the build quickly, so check that it started, not that it is still running.
+      expect(
+        project.data.runs.filter((run) => run.role === "coder"),
+      ).toHaveLength(1);
     } finally {
       await session.close();
     }
@@ -2106,6 +2151,7 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
 
     try {
       sessionA = await Session.open("proj-shared-a", {
+        projectName: () => ({ state: "named", title: "Test" }),
         dataDirectory,
         tenantId: "ws-shared",
         model: {
@@ -2119,6 +2165,7 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
         core: sharedCore,
       });
       sessionB = await Session.open("proj-shared-b", {
+        projectName: () => ({ state: "named", title: "Test" }),
         dataDirectory,
         tenantId: "ws-shared",
         model: {
@@ -2302,6 +2349,7 @@ describe("coordinator read-only app sandbox and set_plan confirmation resume", (
     }));
 
     const session = await Session.open("proj-plan-confirm", {
+      projectName: () => ({ state: "named", title: "Test" }),
       dataDirectory,
       tenantId: "ws-plan-confirm",
       model: {
@@ -2428,6 +2476,7 @@ describe("post-stop zombie launch prevention", () => {
     }));
 
     const session = await Session.open("proj-stop-spawn-race", {
+      projectName: () => ({ state: "named", title: "Test" }),
       dataDirectory,
       coreDbPath: ":memory:",
       tenantId: "ws-stop-spawn-race",
@@ -2583,6 +2632,7 @@ describe("mid-project Questions preference refresh", () => {
     }));
 
     const session = await Session.open("proj-prefs-refresh", {
+      projectName: () => ({ state: "named", title: "Test" }),
       dataDirectory,
       tenantId: "ws-prefs-refresh",
       model: {
@@ -2691,6 +2741,7 @@ describe("mid-project approval preference refresh", () => {
     }));
 
     const session = await Session.open("proj-approval-prefs-refresh", {
+      projectName: () => ({ state: "named", title: "Test" }),
       dataDirectory,
       tenantId: "ws-approval-prefs-refresh",
       model,
@@ -2862,6 +2913,7 @@ describe("live savedModel refusal memory and missing-provider error", () => {
     };
     let activeModel: aiModule.Model | undefined = firstModel;
     const session = await Session.open("proj-live-media", {
+      projectName: () => ({ state: "named", title: "Test" }),
       dataDirectory,
       coreDbPath: ":memory:",
       tenantId: "ws-live-media",

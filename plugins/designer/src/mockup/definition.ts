@@ -4,6 +4,18 @@ import { type } from "arktype";
 import plugin from "../../plugin.ts";
 import { conceptsAbout } from "../default-looks.ts";
 
+// Each form factor by name, or whole when the project writes its own.
+export const FormFactorsGiven = type("string > 0")
+  .or({
+    is: "string > 0",
+    "platform?": "string",
+    "drop?": "true",
+    "platforms?": "Record<string, string>",
+    "[string]": "unknown",
+  })
+  .array();
+export type FormFactorsGiven = typeof FormFactorsGiven.infer;
+
 export default defineDirector({
   input: type({
     "+": "reject",
@@ -15,6 +27,7 @@ export default defineDirector({
     "idea?": "true",
     "audience?": "string > 0",
     "screens?": type("string > 0").array().atLeastLength(1),
+    "formFactors?": FormFactorsGiven,
   }),
   describe: {
     says: {
@@ -23,7 +36,7 @@ export default defineDirector({
     },
     summary:
       "Has a designer make one design, every screen from phone to desktop width, filed as a design option the person reviews, compares and chooses. With idea, it is one static screen, made in minutes, for picking a direction.",
-    when: "The person wants to see how an interface could look, a few ideas or directions to pick from, full designs to compare, or a design changed.",
+    when: "The person wants to see how an interface could look, a few ideas or directions to pick from, full designs to compare, or a design changed. Always give formFactors, web-app too: it tells the designer what kind of screen to design for, so a phone app is not drawn as a web page.",
     unless:
       "They want something already built changed, or to choose fonts or colors themselves on designer design-application.",
     fields: {
@@ -55,6 +68,10 @@ export default defineDirector({
       screens: {
         about:
           "Each screen to design and what it is for, one per entry, given with audience.",
+      },
+      formFactors: {
+        about:
+          'Always the kinds of screen the project is for: web-app, watch-app, phone-app-ios, phone-app-android, or phone-app for both. They are added to those the project has, and saved; to drop one, give { "is": "watch-app", "drop": true }. Ask the person when it is unclear. For a screen none of these fits, such as a menu bar panel, a TV, a kiosk or a folding phone, give its own name and the reply says how to write it.',
       },
     },
   },

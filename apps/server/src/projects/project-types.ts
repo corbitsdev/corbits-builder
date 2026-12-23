@@ -1,4 +1,5 @@
 import type { WorkOrigin } from "@corbits-builder/plugin";
+import { DesignFormFactor } from "@corbits-builder/schemas/artifact";
 import type {
   AskedQuestion,
   QuestionAnswer,
@@ -50,7 +51,7 @@ export type Input = Stamped<
 /** What watchers hear as it happens and the log never keeps. */
 export type LiveEvent =
   | { type: "records.changed" }
-  /** The project itself changed, such as how its commands run. */
+  /** The project itself changed, such as its title or how its commands run. */
   | { type: "project.changed" }
   | { type: "plan.changed" }
   | { type: "message.run.started" }
@@ -102,10 +103,18 @@ export const ArtifactVersion = type({
   "attachedAs?": "string",
   // The version's bytes in the project run's blobs.
   "blob?": BlobDescriptor,
+  // A saved app's bytes instead, as app-version.ts reads them.
+  "app?": { listing: BlobDescriptor, "pack?": BlobDescriptor },
   // A version saved as a folder: its files are that version of the Files folder, not the content.
-  "files?": { id: "string", version: "number.integer > 0" },
+  // A design's names the form factors it has screens for. One without them is a web page.
+  "files?": {
+    id: "string",
+    version: "number.integer > 0",
+    "formFactors?": DesignFormFactor.array(),
+  },
 });
 export type ArtifactVersion = typeof ArtifactVersion.infer;
+export type VersionFiles = NonNullable<ArtifactVersion["files"]>;
 
 export type Artifact = {
   artifactId: string;
@@ -126,6 +135,8 @@ type RunStart = {
   step?: string;
   concept?: string;
   record?: unknown;
+  // The form factors a designer was started for: none for a web page, unset when the project saved none.
+  formFactors?: DesignFormFactor[];
   // How long it works before it stops to say where it is.
   minutes?: number;
   // The document kind its action files, as its input named it.

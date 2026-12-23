@@ -139,3 +139,199 @@
   width: min(390px, 100%);
   margin-inline: auto;
 }
+
+/* The one row over the screens. */
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+/* Segments never wrap, so more form factors than fit scroll. */
+.segments {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.factorName {
+  font-size: 1rem;
+  font-weight: 500;
+  color: var(--wb-foreground);
+}
+
+.sizes {
+  font-size: var(--font-size-ui);
+  color: var(--wb-muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Every screen's name and pictures share one grid, whose columns are a device wide. Columns no screen
+   reaches fold away, so the screens stand in the middle by the widest of them, all from one edge. */
+.formFactor {
+  --device-width: 20rem;
+
+  display: grid;
+  grid-template-columns: repeat(auto-fit, min(100%, var(--device-width)));
+  justify-content: center;
+  gap: var(--space-8);
+}
+
+.formFactor[data-device="watch"] {
+  --device-width: 10rem;
+}
+
+.formFactor[data-device="phone"] {
+  --device-width: 15rem;
+}
+
+.formFactor[data-device="laptop"] {
+  --device-width: 27rem;
+}
+
+/* A frame is drawn under its own size and under the least an opened one gets, so its screen opens
+   larger than its tile. */
+.formFactor[data-device="frame"] {
+  --device-width: min(22rem, 0.8 * var(--frame-width));
+}
+
+.formFactor :is(.screen, .tiles) {
+  display: contents;
+}
+
+/* Each starts a row, and may run past its column: one that spanned the row would hold every column open. */
+.formFactor > *,
+.formFactor .screenName,
+.formFactor .tiles > li:first-child {
+  grid-column-start: 1;
+}
+
+.formFactor > *,
+.formFactor .screenName {
+  width: max-content;
+}
+
+/* Up to the page's edge: with one column in the middle, that is half the page and half a device away. */
+.formFactor > .controls {
+  max-width: min(100cqi, 50cqi + var(--device-width) / 2);
+}
+
+.formFactor .screenName {
+  margin-block-end: calc(-1 * var(--space-3));
+}
+
+/* The device's screen takes the picture's corners and shape. */
+.formFactor .tile :is(img, .tileFallback) {
+  aspect-ratio: var(--page-ratio);
+  border-radius: 0;
+}
+
+/* A device rests on the page with no card. Under the pointer a card rises around it and the device
+   grows a little; pressed, the card deepens and the device sinks back. The card reaches outside the
+   tile, so a device at rest still lines up with the names above it. */
+.formFactor .tile {
+  position: relative;
+  isolation: isolate;
+  padding: 0;
+  background: none;
+  text-align: center;
+}
+
+.formFactor .tile::before {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--space-3));
+  z-index: -1;
+  border-radius: calc(var(--radius-tile) + var(--space-3));
+  background: transparent;
+  transition: background-color var(--duration-micro) var(--wb-ease-out);
+}
+
+.formFactor .tile:hover::before {
+  background: var(--surface-highlight);
+}
+
+.formFactor .tile:active::before {
+  background: var(--surface-fill);
+}
+
+/* The dark highlight is already the fill, so pressing goes a step past it. */
+:global(:root.dark) .formFactor .tile:active::before {
+  background: color-mix(in oklch, var(--surface-fill), var(--neutral-700));
+}
+
+.formFactor .tile [data-slot="device"] {
+  transition: transform var(--duration-micro) var(--wb-ease-out);
+}
+
+.formFactor .tile:hover [data-slot="device"] {
+  transform: scale(1.03);
+}
+
+.formFactor .tile:active [data-slot="device"] {
+  transform: scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .formFactor .tile::before,
+  .formFactor .tile [data-slot="device"] {
+    transition: none;
+  }
+
+  .formFactor .tile:is(:hover, :active) [data-slot="device"] {
+    transform: none;
+  }
+}
+
+/* A device wide enough to reach the bar of actions beside it stays clear of it. */
+.opened
+  [data-slot="device-stage"]:is(
+    [data-device="box"],
+    [data-device="laptop"],
+    [data-device="frame"]
+  ) {
+  --side: 10rem;
+}
+
+/* The bar stands beside a wide page and under a narrow one. */
+@container (width <= 48rem) {
+  .opened [data-slot="device-stage"] [data-slot="device-space"] {
+    --side: var(--space-4);
+  }
+}
+
+.enlargedTitle {
+  min-width: 0;
+  /* The row is centred, so it leaves the way back its room at both sides. */
+  max-width: calc(100cqw - 8rem);
+}
+
+.enlargedTitle h2 {
+  display: flex;
+  gap: var(--space-2);
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.enlargedPlace {
+  flex: none;
+  color: var(--wb-muted-foreground);
+}
+
+.enlargedScreen {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The screen's name goes last: the form factor gives it its room. */
+@container (width <= 48rem) {
+  .enlargedPlace:not(:first-child) {
+    display: none;
+  }
+}
+
+.sizeButton {
+  padding-inline: var(--space-3);
+  font-size: var(--font-size-ui);
+}

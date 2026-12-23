@@ -20,8 +20,8 @@ export { lookCommand } from "./look.ts";
 export {
   ADDRESS_VALUE,
   answers,
-  appBundle,
   appFiles,
+  readApp,
   isAllowedPreviewUrl,
   Preview,
   VALUES_FILE,

@@ -37,6 +37,8 @@ export type ProjectRecord = {
   projectId: string;
   tenantId: string;
   title: string;
+  /** The title only stands in for a name, which the project does not have yet. */
+  unnamed?: true;
   status: "active" | "archived";
   archivedAt?: string | null;
   shippedAt: string | null;
@@ -142,10 +144,23 @@ export class Store {
   }
 
   private readonly enqueue = createSerialQueue();
+  private readonly listeners = new Set<() => void>();
+
+  /** Calls the listener after every save that succeeded. */
+  subscribe(listener: () => void): void {
+    this.listeners.add(listener);
+  }
+
+  private saved() {
+    for (const listener of this.listeners) listener();
+  }
 
   /** Saves after a change. Writes are queued so two never interleave. */
   save(): Promise<void> {
-    return this.enqueue(() => writeDoc(KEY, this.state));
+    return this.enqueue(async () => {
+      await writeDoc(KEY, this.state);
+      this.saved();
+    });
   }
 
   /** Persists a staged mutation before applying it in memory so a failed write never grants access. */
@@ -155,6 +170,7 @@ export class Store {
       mutate(draft);
       await writeDoc(KEY, draft);
       mutate(this.state);
+      this.saved();
     });
   }
 }

@@ -65,8 +65,6 @@ function newProjectId(): string {
   return out;
 }
 
-const TITLE_MAX = 2000;
-
 function mutateProject(
   tenantId: string,
   projectId: string,
@@ -82,32 +80,16 @@ function mutateProject(
 /**
  * Creates the project with one `create_project` mutation. The server deploys and
  * attaches the coordinator, then mails it `problemStatement` as the first chat
- * message, before this returns. `appFolder` says which folder on the server's machine the project
+ * message, before this returns. It names the project from that, or from `nameFrom` when the message
+ * goes later with files. `appFolder` says which folder on the server's machine the project
  * works in, and how its coder runs.
  */
 export async function createProject(payload: {
-  title?: string;
+  nameFrom?: string;
   problemStatement?: string;
   profile?: string;
   appFolder?: AppFolderChoice;
 }): Promise<{ projectId: string }> {
-  const trimmedTitle = payload.title?.trim();
-  const firstLine = payload.problemStatement?.trim().split("\n")[0]?.trim();
-  const title = (
-    trimmedTitle && trimmedTitle.length > 0
-      ? trimmedTitle
-      : firstLine && firstLine.length > 0
-        ? firstLine
-        : ""
-  ).slice(0, TITLE_MAX);
-  if (title.length === 0) {
-    throw new ApiFailure({
-      code: "validation_failed",
-      message: wording.newProject.titleRequired,
-      correlationId: "-",
-      retryable: false,
-    });
-  }
   const tenantId = await workspaceTenantId();
   const projectId = newProjectId();
   try {
@@ -115,16 +97,7 @@ export async function createProject(payload: {
       mutationId: crypto.randomUUID(),
       idempotencyKey: crypto.randomUUID(),
       command: "create_project",
-      payload: {
-        title,
-        ...(payload.profile === undefined ? {} : { profile: payload.profile }),
-        ...(payload.appFolder === undefined
-          ? {}
-          : { appFolder: payload.appFolder }),
-        ...(payload.problemStatement?.trim()
-          ? { problemStatement: payload.problemStatement.trim() }
-          : {}),
-      },
+      payload,
     });
   } catch (cause) {
     throw await creationFailure(cause);

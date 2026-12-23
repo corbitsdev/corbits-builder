@@ -2,19 +2,13 @@ import type {
   ReviewedDesign,
   ScreenViewProps,
 } from "@corbits-builder/plugin-ui/screen";
-import { useRef, useState, type CSSProperties, type RefObject } from "react";
-import {
-  Attachment,
-  AttachmentPreview,
-  Attachments,
-  Button,
-} from "@corbits/react-ui";
-import { Download, MessageSquarePlus, Monitor, Smartphone } from "lucide-react";
-import { ScreenshotPins } from "@corbits-builder/plugin-ui/comment-layer";
+import { useRef, useState, type CSSProperties } from "react";
+import { Attachment, AttachmentPreview, Attachments } from "@corbits/react-ui";
 import {
   commented,
   NO_COMMENTS,
   withWriting,
+  writingOn,
   type Comment,
   type Comments,
 } from "@corbits-builder/plugin-ui/comments";
@@ -22,21 +16,21 @@ import {
   useComposerBridge,
   type ComposerBridgeConfig,
 } from "@corbits-builder/plugin-ui/composer-bridge";
+import { PageFoot } from "@corbits-builder/plugin-ui/page";
 import {
-  PageAside,
-  PageBack,
-  PageBounded,
-  PageFoot,
-  PageTop,
-  usePageScroll,
-} from "@corbits-builder/plugin-ui/page";
-import { PageFrame } from "@corbits-builder/plugin-ui/page-frame";
+  factorOfShot,
+  sizeText,
+} from "@corbits-builder/plugin-ui/form-factors";
 import { ScreenSettledLine } from "@corbits-builder/plugin-ui/screen-card";
-import { StepHeading } from "../step-heading.tsx";
 import { parseFeedback, text } from "./definition.ts";
-import grid from "./grid.module.css";
 import type { Input, Output } from "./schema.ts";
+import grid from "./grid.module.css";
 import styles from "./view.module.css";
+import { type FormFactors, hashOf, nameOf, openedAt } from "./shots.ts";
+import { type PinnedPicture, OpenedScreen } from "./opened.tsx";
+import { EnlargedHeader } from "./header.tsx";
+import { Gallery } from "./gallery.tsx";
+import { type ReviewView, ReviewToolbar } from "./toolbar.tsx";
 
 export type Host = {
   design: ReviewedDesign | null;
@@ -56,46 +50,12 @@ type PinStyle = CSSProperties & {
   "--pin-y": string;
 };
 
-type ReviewView = "desktop" | "phone" | "comment";
-
-const DEVICES = [
-  { id: "desktop", icon: <Monitor size={16} aria-hidden="true" /> },
-  { id: "phone", icon: <Smartphone size={16} aria-hidden="true" /> },
-] as const;
-
-const TOOL = {
-  type: "button",
-  size: "icon",
-  className: styles.toolButton,
-} as const;
 const EMPTY_FAILED: ReadonlySet<string> = new Set();
-
-const routeOf = (shot: string) => shot.slice(".shots/".length, -".png".length);
-
-const hashOf = (shot: string) => `#/${routeOf(shot)}`;
-
-const spoken = (name: string) => {
-  const words = name.replaceAll(/[-_]+/g, " ").trim();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-};
-
-const screenKeyOf = (shot: string) => routeOf(shot).replace(/\/.*$/, "");
-
-const stateOf = (shot: string) => {
-  const route = routeOf(shot);
-  const slash = route.indexOf("/");
-  return slash === -1 ? text.defaultState : spoken(route.slice(slash + 1));
-};
-
-const nameOf = (shot: string) => {
-  const screen = spoken(screenKeyOf(shot));
-  const state = stateOf(shot);
-  return state === text.defaultState ? screen : text.enlarged(screen, state);
-};
 
 export function feedbackMessage(
   pins: readonly Comment[],
   words: string,
+  formFactors?: FormFactors,
 ): string {
   const lines = pins.map(({ target, at, text: note }) =>
     text.commentLine(
@@ -103,6 +63,7 @@ export function feedbackMessage(
       at.x,
       at.y,
       note.trim().replace(/\r\n?/g, "\n").replace(/\n/g, "\n  "),
+      factorOfShot(formFactors, target)?.factor,
     ),
   );
   const typed = words.trim();
@@ -194,7 +155,7 @@ function ReviewSettled({
                     // so the dot marks the spot whatever the screenshot's shape.
                     style={pinStyle}
                     data={{
-                      name: nameOf(pin.target),
+                      name: nameOf(pin.target, pin.on),
                       mediaType: "image/png",
                       url: base + pin.target,
                     }}
@@ -205,7 +166,7 @@ function ReviewSettled({
                 </Attachments>
               )}
               <div className={styles.pinBody}>
-                <p className={styles.pinScreen}>{nameOf(pin.target)}</p>
+                <p className={styles.pinScreen}>{nameOf(pin.target, pin.on)}</p>
                 <p className={styles.pinText}>{pin.text}</p>
               </div>
             </li>
@@ -251,130 +212,6 @@ function MockupReview(props: Props) {
   );
 }
 
-export function ShotStage({
-  fileUrl,
-  picture,
-  comments,
-  submitting,
-  onComment,
-  onError,
-}: {
-  fileUrl: string;
-  picture: string;
-  comments: Comments;
-  submitting: boolean;
-  onComment: (comments: Comments) => void;
-  onError: () => void;
-}) {
-  return (
-    <div className={grid.shotScroll}>
-      <div className={grid.shotStage} data-slot="review-shot-stage">
-        <ScreenshotPins
-          target={picture}
-          label={routeOf(picture)}
-          words={text}
-          value={comments}
-          onChange={onComment}
-          disabled={submitting}
-        >
-          <img
-            src={fileUrl + picture}
-            alt={routeOf(picture)}
-            onError={onError}
-          />
-        </ScreenshotPins>
-      </div>
-    </div>
-  );
-}
-
-/**
- * Names the opened picture in the page's top row. A live page can be clicked through to other
- * screens without telling us, so it keeps the general title. Without `onBack` there is no gallery
- * to return to.
- */
-export function EnlargedHeader({
-  shot,
-  live,
-  onBack,
-}: {
-  shot: string;
-  live: boolean;
-  onBack: (() => void) | undefined;
-}) {
-  return (
-    <PageTop
-      start={
-        onBack === undefined ? null : (
-          <PageBack label={text.back} onClick={onBack} />
-        )
-      }
-      middle={
-        <h2 className={styles.enlargedName}>
-          {live ? text.title : nameOf(shot)}
-        </h2>
-      }
-    />
-  );
-}
-
-/** Every screen's pictures under its name. The parent keeps the scroll position for Back. */
-function Gallery({
-  fileUrl,
-  shots,
-  failed,
-  scrollRef,
-  onOpen,
-  onFail,
-}: {
-  fileUrl: string;
-  shots: readonly string[];
-  failed: ReadonlySet<string>;
-  scrollRef: RefObject<number>;
-  onOpen: (shot: string) => void;
-  onFail: (shot: string) => void;
-}) {
-  usePageScroll(scrollRef);
-  return (
-    <div className={grid.gallery} data-slot="review-grid">
-      <StepHeading title={text.title} intro={text.intro} />
-      {[...Map.groupBy(shots, screenKeyOf)].map(([key, states]) => (
-        <section key={key} className={grid.screen}>
-          <h3 className={grid.screenName}>
-            {spoken(key)}
-            <span className={grid.count}>{text.states(states.length)}</span>
-          </h3>
-          <ul className={grid.tiles}>
-            {states.map((shot) => (
-              <li key={shot}>
-                <button
-                  type="button"
-                  className={grid.tile}
-                  onClick={() => onOpen(shot)}
-                >
-                  {failed.has(shot) ? (
-                    <span className={grid.tileFallback} aria-hidden="true">
-                      <Monitor size={20} />
-                    </span>
-                  ) : (
-                    <img
-                      src={fileUrl + shot}
-                      alt=""
-                      loading="lazy"
-                      onError={() => onFail(shot)}
-                    />
-                  )}
-                  <span className={grid.tileName}>{stateOf(shot)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
-    </div>
-  );
-}
-
 /** Each screen opens live on desktop, with a toggle to pin comments on its picture; without pictures, the live page alone. */
 function Review({
   design,
@@ -390,8 +227,11 @@ function Review({
   submitting: boolean;
 }) {
   const { files, version } = design;
+  const { formFactors } = files;
   const [hash, setHash] = useState("");
   const [view, setView] = useState<ReviewView>("desktop");
+  const [sizeShown, setSizeShown] = useState(0);
+  const [tab, setTab] = useState<string>();
   const [failed, setFailed] = useState<ReadonlySet<string>>(EMPTY_FAILED);
   const scrollRef = useRef(0);
   const pins = withWriting(comments);
@@ -402,7 +242,7 @@ function Review({
       ...("option" in design.approval
         ? { option: design.approval.option }
         : {}),
-      message: feedbackMessage(pins, words),
+      message: feedbackMessage(pins, words, formFactors),
     });
     if (sent) onComment(NO_COMMENTS);
     return sent;
@@ -411,33 +251,44 @@ function Review({
     setFailed((current) =>
       current.has(shot) ? current : new Set(current).add(shot),
     );
-  const listed = files.shots?.length ? files.shots : undefined;
-  const shots = listed?.some((shot) => !failed.has(shot)) ? listed : undefined;
-  const onlyShot = listed?.length === 1 ? listed[0] : undefined;
-  const effectiveHash = onlyShot === undefined ? hash : hashOf(onlyShot);
-  const opened = listed?.find((shot) => hashOf(shot) === effectiveHash);
-  const picture =
-    opened === undefined || failed.has(opened) ? undefined : opened;
-  const inGrid = shots !== undefined && effectiveHash === "";
-  const commenting = view === "comment" && picture !== undefined;
-  const canComment = view !== "phone" && picture !== undefined;
+  const {
+    listed,
+    route,
+    opened,
+    picture,
+    at,
+    sizes,
+    firstSize,
+    size,
+    device,
+    pictured,
+    hasGrid,
+    inGrid,
+  } = openedAt(files, hash, sizeShown, failed);
+  const commenting = view === "comment" && pictured !== undefined;
+  const canComment = view !== "phone" && pictured !== undefined;
   const open = (next: string) => {
     setHash(next);
     setView("desktop");
+    setSizeShown(0);
   };
-  // Showing the comments opens the first one's picture and its box, which scrolls into view. A second
-  // open on the same pin would close it, so a box already open there stays as it is.
+  // Back returns to the form factor of the screen being left, which showing comments may have changed.
+  const back = () => {
+    if (device !== undefined) setTab(device.factor.key);
+    open("");
+  };
+  // Showing comments opens the first one's box on its picture, which scrolls into view. A second open on
+  // the same pin would close it, so a box already open on that picture stays as it is.
   const showComments = () => {
     const first = comments.comments[0];
     if (submitting || first === undefined) return;
-    setHash(hashOf(first.target));
+    const { target } = first;
+    setHash(hashOf(target));
+    setSizeShown(0);
     setView(
-      shots?.includes(first.target) && !failed.has(first.target)
-        ? "comment"
-        : "desktop",
+      listed.includes(target) && !failed.has(target) ? "comment" : "desktop",
     );
-    const { writing } = comments;
-    if (writing?.kind === "open" && writing.id === first.id) return;
+    if (writingOn(comments, target) !== null) return;
     onComment(commented(comments, { kind: "open", id: first.id }));
   };
   useComposerBridge(
@@ -450,121 +301,79 @@ function Review({
       onSend: sendPins,
     }),
   );
+  const pinnedOn = (shot: string): PinnedPicture => ({
+    fileUrl: files.url,
+    picture: shot,
+    formFactors,
+    comments,
+    submitting,
+    onComment,
+    onError: () => {
+      markFailed(shot);
+      setView("desktop");
+    },
+  });
   // The gallery is a page that scrolls; an opened screen, a picture or the live page, stands
   // between the top row and the prompt box, and scrolls itself.
   const page = inGrid ? (
     <Gallery
       fileUrl={files.url}
-      shots={shots}
+      shots={listed}
+      formFactors={formFactors}
       failed={failed}
       scrollRef={scrollRef}
-      onOpen={(shot) => open(hashOf(shot))}
+      tab={tab}
+      onTab={setTab}
+      onOpen={open}
       onFail={markFailed}
     />
   ) : (
-    <PageBounded>
-      {commenting && picture !== undefined ? (
-        <ShotStage
-          fileUrl={files.url}
-          picture={picture}
-          comments={comments}
-          submitting={submitting}
-          onComment={onComment}
-          onError={() => {
-            markFailed(picture);
-            setView("desktop");
-          }}
-        />
-      ) : (
-        <div
-          className={
-            view === "phone" ? `${styles.stage} ${grid.phone}` : styles.stage
-          }
-        >
-          <PageFrame
-            files={{ ...files, url: files.url + effectiveHash }}
-            title={text.title}
-          />
-        </div>
-      )}
-    </PageBounded>
+    <OpenedScreen
+      files={files}
+      hash={route}
+      device={device}
+      route={at?.route ?? ""}
+      pinned={commenting ? pinnedOn(pictured) : undefined}
+      phone={view === "phone"}
+    />
   );
   return (
-    <section data-slot="mockup-review" aria-label={text.title}>
+    <section
+      className={grid.opened}
+      data-slot="mockup-review"
+      aria-label={text.title}
+    >
       {opened === undefined ? null : (
         <EnlargedHeader
           shot={opened}
+          formFactors={formFactors}
+          device={device}
           live={!commenting}
-          onBack={
-            shots !== undefined && shots.length > 1 ? () => open("") : undefined
-          }
+          onBack={hasGrid ? back : undefined}
         />
       )}
       {page}
-      {view === "phone" && picture !== undefined && (
+      {(view === "phone" || size !== firstSize) && picture !== undefined && (
         <PageFoot>
           <p className={styles.footNote} role="status">
-            {text.commentDesktopOnly}
+            {firstSize === undefined
+              ? text.commentDesktopOnly
+              : text.commentAt(sizeText(firstSize))}
           </p>
         </PageFoot>
       )}
-      <PageAside>
-        <div
-          className={styles.asideGroup}
-          data-slot="review-toolbar"
-          role="toolbar"
-          aria-label={text.actions}
-        >
-          {canComment && (
-            <div className={styles.toolbar}>
-              <Button
-                type="button"
-                variant={commenting ? "secondary" : "ghost"}
-                size="md"
-                className={`${styles.toolButton} ${styles.commentButton}`}
-                aria-label={text.commentTitle}
-                title={text.commentTitle}
-                aria-pressed={commenting}
-                onClick={() => setView(commenting ? "desktop" : "comment")}
-              >
-                <MessageSquarePlus size={16} aria-hidden="true" />
-                <span>{text.comment}</span>
-              </Button>
-            </div>
-          )}
-          <div className={styles.toolbar}>
-            {!inGrid &&
-              DEVICES.map(({ id, icon }) => (
-                <Button
-                  key={id}
-                  {...TOOL}
-                  variant={view === id ? "secondary" : "ghost"}
-                  aria-label={text[id]}
-                  title={text[id]}
-                  aria-pressed={view === id}
-                  onClick={() => setView(id)}
-                >
-                  {icon}
-                </Button>
-              ))}
-            <Button
-              asChild
-              variant="ghost"
-              size="icon"
-              className={styles.toolButton}
-            >
-              <a
-                href={files.download}
-                download
-                aria-label={text.download}
-                title={text.download}
-              >
-                <Download size={16} aria-hidden="true" />
-              </a>
-            </Button>
-          </div>
-        </div>
-      </PageAside>
+      <ReviewToolbar
+        download={files.download}
+        commenting={canComment ? commenting : undefined}
+        view={inGrid || at !== undefined ? undefined : view}
+        onView={setView}
+        sizes={sizes}
+        size={size}
+        onSize={(index) => {
+          setSizeShown(index);
+          setView("desktop");
+        }}
+      />
     </section>
   );
 }

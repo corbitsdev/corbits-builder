@@ -14,6 +14,10 @@ import type { PluginAccess } from "../settings/settings.ts";
 import type { Cards, factsOf, listedArtifacts } from "./plan.ts";
 import type { Project, RunRecord } from "./project.ts";
 
+export type ProjectName =
+  | { state: "named"; title: string }
+  | { state: "unnamed"; set: (title: string) => Promise<void> };
+
 export type SessionOptions = {
   dataDirectory: string;
   model: Model;
@@ -35,6 +39,8 @@ export type SessionOptions = {
   appFolder?: { path: () => string; isolation: () => "sandbox" | "none" };
   /** Whether Builder has just made `appFolder`, so this open puts the saved app into it. */
   restoreApp?: boolean;
+  /** The project's name as its record has it when it is called. */
+  projectName: () => ProjectName;
 };
 
 export type Live = {

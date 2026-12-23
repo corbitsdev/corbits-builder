@@ -1,6 +1,7 @@
 import { useQuery, type QueryObserverResult } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { UNNAMED_PROJECT } from "@corbits-builder/schemas/project";
 import { wording } from "./config.ts";
 import { workspaceTenantId } from "./api/auth.ts";
 import { listProjects } from "./api/projects.ts";
@@ -18,6 +19,7 @@ import { humanFault, responseCode } from "./lib/human-fault.ts";
 import { afterClosingTab, useProjectTabs } from "./lib/project-tabs.ts";
 import { projectInUrl, writeProjectUrl } from "./lib/routes.ts";
 import { useSidebar, useSidebarShortcut } from "./lib/sidebar-setting.ts";
+import { useNotifications } from "./lib/use-notifications.ts";
 import { useFeedbackDialog } from "./components/feedback-dialog/feedback-dialog.model.ts";
 import type { Feedback } from "./components/feedback-dialog/feedback-dialog.types.ts";
 import { useDesktopCommand } from "./lib/desktop-bridge.ts";
@@ -299,6 +301,8 @@ function assembleShellScreen(
   sidebar: ReturnType<typeof useSidebar>,
   projectTabs: ReturnType<typeof useProjectTabs>,
   feedback: Feedback,
+  states: ReturnType<typeof useNotifications>,
+  goHome: () => void,
 ): AppScreen {
   const { nav, authState, providersRead, projectsRead } = data;
   const { projects, providers, selected, offline, refreshVoid } = data;
@@ -311,12 +315,8 @@ function assembleShellScreen(
     if (openingMessage !== undefined)
       data.setOpening({ projectId, text: openingMessage });
   };
-  const goHome = () => {
-    // Home is already on screen while a project starts; pressing it leaves the start for the prompt.
-    data.starting?.leave();
-    sidebar.leave();
-    nav.navigate("projects", selected);
-  };
+  const startingId =
+    data.starting?.step === "created" ? data.starting.projectId : undefined;
   const selectedTab = nav.view === "project" ? selected : null;
   const closeTab = (projectId: string) => {
     const next = afterClosingTab(
@@ -386,9 +386,16 @@ function assembleShellScreen(
         feedback,
       }),
       header: {
-        tabs: projectTabs.tabs,
+        // A project still starting has one tab, the starting one.
+        tabs: projectTabs.tabs
+          .filter((tab) => tab.id !== startingId)
+          .map((tab) => ({ ...tab, state: states.get(tab.id) })),
         selectedTab,
-        startingTab: data.starting?.title ?? null,
+        startingTab:
+          data.starting === null
+            ? null
+            : (projects.find((project) => project.id === startingId)?.title ??
+              UNNAMED_PROJECT),
         sidebarToggle: hasSidebar(nav.view, data.starting !== null)
           ? { open: sidebar.open, onToggle: sidebar.toggle }
           : null,
@@ -415,10 +422,19 @@ export function useApp(): AppScreen {
     shown: data.nav.view === "project" ? data.selected : null,
     shownTitle:
       data.opening !== null && data.opening.projectId === data.selected
-        ? data.opening.text
+        ? UNNAMED_PROJECT
         : undefined,
     projects: data.projectsRead.data?.projects ?? null,
   });
+  // The list of projects is read from the open workspace, so once it is here there is one to follow.
+  const states = useNotifications(
+    data.authState.auth === "signed-in" && data.projectsRead.data !== undefined,
+    data.nav.view === "project" ? data.selected : null,
+    (projectId) => {
+      data.setSelected(projectId);
+      data.nav.navigate("project", projectId);
+    },
+  );
   const early = resolveEarlyScreen({
     auth: data.authState.auth,
     setAuth: data.authState.setAuth,
@@ -444,6 +460,23 @@ export function useApp(): AppScreen {
     sidebar.leave();
     data.nav.openSettings(data.selected, "preferences");
   });
+  const goHome = () => {
+    // Home is already on screen while a project starts; pressing it leaves the start for the prompt.
+    data.starting?.leave();
+    sidebar.leave();
+    data.nav.navigate("projects", data.selected);
+  };
+  // New project in the desktop app's tray: Home is where a project starts.
+  useDesktopCommand("newProject", () => {
+    if (early === null) goHome();
+  });
   if (early !== null) return early;
-  return assembleShellScreen(data, sidebar, projectTabs, feedback);
+  return assembleShellScreen(
+    data,
+    sidebar,
+    projectTabs,
+    feedback,
+    states,
+    goHome,
+  );
 }
