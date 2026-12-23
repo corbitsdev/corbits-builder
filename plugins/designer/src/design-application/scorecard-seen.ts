@@ -131,8 +131,7 @@ export function mismatches(
       return [
         `${key} would show another picture under the title it already has, "${title}". Send a title and a not that say what the new picture shows`,
       ];
-    // Under words the card already had, its picture may only lose a value to a new one. The open page
-    // checks its input again, by then against the saved change itself, which loses none.
+    // Under words the card already had, its picture may only lose a value to a new one.
     const kept = saved[key];
     if (kept?.title === title && kept.not === not) {
       const lost = changed
