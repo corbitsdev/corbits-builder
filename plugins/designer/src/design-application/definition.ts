@@ -35,7 +35,7 @@ import {
   palettes,
 } from "./palettes-and-pairings.ts";
 import { quickDesignById, type QuickDesign } from "./quick-designs.ts";
-import { Input, Output, VALUE } from "./schema.ts";
+import { Input, Output, VALUE, valueFault } from "./schema.ts";
 import {
   mismatches,
   scorecardChange,
@@ -371,7 +371,11 @@ export default defineSurface({
     const after = draftFor(input, project);
     if (after === undefined || input.cardOverrides === undefined) return [];
     const before = draftFor({ step: "scorecard" }, project) ?? after;
-    const wrong = mismatches(before, after, input.cardOverrides);
+    const fault = valueFault(input.cardOverrides);
+    const wrong =
+      fault === undefined
+        ? mismatches(before, after, input.cardOverrides)
+        : [fault];
     if (wrong.length === 0) return [];
     // One problem for all the cards, so the agent reads the instructions once.
     return [

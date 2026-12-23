@@ -37,7 +37,7 @@ import {
   pairingById,
   paletteById,
 } from "./palettes-and-pairings.ts";
-import { Input, Output, VALUE } from "./schema.ts";
+import { Input, Output, VALUE, valueFault } from "./schema.ts";
 import { stepBoxOf } from "./step-box.ts";
 
 const MOVED: SliderValues = {
@@ -93,8 +93,7 @@ function refusalOf(cardOverrides: unknown, project = {}, sliders = {}) {
 // What is wrong with a value itself, whatever its card draws.
 function valueRefusal(name: string, css: string) {
   const change = { title: "New", not: "Not old", values: { [name]: css } };
-  const checked = Input({ cardOverrides: { [TONE]: change } });
-  return checked instanceof type.errors ? checked.summary : undefined;
+  return valueFault({ [TONE]: change });
 }
 function advance(draft: Draft, words = ""): Draft {
   const sent = sendOn(draft, words);
@@ -320,18 +319,13 @@ test("a look saved before buttons had a height reopens with its colors and fonts
 });
 
 test("any size CSS can hold is taken, and a token it cannot hold is named", () => {
-  const cards = (values: unknown) =>
-    Input({ cardOverrides: { [CORNERS]: { values } } });
   for (const size of ["6.4px", "0.4rem", "28px"])
-    expect(cards({ "radius.md": size })).not.toBeInstanceOf(type.errors);
+    expect(valueRefusal("radius.md", size)).toBeUndefined();
   for (const [name, css] of [
     ["radius.md", "8pt"],
     ["font.body", "Lora, serif"],
-  ] as const) {
-    const refused = cards({ [name]: css });
-    if (!(refused instanceof type.errors)) throw new Error("Not refused");
-    expect(refused.summary).toContain(name);
-  }
+  ] as const)
+    expect(valueRefusal(name, css)).toContain(name);
 });
 
 test("card overrides refuse unknown cards and fields", () => {

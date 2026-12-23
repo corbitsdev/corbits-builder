@@ -77,8 +77,7 @@ export const Input = type({
       return ctx.reject({
         problem: "stop is Builder's to keep, so leave it out",
       });
-    const fault = valueFault(cards);
-    return fault === undefined || ctx.reject({ problem: fault });
+    return true;
   }),
 });
 
@@ -114,8 +113,11 @@ export const Output = type({
   );
 });
 
-// The palette and pairing come later, so the tokens have to read with every one.
-function valueFault(cards: CardOverrides): string | undefined {
+/**
+ * What a design value cannot hold. The palette and pairing come later, so the tokens have to read
+ * with every one, which is too slow for Input: the open page reads that again at each key press.
+ */
+export function valueFault(cards: CardOverrides): string | undefined {
   const names = Object.keys(valuesOn(cards));
   const unknown = new Set(names);
   for (const palette of palettes)
