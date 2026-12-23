@@ -20,6 +20,7 @@ import {
   type FormFactor,
   type HttpCredentialDeclaration,
   type Intent,
+  type Removal,
   type SignIn,
   type SshCredentialDeclaration,
   type Starter,
@@ -106,6 +107,18 @@ const StarterExport = type({
   reads: "unknown[]",
   run: "Function",
 });
+const RemovalExport = type({
+  "+": "reject",
+  preRemovalCheck: "Function",
+  "approval?": {
+    "+": "reject",
+    writes: "string[]",
+    onApprove: "Function",
+    onCancel: "Function",
+  },
+});
+const isRemoval = (value: unknown): value is Removal =>
+  RemovalExport.allows(value);
 const isStarter = (value: unknown): value is Starter =>
   typeof value !== "function" && StarterExport.allows(value);
 const NonEmptyPrompt = type("string").narrow(
@@ -287,6 +300,20 @@ async function declaredSettings(
   return settings;
 }
 
+async function declaredRemoval(
+  found: Found,
+  { handle, removal: path }: DirectorPlugin,
+): Promise<Removal | undefined> {
+  if (path === undefined) return undefined;
+  const where = `plugins/${found.folder}/plugin.ts: ${handle}'s removal ${path}`;
+  if (!(await found.has(path)))
+    throw new Error(`${where} is not a file inside its folder`);
+  const removal = await found.module(path);
+  if (!isRemoval(removal))
+    throw new Error(`${where} has no defineRemoval default export`);
+  return removal;
+}
+
 function checkProvisions(
   builder: DirectorPlugin,
   actions: ReadonlyMap<string, Declared>,
@@ -340,10 +367,11 @@ export async function manifested(found: Found) {
   }
   checkProvisions(builder, actions);
   const settings = await declaredSettings(found, builder, about.label);
+  const removal = await declaredRemoval(found, builder);
   const skills = (await found.hasDir("./skills"))
     ? bySkill(await found.files("./skills"), true)
     : {};
-  return { found, builder, about, actions, settings, skills };
+  return { found, builder, about, actions, settings, removal, skills };
 }
 
 export const undeclared = (

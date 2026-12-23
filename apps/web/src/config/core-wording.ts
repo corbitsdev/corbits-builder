@@ -3,6 +3,7 @@ import {
   type AppFolderAdmissionRefusal,
   type FolderImportRefusal,
 } from "@corbits-builder/schemas/app-files";
+import type { AppFolderHolder } from "@corbits-builder/schemas/project";
 import { productName, sandboxModes, withSubject } from "./shared.ts";
 
 /** Tab labels by document kind; the document's own title is the tab's tooltip and heading. */
@@ -29,11 +30,10 @@ const FOLDER_REFUSALS: Record<
   unsupported_server: `Working in a folder needs the ${productName} desktop app on a Mac.`,
   missing: "Can't find that folder. Pick it again.",
   not_directory: "That's a file, not a folder. Pick a folder.",
-  home_or_ancestor: `${productName} can't work in your home folder or one that contains it. Pick a folder inside it.`,
+  home_or_ancestor: `${productName} can't work on your home folder or a folder that contains it. Pick a project folder inside your home folder or one that doesn't contain it.`,
   outside_home: "The projects folder must be inside your home folder.",
   overlaps_data: `This folder holds, or is inside, ${productName}'s own data. Pick another folder.`,
-  overlaps_project:
-    "Another project already works in this folder, or in one inside or around it. Delete that project first; its folder stays.",
+  overlaps_project: `This folder, or one inside or around it, already has a ${productName} project. Pick another folder.`,
   not_writable: `${productName} cannot write to this folder. Change its permissions or pick another folder.`,
   not_builders: (found) =>
     `This folder has a ${found} folder that ${productName} didn't make. Rename or move it, then try again.`,
@@ -41,6 +41,16 @@ const FOLDER_REFUSALS: Record<
   duplicate_document_kind:
     "The project file has two documents of one kind, so it can't be imported.",
 };
+// How the picked folder relates to a project that already exists, given its name and what it is.
+const EXISTING_PROJECT: Record<
+  AppFolderHolder["relation"],
+  (title: string, kind: string) => string
+> = {
+  same: (title, kind) => `“${title}” is ${kind}.`,
+  inside: (title, kind) => `This folder contains “${title}”, ${kind}.`,
+  contains: (title, kind) => `This folder is inside “${title}”, ${kind}.`,
+};
+
 /** The sentence for a refusal; `found` is the folder it names, when it names one. */
 const folderRefusal = (
   code: AppFolderAdmissionRefusal | FolderImportRefusal,
@@ -122,6 +132,11 @@ export const coreWording = {
         "The project changed while you were working. Reopen it and try again.",
       artifact_ref_stale:
         "A newer version of this document is ready. Read that one, then approve it.",
+      documents_not_written: `Nothing was deleted, because ${productName} couldn't save the documents to the project's folder. Check the folder's permissions, or move it away to delete the project without saving them.`,
+      removal_changed:
+        "What must be done before deleting this project has changed, so nothing was deleted.",
+      removal_started: "A removal of this project is under way.",
+      work_running: "An agent is working. Stop it, or wait for it to finish.",
       project_busy: "The project is busy right now. Try again in a moment.",
       coordinator_capacity_full:
         "This machine has reached its active project limit. Archive an older project to free up space, then try again.",
@@ -187,6 +202,7 @@ export const coreWording = {
     enableAi: "Enable AI",
     unarchive: "Restore",
     markShipped: "Mark as shipped",
+    delete: "Delete",
     reopen: "Reopen",
   },
   documentTab: DOCUMENT_TABS,
@@ -342,9 +358,28 @@ export const coreWording = {
     folderMenu: (label: string) => `Folder: ${label}`,
     asProject: AS_PROJECT,
     /** Said while the offer is unticked. */
-    asProjectHint: `The documents in \`${DOCUMENTS_DIRECTORY}/\` are replaced by the new project's.`,
+    asProjectHint: `The documents in \`${DOCUMENTS_DIRECTORY}/\` will be replaced.`,
     noGit: `This folder is not a git repository. ${productName} cannot revert the coder's changes. Run \`git init\` and commit first.`,
     folderRefusal,
+    /** Titles the reason a picked folder was not switched to. */
+    cannotUse: "This folder can't be used",
+    /** Another project already has the picked folder, so the page offers to go to that one. */
+    existing: {
+      title: (action: string, title: string) => `${action} “${title}”?`,
+      said: (
+        title: string,
+        relation: AppFolderHolder["relation"],
+        archived: boolean,
+      ) =>
+        EXISTING_PROJECT[relation](
+          title,
+          `an ${archived ? "archived" : "existing"} ${productName} project`,
+        ),
+      open: "Open",
+      restoring: "Restoring…",
+      restoreFailed: (title: string, reason: string) =>
+        `“${title}” could not be restored. ${reason}`,
+    },
     notInspected: `${productName} could not inspect this folder. Pick it again.`,
     sandbox: {
       ...sandboxModes,
@@ -352,6 +387,52 @@ export const coreWording = {
       stopsCoder: "Switching to Sandboxed stops a coder that is running.",
       changeFailed: "The sandbox mode could not be changed. Try again.",
     },
+  },
+  deleteProject: {
+    title: (title: string) => `Delete “${title}”?`,
+    reading: "Reading the project…",
+    readFailed: "The project could not be read, so it can't be deleted.",
+    /** What goes with a project that works in a folder of the person's. */
+    folderGoes:
+      "This permanently deletes the conversation, approvals and saved versions.",
+    folderStays: (path: string) =>
+      `The code and documents stay in ${path}. You can import that folder later as a new project.`,
+    folderMissing: (path: string) =>
+      `${path} can't be found, so the latest documents can't be saved there and will be lost.`,
+    /** What goes with a project whose files the server keeps. */
+    allGoes:
+      "This permanently deletes the conversation, documents, approvals and code. To keep a copy, export the project first.",
+    /** What must be dealt with first: what an action of Builder's clears, then what none can. */
+    before: `Before this project is deleted, ${productName} will perform the following actions:`,
+    cannotDo: `Things that ${productName} cannot do:`,
+    confirm: "Delete project",
+    /** Deletes the project with everything listed left as it is. */
+    confirmAnyway: "Delete anyway",
+    /** What deleting with something listed leaves to the person. */
+    anywayLeaves: `“Delete anyway” only deletes the project and leaves everything listed as it is. An app that is still online can keep costing money, and ${productName} can't take it down after this.`,
+    deleting: "Deleting…",
+    failed: "The project could not be deleted. Try again.",
+    /** What starting does, under what is listed. */
+    startLead: "You will be taken to the project to proceed with the removal.",
+    startRestores: "Starting restores the project.",
+    start: "Start removal",
+    starting: "Starting…",
+    startFailed: "The removal could not be started. Try again.",
+  },
+  /** A removal under way, from its start until the project is deleted or the removal cancelled. */
+  removal: {
+    badge: {
+      removing: "Removing",
+      blocked: "Removal not finished",
+      ready: "Ready to delete",
+    },
+    progress: (done: number, all: number) =>
+      `Removing: ${String(done)} of ${String(all)} done.`,
+    signIn: "Removing: waiting for your sign-in.",
+    blocked: (left: number) => `Removal not finished: ${String(left)} left.`,
+    ready: "Ready to delete.",
+    showLeft: "Show what is left",
+    cancel: "Cancel removal",
   },
   importProject: {
     action: "Import project",

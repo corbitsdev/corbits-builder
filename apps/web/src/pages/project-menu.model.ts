@@ -2,21 +2,30 @@ import { wording } from "../config.ts";
 import {
   EXPORT_SECTIONS,
   type ExportSection,
+  type ProjectView,
 } from "@corbits-builder/schemas/project";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
   archiveProject,
+  cancelRemoval,
+  changedBlockers,
+  deleteProject,
   exportProject as exportProjectArchive,
   exportSections,
+  getProject,
   renameProject,
   restoreProject,
   shipProject,
+  startRemoval,
 } from "../api/projects.ts";
+import type { ProjectSummary } from "../api/types.ts";
 import { downloadBlob } from "../lib/download.ts";
+import { humanFaultWithCode } from "../lib/human-fault.ts";
 import type { NoticeAction } from "../lib/notice.ts";
 import { keys } from "../queries/keys.ts";
 import type {
+  DeleteDialogViewProps,
   ExportDialogViewProps,
   ProjectMenuViewProps,
   RenameDialogViewProps,
@@ -29,6 +38,8 @@ export type MenuProject = {
   archivedAt: string | null;
   shippedAt: string | null;
   createdAt?: string;
+  /** Only while a removal is started. */
+  removal?: ProjectSummary["removal"];
 };
 
 /** What a host gives the menu to act with: the project, and where each outcome goes. */
@@ -41,8 +52,10 @@ export type ProjectMenuHost = {
     complete?: boolean,
     action?: NoticeAction,
   ) => void;
-  /** The project was archived; a host showing it should leave. */
+  /** The project was archived or deleted; a host showing it should leave. */
   onGone?: () => void;
+  /** Opens the project, whose chat does the removal just started; absent where it is already open. */
+  onRemovalStarted?: () => void;
 };
 
 export type RenameDialogProps = {
@@ -56,6 +69,13 @@ export type ExportDialogProps = {
   projectId: string;
   onClose: () => void;
   onExport: (sections: ExportSection[]) => void;
+};
+
+export type DeleteDialogProps = {
+  project: MenuProject;
+  onClose: () => void;
+  onDeleted: () => void;
+  onStarted: () => void;
 };
 
 /**
@@ -74,13 +94,62 @@ async function exportProject(
   return note;
 }
 
-export function useProjectMenu({
+/**
+ * Asks about deleting the project or cancels its started removal, from its menu and from its room.
+ */
+export function useProjectRemoval({
   project,
   onChanged,
   onError,
-  onNotice,
   onGone,
-}: ProjectMenuHost): {
+  onRemovalStarted,
+}: Omit<ProjectMenuHost, "onNotice">): {
+  /** Opens the dialog, which says what goes before anything is deleted. */
+  onDelete: () => void;
+  onCancel: () => void;
+  /** A cancel is on its way. */
+  busy: boolean;
+  /** What the delete dialog needs while it is open. */
+  dialog: DeleteDialogProps | null;
+} {
+  const queryClient = useQueryClient();
+  const [asking, setAsking] = useState(false);
+  const reread = () => {
+    void queryClient.invalidateQueries({
+      queryKey: keys.project.of(project.id),
+    });
+    onChanged();
+  };
+  const onDeleted = () => {
+    setAsking(false);
+    onGone?.();
+    onChanged();
+  };
+  const cancel = useMutation({
+    mutationFn: () => cancelRemoval(project.id),
+    onSuccess: reread,
+    onError,
+  });
+  return {
+    onDelete: () => setAsking(true),
+    onCancel: () => cancel.mutate(),
+    busy: cancel.isPending,
+    dialog: !asking
+      ? null
+      : {
+          project,
+          onClose: () => setAsking(false),
+          onDeleted,
+          onStarted: () => {
+            setAsking(false);
+            reread();
+            onRemovalStarted?.();
+          },
+        },
+  };
+}
+
+export function useProjectMenu({ onNotice, ...host }: ProjectMenuHost): {
   view: Omit<
     ProjectMenuViewProps,
     | "trigger"
@@ -89,15 +158,21 @@ export function useProjectMenu({
     | "sideOffset"
     | "renameDialog"
     | "exportDialog"
+    | "deleteDialog"
   >;
   /** What the rename dialog needs while it is open. */
   renameDialog: RenameDialogProps | null;
   /** What the export dialog needs while it is open. */
   exportDialog: ExportDialogProps | null;
+  /** What the delete dialog needs while it is open. */
+  deleteDialog: DeleteDialogProps | null;
 } {
+  const { project, onChanged, onError, onGone } = host;
   const [renaming, setRenaming] = useState(false);
   // Export asks which parts to put in the zip.
   const [exporting, setExporting] = useState(false);
+
+  const removal = useProjectRemoval(host);
 
   const act = async (work: () => Promise<void>) => {
     try {
@@ -133,6 +208,8 @@ export function useProjectMenu({
           await archiveProject(project.id);
           onGone?.();
         }),
+      onDelete: removal.onDelete,
+      onCancelRemoval: project.removal === undefined ? null : removal.onCancel,
     },
     renameDialog: renaming
       ? {
@@ -149,6 +226,91 @@ export function useProjectMenu({
           onExport: (sections) => void runExport(sections),
         }
       : null,
+    deleteDialog: removal.dialog,
+  };
+}
+
+/** What deleting a project removes and what stays, as the dialog says it. */
+function deleteConsequences({
+  appFolder,
+}: Pick<ProjectView, "appFolder">): readonly string[] {
+  const words = wording.deleteProject;
+  if (appFolder === undefined) return [words.allGoes];
+  const { shortPath, available } = appFolder;
+  return [
+    words.folderGoes,
+    available ? words.folderStays(shortPath) : words.folderMissing(shortPath),
+  ];
+}
+
+/** Reads what deleting the project leaves behind and what must be dealt with first. */
+export function useDeleteDialog({
+  project,
+  onClose,
+  onDeleted,
+  onStarted,
+}: DeleteDialogProps): DeleteDialogViewProps {
+  const words = wording.deleteProject;
+  const queryClient = useQueryClient();
+  const queryKey = keys.project.of(project.id);
+  const read = useQuery({
+    queryKey,
+    queryFn: ({ signal }) => getProject(project.id, signal),
+    refetchOnMount: "always",
+    retry: false,
+  });
+  const [failure, setFailure] = useState<string | null>(null);
+  const blockers = read.data?.removal.blockers ?? [];
+  const shown = blockers.map(({ key }) => key);
+  const refused = async (cause: unknown, fallback: string) => {
+    const changed = await changedBlockers(cause);
+    if (changed !== undefined)
+      queryClient.setQueryData<ProjectView>(
+        queryKey,
+        (view) =>
+          view && {
+            ...view,
+            removal: { ...view.removal, blockers: [...changed] },
+          },
+      );
+    setFailure(await humanFaultWithCode(cause, fallback));
+  };
+  const remove = useMutation({
+    mutationFn: () => deleteProject(project.id, shown),
+    onMutate: () => setFailure(null),
+    onSuccess: onDeleted,
+    onError: (cause) => refused(cause, words.failed),
+  });
+  const start = useMutation({
+    mutationFn: () => startRemoval(project.id, shown),
+    onMutate: () => setFailure(null),
+    onSuccess: onStarted,
+    onError: (cause) => refused(cause, words.startFailed),
+  });
+  // What was read before may be out of date, such as a folder moved since.
+  const settled = read.isFetchedAfterMount;
+  const known = settled && read.isSuccess;
+  const stated = known ? blockers : [];
+  const before = stated.filter((each) => each.preRemovalAction !== undefined);
+  return {
+    title: project.title,
+    loading: !settled,
+    consequences: known ? deleteConsequences(read.data) : [],
+    before,
+    cannotDo: stated.filter((each) => each.preRemovalAction === undefined),
+    canDelete: known,
+    deleting: remove.isPending,
+    start:
+      before.length === 0 || read.data?.removal.status === "removing"
+        ? null
+        : {
+            restores: read.data?.status === "archived",
+            starting: start.isPending,
+            onStart: () => start.mutate(),
+          },
+    failure: settled && read.isError ? words.readFailed : failure,
+    onDelete: () => remove.mutate(),
+    onClose,
   };
 }
 

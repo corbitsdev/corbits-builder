@@ -119,6 +119,28 @@ function KeepApp({
   );
 }
 
+/** Says a publish may have left something Builder cannot see, until the person says nothing is left. */
+function Unfinished({ run, busy }: { run: Run; busy: boolean }) {
+  const words = text.unfinished;
+  return (
+    <section className={styles.banner} aria-label={words.heading}>
+      <p className={styles.heading}>{words.heading}</p>
+      <p>{words.lead}</p>
+      <div className={styles.keepFoot}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          onClick={() => run("gone", { what: "unfinished" })}
+        >
+          {words.gone}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
 /**
  * Records that the person kept the app, asking twice first, because clearing the notice loses the
  * only way back to the link. The second ask replaces the first, with focus on the answer that
@@ -335,8 +357,14 @@ export function Published({
           />
         </div>
       )}
+      {data.unfinished ? (
+        <div className={styles.notice} data-slot="publish-unfinished">
+          <Unfinished run={run} busy={submitting} />
+        </div>
+      ) : null}
       <Standing
         state={data.state}
+        unfinished={data.unfinished}
         press={press}
         shared={{ holding: data.holding, run, busy: submitting, fault }}
       />
@@ -431,10 +459,12 @@ function StateView({
 /** What the publishing state shows, below the keep link while there is one. */
 function Standing({
   state: publish,
+  unfinished,
   press,
   shared,
 }: {
   state: Publishing["state"];
+  unfinished: boolean;
   press: (label: string) => ReactNode;
   shared: Shared;
 }) {
@@ -505,7 +535,11 @@ function Standing({
     <StateView
       icon={icon}
       title={words.title}
-      lead={words.lead}
+      lead={
+        unfinished && "leadUnfinished" in words
+          ? words.leadUnfinished
+          : words.lead
+      }
       action={"action" in words ? press(words.action) : undefined}
       role={role}
       shared={shared}

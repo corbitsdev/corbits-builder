@@ -39,11 +39,13 @@ const HELD = {
   costs: "$6 a month",
 };
 const AGREED = {
-  "publish.take-down": {
-    target: "digitalocean",
-    release: RELEASE.at,
-    holding: HELD.since,
-  },
+  "publish.take-down": [
+    {
+      target: "digitalocean",
+      release: RELEASE.at,
+      holding: HELD.since,
+    },
+  ],
 };
 const SERVER: Server = {
   id: "700",

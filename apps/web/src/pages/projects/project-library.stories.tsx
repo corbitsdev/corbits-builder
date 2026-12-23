@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { fn } from "storybook/test";
+import { expect, fn } from "storybook/test";
+import { wording } from "../../config.ts";
 import type { ProjectMenuViewProps } from "../project-menu.types.ts";
 import { ProjectMenuView } from "../project-menu.view.tsx";
 import type { LibraryProject } from "./project-cards.tsx";
@@ -101,8 +102,11 @@ const menu: Omit<ProjectMenuViewProps, "trigger"> = {
   onExport: fn(),
   onToggleShipped: fn(),
   onToggleArchived: fn(),
+  onCancelRemoval: null,
+  onDelete: fn(),
   renameDialog: null,
   exportDialog: null,
+  deleteDialog: null,
 };
 
 const meta = {
@@ -134,6 +138,27 @@ type Story = StoryObj<typeof meta>;
 export const Tiles: Story = {};
 
 export const Rows: Story = { args: { layout: "rows" } };
+
+const beingRemoved: LibraryProject[] = [
+  { ...bakery, removal: "removing" },
+  { ...rota, removal: "blocked" },
+  { ...tracker, removal: "ready" },
+  invoices,
+];
+
+/** A project being removed says where that stands in place of its stage. */
+export const BeingRemoved: Story = {
+  args: { projects: beingRemoved },
+  play: async ({ canvas }) => {
+    const { badge } = wording.removal;
+    for (const text of [badge.removing, badge.blocked, badge.ready])
+      await expect(canvas.getByText(text)).toBeVisible();
+  },
+};
+
+export const BeingRemovedRows: Story = {
+  args: { projects: beingRemoved, layout: "rows" },
+};
 
 export const LongTitles: Story = {
   args: {

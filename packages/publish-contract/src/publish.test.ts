@@ -7,11 +7,11 @@ const release = { target: "example", at: RELEASED };
 const holding = { target: "example", since: HELD };
 
 test("a go-ahead stands only for exactly what the target recorded when the person agreed", () => {
-  const agreed = { target: "example", release: RELEASED, holding: HELD };
+  const agreed = [{ target: "example", release: RELEASED, holding: HELD }];
   expect(takeDownStands(agreed, "example", release, holding)).toBe(true);
   expect(
     takeDownStands(
-      { target: "example", holding: HELD },
+      [{ target: "example", holding: HELD }],
       "example",
       null,
       holding,
@@ -22,7 +22,7 @@ test("a go-ahead stands only for exactly what the target recorded when the perso
   // Another target's release is not this target's to take down.
   expect(
     takeDownStands(
-      { target: "example", release: RELEASED },
+      [{ target: "example", release: RELEASED }],
       "example",
       { ...release, target: "other" },
       null,
@@ -39,7 +39,7 @@ test("a go-ahead stands only for exactly what the target recorded when the perso
   ).toBe(false);
   expect(
     takeDownStands(
-      { target: "example", holding: HELD },
+      [{ target: "example", holding: HELD }],
       "example",
       release,
       holding,
@@ -51,8 +51,8 @@ test("a go-ahead stands only for exactly what the target recorded when the perso
     undefined,
     null,
     "yes",
-    { target: "example", release: "yesterday" },
-    { target: "example", release: RELEASED, extra: true },
+    [{ target: "example", release: "yesterday" }],
+    [{ target: "example", release: RELEASED, extra: true }],
   ])
     expect(takeDownStands(answer, "example", release, null)).toBe(false);
 });

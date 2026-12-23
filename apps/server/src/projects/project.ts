@@ -150,6 +150,7 @@ export function projectDataFromModuleState(
     runs: state.children.map((child) => ({ ...child })),
     rules: [...state.rules],
     ...(state.appSavedAt !== undefined ? { appSavedAt: state.appSavedAt } : {}),
+    ...(state.removal !== undefined ? { removal: state.removal } : {}),
   };
 }
 
@@ -344,10 +345,27 @@ function nextChildForChange(
   };
 }
 
-function toCoreInput(
-  change: Exclude<Change, RunLifecycleChange | { type: "run.activity" }>,
-  at: string,
-) {
+type RecordChange = Exclude<
+  Change,
+  RunLifecycleChange | { type: "run.activity" }
+>;
+
+/** Keeps changes in Core for a project that no session has open. */
+export async function recordUnopened(
+  core: Core,
+  projectId: string,
+  changes: readonly RecordChange[],
+): Promise<void> {
+  const runId = await core.findProjectRun(projectId);
+  if (runId === undefined) return;
+  for (const change of changes)
+    await core.commitInput(
+      runId,
+      toCoreInput(change, new Date().toISOString()),
+    );
+}
+
+function toCoreInput(change: RecordChange, at: string) {
   switch (change.type) {
     case "artifact.filed":
       return builderModule.inputs.artifactFiled(
@@ -403,6 +421,26 @@ function toCoreInput(
       return builderModule.inputs.appSaved(
         { at },
         { id: inputId("app-saved") },
+      );
+    case "removal.started":
+      return builderModule.inputs.removalStarted(
+        { at, blockers: change.blockers },
+        { id: inputId("removal-started") },
+      );
+    case "removal.action.started":
+      return builderModule.inputs.preRemovalActionStarted(
+        { key: change.key, at },
+        { id: inputId("removal-action-started") },
+      );
+    case "removal.checked":
+      return builderModule.inputs.preRemovalChecked(
+        { at, outcome: change.outcome, remaining: change.remaining },
+        { id: inputId("removal-checked") },
+      );
+    case "removal.cancelled":
+      return builderModule.inputs.removalCancelled(
+        { at },
+        { id: inputId("removal-cancelled") },
       );
   }
 }

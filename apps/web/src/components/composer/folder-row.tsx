@@ -4,6 +4,7 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  Info,
   TriangleAlert,
 } from "lucide-react";
 import { Checkbox } from "@corbits/react-ui";
@@ -242,13 +243,18 @@ export function FolderRow({
           <Fault>{refusal}</Fault>
         </div>
       )}
-      {notes.map((note) => (
-        <div key={note} className={styles.said}>
-          <InlineNote>
-            <CodedText>{note}</CodedText>
-          </InlineNote>
+      {notes.length === 0 ? null : (
+        <div className={styles.notes}>
+          <Info aria-hidden="true" />
+          <div>
+            {notes.map((note) => (
+              <InlineNote key={note}>
+                <CodedText>{note}</CodedText>
+              </InlineNote>
+            ))}
+          </div>
         </div>
-      ))}
+      )}
     </div>
   );
 }

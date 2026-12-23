@@ -146,6 +146,74 @@ function Surfaces() {
   );
 }
 
+// Each intent as a fill under its label, a dot, a tint, and words on the page. Amber is never words.
+const INTENTS = [
+  { name: "--wb-action", on: "--wb-action-foreground" },
+  { name: "--destructive", on: "--wb-destructive-foreground" },
+  { name: "--warn", on: null },
+  { name: "--ok", on: "--wb-destructive-foreground" },
+] as const;
+
+const INTENT_NAMES = INTENTS.map((intent) => intent.name);
+
+function IntentColors() {
+  const declared = useDeclared(INTENT_NAMES);
+  return (
+    <div style={{ display: "grid", gap: "var(--space-2)", maxWidth: 760 }}>
+      {INTENTS.map(({ name, on }) => (
+        <div
+          key={name}
+          style={{
+            display: "grid",
+            gridTemplateColumns: "8rem 8rem 1rem 8rem 1fr 14rem",
+            alignItems: "center",
+            gap: "var(--space-3)",
+          }}
+        >
+          <span style={label}>{name}</span>
+          {on === null ? (
+            <span />
+          ) : (
+            <span
+              style={{
+                padding: "var(--space-2) var(--space-3)",
+                borderRadius: 8,
+                background: `var(${name})`,
+                color: `var(${on})`,
+              }}
+            >
+              Label
+            </span>
+          )}
+          <span
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: "50%",
+              background: `var(${name})`,
+            }}
+          />
+          <span
+            style={{
+              padding: "var(--space-2) var(--space-3)",
+              borderRadius: 8,
+              background: `color-mix(in oklab, var(${name}) 14%, var(--surface-overlay))`,
+            }}
+          >
+            Tint
+          </span>
+          {on === null ? (
+            <span />
+          ) : (
+            <span style={{ color: `var(${name})` }}>Words on the page</span>
+          )}
+          <span style={label}>{declared[name]}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // Each text size with the icon size that sits beside it.
 const TYPE_SIZES = [
   {
@@ -228,6 +296,13 @@ export const SurfacesFromNeutral: Story = { render: () => <Surfaces /> };
 
 export const SurfacesDark: Story = {
   render: () => <Surfaces />,
+  globals: { mode: "dark" },
+};
+
+export const Intents: Story = { render: () => <IntentColors /> };
+
+export const IntentsDark: Story = {
+  render: () => <IntentColors />,
   globals: { mode: "dark" },
 };
 

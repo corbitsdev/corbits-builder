@@ -15,6 +15,13 @@ export function moveUnsent(from: string, to: string): void {
   store.write(from, null);
 }
 
+/** Adds text to what is kept under a key, after what is already typed there. */
+export function addUnsent(key: string, text: string): void {
+  if (text === "") return;
+  const kept = store.read(key);
+  store.write(key, kept === null ? text : `${kept}\n\n${text}`);
+}
+
 export function useUnsent(
   key: string,
 ): [string, (value: SetStateAction<string>) => void] {

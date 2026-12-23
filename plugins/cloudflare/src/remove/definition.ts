@@ -19,9 +19,10 @@ export default defineDirector({
       doing: "Taking it down from Cloudflare",
       done: "Taken down from Cloudflare",
       removes: {
+        title: "Take down from Cloudflare",
         what: "Your app stops answering at its address.",
         entered:
-          "What people entered in the app stays in your Cloudflare account, and comes back if you publish again.",
+          "What people entered in the app stays in your Cloudflare account.",
       },
     },
     fields: {

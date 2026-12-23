@@ -7,6 +7,7 @@ type StoryArgs = {
   keep?: Publishing["keep"];
   holding?: Publishing["holding"];
   takeDown?: boolean;
+  unfinished?: boolean;
   fault?: string;
   submitting?: boolean;
 };
@@ -29,13 +30,14 @@ function PublishedInPane({
   keep = null,
   holding = null,
   takeDown = false,
+  unfinished = false,
   fault,
   submitting = false,
 }: StoryArgs) {
   const props: ComponentProps<typeof Published> = {
     prepared: {
       input: {},
-      data: { state, keep, holding, takeDown },
+      data: { state, keep, holding, takeDown, unfinished },
       project: {},
       resources: {},
     },
@@ -83,6 +85,10 @@ export const Paused: Story = { args: { state: { state: "stalled" } } };
 
 export const Failed: Story = {
   args: { state: { state: "failed" }, takeDown: true, holding: HOLDING },
+};
+
+export const UnfinishedPublish: Story = {
+  args: { state: { state: "failed" }, unfinished: true },
 };
 
 export const PressNotSent: Story = {

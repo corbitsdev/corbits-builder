@@ -33,11 +33,15 @@ import {
   exportSection,
   MAX_PROJECT_FILE_BYTES,
   ProjectExport,
+  type ProjectDeletion,
   type ProjectFolderImport,
   ProjectImportReceipt,
   type ProjectLifecycleReceipt,
   type ProjectMutation,
   type ProjectMutationReceipt,
+  type ProjectRemovalBlocker,
+  type ProjectRemovalStart,
+  ProjectRemovalChanged,
   type ProjectShipReceipt,
   type ProjectSummary as ProjectSummaryRow,
   type ProjectSummaryList,
@@ -161,6 +165,7 @@ function summaryOf(row: ProjectSummaryRow): ProjectSummary {
     archivedAt: row.status === "archived" ? row.updatedAt : null,
     createdAt: row.createdAt,
     lastActivityAt: row.lastActivityAt,
+    ...(row.removal === undefined ? {} : { removal: row.removal }),
   };
 }
 
@@ -201,6 +206,57 @@ export async function restoreProject(projectId: string): Promise<void> {
     undefined,
     {},
   );
+}
+
+/**
+ * Deletes the project for good. A folder of the person's that it worked in stays, its documents up to
+ * date. ignoredBlockers are the keys of the blockers the person was shown.
+ */
+export async function deleteProject(
+  projectId: string,
+  ignoredBlockers: readonly string[],
+): Promise<void> {
+  const tenantId = await workspaceTenantId();
+  const deletion: ProjectDeletion = { ignoredBlockers: [...ignoredBlockers] };
+  await apiRequest(
+    projectPath(tenantId, projectId),
+    undefined,
+    deletion,
+    "DELETE",
+  );
+}
+
+/** Has the coordinator do what must be done first. approved are the keys of the blockers shown. */
+export async function startRemoval(
+  projectId: string,
+  approved: readonly string[],
+): Promise<void> {
+  const tenantId = await workspaceTenantId();
+  const start: ProjectRemovalStart = { approved: [...approved] };
+  await apiRequest(
+    `${projectPath(tenantId, projectId)}/removal`,
+    undefined,
+    start,
+  );
+}
+
+export async function cancelRemoval(projectId: string): Promise<void> {
+  const tenantId = await workspaceTenantId();
+  await apiRequest(
+    `${projectPath(tenantId, projectId)}/removal`,
+    undefined,
+    {},
+    "DELETE",
+  );
+}
+
+/** What blocks the removal now, when that is why it was refused. */
+export async function changedBlockers(
+  cause: unknown,
+): Promise<readonly ProjectRemovalBlocker[] | undefined> {
+  if (!(cause instanceof ProductApiError)) return undefined;
+  const changed = ProjectRemovalChanged(await refusalBody(cause));
+  return changed instanceof type.errors ? undefined : changed.blockers;
 }
 
 /** Sets or clears the person's shipped mark; the project stays active either way. */

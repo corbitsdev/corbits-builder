@@ -2,7 +2,7 @@ import type { SettledFolder } from "../../../components/composer/project-folder.
 import { wording } from "../../../config.ts";
 import { composerPlaceholder } from "./composer-placeholder.ts";
 import type { BoxComments, PromptBox } from "./prompt-box.model.ts";
-import type { RoomDock } from "./prompt-box.types.ts";
+import type { RemovalBar, RoomDock } from "./prompt-box.types.ts";
 import type { RoomComposer } from "./room-composer-parts.tsx";
 import type { RoomPhase } from "./room-status.ts";
 
@@ -15,6 +15,8 @@ export type DockRoom = {
     retrying: boolean;
     onRetry: () => void;
   } | null;
+  /** The project's started removal, when there is one. */
+  removal: RemovalBar | null;
   providerMissing: boolean;
   phase: Pick<RoomPhase, "busy" | "composerWaits" | "streaming" | "thinking">;
   composer: {
@@ -50,6 +52,8 @@ export function roomDock(room: DockRoom): RoomDock {
       fault: room.restore.fault,
       onRestore: room.restore.onRestore,
     };
+  if (room.removal?.status === "ready")
+    return { kind: "removal_ready", removal: room.removal };
   if (room.folderMissing !== null)
     return { kind: "folder_missing", ...room.folderMissing };
   const { box, promptBox, comments } = room.composer;
@@ -60,6 +64,7 @@ export function roomDock(room: DockRoom): RoomDock {
   );
   return {
     kind: "composer",
+    removal: room.removal,
     ...box,
     onSend: room.composer.onSend,
     ...(room.composer.onStop === undefined

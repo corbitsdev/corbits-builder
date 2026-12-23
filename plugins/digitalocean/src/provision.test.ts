@@ -831,11 +831,13 @@ const release = {
 const agreed = (
   of: { release?: typeof release; held?: typeof held } = { held },
 ) => ({
-  "publish.take-down": {
-    target: "digitalocean",
-    ...(of.release === undefined ? {} : { release: of.release.at }),
-    ...(of.held === undefined ? {} : { holding: of.held.since }),
-  },
+  "publish.take-down": [
+    {
+      target: "digitalocean",
+      ...(of.release === undefined ? {} : { release: of.release.at }),
+      ...(of.held === undefined ? {} : { holding: of.held.since }),
+    },
+  ],
 });
 
 test("a release published elsewhere stays when the server at DigitalOcean is gone", async () => {
@@ -916,7 +918,7 @@ test("a removal whose key was revoked in Settings still destroys the server, the
 test("a removal without the person's go-ahead for what is recorded now does nothing", async () => {
   for (const answer of [
     {},
-    { "publish.take-down": { target: "server", holding: AGREED_AT } },
+    { "publish.take-down": [{ target: "server", holding: AGREED_AT }] },
     agreed({ held }),
   ]) {
     const { deps, events } = setup(

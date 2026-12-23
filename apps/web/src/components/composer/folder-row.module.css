@@ -61,9 +61,12 @@
   flex: none;
 }
 
-/* Under the pointer too, where a quiet control takes the text's own color. */
-.sandbox[data-unrestricted] > button,
-.sandbox[data-unrestricted] > button:hover:not(:disabled) {
+.sandbox[data-unrestricted] > button {
+  color: var(--wb-foreground);
+}
+
+/* The amber is the warning sign's alone; as words it does not read on white. */
+.sandbox[data-unrestricted] > button > svg:first-child {
   color: var(--warn);
 }
 
@@ -104,7 +107,23 @@
   padding-inline: var(--space-2);
 }
 
-.said code {
+/* Stands a surface step off the page, as a banner does, in the row's own quiet text. */
+.notes {
+  display: flex;
+  gap: var(--space-2);
+  margin-block-start: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--surface-fill);
+}
+
+.notes svg {
+  flex: none;
+  width: var(--icon-size-ui);
+  height: 1lh;
+}
+
+.notes code {
   font-family: var(--font-mono);
   font-size: var(--font-size-code);
 }

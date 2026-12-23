@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import type { ProjectView } from "@corbits-builder/schemas/project";
 import { type } from "arktype";
 import { diagnosticLog } from "../lib/diagnostic-log.ts";
 import { readJson } from "../lib/json.ts";
@@ -124,6 +125,15 @@ export function useProjectStream({
       });
     };
 
+    // Where a removal stands moves with the work and the questions, and is read with the project.
+    const invalidateRemoval = () => {
+      const project = queryClient.getQueryData<ProjectView>(
+        keys.project.of(projectId),
+      );
+      if (project !== undefined && project.removal.status !== "none")
+        invalidateProject();
+    };
+
     const connect = async () => {
       let tenantId: string;
       try {
@@ -180,6 +190,7 @@ export function useProjectStream({
           if (parsed.status !== "working") scheduleClearDelta(parsed.seq);
         }
         invalidateConversation();
+        invalidateRemoval();
       });
 
       es.addEventListener("plan.changed", (event: MessageEvent<string>) => {
@@ -232,6 +243,7 @@ export function useProjectStream({
         const parsed = readJson(event.data, SeqPayload);
         if (parsed !== null) advanceSeq(parsed.seq);
         invalidateRoom();
+        invalidateRemoval();
         void queryClient.invalidateQueries({
           queryKey: keys.projectValues.run(projectId),
         });

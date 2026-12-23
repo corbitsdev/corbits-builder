@@ -1,4 +1,298 @@
 // @bun
+var __create = Object.create;
+var __getProtoOf = Object.getPrototypeOf;
+var __defProp = Object.defineProperty;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __hasOwnProp = Object.prototype.hasOwnProperty;
+function __accessProp(key) {
+  return this[key];
+}
+var __toESMCache_node;
+var __toESMCache_esm;
+var __toESM = (mod, isNodeMode, target) => {
+  var canCache = mod != null && typeof mod === "object";
+  if (canCache) {
+    var cache = isNodeMode ? __toESMCache_node ??= new WeakMap : __toESMCache_esm ??= new WeakMap;
+    var cached = cache.get(mod);
+    if (cached)
+      return cached;
+  }
+  target = mod != null ? __create(__getProtoOf(mod)) : {};
+  const to = isNodeMode || !mod || !mod.__esModule || !__hasOwnProp.call(mod, "default") ? __defProp(target, "default", { value: mod, enumerable: true }) : target;
+  if (mod && typeof mod === "object" || typeof mod === "function") {
+    for (let key of __getOwnPropNames(mod))
+      if (!__hasOwnProp.call(to, key))
+        __defProp(to, key, {
+          get: __accessProp.bind(mod, key),
+          enumerable: true
+        });
+  }
+  if (canCache)
+    cache.set(mod, to);
+  return to;
+};
+var __commonJS = (cb, mod) => () => (mod || cb((mod = { exports: {} }).exports, mod), mod.exports);
+
+// ../../node_modules/.bun/ignore@5.3.2/node_modules/ignore/index.js
+var require_ignore = __commonJS(function(exports, module) {
+  function makeArray(subject) {
+    return Array.isArray(subject) ? subject : [subject];
+  }
+  var EMPTY = "";
+  var SPACE = " ";
+  var ESCAPE = "\\";
+  var REGEX_TEST_BLANK_LINE = /^\s+$/;
+  var REGEX_INVALID_TRAILING_BACKSLASH = /(?:[^\\]|^)\\$/;
+  var REGEX_REPLACE_LEADING_EXCAPED_EXCLAMATION = /^\\!/;
+  var REGEX_REPLACE_LEADING_EXCAPED_HASH = /^\\#/;
+  var REGEX_SPLITALL_CRLF = /\r?\n/g;
+  var REGEX_TEST_INVALID_PATH = /^\.*\/|^\.+$/;
+  var SLASH = "/";
+  var TMP_KEY_IGNORE = "node-ignore";
+  if (typeof Symbol !== "undefined") {
+    TMP_KEY_IGNORE = Symbol.for("node-ignore");
+  }
+  var KEY_IGNORE = TMP_KEY_IGNORE;
+  var define = (object, key, value) => Object.defineProperty(object, key, { value });
+  var REGEX_REGEXP_RANGE = /([0-z])-([0-z])/g;
+  var RETURN_FALSE = () => false;
+  var sanitizeRange = (range) => range.replace(REGEX_REGEXP_RANGE, (match, from, to) => from.charCodeAt(0) <= to.charCodeAt(0) ? match : EMPTY);
+  var cleanRangeBackSlash = (slashes) => {
+    const { length } = slashes;
+    return slashes.slice(0, length - length % 2);
+  };
+  var REPLACERS = [
+    [
+      /^\uFEFF/,
+      () => EMPTY
+    ],
+    [
+      /((?:\\\\)*?)(\\?\s+)$/,
+      (_, m1, m2) => m1 + (m2.indexOf("\\") === 0 ? SPACE : EMPTY)
+    ],
+    [
+      /(\\+?)\s/g,
+      (_, m1) => {
+        const { length } = m1;
+        return m1.slice(0, length - length % 2) + SPACE;
+      }
+    ],
+    [
+      /[\\$.|*+(){^]/g,
+      (match) => `\\${match}`
+    ],
+    [
+      /(?!\\)\?/g,
+      () => "[^/]"
+    ],
+    [
+      /^\//,
+      () => "^"
+    ],
+    [
+      /\//g,
+      () => "\\/"
+    ],
+    [
+      /^\^*\\\*\\\*\\\//,
+      () => "^(?:.*\\/)?"
+    ],
+    [
+      /^(?=[^^])/,
+      function startingReplacer() {
+        return !/\/(?!$)/.test(this) ? "(?:^|\\/)" : "^";
+      }
+    ],
+    [
+      /\\\/\\\*\\\*(?=\\\/|$)/g,
+      (_, index, str) => index + 6 < str.length ? "(?:\\/[^\\/]+)*" : "\\/.+"
+    ],
+    [
+      /(^|[^\\]+)(\\\*)+(?=.+)/g,
+      (_, p1, p2) => {
+        const unescaped = p2.replace(/\\\*/g, "[^\\/]*");
+        return p1 + unescaped;
+      }
+    ],
+    [
+      /\\\\\\(?=[$.|*+(){^])/g,
+      () => ESCAPE
+    ],
+    [
+      /\\\\/g,
+      () => ESCAPE
+    ],
+    [
+      /(\\)?\[([^\]/]*?)(\\*)($|\])/g,
+      (match, leadEscape, range, endEscape, close) => leadEscape === ESCAPE ? `\\[${range}${cleanRangeBackSlash(endEscape)}${close}` : close === "]" ? endEscape.length % 2 === 0 ? `[${sanitizeRange(range)}${endEscape}]` : "[]" : "[]"
+    ],
+    [
+      /(?:[^*])$/,
+      (match) => /\/$/.test(match) ? `${match}$` : `${match}(?=$|\\/$)`
+    ],
+    [
+      /(\^|\\\/)?\\\*$/,
+      (_, p1) => {
+        const prefix = p1 ? `${p1}[^/]+` : "[^/]*";
+        return `${prefix}(?=$|\\/$)`;
+      }
+    ]
+  ];
+  var regexCache = Object.create(null);
+  var makeRegex = (pattern, ignoreCase) => {
+    let source = regexCache[pattern];
+    if (!source) {
+      source = REPLACERS.reduce((prev, [matcher, replacer]) => prev.replace(matcher, replacer.bind(pattern)), pattern);
+      regexCache[pattern] = source;
+    }
+    return ignoreCase ? new RegExp(source, "i") : new RegExp(source);
+  };
+  var isString = (subject) => typeof subject === "string";
+  var checkPattern = (pattern) => pattern && isString(pattern) && !REGEX_TEST_BLANK_LINE.test(pattern) && !REGEX_INVALID_TRAILING_BACKSLASH.test(pattern) && pattern.indexOf("#") !== 0;
+  var splitPattern = (pattern) => pattern.split(REGEX_SPLITALL_CRLF);
+
+  class IgnoreRule {
+    constructor(origin, pattern, negative, regex) {
+      this.origin = origin;
+      this.pattern = pattern;
+      this.negative = negative;
+      this.regex = regex;
+    }
+  }
+  var createRule = (pattern, ignoreCase) => {
+    const origin = pattern;
+    let negative = false;
+    if (pattern.indexOf("!") === 0) {
+      negative = true;
+      pattern = pattern.substr(1);
+    }
+    pattern = pattern.replace(REGEX_REPLACE_LEADING_EXCAPED_EXCLAMATION, "!").replace(REGEX_REPLACE_LEADING_EXCAPED_HASH, "#");
+    const regex = makeRegex(pattern, ignoreCase);
+    return new IgnoreRule(origin, pattern, negative, regex);
+  };
+  var throwError = (message, Ctor) => {
+    throw new Ctor(message);
+  };
+  var checkPath = (path, originalPath, doThrow) => {
+    if (!isString(path)) {
+      return doThrow(`path must be a string, but got \`${originalPath}\``, TypeError);
+    }
+    if (!path) {
+      return doThrow(`path must not be empty`, TypeError);
+    }
+    if (checkPath.isNotRelative(path)) {
+      const r = "`path.relative()`d";
+      return doThrow(`path should be a ${r} string, but got "${originalPath}"`, RangeError);
+    }
+    return true;
+  };
+  var isNotRelative = (path) => REGEX_TEST_INVALID_PATH.test(path);
+  checkPath.isNotRelative = isNotRelative;
+  checkPath.convert = (p) => p;
+
+  class Ignore {
+    constructor({
+      ignorecase = true,
+      ignoreCase = ignorecase,
+      allowRelativePaths = false
+    } = {}) {
+      define(this, KEY_IGNORE, true);
+      this._rules = [];
+      this._ignoreCase = ignoreCase;
+      this._allowRelativePaths = allowRelativePaths;
+      this._initCache();
+    }
+    _initCache() {
+      this._ignoreCache = Object.create(null);
+      this._testCache = Object.create(null);
+    }
+    _addPattern(pattern) {
+      if (pattern && pattern[KEY_IGNORE]) {
+        this._rules = this._rules.concat(pattern._rules);
+        this._added = true;
+        return;
+      }
+      if (checkPattern(pattern)) {
+        const rule = createRule(pattern, this._ignoreCase);
+        this._added = true;
+        this._rules.push(rule);
+      }
+    }
+    add(pattern) {
+      this._added = false;
+      makeArray(isString(pattern) ? splitPattern(pattern) : pattern).forEach(this._addPattern, this);
+      if (this._added) {
+        this._initCache();
+      }
+      return this;
+    }
+    addPattern(pattern) {
+      return this.add(pattern);
+    }
+    _testOne(path, checkUnignored) {
+      let ignored = false;
+      let unignored = false;
+      this._rules.forEach((rule) => {
+        const { negative } = rule;
+        if (unignored === negative && ignored !== unignored || negative && !ignored && !unignored && !checkUnignored) {
+          return;
+        }
+        const matched = rule.regex.test(path);
+        if (matched) {
+          ignored = !negative;
+          unignored = negative;
+        }
+      });
+      return {
+        ignored,
+        unignored
+      };
+    }
+    _test(originalPath, cache, checkUnignored, slices) {
+      const path = originalPath && checkPath.convert(originalPath);
+      checkPath(path, originalPath, this._allowRelativePaths ? RETURN_FALSE : throwError);
+      return this._t(path, cache, checkUnignored, slices);
+    }
+    _t(path, cache, checkUnignored, slices) {
+      if (path in cache) {
+        return cache[path];
+      }
+      if (!slices) {
+        slices = path.split(SLASH);
+      }
+      slices.pop();
+      if (!slices.length) {
+        return cache[path] = this._testOne(path, checkUnignored);
+      }
+      const parent = this._t(slices.join(SLASH) + SLASH, cache, checkUnignored, slices);
+      return cache[path] = parent.ignored ? parent : this._testOne(path, checkUnignored);
+    }
+    ignores(path) {
+      return this._test(path, this._ignoreCache, false).ignored;
+    }
+    createFilter() {
+      return (path) => !this.ignores(path);
+    }
+    filter(paths) {
+      return makeArray(paths).filter(this.createFilter());
+    }
+    test(path) {
+      return this._test(path, this._testCache, true);
+    }
+  }
+  var factory = (options) => new Ignore(options);
+  var isPathValid = (path) => checkPath(path && checkPath.convert(path), path, RETURN_FALSE);
+  factory.isPathValid = isPathValid;
+  factory.default = factory;
+  module.exports = factory;
+  if (typeof process !== "undefined" && (process.env && process.env.IGNORE_TEST_WIN32 || process.platform === "win32")) {
+    const makePosix = (str) => /^\\\\\?\\/.test(str) || /["<>|\u0000-\u001F]+/u.test(str) ? str : str.replace(/\\/g, "/");
+    checkPath.convert = makePosix;
+    const REGIX_IS_WINDOWS_PATH_ABSOLUTE = /^[a-z]:\//i;
+    checkPath.isNotRelative = (path) => REGIX_IS_WINDOWS_PATH_ABSOLUTE.test(path) || isNotRelative(path);
+  }
+});
+
 // src/publish-cli.ts
 import { readFileSync } from "fs";
 
@@ -8682,7 +8976,8 @@ var AppVersion = type({
 });
 var AppSnapshotState = type({
   "+": "reject",
-  ready: "true"
+  ready: "true",
+  "held?": "true"
 }).or({
   "+": "reject",
   ready: "false",
@@ -8704,7 +8999,8 @@ var ArtifactRef = type({
 var AppSnapshotReceipt = type({
   "+": "reject",
   artifact: ArtifactRef,
-  filed: "boolean"
+  filed: "boolean",
+  "held?": "true"
 });
 var ProjectValues = type({
   "+": "reject",
@@ -8727,11 +9023,36 @@ var ArtifactWrittenFor = type({
   version: "number.integer > 0",
   at: "string > 0"
 });
+var FormFactorName = type(/^[a-z][a-z0-9-]{0,39}$/).describe("lowercase words joined by hyphens");
+var FormFactorSize = type({
+  "+": "reject",
+  name: FormFactorName,
+  width: "64 <= number.integer <= 4096",
+  height: "64 <= number.integer <= 4096"
+});
+var FormFactorFrame = type({
+  "+": "reject",
+  html: "string > 0",
+  width: "64 <= number.integer <= 8192",
+  height: "64 <= number.integer <= 8192",
+  left: "0 <= number.integer <= 4096",
+  top: "0 <= number.integer <= 4096",
+  "radius?": "0 <= number.integer <= 512"
+});
+var DesignFormFactor = type({
+  "+": "reject",
+  key: "string > 0",
+  label: "string > 0",
+  sizes: FormFactorSize.array().atLeastLength(1),
+  "basedOn?": "string > 0",
+  "frame?": FormFactorFrame
+});
 var FilesAddress = type({
   "+": "reject",
   url: "string > 0",
   download: "string > 0",
-  "shots?": "string[]"
+  "shots?": "string[]",
+  "formFactors?": DesignFormFactor.array()
 });
 var ArtifactListItem = type({
   "+": "reject",
@@ -8788,6 +9109,70 @@ var AcceptedMaterials = type({
   maxFileBytes: "number.integer > 0",
   maxTotalBytes: "number.integer > 0"
 });
+
+// ../../packages/plugin/src/form-factors.ts
+var SavedFormFactors = type({
+  "+": "reject",
+  is: FormFactorName,
+  "platform?": FormFactorName
+}).array().atLeastLength(1);
+var WrittenFormFactor = type({
+  "+": "reject",
+  "basedOn?": FormFactorName,
+  "label?": "0 < string <= 60",
+  "rules?": "0 < string <= 4000",
+  "sizes?": FormFactorSize.array().atLeastLength(1).atMostLength(6).narrow((sizes, ctx) => new Set(sizes.map(({ name }) => name)).size === sizes.length || ctx.mustBe("sizes with a name each of their own")),
+  "platforms?": type.Record(FormFactorName, "0 < string <= 2000"),
+  "frame?": FormFactorFrame.and({ html: "string <= 12000" })
+});
+// ../../packages/schemas/src/app-files.ts
+var import_ignore = __toESM(require_ignore(), 1);
+function hasUnsafePathChar(path) {
+  for (let index = 0;index < path.length; index += 1) {
+    const code = path.charCodeAt(index);
+    if (code === 92 || code < 32)
+      return true;
+  }
+  return false;
+}
+var AppBuildPath = type("0 < string <= 256").narrow((path, ctx) => !hasUnsafePathChar(path) && path.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..") || ctx.mustBe("a path inside the app without a leading or trailing slash, empty, . or .. segments, backslashes or control characters"));
+var AppBuildPaths = AppBuildPath.array().atLeastLength(1).atMostLength(8);
+var AppBuildRefusal = type.enumerated("app_not_filed", "stack_production_missing", "invalid_stack_production", "app_command_running", "install_failed", "build_failed", "build_timed_out", "build_path_missing", "build_path_is_link", "build_output_too_large");
+var AppFolderSave = type({
+  "+": "reject",
+  files: type({ "[string]": "string" }).narrow((files, ctx) => {
+    const paths = Object.keys(files);
+    return paths.length > 0 && paths.every((path) => AppBuildPath.allows(path)) || ctx.mustBe("files, each by a plain path inside the folder");
+  })
+});
+var AppFolderSaved = type({ version: "string" });
+var AppFolderRefusal = type.enumerated("folder_not_writable", "app_not_filed", "app_being_written");
+var INPUTS_DIRECTORY = ".inputs";
+var SCRATCH_DIRECTORY = ".scratch";
+var BUILDER_DIRECTORY = ".builder";
+var SKILLS_DIRECTORY = ".skills";
+var BOOKKEEPING_DIRECTORIES = [
+  BUILDER_DIRECTORY,
+  INPUTS_DIRECTORY,
+  SCRATCH_DIRECTORY,
+  SKILLS_DIRECTORY
+];
+var DOCUMENTS_DIRECTORY = "builder-documents";
+var AppFolderAdmissionRefusal = type.enumerated("unsupported_server", "missing", "not_directory", "home_or_ancestor", "outside_home", "overlaps_data", "overlaps_project", "not_writable", "not_builders");
+var FolderImportRefusal = type.enumerated("project_file_missing", "duplicate_document_kind");
+var EXCLUDED_DIRECTORIES = new Set([
+  "node_modules",
+  "dist",
+  ".git",
+  ...BOOKKEEPING_DIRECTORIES,
+  DOCUMENTS_DIRECTORY
+]);
+var NON_APP_DOCS = new Set([
+  "ACCEPTANCE.md",
+  "README.md"
+]);
+var utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+var encoder = new TextEncoder;
 
 // ../../packages/schemas/src/models.ts
 var name = type("string > 0").atMostLength(200);
@@ -9012,7 +9397,31 @@ function withCurrentNames({ profile, custom }) {
 // ../../packages/schemas/src/project.ts
 var ProjectId = type(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/);
 var text2 = type("string > 0").atMostLength(2000);
-var opening = type("string > 0").atMostLength(64 * 1024);
+var AppFolderIsolation = type("'sandbox' | 'none'");
+var AppFolderChoice = type({
+  "+": "reject",
+  "path?": "string > 0",
+  "isolation?": AppFolderIsolation
+});
+var AppFolderInspect = type({ "+": "reject", "path?": "string > 0" });
+var AppFolderHolder = type({
+  "+": "reject",
+  projectId: ProjectId,
+  title: text2,
+  archived: "boolean",
+  relation: "'same' | 'inside' | 'contains'"
+});
+var AppFolderInspection = type({
+  "+": "reject",
+  path: "string > 0",
+  "refused?": AppFolderAdmissionRefusal,
+  "found?": "string > 0",
+  "holder?": AppFolderHolder,
+  git: "boolean",
+  project: "boolean",
+  files: "boolean",
+  isolation: AppFolderIsolation
+});
 var ProjectMutation = type.or({
   "+": "reject",
   mutationId: ProjectId,
@@ -9020,9 +9429,11 @@ var ProjectMutation = type.or({
   command: "'create_project'",
   payload: {
     "+": "reject",
-    title: text2,
+    "title?": text2,
+    "nameFrom?": "string > 0",
     "profile?": ProfileId,
-    "problemStatement?": opening
+    "problemStatement?": "string > 0",
+    "appFolder?": AppFolderChoice
   }
 }, {
   "+": "reject",
@@ -9034,17 +9445,66 @@ var ProjectMutation = type.or({
   "+": "reject",
   mutationId: ProjectId,
   idempotencyKey: ProjectId,
+  command: "'set_isolation'",
+  payload: { "+": "reject", isolation: AppFolderIsolation }
+}, {
+  "+": "reject",
+  mutationId: ProjectId,
+  idempotencyKey: ProjectId,
   command: "'version_project'",
   payload: { "+": "reject", sourceProjectId: ProjectId, title: text2 }
 });
 var ProjectLifecycleStatus = type("'active' | 'archived'");
+var ProjectRemovalBlocker = type({
+  "+": "reject",
+  plugin: "string > 0",
+  key: "string > 0",
+  statement: "string > 0",
+  "preRemovalAction?": {
+    "+": "reject",
+    plugin: "string > 0",
+    action: "string > 0"
+  }
+});
+var ProjectRemovalStart = type({ "+": "reject", approved: "string[]" });
+var ProjectDeletion = type({
+  "+": "reject",
+  ignoredBlockers: "string[]",
+  "removal?": "string > 0"
+});
+var ProjectRemovalChanged = type({
+  code: "'removal_changed'",
+  blockers: ProjectRemovalBlocker.array()
+});
+var StartedRemovalStatus = type("'removing' | 'blocked' | 'ready'");
+var ProjectRemoval = type({
+  "+": "reject",
+  status: StartedRemovalStatus.or("'none'"),
+  "startedAt?": "string > 0",
+  signInOpen: "boolean",
+  blockers: ProjectRemovalBlocker.array(),
+  approved: type({
+    "+": "reject",
+    key: "string > 0",
+    statement: "string > 0",
+    done: "boolean"
+  }).array()
+});
 var ProjectView = type({
   "+": "reject",
   projectId: ProjectId,
   tenantId: "string > 0",
   title: text2,
   status: ProjectLifecycleStatus,
-  "versionOf?": { "+": "reject", projectId: ProjectId, title: text2 }
+  "versionOf?": { "+": "reject", projectId: ProjectId, title: text2 },
+  removal: ProjectRemoval,
+  "appFolder?": {
+    "+": "reject",
+    path: "string > 0",
+    shortPath: "string > 0",
+    isolation: AppFolderIsolation,
+    available: "boolean"
+  }
 });
 var ProjectMutationReceipt = type({
   "+": "reject",
@@ -9063,7 +9523,12 @@ var ProjectSummary = type({
   shippedAt: "string | null",
   createdAt: "string > 0",
   updatedAt: "string > 0",
-  lastActivityAt: "string > 0"
+  lastActivityAt: "string > 0",
+  "removal?": {
+    "+": "reject",
+    status: StartedRemovalStatus,
+    startedAt: "string > 0"
+  }
 });
 var ProjectSummaryList = type({
   "+": "reject",
@@ -9121,10 +9586,26 @@ var AskedScreen = type({
   questionId: "string > 0",
   data: "unknown"
 });
+var isContainedPath = (path) => path !== "" && !path.startsWith("/") && !path.includes("\\") && !path.includes("\x00") && !path.split("/").includes("..");
+var ProjectExportFiles = type({
+  "+": "reject",
+  files: { "[string]": "string" },
+  "binary?": { "[string]": "string" }
+}).narrow(({ files, binary }, ctx) => {
+  const paths = [...Object.keys(files), ...Object.keys(binary ?? {})];
+  return paths.length > 0 && paths.every(isContainedPath) || ctx.mustBe("files, each by a path inside the document's folder");
+});
 var ProjectExportDocument = ArtifactKindWrite.merge({
   "+": "reject",
-  approved: "boolean"
-});
+  content: "string",
+  approved: "boolean",
+  "files?": ProjectExportFiles,
+  "filedAs?": {
+    "+": "reject",
+    artifactId: "string > 0",
+    version: "number.integer > 0"
+  }
+}).narrow(({ content, files }, ctx) => content !== "" || files !== undefined || ctx.mustBe("a document with content or files"));
 var MATERIAL_FILE_MAX_BYTES = 10 * 1024 * 1024;
 var fileBytes = (content) => {
   const base64 = content.slice(content.indexOf(",") + 1);
@@ -9144,6 +9625,16 @@ var ProjectExport = type({
   documents: ProjectExportDocument.array(),
   "materials?": ProjectExportMaterial.array()
 });
+var ProjectFolderImport = type({
+  "+": "reject",
+  appFolder: {
+    "+": "reject",
+    path: "string > 0",
+    "isolation?": AppFolderIsolation
+  },
+  problemStatement: "string > 0"
+});
+var MAX_PROJECT_FILE_BYTES = 128 * 1024 * 1024;
 var ExportSection = type("'planning' | 'design' | 'build'");
 var ProjectImportReceipt = type({
   "+": "reject",
@@ -9385,8 +9876,8 @@ var DesignLook = type({
 });
 var DesignBuilder = type({
   "+": "reject",
-  "starter?": "string > 0",
   "themes?": "string > 0",
+  "formFactors?": "string > 0",
   looks: DesignLook.array().atLeastLength(1),
   "tokens?": { "+": "reject", sets: "string > 0", use: "string > 0" }
 });
@@ -9489,6 +9980,7 @@ var DirectorPlugin = type({
   "design?": DesignBuilder,
   credentials: Credentials.default(() => ({})),
   "pluginSettings?": "string > 0",
+  "removal?": "string > 0",
   "toggleable?": "true",
   actions: type({ "[string]": "object" }).default(() => ({})),
   plans: ReadyPlanDeclared.array().default(() => [])
@@ -9532,6 +10024,7 @@ var PublishHolding = type({
   since: "string.date.iso",
   "costs?": "string > 0"
 });
+var GoAhead = type({ plan: "string > 0", at: "string.date.iso" });
 var PUBLISH_TAKE_DOWN = "publish.take-down";
 var PublishTakeDown = type({
   "+": "reject",
@@ -9539,6 +10032,7 @@ var PublishTakeDown = type({
   "release?": "string.date.iso",
   "holding?": "string.date.iso"
 });
+var PublishTakeDowns = PublishTakeDown.array();
 function recordedFor(target, release, holding) {
   return {
     ...release?.target === target ? { release: release.at } : {},
@@ -9546,8 +10040,8 @@ function recordedFor(target, release, holding) {
   };
 }
 function takeDownStands(answer, target, release, holding) {
-  const asked = parsed2(PublishTakeDown(answer));
-  if (asked?.target !== target)
+  const asked = parsed2(PublishTakeDowns(answer))?.find((each) => each.target === target);
+  if (asked === undefined)
     return false;
   const now = recordedFor(target, release, holding);
   return (now.release !== undefined || now.holding !== undefined) && (now.release === undefined || now.release === asked.release) && (now.holding === undefined || now.holding === asked.holding);
@@ -9759,44 +10253,6 @@ var Query = type({
   "+": "ignore"
 }).array();
 var query = (client, account, database, sql, params) => call(client, "POST", `/accounts/${segment(account)}/d1/database/${segment(database)}/query`, Query, params === undefined ? { sql } : { sql, params });
-
-// ../../packages/schemas/src/app-files.ts
-function hasUnsafePathChar(path) {
-  for (let index = 0;index < path.length; index += 1) {
-    const code = path.charCodeAt(index);
-    if (code === 92 || code < 32)
-      return true;
-  }
-  return false;
-}
-var AppBuildPath = type("0 < string <= 256").narrow((path, ctx) => !hasUnsafePathChar(path) && path.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..") || ctx.mustBe("a path inside the app without a leading or trailing slash, empty, . or .. segments, backslashes or control characters"));
-var AppBuildPaths = AppBuildPath.array().atLeastLength(1).atMostLength(8);
-var AppBuildRefusal = type.enumerated("app_not_filed", "stack_production_missing", "invalid_stack_production", "app_command_running", "install_failed", "build_failed", "build_timed_out", "build_path_missing", "build_path_is_link", "build_output_too_large");
-var AppFolderSave = type({
-  "+": "reject",
-  files: type({ "[string]": "string" }).narrow((files, ctx) => {
-    const paths = Object.keys(files);
-    return paths.length > 0 && paths.every((path) => AppBuildPath.allows(path)) || ctx.mustBe("files, each by a plain path inside the folder");
-  })
-});
-var AppFolderSaved = type({ version: "string" });
-var AppFolderRefusal = type.enumerated("folder_not_writable", "app_not_filed", "app_being_written");
-var INPUTS_DIRECTORY = ".inputs";
-var SCRATCH_DIRECTORY = ".scratch";
-var EXCLUDED_DIRECTORIES = new Set([
-  "node_modules",
-  "dist",
-  ".git",
-  ".builder",
-  SCRATCH_DIRECTORY,
-  INPUTS_DIRECTORY
-]);
-var NON_APP_DOCS = new Set([
-  "ACCEPTANCE.md",
-  "README.md"
-]);
-var utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-var encoder = new TextEncoder;
 
 // src/config.ts
 var CONFIG_FILE = "wrangler.jsonc";

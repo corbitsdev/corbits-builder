@@ -2,7 +2,10 @@ import { wording } from "../../config.ts";
 import { Badge, Button, type BadgeTone } from "@corbits/react-ui";
 import { Ellipsis } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
-import type { ProjectStage } from "@corbits-builder/schemas/project";
+import type {
+  ProjectStage,
+  StartedRemovalStatus,
+} from "@corbits-builder/schemas/project";
 import type { ViewMode } from "../../lib/library-view-setting.ts";
 import type { ProjectCover } from "./project-cover.types.ts";
 import { ProjectCoverView } from "./project-cover.view.tsx";
@@ -19,6 +22,8 @@ export type LibraryProject = {
   /** When it was last worked on, as an ISO time and as the card words it ("2 hours ago"). */
   lastActivityAt: string;
   lastActive: string;
+  /** Where its started removal stands, which its badge says in place of its stage. */
+  removal?: StartedRemovalStatus | undefined;
   cover: ProjectCover;
 };
 
@@ -27,6 +32,12 @@ const STAGE_TONE: Record<LibraryFilter, BadgeTone> = {
   building: "info",
   shipped: "success",
   archived: "neutral",
+};
+
+const REMOVAL_TONE: Record<StartedRemovalStatus, BadgeTone> = {
+  removing: "info",
+  blocked: "warning",
+  ready: "neutral",
 };
 
 const COVER_TINTS = [
@@ -101,7 +112,11 @@ export function ProjectCards({
                 {project.title}
               </span>
               <span className={styles.cardMeta}>
-                {stages ? (
+                {project.removal !== undefined ? (
+                  <Badge tone={REMOVAL_TONE[project.removal]}>
+                    {wording.removal.badge[project.removal]}
+                  </Badge>
+                ) : stages ? (
                   <Badge tone={STAGE_TONE[project.stage]}>
                     {wording.library.filter[project.stage]}
                   </Badge>

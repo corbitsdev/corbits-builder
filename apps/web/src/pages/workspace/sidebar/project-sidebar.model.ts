@@ -12,6 +12,7 @@ import {
   fileRows,
   projectOutline,
   type OutlineAppState,
+  type RemovalPlan,
 } from "./project-outline.ts";
 import type { ProjectSidebarViewProps } from "./project-sidebar.types.ts";
 import type { RoomSession } from "../room-session.ts";
@@ -42,6 +43,8 @@ export type ProjectSidebarInput = {
   manualShown: boolean;
   /** The document opened from what waits in the prompt box, while it still waits; else null. */
   waitsOn: string | null;
+  /** The project's started removal; undefined while there is none. */
+  removal: RemovalPlan | undefined;
   /** Active plugin tabs (such as Published). */
   pluginTabs?: readonly PluginTab[] | undefined;
 };
@@ -61,6 +64,7 @@ export function useProjectSidebar(
     plan: input.plan,
     documents: input.documents,
     app: { shown: input.appShown, state: app.data?.state },
+    removal: input.removal,
   });
   // Opening something from a drawer puts the drawer away, so the page is seen.
   const open = (tab: string) => {

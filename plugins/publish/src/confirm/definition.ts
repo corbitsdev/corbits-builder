@@ -1,12 +1,13 @@
 import { defineSurface, parsed } from "@corbits-builder/plugin";
 import {
+  PUBLISH_GO_AHEAD,
   PUBLISH_KEEP,
   PUBLISH_RELEASE,
   PUBLISH_TAKE_DOWN,
   PublishKeep,
   PublishRelease,
 } from "@corbits-builder/publish-contract";
-import { PUBLISH_GO_AHEAD, PUBLISH_GROUP } from "../go-ahead.ts";
+import { PUBLISH_GROUP } from "../go-ahead.ts";
 import { Input, Output } from "./schema.ts";
 
 // A publish replaces what people open only when a plugin of the chosen plan recorded the release

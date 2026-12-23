@@ -27,6 +27,7 @@ import { composerKey, moveUnsent, useUnsent } from "../../lib/unsent.ts";
 import { useNewProjectProfiles } from "./new-project-profiles.model.ts";
 import { useProjectImports } from "./project-imports.model.ts";
 import {
+  openingFor,
   startRefusal,
   startRequest,
   useProjectFolder,
@@ -176,6 +177,8 @@ type UnsentProject = {
   /** The folder picked for it. A start with another folder is another project. */
   path: string | null;
   isolation: ProjectPlace["isolation"];
+  /** Its opening still has to tell of the code in its folder. */
+  hasCode: boolean;
   /** The opening it already has, if it was made with one. */
   told: string | null;
 };
@@ -254,7 +257,7 @@ function useProjectStart(params: ProjectStartParams) {
     else params.setActivity("starting");
     const opening = params.idea.trim();
     const hasStagedFiles = stagedFiles.length > 0;
-    const { path, isolation } = params.place;
+    const { path, isolation, hasCode } = params.place;
     let made = params.unsent?.path === path ? params.unsent : null;
     params.onStarting(
       made === null
@@ -277,7 +280,8 @@ function useProjectStart(params: ProjectStartParams) {
           projectId: created,
           path,
           isolation,
-          told: request.payload.problemStatement ?? null,
+          hasCode,
+          told: request.payload.problemStatement === undefined ? null : opening,
         };
         params.onCreated(created);
         if (shownStart.current === shown)
@@ -287,7 +291,14 @@ function useProjectStart(params: ProjectStartParams) {
         made = { ...made, isolation };
       }
       const { projectId } = made;
-      const untold = made.told === opening ? undefined : opening;
+      const { told } = made;
+      // Only the first opening tells of the code in the folder.
+      const untold =
+        told === null
+          ? openingFor(opening, made)
+          : told === opening
+            ? undefined
+            : opening;
       if (hasStagedFiles) await attachMaterials(projectId, stagedFiles, untold);
       else if (untold !== undefined) await sendMessage(projectId, untold);
       moveUnsent(STARTING_KEY, composerKey(projectId));
@@ -354,6 +365,9 @@ export function useProjects(props: ProjectsProps): ProjectsModelResult {
   const [unsent, setUnsent] = useState<UnsentProject | null>(null);
   const folder = useProjectFolder({
     busy: activity !== "idle",
+    idea,
+    onChanged: props.onChanged,
+    onOpen: props.onOpen,
     resumes: (path) => unsent !== null && unsent.path === path,
   });
   const { start } = useProjectStart({
@@ -401,6 +415,8 @@ export function useProjects(props: ProjectsProps): ProjectsModelResult {
       onStart: () => void start(),
       canStart: folder.canStart,
       projectFolder: folder.row,
+      existingProject: folder.existing,
+      refusedFolder: folder.refusedFolder,
       onDropFolder: folder.onDropFolder,
       profiles: profiles.options,
       profile,
@@ -418,6 +434,7 @@ export function useProjects(props: ProjectsProps): ProjectsModelResult {
       onChanged: props.onChanged,
       onError: props.onError,
       onNotice: props.onNotice,
+      onRemovalStarted: () => props.onOpen(projectId),
     }),
     providerDialog: {
       open: connecting,

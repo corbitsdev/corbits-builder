@@ -131,7 +131,7 @@ export function AccountScreen(props: Props) {
   const { credentials } = resources;
   if (data.mode === "signIn")
     return (
-      <ScreenCard title={text.title} hint={text.signedOut}>
+      <ScreenCard title={text.signInTitle} hint={text.signedOut}>
         <SignInForm
           name={CREDENTIAL}
           declaration={declaration}

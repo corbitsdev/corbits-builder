@@ -19,9 +19,9 @@ export default defineDirector({
       doing: "Taking it down from your server",
       done: "Taken down from your server",
       removes: {
+        title: "Take down from server",
         what: "Your app stops answering at its address. The server stays yours, and your hosting provider bills you for it until you cancel it there.",
-        entered:
-          "What people entered in the app stays on your server, and comes back if you publish again.",
+        entered: "What people entered in the app stays on your server.",
       },
     },
     fields: {

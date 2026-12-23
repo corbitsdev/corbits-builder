@@ -319,9 +319,9 @@ body {
   --accent-foreground: var(--foreground);
   --wb-frame: var(--muted);
   --wb-action: oklch(72% 0.095 257);
-  --ok: oklch(72% 0.085 150);
-  --warn: oklch(76% 0.085 80);
-  --destructive: oklch(72% 0.1 28);
+  --ok: oklch(77% 0.08 168);
+  --warn: oklch(84% 0.105 82);
+  --destructive: oklch(73% 0.11 16);
   --success: color-mix(in oklab, var(--ok) 10%, var(--background));
   --success-foreground: var(--ok);
   /* White on these lighter fills is under 3:1 contrast, so the labels are the page's color. */
@@ -360,11 +360,13 @@ body {
   --border: oklch(91.4% 0.006 17);
   --border-strong: oklch(84% 0.013 17);
   --card: var(--surface-card);
-  /* Status in the same quieter voice as the accents, green at the blue's lightness so neither
-     outshouts the other. Green is status alone, never a button; success is a soft tint. */
-  --ok: oklch(52% 0.08 150);
-  --warn: oklch(50% 0.085 75);
-  --destructive: oklch(47% 0.115 28);
+  /* Status in the same quieter voice as the accents, near the blue's lightness and strength so none
+     outshouts the others: a rose red and a sea green. Green is status alone, never a button; success
+     is a soft tint. Amber is for dots, icons and tints, never words: dark enough to read, it is
+     brown. */
+  --ok: oklch(52% 0.08 168);
+  --warn: oklch(81% 0.125 82);
+  --destructive: oklch(54.5% 0.14 16);
   --success: color-mix(in oklab, var(--ok) 10%, var(--background));
   --success-foreground: var(--ok);
 }
@@ -507,6 +509,12 @@ body {
   right: var(--space-2);
   width: var(--control-height-sm);
   height: var(--control-height-sm);
+}
+
+/* The close waits with the rest of a dialog whose work can't be left. */
+[data-slot="dialog-content"][data-busy]
+  > button:has(> svg):not([data-slot="button"]) {
+  display: none;
 }
 
 /* A field's label names it in plain words, as a sign-in field's does: the interface's size and the

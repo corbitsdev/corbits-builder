@@ -4,7 +4,7 @@ import { QuestionOutcomes } from "../screens/question-outcome.tsx";
  * the agents file, without making chat inert during document review.
  */
 import { EnableAiDialog } from "../../model-setup.tsx";
-import { ProjectMenu } from "../../project-menu.tsx";
+import { DeleteDialog, ProjectMenu } from "../../project-menu.tsx";
 import { TabActions } from "../../../components/shell-header/tab-actions.tsx";
 import { useLiveApp } from "../app/live-app.model.ts";
 import { LiveAppView } from "../app/live-app.view.tsx";
@@ -53,6 +53,7 @@ function ReadyRoom(props: ReadyRoomProps) {
   const {
     view,
     projectMenu,
+    deleteDialog,
     enableAi,
     liveApp,
     spaceScreen,
@@ -86,6 +87,7 @@ function ReadyRoom(props: ReadyRoomProps) {
           )}
         />
       )}
+      {deleteDialog === null ? null : <DeleteDialog {...deleteDialog} />}
       <EnableAiDialog {...enableAi} />
     </QuestionOutcomes>
   );

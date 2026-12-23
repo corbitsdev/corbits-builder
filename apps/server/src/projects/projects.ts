@@ -7,10 +7,13 @@ import { deliveredText } from "@corbits-builder/schemas/conversation";
 import type { PlanView } from "@corbits-builder/schemas/plan";
 import {
   AppFolderInspect,
+  ProjectDeletion,
+  ProjectRemovalStart,
   ProjectId,
   ProjectMutation,
   UNNAMED_PROJECT,
   type AppFolderIsolation,
+  type ProjectRemovalBlocker,
   type ProjectView,
 } from "@corbits-builder/schemas/project";
 import { humanize } from "@corbits-builder/schemas/repository-import";
@@ -38,7 +41,6 @@ import { askedScreens, projectRead, shownScreens } from "../plugins/screens.ts";
 import { appFiles } from "@corbits-builder/isolation/preview-runner";
 import type { Settings } from "../settings/settings.ts";
 import { editFolder } from "./files.ts";
-import { holdsPersonsFiles } from "./inputs.ts";
 import { mountArtifactRoutes } from "./artifact-routes.ts";
 import {
   ACCEPTANCE,
@@ -63,6 +65,7 @@ import {
   appFolderIfAvailable,
   appFolderOf,
   appFolderReading,
+  holdsPersonsFiles,
   initRepository,
   inspectAppFolder,
   isolationOf,
@@ -70,6 +73,7 @@ import {
   projectRoot,
   refuseFolder,
   renameAppFolder,
+  shortPath,
 } from "./app-folder.ts";
 import { nameProject } from "./project-name.ts";
 import { cardsFromLog, effectiveApprovalGates, planFor } from "./plan.ts";
@@ -77,19 +81,35 @@ import {
   artifactReader,
   findArtifact,
   projectDataFromModuleState,
+  recordUnopened,
   wakingUnhandled,
   type ProjectData,
   type ProjectEvent,
   type Question,
   type Stamped,
 } from "./project.ts";
+import {
+  actionOf,
+  approvedValues,
+  areShown,
+  isRemoving,
+  removalBlockers,
+  removalCheck,
+  removalInSession,
+  removalOf,
+  withdrawnValues,
+  type RemovalProject,
+} from "./removal.ts";
 import { appFolderHeld, fileAppFolder } from "./session-files.ts";
 import { projectValues, Session } from "./session.ts";
 import { sessionStanding, Standings } from "./standings.ts";
-import { documentsFiler } from "./transfer.ts";
+import { documentsFiler, fileDocuments } from "./transfer.ts";
 import { WORDING } from "./wording.ts";
 
 const PROJECT_PREFIX = "/api/tenants/:tenantId/projects/:projectId";
+
+const refuseChangedRemoval = (blockers: readonly ProjectRemovalBlocker[]) =>
+  refuse(409, "removal_changed", WORDING.removalChanged, { blockers });
 
 const MutateProjectBody = ProjectMutation.merge({
   "idempotencyKey?": ProjectId,
@@ -130,6 +150,10 @@ export class Projects {
   private running = new Map<string, Promise<Session>>();
   private closing = new Map<string, Promise<void>>();
   private deleting = new Set<string>();
+  // A start or a cancel of a project's removal under way, which the next one waits for.
+  private readonly changingRemoval = new Map<string, Promise<unknown>>();
+  // The projects whose removal is being checked, so two changes at once record one outcome.
+  private readonly checkingRemoval = new Set<string>();
   private _core: Core | undefined;
   private stopped = false;
   private stopPromise: Promise<void> | undefined;
@@ -297,6 +321,7 @@ export class Projects {
         if (!this.creating.has(record.projectId))
           this.keepDocumentsFiled(record, session);
         this.standings.opened(record, session);
+        this.keepRemovalChecked(session);
         return session;
       } catch (cause) {
         if (this.running.get(record.projectId) === holder.current)
@@ -323,6 +348,154 @@ export class Projects {
       if ("run" in heard && heard.run.type === "records.changed") void file();
     });
     void file();
+  }
+
+  /** Checks a started removal now and whenever the project's work or records change. */
+  private keepRemovalChecked(session: Session) {
+    session.project.subscribe((heard) => {
+      if (
+        "run" in heard &&
+        (heard.run.type === "records.changed" ||
+          heard.run.type === "plan.changed")
+      )
+        void this.checkRemoval(session);
+    });
+    void this.checkRemoval(session);
+  }
+
+  private async checkRemoval(session: Session) {
+    const { id } = session.project;
+    if (this.changingRemoval.has(id) || this.checkingRemoval.has(id)) return;
+    this.checkingRemoval.add(id);
+    try {
+      for (
+        let change = removalCheck(session);
+        change !== undefined;
+        change = removalCheck(session)
+      )
+        await session.project.record(change);
+    } catch (cause) {
+      process.stderr.write(
+        `removal check of project ${id} failed: ${String(cause)}\n`,
+      );
+    } finally {
+      this.checkingRemoval.delete(id);
+    }
+  }
+
+  /** Starts or cancels a project's removal, one at a time, and checks where that leaves it. */
+  private async changeRemoval(
+    projectId: string,
+    change: () => Promise<Response>,
+  ): Promise<Response> {
+    const before = this.changingRemoval.get(projectId);
+    const changing = (async () => {
+      await before?.catch(() => {});
+      return change();
+    })();
+    this.changingRemoval.set(projectId, changing);
+    try {
+      return await changing;
+    } finally {
+      if (this.changingRemoval.get(projectId) === changing)
+        this.changingRemoval.delete(projectId);
+      const session = await this.activeSession(projectId);
+      if (session) await this.checkRemoval(session);
+    }
+  }
+
+  private async startRemoval(
+    record: ProjectRecord,
+    userId: string | undefined,
+    approved: readonly string[],
+  ): Promise<Response> {
+    if (await this.isWorking(record))
+      throw new Refused(409, "work_running", WORDING.workRunning);
+    const now = await this.snapshotDataAndLog(record);
+    if (isRemoving(now))
+      throw new Refused(409, "removal_started", WORDING.removalStarted);
+    const shown = this.blockersOf(record, now.data);
+    if (!areShown(shown, approved)) return refuseChangedRemoval(shown);
+    const wasArchived = record.status === "archived";
+    record.status = "active";
+    let refusal: Response | undefined;
+    try {
+      const session = await this.open(record, userId);
+      if (userId !== undefined) session.setActingUser(userId);
+      refusal = await this.approveRemoval(record, session, approved);
+      if (refusal === undefined) {
+        record.updatedAt = new Date().toISOString();
+        await this.store.save();
+        return json({ ok: true, projectId: record.projectId });
+      }
+    } catch (cause) {
+      if (wasArchived) await this.archive(record);
+      throw cause;
+    }
+    if (wasArchived) await this.archive(record);
+    return refusal;
+  }
+
+  /** Records what the person approved and has the coordinator begin, unless it changed meanwhile. */
+  private async approveRemoval(
+    record: ProjectRecord,
+    session: Session,
+    approved: readonly string[],
+  ): Promise<Response | undefined> {
+    const { project } = session;
+    const blockers = this.blockersOf(record, project.data);
+    if (!areShown(blockers, approved)) return refuseChangedRemoval(blockers);
+    const saves = approvedValues(
+      session.catalog,
+      project.data,
+      this.settings.pluginSettings(record.tenantId),
+      blockers,
+    );
+    if ("failed" in saves)
+      return refuse(
+        500,
+        "removal_approval",
+        WORDING.removalApproval(saves.failed),
+      );
+    const epoch = session.stopEpoch;
+    await project.record({ type: "removal.started", blockers });
+    if (Object.keys(saves.values).length > 0)
+      await project.record({ type: "values.saved", values: saves.values });
+    // The actions are what this work is about, so a plugin's own page shows them under way.
+    const origins = blockers.flatMap((blocker) => actionOf(blocker) ?? []);
+    await session.withHandoff(origins, () =>
+      session.note(WORDING.removalNote, true, origins, epoch),
+    );
+    return undefined;
+  }
+
+  /** Ends a started removal and withdraws what approving it saved. Works without an open session. */
+  private async cancelRemoval(record: ProjectRecord): Promise<Response> {
+    const { projectId } = record;
+    const session = await this.activeSession(projectId);
+    if (session && isRemoving(removalInSession(session))) await session.stop();
+    const now = await this.snapshotDataAndLog(record);
+    if (now.data.removal !== undefined) {
+      const values = withdrawnValues(
+        now,
+        this.settings.pluginSettings(record.tenantId),
+      );
+      const changes = [
+        { type: "removal.cancelled" as const },
+        ...(Object.keys(values).length > 0
+          ? [{ type: "values.saved" as const, values }]
+          : []),
+      ];
+      if (session)
+        for (const change of changes) await session.project.record(change);
+      else await recordUnopened(this.core(), projectId, changes);
+    }
+    return json({ ok: true, projectId });
+  }
+
+  private async archive(record: ProjectRecord) {
+    record.status = "archived";
+    await this.close(record.projectId);
   }
 
   private async close(projectId: string) {
@@ -428,20 +601,30 @@ export class Projects {
 
   private async snapshotDataAndLog(
     record: ProjectRecord,
-  ): Promise<{ log: Log; data: ProjectData }> {
+  ): Promise<{ log: Log } & RemovalProject> {
     const session = await this.activeSession(record.projectId);
-    if (session) {
-      return { log: session.project.history(), data: session.project.data };
-    }
-    const { state, log } = await this.core().readSnapshotByProject(
-      record.projectId,
-    );
-    return { log, data: projectDataFromModuleState(state) };
+    if (session)
+      return { log: session.project.history(), ...removalInSession(session) };
+    const { state, log, openQuestions } =
+      await this.core().readSnapshotByProject(record.projectId);
+    return {
+      log,
+      catalog: CATALOG,
+      data: projectDataFromModuleState(state),
+      questions: openQuestions,
+      open: false,
+    };
   }
 
   private async runningAgents(record: ProjectRecord): Promise<number> {
     const session = await this.activeSession(record.projectId);
     return session ? session.working().length : 0;
+  }
+
+  /** Whether the coordinator or an agent works in the project now. */
+  private async isWorking({ projectId }: ProjectRecord): Promise<boolean> {
+    const session = await this.activeSession(projectId);
+    return session !== undefined && !session.idle();
   }
 
   /** Where a project nobody has opened stands, from the same reading its page gets. */
@@ -558,18 +741,27 @@ export class Projects {
       : { ready: true };
   }
 
-  private view(record: ProjectRecord): ProjectView {
+  private async view(
+    record: ProjectRecord,
+    mayChange: boolean,
+  ): Promise<ProjectView> {
     const folder = record.appFolder;
+    const removal = removalOf(
+      await this.snapshotDataAndLog(record),
+      this.settings.pluginSettings(record.tenantId),
+    );
     return {
       projectId: record.projectId,
       tenantId: record.tenantId,
       title: record.title,
       status: record.status,
       ...(record.versionOf ? { versionOf: record.versionOf } : {}),
+      removal: mayChange ? removal : { ...removal, blockers: [], approved: [] },
       ...(folder
         ? {
             appFolder: {
               path: folder.path,
+              shortPath: shortPath(folder.path),
               isolation: isolationOf(record),
               available:
                 appFolderIfAvailable(this.dataDirectory, record) !== undefined,
@@ -577,6 +769,17 @@ export class Projects {
           }
         : {}),
     };
+  }
+
+  private blockersOf(
+    record: ProjectRecord,
+    data: ProjectData,
+  ): ProjectRemovalBlocker[] {
+    return removalBlockers(
+      CATALOG,
+      data,
+      this.settings.pluginSettings(record.tenantId),
+    );
   }
 
   private summary(record: ProjectRecord, log: Log, data: ProjectData) {
@@ -954,8 +1157,14 @@ export class Projects {
         return json({
           projects: await Promise.all(
             records.map(async (record) => {
-              const { log, data } = await this.snapshotDataAndLog(record);
-              return this.summary(record, log, data);
+              const { log, ...project } = await this.snapshotDataAndLog(record);
+              const summary = this.summary(record, log, project.data);
+              if (project.data.removal === undefined) return summary;
+              const { status } = removalOf(
+                project,
+                this.settings.pluginSettings(record.tenantId),
+              );
+              return { ...summary, removal: { status } };
             }),
           ),
         });
@@ -977,6 +1186,7 @@ export class Projects {
                 personOf(this.store, request)?.id,
               ),
               this.store.state.projects,
+              tenantId,
               this.dataDirectory,
             ),
           );
@@ -985,7 +1195,9 @@ export class Projects {
     );
     router.get(
       P,
-      ctx.withRecord(async (record) => json(this.view(record))),
+      ctx.withRecord(async (record, request) =>
+        json(await this.view(record, this.mayChange(request, record.tenantId))),
+      ),
     );
     router.post(
       `${P}/mutations`,
@@ -1015,8 +1227,12 @@ export class Projects {
       `${P}/archive`,
       lifecycle(
         async (record) => {
-          record.status = "archived";
-          await this.close(record.projectId);
+          if (
+            this.changingRemoval.has(record.projectId) ||
+            isRemoving(await this.snapshotDataAndLog(record))
+          )
+            throw new Refused(409, "removal_started", WORDING.removalStarted);
+          await this.archive(record);
         },
         (record) => ({ status: record.status }),
       ),
@@ -1048,10 +1264,39 @@ export class Projects {
         (record) => ({ shippedAt: record.shippedAt }),
       ),
     );
+    router.post(
+      `${P}/removal`,
+      ctx.changes(
+        ctx.withRecord(async (record, request) => {
+          const body = ProjectRemovalStart(await readJsonBody(request));
+          if (body instanceof type.errors)
+            return refuse(400, "invalid_removal", body.summary);
+          const userId = personOf(this.store, request)?.id;
+          return this.changeRemoval(record.projectId, () =>
+            this.startRemoval(record, userId, body.approved),
+          );
+        }),
+      ),
+    );
+    router.delete(
+      `${P}/removal`,
+      ctx.changes(
+        ctx.withRecord((record) =>
+          this.changeRemoval(record.projectId, () =>
+            this.cancelRemoval(record),
+          ),
+        ),
+      ),
+    );
     router.delete(
       P,
       ctx.changes(
-        ctx.withRecord(async (record) => {
+        ctx.withRecord(async (record, request) => {
+          const body = ProjectDeletion(await readJsonBody(request));
+          if (body instanceof type.errors)
+            return refuse(400, "invalid_deletion", body.summary);
+          if (await this.isWorking(record))
+            throw new Refused(409, "work_running", WORDING.workRunning);
           if (this.stopped) {
             throw new Refused(
               503,
@@ -1064,6 +1309,12 @@ export class Projects {
           }
           this.deleting.add(record.projectId);
           try {
+            await this.close(record.projectId);
+            const { data } = await this.snapshotDataAndLog(record);
+            const blockers = this.blockersOf(record, data);
+            if (blockers.some(({ key }) => !body.ignoredBlockers.includes(key)))
+              return refuseChangedRemoval(blockers);
+            await this.fileLastDocuments(record, data);
             await this.remove(record);
             return json({ ok: true, projectId: record.projectId });
           } finally {
@@ -1072,6 +1323,28 @@ export class Projects {
         }),
       ),
     );
+  }
+
+  /**
+   * Leaves a folder project's documents in its folder as they are now, so the folder can be imported
+   * once the project is gone. A folder that is gone itself holds nothing up.
+   */
+  private async fileLastDocuments(record: ProjectRecord, data: ProjectData) {
+    const folder =
+      record.appFolder && appFolderIfAvailable(this.dataDirectory, record);
+    if (folder === undefined) return;
+    try {
+      await fileDocuments(this.core(), record, data, () => folder);
+    } catch (cause) {
+      process.stderr.write(
+        `Documents of ${record.projectId} were not written into its folder: ${String(cause)}\n`,
+      );
+      throw new Refused(
+        409,
+        "documents_not_written",
+        "The project's documents could not be written into its folder, so nothing was deleted.",
+      );
+    }
   }
 
   /**
@@ -1400,8 +1673,10 @@ export class Projects {
       `${P}/runs/:runId/stop`,
       ctx.changes(
         ctx.withSession(async (session, _request, _url, { runId = "" }) => {
-          if (runId === "coordinator") await session.stop();
-          else await session.stopRun(runId, { notify: true });
+          if (runId === "coordinator") {
+            await session.stop();
+            await this.checkRemoval(session);
+          } else await session.stopRun(runId, { notify: true });
           return json({ ok: true });
         }),
       ),

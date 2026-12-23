@@ -166,6 +166,7 @@ export const workspaceWording = {
     fault: ATTACH_FAULTS,
   },
   projectImported: "Project imported",
+  projectFromCode: "Project created from existing code",
   approval: {
     notRead: "Open decisions could not be read.",
     decidedNotRead: "Decided approvals could not be read.",

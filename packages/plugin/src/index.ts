@@ -18,6 +18,7 @@ export {
   wrongFields,
   type Refused,
 } from "./refusals.ts";
+export * from "./removal.ts";
 export * from "./slots.ts";
 export * from "./stack.ts";
 export * from "./starters.ts";

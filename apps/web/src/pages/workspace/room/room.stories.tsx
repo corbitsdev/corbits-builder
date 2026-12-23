@@ -18,6 +18,7 @@ import { useSidebar } from "../../../lib/sidebar-setting.ts";
 import thread, { Thinking } from "../chat/transcript.stories.tsx";
 import type { PaneDocument } from "../pane/pane-documents.ts";
 import { composer, question, working } from "../prompt/prompt-box.fixtures.ts";
+import type { RemovalBar } from "../prompt/prompt-box.types.ts";
 import planTimeline from "../sidebar/plan-timeline.stories.tsx";
 import type { SidebarSection } from "../sidebar/sidebar-sections.tsx";
 import { ScreenCard } from "@corbits-builder/plugin-ui/screen-card";
@@ -380,6 +381,139 @@ export const Archived: Story = {
   args: {
     conversation: { thread: thread.args, empty: "archived" },
     dock: { kind: "archived", restoring: false, fault: null, onRestore: fn() },
+  },
+};
+
+const TAKEN_DOWN = {
+  key: "first",
+  title: "Take down from Cloudflare",
+  statement:
+    "Take down what is published at https://bakery-orders.acme.workers.dev. Your app stops answering at its address.",
+  state: "done" as const,
+};
+const LEFT = {
+  key: "second",
+  title: "Delete DigitalOcean server",
+  statement:
+    "Delete the server at DigitalOcean, which costs $6 a month. What people entered in the app is deleted with it.",
+  state: "running" as const,
+};
+const removing: RemovalBar = {
+  status: "removing",
+  approved: [TAKEN_DOWN, LEFT],
+  left: 1,
+  actions: { onDelete: fn(), onCancel: fn(), busy: false },
+};
+const blocked: RemovalBar = {
+  ...removing,
+  status: "blocked",
+  approved: [TAKEN_DOWN, { ...LEFT, state: "failed" }],
+};
+const ready: RemovalBar = {
+  ...removing,
+  status: "ready",
+  approved: [TAKEN_DOWN, { ...LEFT, state: "done" }],
+  left: 0,
+};
+const removalWords = wording.removal;
+
+export const Removing: Story = {
+  args: { dock: { ...working, removal: removing } },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(removalWords.progress(1, 2))).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole("button", { name: removalWords.cancel }),
+    );
+    await expect(removing.actions?.onCancel).toHaveBeenCalled();
+  },
+};
+
+export const RemovingWaitsForSignIn: Story = {
+  args: {
+    dock: {
+      ...composer,
+      removal: {
+        ...removing,
+        approved: [TAKEN_DOWN, { ...LEFT, state: "needs_you" }],
+      },
+    },
+    waiting: { kind: "screen", title: "Sign in", decides: false },
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(removalWords.signIn)).toBeVisible();
+  },
+};
+
+export const RemovalNotFinished: Story = {
+  args: {
+    dock: {
+      ...composer,
+      removal: blocked,
+      status: {
+        state: "ready",
+        label: wording.promptBox.status.ready("Problem brief", 2),
+        action: wording.promptBox.status.open,
+        onAction: fn(),
+      },
+    },
+  },
+  play: async ({ canvas, canvasElement }) => {
+    await expect(canvas.getByText(removalWords.blocked(1))).toBeVisible();
+    // The status pill floats above the box, and must not cover the removal's buttons.
+    const pill = canvasElement.querySelector('[data-slot="pill"]');
+    const showLeft = canvas.getByRole("button", {
+      name: removalWords.showLeft,
+    });
+    await expect(showLeft.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      pill?.getBoundingClientRect().top ?? 0,
+    );
+    await userEvent.click(
+      canvas.getByRole("button", { name: removalWords.showLeft }),
+    );
+    await expect(blocked.actions?.onDelete).toHaveBeenCalled();
+  },
+};
+
+/** Nothing is left to do, so the way to delete takes the prompt box's place. */
+export const ReadyToDelete: Story = {
+  args: { dock: { kind: "removal_ready", removal: ready } },
+  play: async ({ canvas }) => {
+    await expect(canvas.queryByRole("textbox")).not.toBeInTheDocument();
+    await userEvent.click(
+      canvas.getByRole("button", { name: wording.deleteProject.confirm }),
+    );
+    await expect(ready.actions?.onDelete).toHaveBeenCalled();
+  },
+};
+
+/** A person who cannot change the project sees only where its removal stands. */
+export const RemovingForMember: Story = {
+  args: {
+    dock: {
+      ...composer,
+      removal: { ...removing, approved: [], left: 0, actions: null },
+    },
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(removalWords.badge.removing)).toBeVisible();
+    await expect(
+      canvas.queryByRole("button", { name: removalWords.cancel }),
+    ).not.toBeInTheDocument();
+  },
+};
+
+export const ReadyToDeleteForMember: Story = {
+  args: {
+    dock: {
+      kind: "removal_ready",
+      removal: { ...ready, approved: [], actions: null },
+    },
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(removalWords.badge.ready)).toBeVisible();
+    await expect(
+      canvas.queryByRole("button", { name: wording.deleteProject.confirm }),
+    ).not.toBeInTheDocument();
   },
 };
 

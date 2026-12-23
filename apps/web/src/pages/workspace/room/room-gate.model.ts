@@ -40,6 +40,10 @@ export type LoadedRoom = {
   status: string;
   /** The folder on this machine the project works in; absent for a project Builder keeps itself. */
   appFolder?: ProjectView["appFolder"];
+  /** Where deleting the project stands; absent until the project itself is read. */
+  removal?: ProjectView["removal"] | undefined;
+  /** Whether the person may change the project, once their role is read. */
+  mayChange: boolean;
   runTenantId: string | undefined;
   conversation: ProjectConversation;
   plan: PlanView;
@@ -164,6 +168,8 @@ export function useRoomGate({
     room: {
       status,
       appFolder: project?.appFolder,
+      removal: project?.removal,
+      mayChange: canWrite,
       runTenantId: project?.tenantId,
       conversation: conversationRead.data,
       plan: planRead.data ?? EMPTY_PLAN,

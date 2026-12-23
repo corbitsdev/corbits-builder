@@ -7,7 +7,14 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Forwarder } from "../credentials/forward.ts";
@@ -15,6 +22,7 @@ import { migrate } from "../db/db.ts";
 import { clearInputsCache } from "./inputs.ts";
 import { FILE_KIND } from "./project.ts";
 import { saveCommand } from "./session-files.ts";
+import type { Session } from "./session.ts";
 import { openTestSession } from "./session-mbt-harness.ts";
 
 const tempDirs: string[] = [];
@@ -235,6 +243,141 @@ describe("saveCommand folder handling for document kinds", () => {
       expect(stored()).toEqual({ ...run, extraPorts: [] });
       expect((await saveRun(null)).isError).toBeUndefined();
       expect(stored() ?? null).toBeNull();
+    } finally {
+      await session.close();
+    }
+  });
+});
+
+describe("clearing values that only the person may set", () => {
+  const AT = "2026-12-23T10:00:00.000Z";
+  const GO_AHEAD = { plan: "publish-to-server", at: AT };
+  const RELEASE = {
+    target: "server",
+    url: "https://shop.test",
+    version: 1,
+    at: AT,
+  };
+
+  const REFUSED = "can only be recorded by a person's decision on screen";
+
+  /** A project holding values, and a save of what an agent running `plugin action` recorded. */
+  const projectWith = async (
+    projectId: string,
+    values: Record<string, unknown>,
+  ) => {
+    const dataDirectory = await realpath(
+      await mkdtemp(join(tmpdir(), "builder-save-clear-")),
+    );
+    tempDirs.push(dataDirectory);
+    const { session } = await openTestSession({
+      projectId,
+      dataDirectory,
+      forwarder,
+    });
+    await session.project.record({ type: "values.saved", values });
+    return { session, save: (runId: string) => saveFrom(session, runId) };
+  };
+  const startRun = async (
+    session: Session,
+    runId: string,
+    plugin: string,
+    recorded: Record<string, unknown>,
+  ) => {
+    await session.project.record({
+      type: "run.started",
+      run: { runId, plugin, action: "remove", workflow: plugin, role: plugin },
+    });
+    const run = session.project.data.runs.find((each) => each.runId === runId);
+    if (run === undefined) throw new Error("the run was not recorded");
+    const workspace = session.workspaceOf(run);
+    await mkdir(join(workspace, "out"), { recursive: true });
+    await writeFile(join(workspace, "out", "document.md"), "# Taken down\n");
+    await writeFile(
+      join(workspace, "out", "values.json"),
+      JSON.stringify(recorded),
+    );
+    await mkdir(join(session.coordinatorWorkspace, "agents"), {
+      recursive: true,
+    });
+    await symlink(
+      workspace,
+      join(session.coordinatorWorkspace, "agents", runId),
+    );
+  };
+  const saveFrom = async (session: Session, folder: string) => {
+    const out = join(session.coordinatorWorkspace, folder, "out");
+    const { content } = await saveCommand(
+      session,
+      {
+        operation: "save",
+        path: join(out, "document.md"),
+        kind: "taken_down",
+        values: join(out, "values.json"),
+      },
+      session.coordinatorWorkspace,
+    );
+    return content;
+  };
+
+  test("a take-down's cleared release is saved, and leaves a go-ahead to publish in place", async () => {
+    const { session, save } = await projectWith("proj-clear-release", {
+      "publish.release": RELEASE,
+      "publish.go-ahead": GO_AHEAD,
+    });
+    try {
+      await startRun(session, "r1", "server", { "publish.release": null });
+      expect(await save("agents/r1")).toContain(
+        "Saved the values publish.release.",
+      );
+      expect(session.project.data.values["publish.release"]).toBeNull();
+      expect(session.project.data.values["publish.go-ahead"]).toEqual(GO_AHEAD);
+    } finally {
+      await session.close();
+    }
+  });
+
+  test("the coordinator's own values file cannot clear a release", async () => {
+    const { session, save } = await projectWith("proj-keep-release", {
+      "publish.release": RELEASE,
+    });
+    try {
+      const own = join(session.coordinatorWorkspace, "own", "out");
+      await mkdir(own, { recursive: true });
+      await writeFile(join(own, "document.md"), "# Mine\n");
+      await writeFile(
+        join(own, "values.json"),
+        JSON.stringify({ "publish.release": null }),
+      );
+      expect(await save("own")).toContain(REFUSED);
+      expect(session.project.data.values["publish.release"]).toEqual(RELEASE);
+    } finally {
+      await session.close();
+    }
+  });
+
+  test("a value only the person sets is cleared from the file of a run that writes it, and from no other", async () => {
+    const choice = { size: "s-1vcpu-1gb" };
+    const { session, save } = await projectWith("proj-clear-choice", {
+      "digitalocean.choice": choice,
+    });
+    const stored = () => session.project.data.values["digitalocean.choice"];
+    const cleared = { "digitalocean.choice": null };
+    try {
+      const own = join(session.coordinatorWorkspace, "own", "out");
+      await mkdir(own, { recursive: true });
+      await writeFile(join(own, "document.md"), "# Mine\n");
+      await writeFile(join(own, "values.json"), JSON.stringify(cleared));
+      expect(await save("own")).toContain(REFUSED);
+      await startRun(session, "r1", "server", cleared);
+      expect(await save("agents/r1")).toContain(REFUSED);
+      expect(stored()).toEqual(choice);
+
+      await startRun(session, "r2", "digitalocean", cleared);
+      expect(await save("agents/r2")).toContain(
+        "Saved the values digitalocean.choice.",
+      );
+      expect(stored()).toBeNull();
     } finally {
       await session.close();
     }

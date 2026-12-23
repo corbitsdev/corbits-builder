@@ -56,6 +56,8 @@ const cityOf = (slug: string) =>
 
 export const text = {
   title: "Publish to DigitalOcean",
+  // Signing in again may be to publish or to take the server down.
+  signInTitle: "Sign in to DigitalOcean",
   // What to do is the card's hint. What it costs stays in the body at full strength, as it is
   // not to be missed.
   lead: "Pick a size and a region, then sign in and choose the team that pays",
@@ -133,7 +135,7 @@ export default defineSurface({
   },
   describe: {
     says: {
-      label: () => text.title,
+      label: () => text.signInTitle,
       chose: text.settled,
     },
     summary:

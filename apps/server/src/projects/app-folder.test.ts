@@ -32,7 +32,10 @@ import {
   BOOKKEEPING_MARK,
   DOCUMENTS_DIRECTORY,
 } from "@corbits-builder/schemas/app-files";
-import { MAX_PROJECT_FILE_BYTES } from "@corbits-builder/schemas/project";
+import {
+  MAX_PROJECT_FILE_BYTES,
+  ProjectView,
+} from "@corbits-builder/schemas/project";
 import * as appFolderModule from "./app-folder.ts";
 import { acceptsAppFolder, projectRoot } from "./app-folder.ts";
 import * as filesModule from "./files.ts";
@@ -253,7 +256,14 @@ describe("a project whose folder is gone", () => {
           .sort(),
       ).toEqual([...BOOKKEEPING_DIRECTORIES].sort());
 
-      expect((await call("", { method: "DELETE" })).status).toBe(200);
+      expect(
+        (
+          await call("", {
+            method: "DELETE",
+            body: { ignoredBlockers: [] },
+          })
+        ).status,
+      ).toBe(200);
       expect(existsSync(projectRoot(dataDirectory, "proj-folder"))).toBe(false);
       expect(existsSync(folder)).toBe(true);
     } finally {
@@ -1661,6 +1671,7 @@ describe("making a project in a folder", () => {
         isolation: "sandbox",
         available: true,
       },
+      removal: { blockers: [] },
     });
     const versions = await router.fetch(
       new Request(
@@ -2003,6 +2014,23 @@ describe("making a project in a folder", () => {
     );
   });
 
+  const requestOn = (
+    projectId: string,
+    method: string,
+    path = "",
+    body?: object,
+  ) =>
+    router.fetch(
+      new Request(
+        `http://localhost/api/tenants/ws-admit/projects/${projectId}${path}`,
+        { method, ...(body ? { body: JSON.stringify(body) } : {}) },
+      ),
+    );
+  const deleteProject = (
+    projectId: string,
+    ignoredBlockers: readonly string[] = [],
+  ) => requestOn(projectId, "DELETE", "", { ignoredBlockers });
+
   const importFolder = async (path: string, isolation?: "sandbox" | "none") => {
     const response = await router.fetch(
       new Request("http://localhost/api/tenants/ws-admit/projects/import", {
@@ -2046,12 +2074,7 @@ describe("making a project in a folder", () => {
       );
     await first.project.approve(brief.artifactId, brief.version);
     // Deleting closes the project, which waits for its last write.
-    await router.fetch(
-      new Request(
-        `http://localhost/api/tenants/ws-admit/projects/${projectId}`,
-        { method: "DELETE" },
-      ),
-    );
+    await deleteProject(projectId);
     const clone = join(root, "clone");
     await cp(own, clone, { recursive: true });
     await rm(join(clone, DOCUMENTS_DIRECTORY, "attachments"), {
@@ -2128,6 +2151,185 @@ describe("making a project in a folder", () => {
     ).toBe("<h1>Slides</h1>");
   });
 
+  const firstMessage = async (projectId: string) => {
+    const answer = await requestOn(projectId, "GET", "/conversation");
+    const { messages } = (await answer.json()) as {
+      messages: { text: string }[];
+    };
+    return messages[0]?.text ?? "";
+  };
+
+  const readView = async (projectId: string) =>
+    ProjectView.assert(await (await requestOn(projectId, "GET")).json());
+  /** A project that published to a server, which deleting it would leave online. */
+  const createPublished = async () => {
+    const sessions = openedSessions();
+    const { projectId } = await createNew("Shop");
+    const session = sessions[0];
+    if (session === undefined) throw new Error("the project did not open");
+    const release = (url: string) =>
+      session.project.record({
+        type: "values.saved",
+        values: {
+          "publish.release": {
+            target: "server",
+            url,
+            version: 1,
+            at: "2026-01-01T00:00:00.000Z",
+          },
+        },
+      });
+    await release("https://shop.test");
+    return { projectId, session, release };
+  };
+
+  test("a project's read says its folder from ~", async () => {
+    const { projectId } = await createNew("Shop");
+    expect((await readView(projectId)).appFolder?.shortPath).toBe(
+      "~/Builder/shop",
+    );
+  });
+
+  test("what blocks deleting a project is told only to who may change it", async () => {
+    const { projectId } = await createPublished();
+    const [blocker] = (await readView(projectId)).removal.blockers;
+    expect(blocker?.statement).toContain("https://shop.test");
+    spies.push(spyOn(authModule, "mayChange").mockReturnValue(false));
+    expect((await readView(projectId)).removal.blockers).toEqual([]);
+  });
+
+  test("a project is deleted only past the blockers the person was shown", async () => {
+    const { projectId, release } = await createPublished();
+    const keysOf = (blockers: readonly { key: string }[]) =>
+      blockers.map(({ key }) => key);
+    const shown = keysOf((await readView(projectId)).removal.blockers);
+    await release("https://moved.test");
+
+    const refused = await deleteProject(projectId, shown);
+    expect(refused.status).toBe(409);
+    const { code, blockers } = (await refused.json()) as {
+      code: string;
+      blockers: { key: string; statement: string }[];
+    };
+    expect(code).toBe("removal_changed");
+    expect(blockers[0]?.statement).toContain("https://moved.test");
+    expect(recordOf(projectId)).toBeDefined();
+
+    expect((await deleteProject(projectId, keysOf(blockers))).status).toBe(200);
+    expect(recordOf(projectId)).toBeUndefined();
+  });
+
+  test("a project is not deleted while an agent works, and is once archiving stopped it", async () => {
+    const sessions = openedSessions();
+    const { projectId } = await createNew("Shop");
+    await sessions[0]?.project.record({
+      type: "run.started",
+      run: {
+        runId: "r1",
+        plugin: "presenter",
+        action: "present",
+        workflow: "presenter",
+        role: "presenter",
+      },
+    });
+    const refused = await deleteProject(projectId);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ code: "work_running" });
+    await requestOn(projectId, "POST", "/archive");
+    expect((await deleteProject(projectId)).status).toBe(200);
+  });
+
+  test("a deleted project's folder is found and imported again, its documents as they last were", async () => {
+    const own = join(root, "own");
+    await place(join(own, "index.html"), "<p>Hi</p>");
+    const sessions = openedSessions();
+    const { projectId } = await create(own);
+    await sessions[0]?.project.file({
+      kind: "problem_brief",
+      title: "Brief",
+      content: "# Brief",
+    });
+    await requestOn(projectId, "POST", "/archive");
+    // As when a branch without the documents was checked out since.
+    await rm(join(own, DOCUMENTS_DIRECTORY), { recursive: true });
+
+    expect((await deleteProject(projectId)).status).toBe(200);
+    expect(recordOf(projectId)).toBeUndefined();
+    const { body } = await inspect({ path: own });
+    expect(body).toMatchObject({ project: true, files: true });
+    expect(body).not.toHaveProperty("refused");
+    const imported = await importFolder(own);
+    expect(imported.status).toBe(200);
+    const brief = sessions.at(-1)?.project.artifact("problem_brief");
+    expect(
+      (brief && (await sessions.at(-1)?.project.content(brief)))?.content,
+    ).toBe("# Brief");
+  });
+
+  test("a project is not deleted while its documents can't be left in its folder", async () => {
+    const own = join(root, "own");
+    const { projectId } = await create(own);
+    await requestOn(projectId, "POST", "/archive");
+    await rm(join(own, DOCUMENTS_DIRECTORY), { recursive: true });
+    await place(join(own, DOCUMENTS_DIRECTORY, "notes.md"), "mine");
+    const refused = await deleteProject(projectId);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({
+      code: "documents_not_written",
+    });
+    expect(recordOf(projectId)).toBeDefined();
+    await rm(own, { recursive: true });
+    expect((await deleteProject(projectId)).status).toBe(200);
+    expect(existsSync(own)).toBe(false);
+  });
+
+  test("a folder with code and neither brief nor requirements is imported as code that already exists", async () => {
+    const own = join(root, "own");
+    const documents = join(own, DOCUMENTS_DIRECTORY, "project.json");
+    await place(documents, PROJECT_JSON);
+    const empty = await importFolder(own);
+    expect(await firstMessage(empty.body.projectId ?? "")).toStartWith(
+      WORDING.imported,
+    );
+    await deleteProject(empty.body.projectId ?? "");
+    await place(join(own, "index.html"), "<p>Hi</p>");
+    const withCode = await importFolder(own);
+    const opening = await firstMessage(withCode.body.projectId ?? "");
+    expect(opening).toStartWith(WORDING.existingCode);
+    expect(opening).toEndWith("Add a dark mode.");
+  });
+
+  test("names the project that has a folder, the one in that very folder first", async () => {
+    const own = join(root, "own");
+    const sub = join(own, "sub");
+    await mkdir(sub);
+    await symlink(root, join(root, "link"));
+    workingIn(sub, "active");
+    const nested = store.state.projects[0]?.projectId;
+    const holder = async (path: string) =>
+      ((await inspect({ path })).body as { holder?: object }).holder;
+    expect(await holder(own)).toEqual({
+      projectId: nested,
+      title: "Other",
+      archived: false,
+      relation: "inside",
+    });
+    await mkdir(join(sub, "deeper"));
+    expect(await holder(join(sub, "deeper"))).toMatchObject({
+      projectId: nested,
+      relation: "contains",
+    });
+    workingIn(own, "archived");
+    expect(await holder(join(root, "link", "own"))).toEqual({
+      projectId: store.state.projects[1]?.projectId,
+      title: "Other",
+      archived: true,
+      relation: "same",
+    });
+    for (const record of store.state.projects) record.tenantId = "ws-other";
+    expect(await holder(own)).toBeUndefined();
+  });
+
   test("imports nothing from a folder without a project file, or one it refuses", async () => {
     const own = join(root, "own");
     expect(await importFolder(own)).toMatchObject({
@@ -2200,7 +2402,7 @@ describe("making a project in a folder", () => {
     ]);
   });
 
-  test("says of a folder what it is and whether it holds a .git and a project file, and changes nothing", async () => {
+  test("says of a folder what it is and whether it holds a .git, a project file and files, and changes nothing", async () => {
     await place(join(root, "own", ".inputs", ".gitignore"), BOOKKEEPING_MARK);
     await place(join(root, "own", ".inputs", "old", "brief.md"), "# Old");
     await symlink(join(root, "own"), join(root, "link"));
@@ -2208,10 +2410,11 @@ describe("making a project in a folder", () => {
       Array.fromAsync(
         new Bun.Glob("**").scan({ cwd: root, dot: true, onlyFiles: false }),
       );
-    for (const [git, project] of [
-      [false, false],
-      [true, false],
-      [true, true],
+    for (const [git, project, files] of [
+      [false, false, false],
+      [true, false, false],
+      [true, true, false],
+      [true, true, true],
     ] as const) {
       if (git) await mkdir(join(root, "own", ".git"), { recursive: true });
       if (project)
@@ -2219,6 +2422,7 @@ describe("making a project in a folder", () => {
           join(root, "own", DOCUMENTS_DIRECTORY, "project.json"),
           PROJECT_JSON,
         );
+      if (files) await place(join(root, "own", "index.html"), "<p>Hi</p>");
       const before = await contents();
       expect(await inspect({ path: join(root, "link") })).toEqual({
         status: 200,
@@ -2226,6 +2430,7 @@ describe("making a project in a folder", () => {
           path: join(root, "own"),
           git,
           project,
+          files,
           isolation: "sandbox",
         },
       });
@@ -2235,6 +2440,7 @@ describe("making a project in a folder", () => {
           path: "~/Builder",
           git: false,
           project: false,
+          files: false,
           isolation: "sandbox",
         },
       });

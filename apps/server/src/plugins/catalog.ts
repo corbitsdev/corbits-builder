@@ -20,6 +20,7 @@ import {
   type ReadyPlanDeclared,
   type ReadyPlanStepBuilder,
   type Refused,
+  type Removal,
   type Removes,
   type Shown,
   type Starter,
@@ -78,6 +79,8 @@ export type DirectorAction = ActionBase & {
   builder: DirectorActionBuilder;
   acceptsInstruction: boolean;
   validate: Validate;
+  /** The action under way in its own words, such as "Building the app". */
+  doing: string | undefined;
   removes: Removes | undefined;
   workflow: string;
   starter: Starter;
@@ -123,6 +126,7 @@ export type InstalledDirectorPlugin = Base & {
   actions: readonly Action[];
   intents: readonly IntentAction[];
   shown: readonly ShownAction[];
+  removal: Removal | undefined;
 };
 
 export type ReadyPlanPlugin = Base & {
@@ -471,6 +475,7 @@ function installDirector(
       inputText(fields),
     ].join("\n"),
     validate: (raw) => validateActionInput(name, workflow, raw),
+    doing: workflow.describe.says?.doing,
     removes: workflow.describe.says?.removes,
     workflow: started,
     starter,
@@ -478,9 +483,7 @@ function installDirector(
 }
 
 function directorPlugin(
-  builder: DirectorPlugin,
-  declared: Manifested["actions"],
-  about: Manifested["about"],
+  { builder, about, actions: declared, removal }: Manifested,
   installing: Installing,
 ): InstalledDirectorPlugin {
   const { handle } = builder;
@@ -493,6 +496,13 @@ function directorPlugin(
       installed.push(installSurface(handle, name, each, installing));
     else installed.push(installDirector(builder, name, each, installing));
   }
+  for (const name of removal?.approval?.writes ?? []) {
+    if (!Object.hasOwn(builder.values ?? {}, name))
+      throw new Error(
+        `${handle}'s removal approval writes ${name}, which ${handle} does not declare as a project value`,
+      );
+    installing.protects.add(name);
+  }
   const shown = installed.filter(isShownAction);
   const actions = installed.filter((action) => !isShownAction(action));
   return {
@@ -502,6 +512,7 @@ function directorPlugin(
     actions,
     intents,
     shown,
+    removal,
     guidance: [
       ...lines(handle, builder, about.description),
       ...actions.flatMap((action) => ["", action.guidance]),
@@ -605,6 +616,10 @@ function checkReadyPlans(
         throw new Error(
           `${named}, which does not start on no input: give each of its fields a default`,
         );
+      if (td.removes === undefined)
+        throw new Error(
+          `${named}, which does not say what it removes: give its says a removes`,
+        );
     }
     checkReadyPlanOrder(builder.handle, steps, actionsByKey);
   }
@@ -669,10 +684,9 @@ export const readyPlanOffers = (catalog: Catalog): ReadyPlanOffer[] =>
     };
     if (firstRun !== undefined) offer.firstRun = firstRun;
     if (takeDown !== undefined) {
-      offer.takeDown = { ...takeDown };
       const action = catalog.action(takeDown.plugin, takeDown.action);
       if (action && isDirectorAction(action) && action.removes)
-        offer.takeDown.removes = action.removes;
+        offer.takeDown = { ...takeDown, removes: action.removes };
     }
     return offer;
   });
@@ -701,8 +715,8 @@ export async function loadCatalog(found: readonly Found[]): Promise<Catalog> {
   const { starters, packages, appStarters, skills } =
     await loadAssets(manifests);
   const versions = await pluginVersions(manifests);
-  const directors = manifests.map(({ builder, about, actions }) =>
-    directorPlugin(builder, actions, about, {
+  const directors = manifests.map((manifest) =>
+    directorPlugin(manifest, {
       known: FACTS,
       factText,
       values,

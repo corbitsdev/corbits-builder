@@ -1,33 +1,46 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { EXISTING_CODE_LEAD } from "@corbits-builder/schemas/conversation";
 import {
   AppFolderAdmissionRefusal,
   FolderImportRefusal,
 } from "@corbits-builder/schemas/app-files";
 import {
   NAMED_FROM_LENGTH,
+  type AppFolderHolder,
   type AppFolderInspection,
   type AppFolderIsolation,
 } from "@corbits-builder/schemas/project";
-import type { createProject, importProjectFolder } from "../../api/projects.ts";
+import {
+  inspectAppFolder,
+  restoreProject,
+  type createProject,
+  type importProjectFolder,
+} from "../../api/projects.ts";
 import { ApiFailure } from "../../api/types.ts";
 import {
   folderName,
   type ProjectFolderRow,
 } from "../../components/composer/project-folder.ts";
 import { wording } from "../../config.ts";
+import { humanFaultWithCode } from "../../lib/human-fault.ts";
+import { addUnsent, composerKey } from "../../lib/unsent.ts";
 import { desktopBridge } from "../../lib/desktop-bridge.ts";
 import { appFolderInspectionQuery } from "../../queries/app-folders.ts";
 import { keys } from "../../queries/keys.ts";
 import { useServerFeatures } from "../../queries/server-features.ts";
+import type { ExistingProject, RefusedFolder } from "./projects.types.ts";
 
 const text = wording.projectFolder;
+const { serverError, unreachable } = wording.fault.status;
 
 /** Where a new project will work: a picked folder, or with no path a new one. */
 export type ProjectPlace = {
   path: string | null;
   /** Import the project file the folder holds rather than start afresh in it. */
   asProject: boolean;
+  /** The folder holds files and no project file, so the coordinator is told of the code. */
+  hasCode: boolean;
   /** The mode the person chose for this project; undefined leaves it to their saved default. */
   isolation: AppFolderIsolation | undefined;
 };
@@ -47,6 +60,20 @@ export function startRefusal(cause: unknown): StartRefusal | null {
   return ofFolder || FolderImportRefusal.allows(code)
     ? { message, ofFolder }
     : null;
+}
+
+/**
+ * What keeps the page from switching to a picked folder. One that could not be inspected is switched to
+ * all the same, and its row says why.
+ */
+async function lookAt(
+  path: string,
+): Promise<Pick<AppFolderInspection, "holder" | "refused">> {
+  try {
+    return await inspectAppFolder({ path });
+  } catch {
+    return {};
+  }
 }
 
 /** Where a new folder is made, once the server has said where the projects folder is. */
@@ -75,6 +102,7 @@ export function readFolder({
   refused,
 }: FolderReading): Pick<ProjectFolderRow, "label" | "notes" | "refusal"> & {
   offersImport: boolean;
+  hasCode: boolean;
   canStart: boolean;
 } {
   let refusal = refused?.message ?? null;
@@ -88,11 +116,15 @@ export function readFolder({
       notes: [],
       refusal,
       offersImport: false,
+      hasCode: false,
       canStart: refusal === null,
     };
   const offersImport =
     inspection?.project === true && refused?.ofFolder !== true;
   const notes: string[] = [];
+  // A folder with a project file has its documents to start from.
+  const hasCode =
+    refusal === null && inspection?.files === true && !inspection.project;
   if (refusal === null) {
     if (offersImport && !asProject) notes.push(text.asProjectHint);
     if (inspection?.git === false) notes.push(text.noGit);
@@ -102,6 +134,7 @@ export function readFolder({
     notes,
     refusal,
     offersImport,
+    hasCode,
     // Starting before the server has looked could replace the documents the folder holds.
     canStart: refusal === null && inspection !== undefined,
   };
@@ -110,6 +143,12 @@ export function readFolder({
 type StartRequest =
   | { via: "create"; payload: Parameters<typeof createProject>[0] }
   | { via: "import"; payload: Parameters<typeof importProjectFolder>[0] };
+
+/** The opening as the coordinator gets it, after Builder's word that the folder holds code. */
+export const openingFor = (
+  opening: string,
+  { hasCode }: Pick<ProjectPlace, "hasCode">,
+) => (hasCode ? `${EXISTING_CODE_LEAD}\n\n${opening}` : opening);
 
 /** The request that starts a project from the prompt box. */
 export function startRequest({
@@ -141,7 +180,7 @@ export function startRequest({
     payload: {
       ...(hasFiles
         ? { nameFrom: opening.slice(0, NAMED_FROM_LENGTH) }
-        : { problemStatement: opening }),
+        : { problemStatement: openingFor(opening, place) }),
       ...(path === null && isolation === undefined
         ? {}
         : { appFolder: { ...(path === null ? {} : { path }), ...mode } }),
@@ -157,8 +196,15 @@ export function startRequest({
 export function useProjectFolder({
   busy,
   resumes,
+  idea,
+  onChanged,
+  onOpen,
 }: {
   busy: boolean;
+  /** What is typed in the prompt box, which goes along to the project that has the folder. */
+  idea: string;
+  onChanged: () => void;
+  onOpen: (projectId: string) => void;
   /** Whether a start with this folder goes on with a project that already has it. */
   resumes: (path: string | null) => boolean;
 }) {
@@ -166,6 +212,12 @@ export function useProjectFolder({
   const takesFolders = useServerFeatures().data?.appFolder === true;
   const [picked, setPicked] = useState<string | null>(null);
   const [asProject, setAsProject] = useState(true);
+  // A pick is looked at before the page switches to it, and nothing starts or is picked meanwhile.
+  const [inspecting, setInspecting] = useState(false);
+  const [existing, setExisting] = useState<AppFolderHolder | null>(null);
+  const [homeRefused, setHomeRefused] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [restoreFault, setRestoreFault] = useState<string | null>(null);
   const [chosenIsolation, setChosenIsolation] =
     useState<AppFolderIsolation | null>(null);
   const [refused, setRefused] = useState<
@@ -192,6 +244,16 @@ export function useProjectFolder({
     setAsProject(true);
     setRefused(null);
   };
+  const choosePicked = async (path: string) => {
+    if (resumes(path)) return choose(path);
+    setInspecting(true);
+    const { holder, refused } = await lookAt(path);
+    setInspecting(false);
+    if (refused === "home_or_ancestor") return setHomeRefused(true);
+    if (holder === undefined) return choose(path);
+    setRestoreFault(null);
+    setExisting(holder);
+  };
   const reading = readFolder({
     picked,
     asProject,
@@ -206,6 +268,31 @@ export function useProjectFolder({
   // The project already holds the folder, so what a new one would find there does not apply.
   const resuming = resumes(picked);
   const offersImport = reading.offersImport && !resuming;
+  const goTo = async ({ projectId, title, archived }: AppFolderHolder) => {
+    if (archived) {
+      setRestoring(true);
+      setRestoreFault(null);
+      try {
+        await restoreProject(projectId);
+      } catch (cause) {
+        setRestoreFault(
+          text.existing.restoreFailed(
+            title,
+            cause instanceof TypeError
+              ? unreachable
+              : await humanFaultWithCode(cause, serverError),
+          ),
+        );
+        return;
+      } finally {
+        setRestoring(false);
+      }
+      onChanged();
+    }
+    setExisting(null);
+    addUnsent(composerKey(projectId), idea.trim());
+    onOpen(projectId);
+  };
   const pick = desktopBridge?.folder.pick;
   const row: ProjectFolderRow = {
     label: reading.label,
@@ -214,7 +301,7 @@ export function useProjectFolder({
       isolation === undefined
         ? null
         : { isolation, onChange: setChosenIsolation, sandboxedHint: null },
-    disabled: busy,
+    disabled: busy || inspecting,
     choice:
       pick === undefined
         ? null
@@ -224,7 +311,7 @@ export function useProjectFolder({
             onPick: () =>
               void (async () => {
                 const path = await pick();
-                if (path !== undefined) choose(path);
+                if (path !== undefined) await choosePicked(path);
               })(),
           },
     asProject: offersImport
@@ -239,14 +326,34 @@ export function useProjectFolder({
     notes: resuming ? [] : reading.notes,
     refusal: resuming ? null : reading.refusal,
   };
+  const existingProject: ExistingProject | null =
+    existing === null
+      ? null
+      : {
+          ...existing,
+          restoring,
+          fault: restoreFault,
+          onConfirm: () => void goTo(existing),
+          onCancel: () => setExisting(null),
+        };
+  const refusedFolder: RefusedFolder | null = homeRefused
+    ? {
+        reason: text.folderRefusal("home_or_ancestor"),
+        onClose: () => setHomeRefused(false),
+      }
+    : null;
   const place: ProjectPlace = {
     path: picked,
     asProject: offersImport && asProject,
+    hasCode: reading.hasCode && !resuming,
     isolation: chosenIsolation ?? undefined,
   };
   return {
     row: takesFolders ? row : null,
-    canStart: !takesFolders || resuming || reading.canStart,
+    /** The offer to go to the project that holds the picked folder; null while there is none. */
+    existing: existingProject,
+    refusedFolder,
+    canStart: !takesFolders || (!inspecting && (resuming || reading.canStart)),
     place,
     /** Goes back to a new folder and the default mode, for another project. */
     reset: () => {
@@ -257,10 +364,10 @@ export function useProjectFolder({
       setRefused({ ...refusal, at: Date.now() }),
     /** Picks a folder dropped on the page; null where one can't be picked. */
     onDropFolder:
-      takesFolders && desktopBridge !== undefined
+      takesFolders && !inspecting && desktopBridge !== undefined
         ? (dropped: File) => {
             const path = desktopBridge?.folder.pathOf(dropped);
-            if (path !== undefined && path !== "") choose(path);
+            if (path !== undefined && path !== "") void choosePicked(path);
           }
         : null,
   };

@@ -11,7 +11,10 @@ import { wording } from "../../../config.ts";
 import { humanFaultWithCode } from "../../../lib/human-fault.ts";
 import type { AnswerOptions } from "../screens/questions-model.ts";
 import type { EnableAiDialogProps } from "../../model-setup.model.ts";
-import type { ProjectMenuHost } from "../../project-menu.model.ts";
+import type {
+  DeleteDialogProps,
+  ProjectMenuHost,
+} from "../../project-menu.model.ts";
 import { useAppPreview } from "../app/app-preview.model.ts";
 import { usePaneDocuments } from "../pane/pane-documents.model.ts";
 import {
@@ -31,7 +34,11 @@ import type { AnswerOutcome } from "../screens/question-outcome.tsx";
 import { MANUAL_TAB, USER_MANUAL_TAB } from "../tab-follow.ts";
 import { useProjectSidebar } from "../sidebar/project-sidebar.model.ts";
 import { useProjectFolderRow } from "./project-folder-row.model.ts";
-import { useFolderRetry, useProjectRestore } from "./project-restore.model.ts";
+import {
+  useFolderRetry,
+  useProjectRestore,
+  useRoomRemoval,
+} from "./project-restore.model.ts";
 import { useRoomConversation } from "./room-conversation.model.ts";
 import type { ReadyRoomProps } from "./room-gate.model.ts";
 import {
@@ -290,6 +297,7 @@ function useRoomWorkspace(args: {
     hasApp: base.liveApp !== null,
   });
   const folder = useProjectFolderRow(props);
+  const removal = useRoomRemoval(props);
   const { sidebar, projectMenu } = useProjectSidebar(session, {
     title: props.projectTitle,
     project: props.menuProject,
@@ -301,6 +309,7 @@ function useRoomWorkspace(args: {
     appShown: base.liveApp !== null,
     manualShown: base.userManual !== null,
     waitsOn: base.screenData.waitsOn,
+    removal: removal.plan,
     pluginTabs: base.screenData.pluginScreens.tabs,
   });
   return {
@@ -310,6 +319,7 @@ function useRoomWorkspace(args: {
     commentDrafts,
     promptBox,
     folder,
+    removal,
     sidebar,
     projectMenu,
   };
@@ -356,6 +366,7 @@ function assembleRoomDock(args: {
       appFolder === undefined || appFolder.available
         ? null
         : { path: appFolder.path, ...ws.folderRetry },
+    removal: ws.removal.bar,
     providerMissing: props.providerMissing,
     phase: conv.phase,
     composer: {
@@ -462,6 +473,8 @@ export function useRoom(props: ReadyRoomProps): {
   view: RoomContent;
   /** The project's own menu, opened from its name in the sidebar; null until the list has it. */
   projectMenu: ProjectMenuHost | null;
+  /** What the delete dialog needs while the removal bar has it open. */
+  deleteDialog: DeleteDialogProps | null;
   enableAi: EnableAiDialogProps;
   /** The app the build plan builds, once one is filed. */
   liveApp: { projectId: string } | null;
@@ -548,6 +561,7 @@ export function useRoom(props: ReadyRoomProps): {
       spaceRef: spaceBridge.spaceRef,
     },
     projectMenu: ws.projectMenu,
+    deleteDialog: ws.removal.dialog,
     enableAi: { open: enablingAi, onOpenChange: setEnablingAi },
     liveApp: ws.liveApp,
     spaceScreen: ws.promptBox.spaceScreen,

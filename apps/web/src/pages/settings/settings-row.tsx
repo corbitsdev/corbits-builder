@@ -219,7 +219,7 @@ export function SettingsRowActions({
   onEdit?: (() => void) | undefined;
   onConfirm: () => void;
 }) {
-  // The destructive action takes two clicks, both in the menu, as deleting a project does.
+  // The destructive action takes two clicks, both in the menu, as archiving a project does.
   const [confirming, setConfirming] = useState(false);
   let danger = (
     <DangerMenuItem

@@ -27,11 +27,13 @@ import {
   DOCUMENTS_DIRECTORY,
   PROJECT_FILE,
   PROTECTED_PATHS,
+  holdsApp,
   type AppFolderAdmissionRefusal,
 } from "@corbits-builder/schemas/app-files";
 import {
   MAX_PROJECT_FILE_BYTES,
   ProjectExport,
+  type AppFolderHolder,
   type AppFolderInspection,
   type AppFolderIsolation,
 } from "@corbits-builder/schemas/project";
@@ -59,6 +61,12 @@ const orUndefined = <T>(read: () => T): T | undefined => {
     return undefined;
   }
 };
+
+/** A path for showing, with the home folder written as ~. */
+export function shortPath(path: string): string {
+  const home = homeDirectory();
+  return holdsPath(home, path) ? `~${path.slice(home.length)}` : path;
+}
 
 // Where a folder's repository is kept when that is not its .git: what .git links to, the directory a
 // .git file names, and the one a linked worktree shares with its repository. Each is given as it is
@@ -259,6 +267,38 @@ export async function documentsIn(
   } catch {
     return undefined;
   }
+}
+
+const BOOKKEEPING: ReadonlySet<string> = new Set(BOOKKEEPING_DIRECTORIES);
+
+/**
+ * Whether a folder holds anything besides its repository, Builder's marked working folders and
+ * documents, and what `holdsApp` counts as no app. It is read raw rather than through appFiles, so one
+ * holding only files the app listing leaves out, such as a .env, is never written over by a starter.
+ */
+export async function holdsPersonsFiles(folder: string): Promise<boolean> {
+  let entries;
+  try {
+    entries = await readdir(folder, { withFileTypes: true });
+  } catch (cause) {
+    if (isErrnoCode(cause, "ENOENT")) return false;
+    throw cause;
+  }
+  for (const entry of entries) {
+    if (entry.name === ".git" || !holdsApp([entry.name])) continue;
+    if (
+      BOOKKEEPING.has(entry.name) &&
+      (await isBuildersFolder(join(folder, entry.name)))
+    )
+      continue;
+    if (
+      entry.name === DOCUMENTS_DIRECTORY &&
+      (await documentsIn(folder)) !== undefined
+    )
+      continue;
+    return true;
+  }
+  return false;
 }
 
 // Where a folder sits: its own device and inode, then each folder above it to the root. Paths can
@@ -539,31 +579,73 @@ export async function renameAppFolder(
   return true;
 }
 
+type HolderRecord = Pick<
+  ProjectRecord,
+  "appFolder" | "projectId" | "status" | "tenantId" | "title"
+>;
+
+/**
+ * The tenant's project that keeps a new one out of the folder at `path`: the one that works in that
+ * very folder, else the first in a folder inside or around it.
+ */
+async function holderOf(
+  path: string,
+  records: readonly HolderRecord[],
+  tenantId: string,
+): Promise<AppFolderHolder | undefined> {
+  const place = await placeOf(path);
+  if (place === undefined) return undefined;
+  let nearby: AppFolderHolder | undefined;
+  for (const { appFolder, projectId, status, title, ...record } of records) {
+    if (appFolder === undefined || record.tenantId !== tenantId) continue;
+    const { holds, inside } = await against({ path, place }, appFolder.path);
+    if (!holds && !inside) continue;
+    const holder = { projectId, title, archived: status === "archived" };
+    if (holds && inside) return { ...holder, relation: "same" };
+    nearby ??= { ...holder, relation: holds ? "inside" : "contains" };
+  }
+  return nearby;
+}
+
 /**
  * What creation would find in the folder at `path`, or without one in the projects folder at `root`,
  * whose path is for showing, and the mode it would start in by default. It never answers what a folder
- * holds, and changes nothing.
+ * holds beyond whether it holds anything of the person's, and changes nothing.
  */
 export async function inspectAppFolder(
   path: string | undefined,
   { root, isolation }: { root: string; isolation: AppFolderIsolation },
-  records: readonly Pick<ProjectRecord, "appFolder">[],
+  records: readonly HolderRecord[],
+  tenantId: string,
   dataDirectory: string,
 ): Promise<AppFolderInspection> {
   if (path === undefined) {
     const checked = await checkProjectsFolder(root, records, dataDirectory);
-    const home = homeDirectory();
     return {
-      path: holdsPath(home, root) ? `~${root.slice(home.length)}` : root,
+      path: shortPath(root),
       ...("refused" in checked ? { refused: checked.refused } : {}),
       git: false,
       project: false,
+      files: false,
       isolation,
     };
   }
   const checked = await checkAppFolder(path, records, dataDirectory);
-  if ("refused" in checked)
-    return { path, ...checked, git: false, project: false, isolation };
+  if ("refused" in checked) {
+    const holder =
+      checked.refused === "overlaps_project"
+        ? await holderOf(await realpath(path), records, tenantId)
+        : undefined;
+    return {
+      path,
+      ...checked,
+      ...(holder ? { holder } : {}),
+      git: false,
+      project: false,
+      files: false,
+      isolation,
+    };
+  }
   const git = await lstat(join(checked.path, ".git")).then(
     () => true,
     () => false,
@@ -572,6 +654,7 @@ export async function inspectAppFolder(
     path: checked.path,
     git,
     project: checked.project !== undefined,
+    files: await holdsPersonsFiles(checked.path),
     isolation,
   };
 }
