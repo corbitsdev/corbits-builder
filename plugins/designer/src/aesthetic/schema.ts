@@ -125,6 +125,8 @@ export const CardOverrides = type({
     "sample?": "0 < string <= 40",
     // Which of the card's own pictures it shows, by the stop that has it, wherever its slider is.
     "picture?": Position,
+    // Where its slider was when it changed. Builder keeps it, so the card's sizes and tints stay too.
+    "stop?": Position,
     // Design values by name, written as CSS. They outrank the sliders, the palette and the pairing.
     "values?": { "[string]": "0 < string <= 200" },
   },

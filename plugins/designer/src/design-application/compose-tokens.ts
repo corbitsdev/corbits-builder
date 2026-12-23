@@ -14,6 +14,7 @@ import {
   type SliderValues,
 } from "../aesthetic/schema.ts";
 import {
+  cardKey,
   SLIDERS,
   type Kind,
   type Look as CardLook,
@@ -149,8 +150,14 @@ export function lookAt<K extends TokenKind>(
   return look;
 }
 
-export function stopOf(values: SliderValues, kind: TokenKind): Position {
-  return values[cardOf(kind).slider];
+/** The stop a card draws from: its slider's, or the one it was on when a comment changed it. */
+export function stopOf(
+  values: SliderValues,
+  kind: TokenKind,
+  cards: CardOverrides = {},
+): Position {
+  const { slider } = cardOf(kind);
+  return cards[cardKey(slider, kind)]?.stop ?? values[slider];
 }
 
 function schemesOf({ name, colors }: Palette) {
@@ -303,8 +310,8 @@ export function composeTree(
   const active = values ?? startingValue(SLIDERS);
   const own = valuesOn(cards);
   const schemes = schemesOf(palette);
-  const status = statusAt(palette, stopOf(active, "status"), own);
-  const accent = accentAt(palette, stopOf(active, "accent"));
+  const status = statusAt(palette, stopOf(active, "status", cards), own);
+  const accent = accentAt(palette, stopOf(active, "accent", cards));
   const color: JsonObject = { ...palette.colors };
   for (const scheme of SCHEME_NAMES)
     color[scheme] = {
@@ -317,7 +324,7 @@ export function composeTree(
       }),
     };
   // Without sliders (inspiration path), keep the chosen palette's own corners.
-  let radius = cornersAt(stopOf(active, "corners"), own["radius.md"]);
+  let radius = cornersAt(stopOf(active, "corners", cards), own["radius.md"]);
   if (values === undefined && palette.radius !== undefined)
     radius = palette.radius;
   const composed = {
@@ -325,13 +332,13 @@ export function composeTree(
     color,
     ...palette.surfaces,
     font: pairing.fonts,
-    motion: motionAt(stopOf(active, "motion")),
+    motion: motionAt(stopOf(active, "motion", cards)),
     radius,
     size: {
       $type: "dimension",
-      control: px(lookAt("buttons", stopOf(active, "buttons")).height),
+      control: px(lookAt("buttons", stopOf(active, "buttons", cards)).height),
     },
-    space: spacingAt(stopOf(active, "spacing"), own["space.3"]),
+    space: spacingAt(stopOf(active, "spacing", cards), own["space.3"]),
   };
   return withReadableText(withValues(composed, own), own);
 }

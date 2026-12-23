@@ -191,7 +191,7 @@ export default definePlugin({
     },
     "design.overrides": {
       about:
-        "What the person added on the design-application screen's aesthetic scorecard, as { inspiration: cards for what they showed or told Builder, comments: their comments on the scorecard's cards, cardOverrides: what Builder changed on a card after a comment, by the card's id, as a title, a Not line, a sample, which of the card's pictures it shows and design values by name that outrank the sliders }. Saved and cleared with design.sliders.",
+        "What the person added on the design-application screen's aesthetic scorecard, as { inspiration: cards for what they showed or told Builder, comments: their comments on the scorecard's cards, cardOverrides: what Builder changed on a card after a comment, by the card's id, as a title, a Not line, a sample, which of the card's pictures it shows, the slider stop it was changed on and design values by name that outrank the sliders }. Saved and cleared with design.sliders.",
       type: "json",
     },
     "layout.navigation": {

@@ -123,7 +123,7 @@ const STRENGTHS: AtEachStop<Strength> = [
   "strongly",
 ];
 
-const cardKey = (slider: SliderId, kind: Kind) => `${slider}/${kind}`;
+export const cardKey = (slider: SliderId, kind: Kind) => `${slider}/${kind}`;
 
 export const inspirationKey = (card: InspirationCard) =>
   `inspiration/${card.id}`;
@@ -229,7 +229,7 @@ export function scorecard(values: SliderValues, overrides: CardOverrides = {}) {
         const inked = own?.values?.["color.light.primary"] !== undefined;
         // A panel is flat until a comment gives the panels themselves a shadow.
         const raised = own?.values?.["shadow.light.card"] !== undefined;
-        const stop = atStop(stops, own?.picture ?? position);
+        const stop = atStop(stops, own?.picture ?? own?.stop ?? position);
         return { key, customized, gray, inked, raised, ...stop, ...own };
       }),
     };
@@ -237,10 +237,11 @@ export function scorecard(values: SliderValues, overrides: CardOverrides = {}) {
 }
 
 /**
- * Changed cards with the picture each is on now. A card's new title describes that picture, so a
- * slider moved later must not redraw it. Words alone in a picture's place have none to hold.
+ * Changed cards with the stop each changed on. A card's new title describes the picture it had
+ * there, so a slider moved later must not redraw or resize it. Words alone in a picture's place have
+ * none to hold.
  */
-export function holdPictures(
+export function holdStops(
   values: SliderValues,
   overrides: CardOverrides = {},
 ): CardOverrides {
@@ -248,8 +249,9 @@ export function holdPictures(
   for (const { position, cards } of scorecard(values, overrides))
     for (const { key } of cards) {
       const own = overrides[key];
-      if (own?.values !== undefined && own.picture === undefined)
-        held[key] = { ...own, picture: position };
+      if (own === undefined || own.stop !== undefined) continue;
+      if (own.values !== undefined || own.picture !== undefined)
+        held[key] = { ...own, stop: position };
     }
   return held;
 }

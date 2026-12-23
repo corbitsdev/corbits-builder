@@ -15,7 +15,7 @@ import {
 } from "../aesthetic/schema.ts";
 import {
   CARD_PICTURES,
-  holdPictures,
+  holdStops,
   SLIDER_CARD_KEYS,
   type Strength,
 } from "../aesthetic/traits.ts";
@@ -341,7 +341,7 @@ function draftFor(
   const overrides = saved instanceof type.errors ? NO_OVERRIDES : saved;
   const left = slidersOf(sliders instanceof type.errors ? {} : { sliders });
   const next = { ...left, ...input.sliders };
-  const cardOverrides = holdPictures(left.values, overrides.cardOverrides);
+  const cardOverrides = holdStops(left.values, overrides.cardOverrides);
   for (const [key, change] of Object.entries(input.cardOverrides ?? {})) {
     const kept = cardOverrides[key];
     cardOverrides[key] = saysOnly(key, change, kept)
@@ -356,7 +356,7 @@ function draftFor(
       ...overrides,
       inspiration: input.inspiration ?? overrides.inspiration,
       comments: NO_OVERRIDES.comments,
-      cardOverrides: holdPictures(next.values, cardOverrides),
+      cardOverrides: holdStops(next.values, cardOverrides),
     },
   };
 }

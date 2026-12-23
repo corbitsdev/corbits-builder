@@ -100,6 +100,13 @@ function clash(key: string, draft: Draft): string | undefined {
   return undefined;
 }
 
+/** Whether a call picks another picture under the title the card already had. */
+function keepsTitle(card: ScorecardCard, before: Draft) {
+  const was = cardsOf(before).find(({ key }) => key === card.key);
+  if (was?.title !== card.title) return false;
+  return was.look !== card.look || wordsOn(was) === card.title;
+}
+
 /** What is wrong with each card change whose words and picture would not change together. */
 export function mismatches(
   before: Draft,
@@ -120,6 +127,10 @@ export function mismatches(
       return [`${key} has no pictures to pick from, so leave out its picture`];
     const clashing = change.values && clash(key, after);
     if (clashing !== undefined) return [clashing];
+    if (change.picture !== undefined && keepsTitle(card, before))
+      return [
+        `${key} would show another picture under the title it already has, "${title}". Send a title and a not that say what the new picture shows`,
+      ];
     // Under words the card already had, its picture may only lose a value to a new one. The open page
     // checks its input again, by then against the saved change itself, which loses none.
     const kept = saved[key];

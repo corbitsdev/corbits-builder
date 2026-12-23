@@ -783,6 +783,77 @@ test("a changed card keeps its picture when its slider moves, and an unchanged o
   expect(accent(1)).not.toEqual(accent(4));
 });
 
+test("a changed card keeps its size and tint when its slider moves, and Undo lets them go", () => {
+  const purple = { "color.light.primary": "#6b21a8" };
+  const big = { title: "Big purple buttons", not: "Not small" };
+  const calm = { title: "Gentle teal alerts", not: "Not loud" };
+  const teal = { "color.light.success-foreground": "#0f766e" };
+  const STATUS = "friendly-authority/status";
+  const from = { ...MOVED, "mass-elite": 1, "friendly-authority": 1 } as const;
+  const to = { ...from, "mass-elite": 4, "friendly-authority": 4 } as const;
+  const input = Input.assert({
+    cardOverrides: {
+      [BUTTONS]: { ...big, values: purple },
+      [STATUS]: { ...calm, values: teal },
+    },
+  });
+  const project = { [VALUE.sliders]: { values: from } };
+  const { saved } = definition.prepare?.(input, project) ?? { saved: null };
+  const look = (
+    values: typeof from | typeof to,
+    overrides = saved?.overrides,
+  ) =>
+    scorecardLook({
+      ...saved,
+      palette: "quiet",
+      sliders: { values },
+      overrides,
+    }).light;
+  for (const name of ["control-height", "success"] as const) {
+    expect(look(to)[name]).toBe(look(from)[name]);
+    expect(look(to, NO_OVERRIDES)[name]).not.toBe(look(from)[name]);
+  }
+  // Another comment on the card later, after its slider moved, leaves the size it had.
+  const again = definition.prepare?.(
+    Input.assert({
+      cardOverrides: {
+        [BUTTONS]: {
+          title: "Big green buttons",
+          not: "Not small",
+          values: { "color.light.primary": "#166534" },
+        },
+      },
+    }),
+    {
+      [VALUE.sliders]: { values: to },
+      [VALUE.overrides]: saved?.overrides,
+    },
+  ).saved;
+  expect(look(to, again?.overrides)["control-height"]).toBe(
+    look(from)["control-height"],
+  );
+});
+
+test("another picture is refused under the title the card already had", () => {
+  const even = { title: "Even card grid", not: "Not uneven blocks" };
+  const column = { title: "Single column", not: "Not a grid", picture: 4 };
+  const values = { ...MOVED, "young-mature": 1 };
+  const project = {
+    [VALUE.sliders]: { values },
+    [VALUE.overrides]: {
+      ...NO_OVERRIDES,
+      cardOverrides: { [LAYOUT]: { ...even, picture: 2 } },
+    },
+  };
+  const [wrong] =
+    refusalOf({ [LAYOUT]: { ...even, picture: 4 } }, project) ?? [];
+  expect(wrong?.problem).toContain("under the title it already has");
+  expect(refusalOf({ [LAYOUT]: column }, project)).toBeUndefined();
+  expect(
+    refusalOf({ [LAYOUT]: { ...even, picture: 2 } }, project),
+  ).toBeUndefined();
+});
+
 test("a new title on its own takes the place of a picture an earlier comment picked", () => {
   const grid = { title: "Even grid", not: "Not a list", picture: 2 };
   const bento = { title: "Bento-style tiles", not: "Not equal cells" };

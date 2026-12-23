@@ -73,6 +73,10 @@ export const Input = type({
       Object.keys(cards).every((key) => SLIDER_CARD_KEYS.includes(key)) ||
       ctx.reject({ expected: `keyed by ${SLIDER_CARD_KEYS.join(", ")}` }),
   ).narrow((cards, ctx) => {
+    if (Object.values(cards).some(({ stop }) => stop !== undefined))
+      return ctx.reject({
+        problem: "stop is Builder's to keep, so leave it out",
+      });
     const fault = valueFault(cards);
     return fault === undefined || ctx.reject({ problem: fault });
   }),
