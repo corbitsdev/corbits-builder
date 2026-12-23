@@ -7,8 +7,8 @@ import {
   type ComposerBridge,
 } from "@corbits-builder/plugin-ui/composer-bridge";
 import type { DesignOverrides } from "../../aesthetic/schema.ts";
-import { slidersOf, type Draft } from "../draft.ts";
-import { DesignStep, scorecardComments, type Part } from "./steps.tsx";
+import { slidersOf, type Draft, type Part } from "../draft.ts";
+import { DesignStep, scorecardComments } from "./steps.tsx";
 
 const pin = (id: string, text: string) => ({
   id,

@@ -13,12 +13,10 @@ import {
   composeSet,
   pairingById,
   paletteById,
-  recommendedOn,
   swatchesOf,
   typefacesOf,
-  type Element,
-  type Picks,
 } from "./palettes-and-pairings.ts";
+import { recommendedOn, type Element, type Picks } from "./recommendation.ts";
 import { quickDesigns } from "./quick-designs.ts";
 
 const CARD_TOKENS = new Set([

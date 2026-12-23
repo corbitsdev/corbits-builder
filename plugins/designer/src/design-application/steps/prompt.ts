@@ -1,4 +1,4 @@
-import { text } from "../definition.ts";
+import { text } from "../text.ts";
 import { unsentComments, type Draft } from "../draft.ts";
 import { pairingById, paletteById } from "../look/palettes-and-pairings.ts";
 import { CLEARED, isPicked, type Step } from "../schema.ts";

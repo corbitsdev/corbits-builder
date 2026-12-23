@@ -4,7 +4,8 @@ import { validateInput } from "@corbits-builder/plugin";
 import { MAX_NOTES_LENGTH, type SliderValues } from "../aesthetic/schema.ts";
 import { scorecard } from "../aesthetic/traits.ts";
 import { lookAnswers } from "../look-answers.ts";
-import definition, { text } from "./definition.ts";
+import definition from "./definition.ts";
+import { text } from "./text.ts";
 import {
   backFrom,
   GUIDED_START,

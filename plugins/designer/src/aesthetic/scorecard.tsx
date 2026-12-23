@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react";
 import { CommentLayer } from "@corbits-builder/plugin-ui/comment-layer";
 import type { Comments } from "@corbits-builder/plugin-ui/comments";
-import { text } from "../design-application/definition.ts";
+import { text } from "../design-application/text.ts";
 import { InspirationGraphic, TraitGraphic } from "./graphic.tsx";
 import {
   STOPS,

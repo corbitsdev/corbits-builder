@@ -1,6 +1,6 @@
 import { ImageIcon, Inbox } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
-import { text } from "../design-application/definition.ts";
+import { text } from "../design-application/text.ts";
 import type { InspirationCard } from "./schema.ts";
 import type { Look } from "./traits.ts";
 import styles from "./graphic.module.css";

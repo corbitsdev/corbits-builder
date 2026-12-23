@@ -15,8 +15,9 @@ import type {
   InspirationInputCard,
 } from "../aesthetic/schema.ts";
 import { ChoiceCards } from "../choice-cards.tsx";
-import { chosenOf, text, type Prepared } from "./definition.ts";
-import { pathChange, stepOf } from "./draft.ts";
+import { chosenOf, type Prepared } from "./definition.ts";
+import { text } from "./text.ts";
+import { pathChange, stepOf, sendTo, type Part } from "./draft.ts";
 import { answerOf, askingOf, pickedOf } from "./first-screen/prompt.ts";
 import { LOOK_SAMPLE } from "./look/sample-page.ts";
 import { Preview } from "./steps/look-steps.tsx";
@@ -24,12 +25,7 @@ import { QuickDesignCard } from "./first-screen/quick-design-card.tsx";
 import { quickDesigns } from "./look/quick-designs.ts";
 import { CLEARED, type Input, type Output } from "./schema.ts";
 import { StepHeading } from "../step-heading.tsx";
-import {
-  DesignStep,
-  DesignStepBack,
-  sendTo,
-  type Part,
-} from "./steps/steps.tsx";
+import { DesignStep, DesignStepBack } from "./steps/steps.tsx";
 import styles from "./view.module.css";
 
 export type Host = {

@@ -6,12 +6,12 @@ import {
   type Look,
 } from "@corbits-builder/schemas/theme-tokens";
 import { ChoiceCards, type Recommendation } from "../../choice-cards.tsx";
-import { text } from "../definition.ts";
+import { text } from "../text.ts";
 import { guidedSlidersOf, type Draft } from "../draft.ts";
 import { STEP_SAMPLE } from "../look/sample-page.ts";
 import { homeOf, lookOf, pairingOptions, paletteOptions } from "./looks.ts";
 import { pageInQuickDesign } from "../look/page-look.ts";
-import { recommendedOn, type Element } from "../look/palettes-and-pairings.ts";
+import { recommendedOn, type Element } from "../look/recommendation.ts";
 import { isPicked } from "../schema.ts";
 import { ThemeCard } from "./theme-card.tsx";
 import { TypeCard } from "./type-card.tsx";

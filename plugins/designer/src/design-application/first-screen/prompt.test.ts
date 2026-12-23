@@ -1,7 +1,8 @@
 import { type } from "arktype";
 import { expect, test } from "bun:test";
 import type { SliderValues } from "../../aesthetic/schema.ts";
-import definition, { chosenOf, text } from "../definition.ts";
+import definition, { chosenOf } from "../definition.ts";
+import { text } from "../text.ts";
 import { NO_OVERRIDES } from "../draft.ts";
 import { answerOf, askingOf } from "./prompt.ts";
 import { MAX_WORDS_LENGTH, Output, VALUE } from "../schema.ts";

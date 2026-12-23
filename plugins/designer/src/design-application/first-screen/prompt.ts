@@ -1,5 +1,5 @@
 import type { InspirationCard } from "../../aesthetic/schema.ts";
-import { text } from "../definition.ts";
+import { text } from "../text.ts";
 import { openingOn, pathChange, type Draft, type Sent } from "../draft.ts";
 import { quickDesignById, type QuickDesign } from "../look/quick-designs.ts";
 import { isPicked, MAX_WORDS_LENGTH, type Path } from "../schema.ts";

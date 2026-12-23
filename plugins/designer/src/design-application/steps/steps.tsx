@@ -10,11 +10,10 @@ import {
   type PromptToken,
 } from "@corbits-builder/plugin-ui/composer-bridge";
 import { PageBack } from "@corbits-builder/plugin-ui/page";
-import type { InspirationCard } from "../../aesthetic/schema.ts";
 import { Scorecard } from "../../aesthetic/scorecard.tsx";
 import { AestheticStep } from "../../aesthetic/step.tsx";
 import { commentsOnCards, SLIDERS } from "../../aesthetic/traits.ts";
-import { text } from "../definition.ts";
+import { text } from "../text.ts";
 import {
   backFrom,
   NO_OVERRIDES,
@@ -25,33 +24,19 @@ import {
   unsentComments,
   withInspirationImages,
   withoutInspirationImages,
-  type Draft,
-  type Sent,
+  type Part,
+  sendTo,
 } from "../draft.ts";
 import { ColorStep, TypographyStep } from "./look-steps.tsx";
-import type { Output, Step } from "../schema.ts";
+import type { Step } from "../schema.ts";
 import { stepBoxOf } from "./prompt.ts";
 import { StepHeading } from "../../step-heading.tsx";
 import styles from "./steps.module.css";
 
-export type Part = {
-  inspiration?: readonly InspirationCard[] | undefined;
-  draft: Draft;
-  setDraft: (change: Draft) => void;
-  submit: (answer: typeof Output.infer) => Promise<boolean>;
-  submitting: boolean;
-};
 type Props = Part & { step: Step };
 
 // A step's question has no options to pick, so the box only asks it.
 const ignore = () => undefined;
-
-export function sendTo({ submit, setDraft }: Part, sent: Sent | undefined) {
-  if (sent === undefined) return false;
-  if ("answer" in sent) return submit(sent.answer);
-  setDraft(sent.draft);
-  return true;
-}
 
 /** The scorecard's saved comments, for the prompt box's comments chip. */
 export function scorecardComments({

@@ -1,4 +1,4 @@
-import { text } from "../definition.ts";
+import { text } from "../text.ts";
 
 const { sample } = text;
 const { step } = sample;

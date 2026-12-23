@@ -9,11 +9,8 @@ import {
   type SliderValues,
 } from "../aesthetic/schema.ts";
 import { commentsOnCards, SLIDERS } from "../aesthetic/traits.ts";
-import {
-  pairings,
-  palettes,
-  recommendedOn,
-} from "./look/palettes-and-pairings.ts";
+import { pairings, palettes } from "./look/palettes-and-pairings.ts";
+import { recommendedOn } from "./look/recommendation.ts";
 import {
   CLEARED,
   fieldsOf,
@@ -250,4 +247,19 @@ export function sendOn(
 export function slidersOf({ sliders }: Draft): DesignSliders {
   if (sliders !== undefined) return sliders;
   return { values: startingValue(SLIDERS) };
+}
+
+export type Part = {
+  inspiration?: readonly InspirationCard[] | undefined;
+  draft: Draft;
+  setDraft: (change: Draft) => void;
+  submit: (answer: typeof Output.infer) => Promise<boolean>;
+  submitting: boolean;
+};
+
+export function sendTo({ submit, setDraft }: Part, sent: Sent | undefined) {
+  if (sent === undefined) return false;
+  if ("answer" in sent) return submit(sent.answer);
+  setDraft(sent.draft);
+  return true;
 }
