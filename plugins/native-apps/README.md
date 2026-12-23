@@ -5,8 +5,8 @@ Teaches the coder to build Xcode projects and to operate a running mobile app.
 ## Contents
 
 - `plugin.ts`: Declares the toggleable `native-apps` plugin.
-- `skills/xcode-build/`: Builds, tests, reads logs and debugs with [MobileBuildMCP](https://github.com/getsentry/MobileBuildMCP).
-- `skills/mobile-simulator/`: Taps, types and takes screenshots in a running app with [agent-device](https://agent-device.dev/).
+- `skills/xcode-build/`: Builds, renders `#Preview` images, tests, reads logs and debugs with [MobileBuildMCP](https://github.com/getsentry/MobileBuildMCP).
+- `skills/mobile-simulator/`: Taps, types, takes screenshots and records motion in a running app with [agent-device](https://agent-device.dev/).
 
 ## Intent
 

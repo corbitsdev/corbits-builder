@@ -1,6 +1,6 @@
 ---
 name: xcode-build
-description: Build, run, test and debug an Xcode project or Swift package with MobileBuildMCP, for iOS, iPhone, iPad and macOS apps written in Swift, SwiftUI or Objective-C. Use to compile, launch in a simulator, run XCTest, read app logs or set LLDB breakpoints.
+description: Build, run, test and debug an Xcode project or Swift package with MobileBuildMCP, and render SwiftUI #Preview images to check how screens look, for iOS, iPhone, iPad and macOS apps written in Swift, SwiftUI or Objective-C. Use to compile, launch in a simulator, run XCTest, read app logs or set LLDB breakpoints.
 ---
 
 # Building with Xcode
@@ -19,6 +19,30 @@ xc() { npx -y mobilebuildmcp@2.7.1 "$@"; }
 ```
 
 Pass settings as flags. Don't run its `init`, `setup` or `upgrade`, which write configuration or install software. `xc simulator --help` lists the commands, and `--help` after a command lists its flags.
+
+## Look at views with #Preview
+
+Do visual work in previews as much as you can. They render one view in seconds, with no simulator to start and no taps to reach the screen. Give every view you build or change a `#Preview` for each state that matters, such as empty, full, loading and failed, with sample data.
+
+Xcode renders them in the background. `xcrun mcp-server status` must say `Permission: enabled`. If it doesn't, ask the person in your report to run `sudo xcrun mcp-server enable` once, and check the views with screenshots from the `mobile-simulator` skill instead.
+
+```sh
+ide() { cat "$HOME$(xc xcode-ide call-tool --remote-tool "$1" --timeout-ms 120000 --json "{\"arguments\":$2}" | sed -n 's/.*Raw Response JSON: ~//p')"; }
+ide XcodeOpenWorkspace "{\"path\":\"$PWD/App.xcodeproj\"}"
+```
+
+The first time, Xcode may ask the person to approve this. The answer has a `workspaceIdentifier`, which every later call needs:
+
+```sh
+ide RenderPreview '{"workspaceIdentifier":"workspace-abc","sourceFilePath":"App/ContentView.swift","previewDefinitionIndexInFile":0}'
+```
+
+- `sourceFilePath` is the path Xcode's project navigator shows. The index counts the file's previews from 0.
+- Copy the image at `previewSnapshotPath` into `.scratch/` and look at it with the shell's `show`.
+- Check dark mode, large text and landscape without writing more previews: add `"previewVariantOverrides":{"Color Scheme":"Dark Appearance","Dynamic Type":"AX 3"}`. The answer lists the variants.
+- Saved edits show up in the next render. A preview that doesn't compile returns the compiler's error.
+
+A preview is a still image of one view. Check whole flows and motion in the running app, with the `mobile-simulator` skill.
 
 ## Your own simulator
 
@@ -46,7 +70,7 @@ xc simulator build-and-run --project-path App.xcodeproj --scheme App --simulator
 - Mac apps: `xc macos build` and `xc macos test`. `xc macos build-and-run` opens the app on the person's screen, so run it only when they ask to see it.
 - Swift packages: `xc swift-package build --package-path .` and `xc swift-package test --package-path .`.
 
-To operate the running app, get the `mobile-simulator` skill.
+To check full flows in the running app, get the `mobile-simulator` skill.
 
 ## Logs and debugging
 
@@ -63,9 +87,10 @@ Trigger the code, then use `xc debugging stack`, `variables` and `lldb-command`.
 
 ## When you finish
 
-Remove the simulator and stop the background process:
+Close the project if you opened it for previews, remove the simulator and stop the background process:
 
 ```sh
+ide XcodeCloseWorkspace '{"workspaceIdentifier":"workspace-abc"}'
 xcrun simctl shutdown "$ID"; xcrun simctl delete "$ID"
 xc daemon stop
 ```
