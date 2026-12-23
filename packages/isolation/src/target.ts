@@ -11,6 +11,7 @@ import {
 import { homedir } from "node:os";
 import {
   basename,
+  delimiter,
   dirname,
   isAbsolute,
   join,
@@ -25,6 +26,8 @@ import {
   commandTooLongMessage,
   hostPathVariable,
   UNIX_TOOLS,
+  VALUE_CARRIER,
+  windowsRunnerEnvironment,
   windowsSrtWin,
   windowsSystemEnvironment,
 } from "./windows.ts";
@@ -147,7 +150,6 @@ const BUN_DIRECTORY = dirname(realpathSync(process.execPath));
 const SYSTEM_PATH = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
 // Bun's transpiler cache lives under HOME by default; "0" turns it off for the runner.
 const RUNNER_CACHE_VARIABLE = "BUN_RUNTIME_TRANSPILER_CACHE_PATH";
-const VALUE_CARRIER = "BUILDER_SANDBOX_VALUE_";
 // A folder commands may read but not write, in each folder they may write and the host uses too. The
 // sandbox runtime then also refuses moving or replacing every folder above it, so an agent's home or
 // the project's package cache stays the folder it was. The workspace needs none: the runtime denies
@@ -412,7 +414,9 @@ export function sandboxRunner(
     environment: {
       HOME: join(files.state, "home"),
       TMPDIR: files.tmp,
-      PATH: [BUN_DIRECTORY, ...SYSTEM_PATH].join(":"),
+      ...(process.platform === "win32"
+        ? windowsRunnerEnvironment(BUN_DIRECTORY, files.tmp)
+        : { PATH: [BUN_DIRECTORY, ...SYSTEM_PATH].join(":") }),
       [RUNNER_CACHE_VARIABLE]: "0",
       ...Object.fromEntries(
         Object.values(carried).map((value, index) => [carrierOf(index), value]),
@@ -472,7 +476,7 @@ export async function checkSandboxRunner(
     cwd,
     environment.HOME,
     environment.TMPDIR,
-    ...environment.PATH.split(":"),
+    ...environment.PATH.split(delimiter),
     files.config,
     files.settings,
     dirname(RUNNER),
@@ -754,22 +758,31 @@ export async function createTarget(options: TargetOptions): Promise<Target> {
   });
   const launch = (command: string, env?: Record<string, string>) => {
     const variables = environment(env);
-    return sandboxed
-      ? sandboxRunner(
-          runnerFiles,
-          sandboxCommand(command, proxied, variables, paths.workspace),
-          paths.workspace,
-          variables,
-        )
-      : {
-          // Windows has no /bin/sh, so Bun's own shell runs the command.
-          argv:
-            process.platform === "win32"
-              ? [process.execPath, "exec", command]
-              : ["/bin/sh", "-c", command],
-          cwd: paths.workspace,
-          environment: variables,
-        };
+    if (sandboxed) {
+      const runner = sandboxRunner(
+        runnerFiles,
+        sandboxCommand(command, proxied, variables, paths.workspace),
+        paths.workspace,
+        variables,
+      );
+      // No shell snippet can give the variables back their names on Windows, so the runner is told
+      // the names, in the order it was given the values, and does it itself.
+      return process.platform === "win32"
+        ? {
+            ...runner,
+            argv: [...runner.argv, JSON.stringify(Object.keys(variables))],
+          }
+        : runner;
+    }
+    return {
+      // Windows has no /bin/sh, so Bun's own shell runs the command.
+      argv:
+        process.platform === "win32"
+          ? [process.execPath, "exec", command]
+          : ["/bin/sh", "-c", command],
+      cwd: paths.workspace,
+      environment: variables,
+    };
   };
   const start = (command: string, env?: Record<string, string>) => {
     const runner = launch(command, env);

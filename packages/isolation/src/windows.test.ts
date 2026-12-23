@@ -3,6 +3,10 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  parseCarriedNames,
+  restoreCarriedVariables,
+  VALUE_CARRIER,
+  windowsRunnerEnvironment,
   withChainOperators,
   withHereDocuments,
   withSetupLock,
@@ -505,5 +509,66 @@ describe("withHereDocuments in Bun's shell", () => {
       done.exitCode,
       "Bun supports heredocs now: delete withHereDocuments, its tests and its call in sandbox-run.ts",
     ).not.toBe(0);
+  });
+});
+
+describe("carried variables", () => {
+  const touched = [
+    "CARRY_A",
+    "CARRY_B",
+    `${VALUE_CARRIER}0`,
+    `${VALUE_CARRIER}1`,
+  ];
+  const saved = Object.fromEntries(touched.map((n) => [n, process.env[n]]));
+  const reset = () => {
+    for (const n of touched) Reflect.deleteProperty(process.env, n);
+    for (const n of Object.keys(process.env))
+      if (n.startsWith(VALUE_CARRIER)) Reflect.deleteProperty(process.env, n);
+  };
+  const restoreEnvironment = () => {
+    reset();
+    for (const [n, v] of Object.entries(saved))
+      if (v !== undefined) process.env[n] = v;
+  };
+
+  test("gives each value its own name and removes every carrier", () => {
+    reset();
+    process.env[`${VALUE_CARRIER}0`] = "one";
+    process.env[`${VALUE_CARRIER}1`] = "two";
+    restoreCarriedVariables(["CARRY_A", "CARRY_B"]);
+    expect(process.env["CARRY_A"]).toBe("one");
+    expect(process.env["CARRY_B"]).toBe("two");
+    expect(
+      Object.keys(process.env).filter((n) => n.startsWith(VALUE_CARRIER)),
+    ).toEqual([]);
+    restoreEnvironment();
+  });
+
+  test("removes a carrier that no name claims, and skips a blank or malformed name", () => {
+    reset();
+    process.env[`${VALUE_CARRIER}0`] = "kept";
+    process.env[`${VALUE_CARRIER}1`] = "unclaimed";
+    restoreCarriedVariables(["", "BAD=NAME"]);
+    expect(process.env["CARRY_A"]).toBeUndefined();
+    expect(process.env["BAD"]).toBeUndefined();
+    expect(
+      Object.keys(process.env).filter((n) => n.startsWith(VALUE_CARRIER)),
+    ).toEqual([]);
+    restoreEnvironment();
+  });
+
+  test("a name that is not text keeps its place so the others still find their values", () => {
+    expect(parseCarriedNames('["A",7,"C"]')).toEqual(["A", "", "C"]);
+    expect(parseCarriedNames('{"not":"a list"}')).toEqual([]);
+  });
+
+  test("the runner's own environment holds none of the caller's variables", () => {
+    process.env["CARRY_A"] = "leak";
+    const environment = windowsRunnerEnvironment("C:\\bun", "C:\\runner-tmp");
+    expect(environment["CARRY_A"]).toBeUndefined();
+    expect(environment.PATH.startsWith("C:\\bun;")).toBe(true);
+    expect(environment["TEMP"]).toBe("C:\\runner-tmp");
+    expect(environment["TMP"]).toBe("C:\\runner-tmp");
+    restoreEnvironment();
   });
 });

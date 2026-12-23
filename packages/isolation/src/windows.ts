@@ -750,6 +750,61 @@ export function withWindowsEnvironment(
   ].join("; ");
 }
 
+/**
+ * The prefix of the neutral names under which a command's variables travel to the runner. No name a
+ * caller chose may be a variable of the runner itself, which loads code before the sandbox applies,
+ * so the values arrive under these and the runner puts each back under its own name only once it is
+ * ready to start the command.
+ */
+export const VALUE_CARRIER = "BUILDER_SANDBOX_VALUE_";
+
+/**
+ * Gives each carried value back its name (the n-th name is carried as `${VALUE_CARRIER}n`) and
+ * removes every carrier, so the command's process sees the variables as the caller set them and
+ * none of the carriers. On POSIX a shell snippet does this inside the sandbox; Windows has no such
+ * shell, so the runner does it for the process it launches.
+ */
+export function restoreCarriedVariables(names: readonly string[]): void {
+  const values = names.map(
+    (_, index) => process.env[`${VALUE_CARRIER}${String(index)}`],
+  );
+  for (const key of Object.keys(process.env))
+    if (key.startsWith(VALUE_CARRIER)) Reflect.deleteProperty(process.env, key);
+  names.forEach((name, index) => {
+    const value = values[index];
+    if (value !== undefined && name !== "" && !name.includes("="))
+      process.env[name] = value;
+  });
+}
+
+/** The names a runner was given on its command line, or none when it was not given a list of strings. */
+export function parseCarriedNames(text: string): string[] {
+  const parsed: unknown = JSON.parse(text);
+  // A name that is not text keeps its place, blank, since a name's place is how it finds its value.
+  return Array.isArray(parsed)
+    ? parsed.map((name): string => (typeof name === "string" ? name : ""))
+    : [];
+}
+
+/**
+ * The environment of the runner itself, which runs as the real user before the sandbox starts: what
+ * a Windows program needs to start, a PATH of Bun and the system folders only, and a temp folder of
+ * its own, so nothing the caller set reaches it.
+ */
+export function windowsRunnerEnvironment(
+  bunDirectory: string,
+  tmp: string,
+): Record<string, string> & { PATH: string } {
+  const system = windowsSystemEnvironment();
+  const root = system["SystemRoot"] ?? "C:\\Windows";
+  return {
+    ...system,
+    TEMP: tmp,
+    TMP: tmp,
+    PATH: [bunDirectory, join(root, "System32"), root].join(";"),
+  };
+}
+
 /** The PATH of the real Windows user session, which commands search after Builder's own folders. */
 export function hostPathVariable(): string {
   return process.env["PATH"] ?? "";

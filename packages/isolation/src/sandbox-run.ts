@@ -10,6 +10,8 @@ import {
   posixQuote,
   WINDOWS_SHELL,
   windowsShell,
+  parseCarriedNames,
+  restoreCarriedVariables,
   windowsShimScripts,
   windowsSrtWin,
   withBunShellEnvironment,
@@ -84,10 +86,6 @@ export function isAllowedSandboxHost(
   if (isCloudMetadataHost(clean)) return false;
   return true;
 }
-
-// On Windows these commands run as `bun <script> <name>` straight from the shell script; see
-// withShimCommands.
-const shimScripts = windowsShimScripts(import.meta.dir);
 
 const SANDBOX_EXEC_PROFILE_PREFIX = "/usr/bin/sandbox-exec -p '";
 const SEATBELT_FILE_READ_MARKER = "\n; File read\n";
@@ -184,9 +182,19 @@ async function orTooLong<T>(
 }
 
 if (import.meta.main) {
-  const [settingsPath, command, workspace] = process.argv.slice(2);
+  const [settingsPath, command, workspace, carriedNames] =
+    process.argv.slice(2);
   if (!settingsPath || command === undefined || !workspace)
-    throw new Error("usage: sandbox-run <settings.json> <command> <workspace>");
+    throw new Error(
+      "usage: sandbox-run <settings.json> <command> <workspace> [carried names]",
+    );
+  // Windows only: the command's variables arrived under neutral names; give them their own back now
+  // that this process has loaded everything it will, and before anything reads them.
+  if (carriedNames !== undefined)
+    restoreCarriedVariables(parseCarriedNames(carriedNames));
+  // On Windows these commands run as `bun <script> <name>` straight from the shell script; see
+  // withShimCommands. They are named by a restored variable, so this comes after it.
+  const shimScripts = windowsShimScripts(import.meta.dir);
 
   const rawSettings: unknown = JSON.parse(await Bun.file(settingsPath).text());
   const { config, allowLocalPorts } = parseSandboxSettings(rawSettings);
