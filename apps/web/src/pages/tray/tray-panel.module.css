@@ -68,7 +68,7 @@
   background: var(--menu-separator);
 }
 
-/* Before the projects are read, one separator stands between the commands and not two. */
+/* With no project to show, one separator stands between the commands and not two. */
 .list:empty,
 .list:empty + .separator {
   display: none;

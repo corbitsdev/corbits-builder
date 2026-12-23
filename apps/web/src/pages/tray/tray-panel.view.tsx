@@ -128,7 +128,6 @@ function Projects({
 }: Pick<TrayPanelViewProps, "projects" | "sent" | "onAnswer" | "onOpen">) {
   if (projects === null) return null;
   if (projects === "signedOut") return <Note>{wording.tray.signedOut}</Note>;
-  if (projects.length === 0) return <Note>{wording.tray.empty}</Note>;
   return sections(projects).map(({ label, rows }) => (
     <div key={label} role="group" aria-label={label}>
       <div className={styles.label} aria-hidden="true">
