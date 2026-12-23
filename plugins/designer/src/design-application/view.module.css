@@ -12,31 +12,3 @@
     padding-inline: var(--space-4);
   }
 }
-
-/* The heading with the preview's light and dark just under it, both centred. */
-.intro {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-4);
-}
-
-/* The page lays out at a desktop's width, then draws at a quarter size to fit the card. */
-.preview {
-  position: relative;
-  display: block;
-  aspect-ratio: 280 / 132;
-  overflow: hidden;
-}
-
-.page {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-start: 0;
-  display: flex;
-  flex-direction: column;
-  width: 400%;
-  height: 400%;
-  transform: scale(0.25);
-  transform-origin: 0 0;
-}
