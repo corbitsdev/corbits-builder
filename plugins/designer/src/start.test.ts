@@ -20,6 +20,7 @@ import {
   quickDesignById,
   quickDesigns,
 } from "./design-application/quick-designs.ts";
+import prompt from "./prompt.ts";
 import starter from "./start.ts";
 
 const filed: Filed = {
@@ -164,7 +165,12 @@ function projectWith(
 }
 
 const start = (input: Record<string, unknown>, project: StarterProject) =>
-  starter.run({ workflow: "designer" }, input, project, "");
+  starter.run(
+    { workflow: "designer" },
+    { formFactors: ["web-app"], ...input },
+    project,
+    "",
+  );
 
 async function refusal(promise: Promise<unknown>) {
   try {
@@ -364,6 +370,22 @@ describe("design on file and start gate", () => {
       await refusal(start({ ...task, ...input }, project));
       expect(assignments.size).toBe(0);
     }
+  });
+});
+
+describe("the designer's own prompt", () => {
+  // It takes these rules from the web app form factor's file, so a change there must not reach it.
+  test("without form factors, gives the rules of a web page word for word", () => {
+    expect(prompt.default).toContain(`## Layout and tokens
+- Take every color, border, corner, shadow, and font from tokens.css, never a hardcoded value. Light and dark both come from the tokens, so design each screen once.
+- Keep a clear hierarchy from 390px to 1280px, with no clipped text or sideways scroll. Wide tables scroll inside their own container.
+- Align edges, icons, and labels, keep button heights even within a row, and set figures in tabular-nums.
+- Keep main navigation to the top-level sections, clear of the content it sits above or beside.
+
+## How to work`);
+    expect(prompt.default).toContain(
+      "- Fix what bun .inputs/links.ts lists (with --idea for a one-screen idea). Then capture the screens for review, look over those same pictures and the riskiest screen at phone width, and fix any flaw you see.",
+    );
   });
 });
 

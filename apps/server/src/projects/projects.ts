@@ -1319,7 +1319,7 @@ export class Projects {
                 kind: artifact.kind,
                 title: artifact.title,
                 content: read.content,
-                files,
+                files: { ...saved, ...files },
                 artifactId: artifact.artifactId,
               });
               if (halted()) return json({ ok: true });

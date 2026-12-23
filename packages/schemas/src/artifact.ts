@@ -24,6 +24,9 @@ export const BUNDLE_KINDS = [
 ] as const;
 const BUNDLE_KIND_SET: ReadonlySet<string> = new Set(BUNDLE_KINDS);
 export const isBundleKind = (kind: string) => BUNDLE_KIND_SET.has(kind);
+/** Whether it is a design, the chosen one or an option, not a document such as design_system. */
+export const isDesignFolder = (kind: string) =>
+  kind === "design" || kind === "design_option";
 // A file the person attached to the project, filed under its filename. A different file of the same
 // name is kept beside it under a numbered name; the same bytes stay one file. A text file's content
 // is its text, any other file's a base64 data: URL.
@@ -307,6 +310,28 @@ const ArtifactWrittenFor = type({
   at: "string > 0",
 });
 
+export const FormFactorName = type(/^[a-z][a-z0-9-]{0,39}$/).describe(
+  "lowercase words joined by hyphens",
+);
+// A size a form factor is shown and pictured at, in CSS pixels.
+export const FormFactorSize = type({
+  "+": "reject",
+  name: FormFactorName,
+  width: "64 <= number.integer <= 4096",
+  height: "64 <= number.integer <= 4096",
+});
+export type FormFactorSize = typeof FormFactorSize.infer;
+
+// A form factor a design has screens for: its page is form-factors/<key>/index.html in the design's folder,
+// and its pictures are .shots/<key>__<route>.png, taken at the first of its sizes.
+export const DesignFormFactor = type({
+  "+": "reject",
+  key: "string > 0",
+  label: "string > 0",
+  sizes: FormFactorSize.array().atLeastLength(1),
+});
+export type DesignFormFactor = typeof DesignFormFactor.infer;
+
 // Where a version filed as a folder is served on the server's Files origin: url opens its page in a
 // sandboxed frame, download is a zip of the folder.
 export const FilesAddress = type({
@@ -315,6 +340,8 @@ export const FilesAddress = type({
   download: "string > 0",
   // The filed screenshots by path, one per route of a design; a design filed without them has none.
   "shots?": "string[]",
+  // The form factors a design version holds; one that is a web page has none.
+  "formFactors?": DesignFormFactor.array(),
 });
 export type FilesAddress = typeof FilesAddress.infer;
 

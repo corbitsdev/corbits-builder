@@ -62,6 +62,7 @@ import {
   planFor,
   type Cards,
 } from "./plan.ts";
+import { heldAndLackingOf } from "./design-form-factors.ts";
 import { DOCUMENTS_DIRECTORY } from "@corbits-builder/schemas/app-files";
 import type { AppFolderIsolation } from "@corbits-builder/schemas/project";
 import {
@@ -977,6 +978,7 @@ export class Session implements SessionContext {
       ...(pending ? { pendingArtifactId: pending.artifactId } : {}),
       openQuestions: this.project.openQuestions(),
       preview: await this.preview.state(),
+      formFactors: await heldAndLackingOf(this),
     });
     await writeProjectMap(this.coordinatorWorkspace, map.markdown);
     if (map.hash !== this.lastSentMapHash)

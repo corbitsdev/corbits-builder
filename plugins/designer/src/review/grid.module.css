@@ -139,3 +139,40 @@
   width: min(390px, 100%);
   margin-inline: auto;
 }
+
+/* One section for each form factor of the design, under its name and sizes. */
+.formFactor + .formFactor,
+.formFactor + section {
+  margin-block-start: calc(2 * var(--space-6));
+}
+
+.formFactorName {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin-block: 0 var(--space-4);
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: var(--wb-foreground);
+}
+
+/* A tile keeps the shape of its form factor, so a watch and a phone each show whole. A wide one
+   takes half the row, as a plain design's do. */
+.formFactor ul {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.formFactor li {
+  width: min(100%, var(--form-factor-width), 28rem);
+}
+
+.formFactor li img,
+.formFactor li [aria-hidden="true"] {
+  aspect-ratio: var(--form-factor-ratio);
+}
+
+.sizeButton {
+  padding-inline: var(--space-3);
+  font-size: var(--font-size-ui);
+}

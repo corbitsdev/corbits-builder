@@ -234,6 +234,8 @@ export const workspaceWording = {
     device: "Device preview",
     desktop: "Desktop",
     phone: "Phone",
+    sizes: "Sizes",
+    everySize: "Every form factor",
     screens: "Screens",
     live: "Live",
     expand: "Expand to full screen",

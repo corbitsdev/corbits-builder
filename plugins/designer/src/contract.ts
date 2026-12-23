@@ -66,17 +66,19 @@ function look(concept: { label: string; direction: string }, chosen: boolean) {
 }
 
 // A quick design's tokens alone would make six recolors of one page, so its layout goes with it.
-function layoutOf({ home, layout }: DesignNotes) {
-  return `The chosen design comes with a layout, which this mockup follows: navigation: ${layout.navigation}; where color lives: ${layout.color}; surfaces: ${layout.surfaces}; density: ${layout.density}. It is seen first in its ${home} scheme.`;
+// It is the layout of a web page, so only a design that has one follows it.
+function layoutOf({ home, layout }: DesignNotes, webPage: boolean) {
+  const follows = `The chosen design comes with a layout, which this mockup follows: navigation: ${layout.navigation}; where color lives: ${layout.color}; surfaces: ${layout.surfaces}; density: ${layout.density}. `;
+  return `${webPage ? follows : ""}It is seen first in its ${home} scheme.`;
 }
 
 // The inputs module already puts the chosen design in tokens.css. The designer only builds on it.
-function chosenDesign(chosen: ChosenDesign | undefined) {
+function chosenDesign(chosen: ChosenDesign | undefined, webPage: boolean) {
   if (chosen === undefined) return [];
   const seeded =
     "The person chose a design for their app. Its tokens end tokens.css, after the comment /* The person's chosen design. */. Its colors, corners, fonts, spacing and motion stay as they are; add only role tokens it lacks.";
   const said = [seeded];
-  if (chosen.notes !== undefined) said.push(layoutOf(chosen.notes));
+  if (chosen.notes !== undefined) said.push(layoutOf(chosen.notes, webPage));
   if (chosen.answers !== undefined) said.push(chosen.answers);
   return said;
 }
@@ -90,12 +92,14 @@ export function conceptAssignment(
   concept: { label: string; direction: string },
   { instruction, lookIdeas, idea, audience, screens }: DesignTask,
   chosen: ChosenDesign | undefined,
+  // What a design for form factors says of its folder, and whether a web page is among them.
+  own = { folder: FOLDER, idea: IDEA, webPage: true },
 ) {
   return [
     `The design: ${concept.label}. ${look(concept, chosen !== undefined)}`,
-    FOLDER,
-    ...(idea === true ? [IDEA] : []),
-    ...chosenDesign(chosen),
+    own.folder,
+    ...(idea === true ? [own.idea] : []),
+    ...chosenDesign(chosen, own.webPage),
     `The person's ideas for the look, in their words: ${lookIdeas.trim()}`,
     ...(audience === undefined ? [] : [`Who it is for: ${audience.trim()}`]),
     ...(screens === undefined
