@@ -72,6 +72,8 @@ export function trayTarget(
   };
   const draw = mac ? drawTitle : drawMenu;
   draw();
+  // Windows opens the menu on a right click and leaves a double-click to the app.
+  if (process.platform === "win32") tray.on("double-click", app.openBuilder);
   if (mac) {
     installTrayPanel(tray, {
       ...actions,
