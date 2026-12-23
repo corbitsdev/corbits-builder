@@ -99,7 +99,7 @@ export const DirectTechnicalHandsOff: Story = {
       questions: "decide_for_me",
       askBeforeDesign: false,
       askBeforeBuild: false,
-      notifications: { computer: "finished", browser: "never" },
+      notifications: { computer: "needed", browser: "never" },
     },
     desktop: true,
     afterQuit: { choice: "keep", quitKey: "⌘Q", onChange: fn() },

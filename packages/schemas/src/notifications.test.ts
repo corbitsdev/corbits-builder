@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { feed, standing } from "./notifications.fixtures.ts";
 import {
-  DEFAULT_NOTIFICATIONS,
   place,
   SwitchedNotifications,
   type NotificationPreferences,
@@ -27,18 +26,31 @@ test.each([
   expect(shown).toEqual([...sent]);
 });
 
-test("each place has its own choice, and a browser starts off", () => {
+test("the desktop app starts with news of what is done too, and a browser starts off", () => {
   const shown: string[] = [];
-  const show = place("browser", ({ projectId }) => void shown.push(projectId));
-  show(feed(EVERY_STATE));
-  expect(shown).toEqual([]);
-  show(feed(EVERY_STATE, { computer: "never", browser: "needed" }));
-  expect(shown).toEqual(["a", "b", "c"]);
+  const note = (name: "computer" | "browser") =>
+    place(name, ({ projectId }) => void shown.push(`${name} ${projectId}`));
+  const [computer, browser] = [note("computer"), note("browser")];
+  for (const show of [computer, browser]) show(feed(EVERY_STATE));
+  expect(shown).toEqual([
+    "computer a",
+    "computer b",
+    "computer c",
+    "computer e",
+  ]);
+  // Each has its own choice.
+  shown.length = 0;
+  for (const show of [computer, browser])
+    show(feed(EVERY_STATE, { computer: "never", browser: "needed" }));
+  expect(shown).toEqual(["browser a", "browser b", "browser c"]);
 });
 
 test.each<[string[], string[], NotificationPreferences]>([
-  // The defaults of before are the defaults of now.
-  [["decision", "failed"], ["builder", "computer"], DEFAULT_NOTIFICATIONS],
+  [
+    ["decision", "failed"],
+    ["builder", "computer"],
+    { computer: "needed", browser: "never" },
+  ],
   [["failed"], ["computer"], { computer: "needed", browser: "never" }],
   [["answer"], ["computer"], { computer: "finished", browser: "never" }],
   [

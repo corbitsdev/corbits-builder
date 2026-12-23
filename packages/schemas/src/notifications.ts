@@ -34,10 +34,10 @@ export type NotificationPreferences = typeof NotificationPreferences.infer;
 /** Where a notification can show: the desktop app sends the computer's, a page the browser's. */
 export type NotificationPlace = keyof NotificationPreferences;
 
-// Builder interrupts only when it waits on the person. A browser asks for its permission from a
-// click, so that place starts off and the person turns it on.
+// A browser asks for its permission from a click, so that place starts off and the person turns it
+// on.
 export const DEFAULT_NOTIFICATIONS: NotificationPreferences = {
-  computer: "needed",
+  computer: "finished",
   browser: "never",
 };
 
