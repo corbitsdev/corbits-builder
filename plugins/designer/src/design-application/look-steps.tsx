@@ -7,7 +7,7 @@ import {
 } from "@corbits-builder/schemas/theme-tokens";
 import { ChoiceCards, type Recommendation } from "../choice-cards.tsx";
 import { text } from "./definition.ts";
-import { guidedChoicesOf, type Draft } from "./guided.ts";
+import { guidedChoicesOf, pickOver, type Draft } from "./guided.ts";
 import { STEP_SAMPLE } from "./look-sample.ts";
 import { homeOf, lookOf, pairingOptions, paletteOptions } from "./looks.ts";
 import { pageInQuickDesign } from "./page-look.ts";
@@ -148,7 +148,9 @@ export function TypographyStep({ draft, setDraft, disabled }: LookStepProps) {
         label={label}
         options={PAIRING_CHOICES}
         choice={selected}
-        onChoose={(id) => setDraft({ pairing: id })}
+        onChoose={(id) =>
+          setDraft(pickOver(draft, { pairing: id }, "font.family."))
+        }
         disabled={disabled}
         size="small"
         row={text.row}

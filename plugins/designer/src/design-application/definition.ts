@@ -115,13 +115,6 @@ export const text = {
         subtitle: "Subtitle",
         body: "Paragraph text that is easy to read.",
       },
-      // In place of the intro once a comment on the scorecard set the fonts, which outrank a pairing.
-      fontsSet: (fonts: string) =>
-        `Your scorecard sets both fonts to ${fonts}, so these change only sizes and weights. To pick other fonts, go back and undo the font card.`,
-      titleSet: (font: string) =>
-        `Your scorecard sets the title font to ${font}, so these change the paragraph font and not the title.`,
-      bodySet: (font: string) =>
-        `Your scorecard sets the paragraph font to ${font}, so these change the title font and not the paragraphs.`,
     },
   },
   recommended: "Recommended",
@@ -404,8 +397,9 @@ export default defineSurface({
     answered: (output) => {
       if (output.path !== "guided" && output.path !== "guided-feedback")
         return undefined;
-      const rules = output.path === "guided" ? DROP_CARD_RULES : NO_CARD_RULES;
-      return `${scorecardSeen({ ...output, path: "guided" })}\n${rules}`;
+      if (output.path === "guided")
+        return `${scorecardSeen(output, tokenFileOf(output))}\n${DROP_CARD_RULES}`;
+      return `${scorecardSeen({ ...output, path: "guided" })}\n${NO_CARD_RULES}`;
     },
   },
   describe: {

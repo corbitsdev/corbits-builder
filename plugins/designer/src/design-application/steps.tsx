@@ -12,11 +12,9 @@ import { PageBack } from "@corbits-builder/plugin-ui/page";
 import type { InspirationCard } from "../aesthetic/schema.ts";
 import { Scorecard } from "../aesthetic/scorecard.tsx";
 import { commentsOnCards, scorecard } from "../aesthetic/traits.ts";
-import { fontNames, fontsOn } from "./card-values.ts";
 import { text } from "./definition.ts";
 import {
   backFrom,
-  guidedChoicesOf,
   NO_OVERRIDES,
   openingOn,
   overridesOf,
@@ -136,18 +134,6 @@ export function DesignStep(props: Props) {
   );
 }
 
-/** What picking a pairing still changes, when a comment on the scorecard set a font. */
-function typographyIntro(draft: Draft): string {
-  const { cards } = guidedChoicesOf(draft);
-  const { title, body } = fontsOn(cards);
-  const { intro, fontsSet, titleSet, bodySet } = text.steps.typography;
-  if (title !== undefined && body !== undefined)
-    return fontsSet(fontNames("", cards));
-  if (title !== undefined) return titleSet(title);
-  if (body !== undefined) return bodySet(body);
-  return intro;
-}
-
 /** The way back from a step, for the page's top row. */
 export function DesignStepBack({
   draft,
@@ -177,7 +163,7 @@ function StepBody({ inspiration, step, draft, setDraft, submitting }: Props) {
         <StepHeading
           eyebrow={text.steps.typography.eyebrow}
           title={text.steps.typography.title}
-          intro={typographyIntro(draft)}
+          intro={text.steps.typography.intro}
         />
         <TypographyStep {...look} />
       </>

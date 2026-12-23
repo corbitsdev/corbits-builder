@@ -7,7 +7,7 @@ import {
   type DesignSliders,
   type InspirationCard,
 } from "../aesthetic/schema.ts";
-import { commentsOnCards, SLIDERS } from "../aesthetic/traits.ts";
+import { commentsOnCards, SLIDERS, takeBack } from "../aesthetic/traits.ts";
 import { pairings, palettes, recommendedOn } from "./palettes-and-pairings.ts";
 import {
   CLEARED,
@@ -153,6 +153,16 @@ function firstId(options: readonly { id: string }[]): string {
   const [first] = options;
   if (first === undefined) throw new Error("There are no options to open on");
   return first.id;
+}
+
+/** A pick, over the comments before it: the last thing the person did wins. */
+export function pickOver(
+  { overrides }: Draft,
+  pick: Draft,
+  over: string,
+): Draft {
+  if (overrides === undefined) return pick;
+  return { ...pick, overrides: takeBack(overrides, over) };
 }
 
 function canContinue(draft: Draft): boolean {

@@ -1,4 +1,7 @@
-import { tokenValues } from "@corbits-builder/schemas/theme-tokens";
+import {
+  tokenValues,
+  type ThemeTokenFile,
+} from "@corbits-builder/schemas/theme-tokens";
 import type { CardOverrides } from "../aesthetic/schema.ts";
 import {
   CARD_PICTURES,
@@ -27,12 +30,17 @@ const picturesOf = (key: string) =>
     .map((title, at) => `${String(at + 1)} ${title}`)
     .join(", ");
 
-/** The scorecard as the person has it, card by card, with every value its pictures draw from. */
-export function scorecardSeen(draft: Draft): string {
+/**
+ * The scorecard as the person has it, card by card, with the values its pictures draw from, or
+ * those of the finished design.
+ */
+export function scorecardSeen(draft: Draft, design?: ThemeTokenFile): string {
   const lines = ["What the person sees on the scorecard now:"];
   for (const { lead, other, position, id, cards } of sectionsOf(draft)) {
     lines.push(`${lead} over ${other} (${id} slider at ${String(position)})`);
     for (const card of cards) {
+      // It names the lettering its slider suggests. The design has the fonts the person ended on.
+      if (design !== undefined && card.look.kind === "typeface") continue;
       let line = `- ${card.key}: ${card.title}. ${card.not}.`;
       const words = wordsOn(card);
       if (words !== undefined)
@@ -43,7 +51,8 @@ export function scorecardSeen(draft: Draft): string {
       lines.push(line);
     }
   }
-  const values = [...valuesOf(draft)].map(([name, { css }]) => [name, css]);
+  const inUse = tokenValues(design ?? scorecardTokens(draft));
+  const values = [...inUse].map(([name, { css }]) => [name, css]);
   lines.push(
     `Its design values, by the names cardOverrides values takes: ${listed(Object.fromEntries(values))}.`,
   );

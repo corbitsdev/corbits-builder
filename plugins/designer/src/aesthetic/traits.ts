@@ -256,6 +256,35 @@ export function holdStops(
   return held;
 }
 
+/**
+ * What Builder changed, without what the person takes back: a card, all of a slider's cards, or a
+ * group of design values. `over` starts the name of each. A card that loses a value loses its title
+ * too, which named it, and keeps the rest.
+ */
+export function takeBack(
+  overrides: DesignOverrides,
+  over: string,
+): DesignOverrides {
+  const cardOverrides: CardOverrides = {};
+  for (const [card, own] of Object.entries(overrides.cardOverrides ?? {})) {
+    const names = Object.keys(own.values ?? {});
+    const whole = card.startsWith(over);
+    if (!whole && !names.some((name) => name.startsWith(over))) {
+      cardOverrides[card] = own;
+      continue;
+    }
+    const { title: _title, not: _not, values = {}, ...kept } = own;
+    const left = Object.entries(values).filter(
+      ([name]) => !name.startsWith(over),
+    );
+    if (whole || (left.length === 0 && kept.picture === undefined)) continue;
+    cardOverrides[card] = kept;
+    if (left.length > 0)
+      cardOverrides[card] = { ...kept, values: Object.fromEntries(left) };
+  }
+  return { ...overrides, cardOverrides };
+}
+
 type Section = ReturnType<typeof scorecard>[number];
 export type ScorecardCard = Section["cards"][number];
 

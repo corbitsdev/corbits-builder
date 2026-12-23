@@ -28,6 +28,7 @@ import {
   NO_OVERRIDES,
   overridesOf,
   pathChange,
+  pickOver,
   sendOn,
   type Draft,
 } from "./guided.ts";
@@ -908,6 +909,22 @@ test("a comment on a card leaves no project rule behind", () => {
   expect(seen("guided")).toContain("builder rules remove");
   // The agent can only tell which rule was undone by comparing it with the cards.
   expect(seen("guided")).toContain(TONE);
+});
+
+test("a font the person picks wins over one a comment set, for headings too", () => {
+  const values = { "font.family.heading": "Fraunces, serif" };
+  const fraunces = { title: "Fraunces headings", not: "Not sans", values };
+  const commented: Draft = {
+    ...ON_TYPOGRAPHY,
+    overrides: { ...NO_OVERRIDES, cardOverrides: { [TYPEFACE]: fraunces } },
+  };
+  const heard = (draft: Draft) =>
+    definition.sees?.answered(answered(draft)) ?? "";
+  expect(heard(commented)).toContain("font.family.heading Fraunces");
+  const pick = pickOver(commented, { pairing: "pastel" }, "font.family.");
+  const picked = heard({ ...commented, ...pick });
+  expect(picked).toContain('font.family.heading "Plus Jakarta Sans"');
+  expect(picked).not.toMatch(/Fraunces|Serif headings/);
 });
 
 test("two cards cannot set one design value differently, whichever comes first", () => {
