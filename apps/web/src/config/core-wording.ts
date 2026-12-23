@@ -409,6 +409,13 @@ export const coreWording = {
     openProjects: "Open projects",
     closeTab: (title: string) => `Close ${title}`,
     projectActions: "Project actions",
+    tabState: {
+      question: (title: string) => `${title}, has a question for you`,
+      approval: (title: string) => `${title}, has a document to approve`,
+      error: (title: string) => `${title}, stopped and needs you`,
+      working: (title: string) => `${title}, working`,
+      done: (title: string) => `${title}, done`,
+    },
   },
   projectShell: {
     sidebar: "Project",
@@ -538,5 +545,14 @@ export const coreWording = {
     bundleNote: "Secret values are removed from the bundle.",
     bundleFailed: "The debug bundle could not be made.",
     bundleDenied: "Only workspace owners and admins can download the bundle.",
+  },
+  tray: {
+    label: `${productName} projects`,
+    unsent: `That answer was not sent. Try again, or open ${productName}.`,
+    stopped: "Stopped",
+    empty: "Nothing needs you",
+    signedOut: `Open ${productName} to sign in.`,
+    openBuilder: `Open ${productName}`,
+    quit: `Quit ${productName}`,
   },
 } as const;

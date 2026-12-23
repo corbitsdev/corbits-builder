@@ -134,6 +134,14 @@
   display: block;
 }
 
+/* A mark stands straight after the title, so it reads as this tab's and not the next one's, and
+   clear of the tab's own buttons, so it stays put when they show. */
+.trigger:has([data-mark]) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /* The tab's own buttons, its close and the selected tab's actions, one rule so they cannot drift. */
 .tabButton {
   display: grid;

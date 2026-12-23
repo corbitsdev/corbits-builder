@@ -23,6 +23,7 @@ import {
 import { Store } from "./db/store.ts";
 import { mountDiagnostics } from "./diagnostics/diagnostics.ts";
 import { mountDictation, type DictationHandle } from "./dictation.ts";
+import { Notifications } from "./notifications/notifications.ts";
 import { serveFiles } from "./projects/files.ts";
 import { Projects } from "./projects/projects.ts";
 import { mountTransfer } from "./projects/transfer.ts";
@@ -62,6 +63,11 @@ const settings = new Settings(
   pluginCredentials,
 );
 const projects = new Projects(initialStore, settings, dataDirectory, forwarder);
+const notifications = new Notifications(
+  initialStore,
+  settings,
+  projects.standings,
+);
 const filesServer = await serveFiles(projects.core());
 let dictation: DictationHandle | undefined;
 
@@ -78,6 +84,7 @@ const { server } = await startServer(
     mountMembers(router, store);
     pluginCredentials.mount(router, store);
     settings.mount(router);
+    notifications.mount(router);
     projects.mount(router);
     mountTransfer(router, store, settings, dataDirectory, projects.core());
     dictation = mountDictation(router, store, dataDirectory);

@@ -44,6 +44,7 @@ import {
   ACCEPTANCE,
   appFile,
   atWork,
+  deriveStatus,
   MANUAL,
   manualPictures,
   mountConversationRoutes,
@@ -79,10 +80,12 @@ import {
   wakingUnhandled,
   type ProjectData,
   type ProjectEvent,
+  type Question,
   type Stamped,
 } from "./project.ts";
 import { appFolderHeld, fileAppFolder } from "./session-files.ts";
 import { projectValues, Session } from "./session.ts";
+import { sessionStanding, Standings } from "./standings.ts";
 import { documentsFiler } from "./transfer.ts";
 import { WORDING } from "./wording.ts";
 
@@ -120,6 +123,10 @@ function requireAppFolders(): void {
 
 /** The projects of every workspace, each an open session while anyone looks at it. */
 export class Projects {
+  readonly standings = new Standings(
+    () => this.store.state.projects,
+    (record) => this.unopenedStanding(record),
+  );
   private running = new Map<string, Promise<Session>>();
   private closing = new Map<string, Promise<void>>();
   private deleting = new Set<string>();
@@ -172,6 +179,16 @@ export class Projects {
     return record;
   }
 
+  /** The person a session acts for when nobody who may change the project opened it. */
+  private ownerOf(record: ProjectRecord): string | undefined {
+    return (
+      record.createdBy ??
+      this.store.state.workspaces.find(
+        (workspace) => workspace.id === record.tenantId,
+      )?.ownerId
+    );
+  }
+
   private open(record: ProjectRecord, userId?: string): Promise<Session> {
     validateProjectId(record.projectId);
     if (this.stopped)
@@ -183,12 +200,7 @@ export class Projects {
     const isArchived = () => record.status === "archived";
     if (isArchived())
       throw new Refused(409, "project_archived", WORDING.archived);
-    const ownerId =
-      userId ??
-      record.createdBy ??
-      this.store.state.workspaces.find(
-        (workspace) => workspace.id === record.tenantId,
-      )?.ownerId;
+    const ownerId = userId ?? this.ownerOf(record);
     const savedModel = (): Promise<Model | undefined> => {
       const profile = this.settings.profileFor(
         record.tenantId,
@@ -284,6 +296,7 @@ export class Projects {
         }
         if (!this.creating.has(record.projectId))
           this.keepDocumentsFiled(record, session);
+        this.standings.opened(record, session);
         return session;
       } catch (cause) {
         if (this.running.get(record.projectId) === holder.current)
@@ -320,7 +333,11 @@ export class Projects {
       if (priorClose) await priorClose;
       if (open) {
         const session = await open.catch(() => undefined);
-        if (session) await session.close();
+        if (session) {
+          // Before the session closes, so the work it cuts off is not shown as done.
+          this.standings.closed(projectId);
+          await session.close();
+        }
         await this.filers.get(projectId)?.();
         this.filers.delete(projectId);
       }
@@ -427,10 +444,42 @@ export class Projects {
     return session ? session.working().length : 0;
   }
 
+  /** Where a project nobody has opened stands, from the same reading its page gets. */
+  private async unopenedStanding(record: ProjectRecord) {
+    const snapshot = await this.conversationSnapshot(record);
+    const {
+      data,
+      planSteps,
+      approvalGates,
+      openQuestions: questions,
+    } = snapshot;
+    const current = deriveStatus(
+      record.status === "active",
+      snapshot.log,
+      questions.length > 0,
+      snapshot.runningRuns,
+      snapshot.handoffWorking,
+    );
+    return sessionStanding(
+      {
+        data,
+        questions,
+        steps: planSteps,
+        approvalGates,
+      },
+      // Nothing works without a session: the turn the server stopped in waits for the project to be opened.
+      {
+        ...current,
+        status: current.status === "working" ? "idle" : current.status,
+      },
+    );
+  }
+
+  /** With no request, the approval settings are those of the person a session would act for. */
   private async conversationSnapshot(
     record: ProjectRecord,
-    request: Request,
-  ): Promise<ConversationSnapshot> {
+    request?: Request,
+  ): Promise<ConversationSnapshot & { openQuestions: readonly Question[] }> {
     const session = await this.activeSession(record.projectId);
     if (session) {
       return {
@@ -443,16 +492,18 @@ export class Projects {
           (run) => run.status === "running",
         ),
         handoffWorking: session.project.hasActiveHandoff(),
+        openQuestions: session.project.openQuestions(),
       };
     }
-    const { state, log } = await this.core().readSnapshotByProject(
-      record.projectId,
-    );
+    const { state, log, openQuestions } =
+      await this.core().readSnapshotByProject(record.projectId);
     const data = projectDataFromModuleState(state);
-    const person = personOf(this.store, request);
+    const userId = request
+      ? personOf(this.store, request)?.id
+      : this.ownerOf(record);
     const prefs = this.settings
       .pluginAccess(record.tenantId)
-      .preferences(person?.id);
+      .preferences(userId);
     const planSteps = planFor(
       CATALOG,
       data,
@@ -465,6 +516,7 @@ export class Projects {
       planSteps,
       approvalGates: effectiveApprovalGates(data, prefs),
       runningRuns: [],
+      openQuestions,
     };
   }
 

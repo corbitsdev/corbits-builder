@@ -11,6 +11,11 @@ export function inviteInUrl(): string | null {
   return invitationId ? decodeURIComponent(invitationId) : null;
 }
 
+/** The menu bar's panel, which the desktop app opens in a window of its own: `/?view=tray`. */
+export function trayInUrl(): boolean {
+  return new URLSearchParams(window.location.search).get("view") === "tray";
+}
+
 /** pushState fires no event, so the history subscribers are told directly. */
 export function navigate(path: string): void {
   if (window.location.pathname === path) return;

@@ -5,9 +5,10 @@ import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "@corbits/react-ui";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { App } from "./App.jsx";
+import { TrayPanel } from "./pages/tray/tray-panel.tsx";
 import "./pages/workspace/screens/screen-files.ts";
 import { queryClient } from "./queries/client.ts";
-import { redirectHashLink } from "./lib/routes.ts";
+import { redirectHashLink, trayInUrl } from "./lib/routes.ts";
 import { trackFocusSource } from "./lib/focus-source.ts";
 import { diagnosticLog } from "./lib/diagnostic-log.ts";
 
@@ -21,9 +22,13 @@ createRoot(root).render(
   <StrictMode>
     {/* Light unless the person chooses otherwise: the reading surfaces — a
         brief, a plan, a manifest — are designed light first. */}
-    <ThemeProvider storageKey="builder-theme" defaultMode="light">
+    <ThemeProvider
+      storageKey={trayInUrl() ? "builder-tray-theme" : "builder-theme"}
+      defaultMode={trayInUrl() ? "system" : "light"}
+    >
       <QueryClientProvider client={queryClient}>
-        <App />
+        {/* The menu bar's panel is a window of its own, so it runs none of the app's shell. */}
+        {trayInUrl() ? <TrayPanel /> : <App />}
       </QueryClientProvider>
     </ThemeProvider>
   </StrictMode>,
