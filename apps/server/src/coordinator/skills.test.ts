@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, stat, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { skillsCommand } from "./skills.ts";
+import { availableSkills, discoverSkills, skillsCommand } from "./skills.ts";
 
 const tempDirs: string[] = [];
 
@@ -17,7 +17,7 @@ describe("skillsCommand containment", () => {
   test("creates .skills and installs a bundled skill into a fresh workspace", async () => {
     const workspace = await mkdtemp(join(tmpdir(), "skills-fresh-"));
     tempDirs.push(workspace);
-    const tool = skillsCommand(workspace);
+    const tool = skillsCommand(workspace, () => availableSkills({}));
     const result = await tool.run(
       { operation: "get", name: "rust" },
       { cwd: workspace },
@@ -35,7 +35,7 @@ describe("skillsCommand containment", () => {
     tempDirs.push(workspace, outside);
     await symlink(outside, join(workspace, ".skills"));
 
-    const tool = skillsCommand(workspace);
+    const tool = skillsCommand(workspace, () => availableSkills({}));
     const result = await tool.run(
       { operation: "get", name: "rust" },
       { cwd: workspace },
@@ -43,5 +43,36 @@ describe("skillsCommand containment", () => {
     const normalized =
       typeof result === "string" ? { content: result } : result;
     expect(normalized.isError).toBe(true);
+  });
+});
+
+describe("a plugin's off switch", () => {
+  test("hides its skills from discover and get, and brings them back", async () => {
+    const workspace = await mkdtemp(join(tmpdir(), "skills-off-"));
+    tempDirs.push(workspace);
+    let enabled = false;
+    const available = () =>
+      availableSkills({ search: { enabled, values: {} } });
+    const discover = async () =>
+      JSON.stringify(
+        await discoverSkills(available).run(
+          { query: "web search" },
+          { cwd: workspace },
+        ),
+      );
+    const get = async () => {
+      const result = await skillsCommand(workspace, available).run(
+        { operation: "get", name: "web-search" },
+        { cwd: workspace },
+      );
+      return typeof result === "string" ? undefined : result.isError;
+    };
+
+    expect(await discover()).not.toContain("web-search");
+    expect(await get()).toBe(true);
+
+    enabled = true;
+    expect(await discover()).toContain("web-search");
+    expect(await get()).toBeUndefined();
   });
 });

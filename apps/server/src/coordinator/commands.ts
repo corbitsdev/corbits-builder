@@ -46,6 +46,7 @@ import {
   type SessionContext,
 } from "../projects/shared.ts";
 import {
+  availableSkills,
   skillsCommand,
   skillsForPlugin,
   skillsFound,
@@ -323,11 +324,13 @@ function discoveryTools(session: SessionContext): HostTool[] {
           plugins,
         };
         const { query, plugin, action } = checked.input;
+        const available = availableSkills(plugins);
         const pluginSkills =
           plugin !== undefined && action === undefined
-            ? skillsForPlugin(plugin)
+            ? skillsForPlugin(available, plugin)
             : [];
-        const querySkills = query !== undefined ? skillsFound(query) : [];
+        const querySkills =
+          query !== undefined ? skillsFound(available, query) : [];
         const skills =
           pluginSkills.length === 0
             ? querySkills
@@ -352,7 +355,9 @@ function discoveryTools(session: SessionContext): HostTool[] {
         };
       },
     },
-    skillsCommand(session.coordinatorWorkspace),
+    skillsCommand(session.coordinatorWorkspace, () =>
+      availableSkills(session.options.access.pluginSettings()),
+    ),
     {
       name: "execute",
       description: EXECUTE,

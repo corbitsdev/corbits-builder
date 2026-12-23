@@ -68,13 +68,14 @@ Builder includes a unified Secrets store under **Settings -> Secrets** so projec
 
 ## 4. Plugins
 
-All ten built-in child directors and integrations live in **Settings -> Plugins**. You can inspect, enable, or configure each plugin from the plugins table.
+All eleven built-in child directors and integrations live in **Settings -> Plugins**. You can inspect, enable, or configure each plugin from the plugins table.
 
 | Plugin                  | Role                                                                                                                                                                               |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `product`               | Writes requirements, briefs, constraints, approaches, and build plans.                                                                                                             |
 | `designer`              | Creates interactive UI mockups, themes, fonts, and color palettes.                                                                                                                 |
 | `coder`                 | Builds and edits apps, libraries, and CLI tools inside an isolated sandbox. In a [folder project](#project-folders) set to **Unrestricted**, its commands run outside the sandbox. |
+| `native-apps`           | Skills the coder uses to build Xcode projects and check mobile apps in a simulator. Needs a Mac and a [folder project](#project-folders) set to **Unrestricted**.                  |
 | `presenter`             | Produces user manuals, summaries, and presentation documents.                                                                                                                      |
 | `publish`               | Coordinates publishing workflows and target selection.                                                                                                                             |
 | `cloudflare`            | Publishes and manages apps on Cloudflare Workers.                                                                                                                                  |

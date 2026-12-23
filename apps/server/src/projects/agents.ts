@@ -39,8 +39,8 @@ import {
   type SessionContext,
 } from "./shared.ts";
 import {
+  availableSkills,
   discoverSkills,
-  SKILLS,
   skillsCommand,
 } from "../coordinator/skills.ts";
 
@@ -376,13 +376,14 @@ async function launch(
     inputSchema: { type: "object", properties: {} },
     run: (input) => usageCommand(session, input),
   };
+  const skills = () => availableSkills(session.options.access.pluginSettings());
   // The look command reads the target only when called, after it exists.
   const baseTools: HostTool[] = [
     lookCommand(() => sandboxed.target),
     session.previewTool,
     usageTool,
-    discoverSkills,
-    skillsCommand(session.workspaceOf(record)),
+    discoverSkills(skills),
+    skillsCommand(session.workspaceOf(record), skills),
   ];
   const toolsForModel = () => [
     ...searchTools(session.model, {
@@ -833,7 +834,8 @@ async function startAgent(
           .map((name) => name.trim())
           .filter(Boolean)
       : (given.skills ?? []);
-  const unknown = names.filter((name) => !SKILLS.has(name));
+  const available = availableSkills(session.options.access.pluginSettings());
+  const unknown = names.filter((name) => !available.has(name));
   if (unknown.length > 0)
     return refused(
       `No skill ${unknown.join(", ")}. builder discover --query "what it needs" finds them.`,
@@ -850,7 +852,7 @@ async function startAgent(
     },
     assignment: () => assignment,
     skills: Object.fromEntries(
-      names.map((name) => [name, need(SKILLS.get(name)).files]),
+      names.map((name) => [name, need(available.get(name)).files]),
     ),
     ...(given.title ? { title: given.title } : {}),
   });
