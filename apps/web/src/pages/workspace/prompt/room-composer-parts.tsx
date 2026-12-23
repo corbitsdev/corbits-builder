@@ -17,6 +17,7 @@ import type { ScreenSend } from "../screens/question-outcome.tsx";
 import { ScreenAsk } from "../screens/questions-card.tsx";
 import type { StatusPillContent } from "./status-pill.tsx";
 import titles from "../card-title.module.css";
+import type { NotificationOffer } from "./notification-offer.model.ts";
 import styles from "./prompt-box.module.css";
 
 /** The box the person writes to the coordinator in. */
@@ -48,6 +49,8 @@ export type RoomComposer = {
   status?: StatusPillContent | null;
   /** The folder a folder project works in, under the box. */
   folder?: SettledFolder | null;
+  /** The offer to notify the person, above the box while Builder works and nothing waits on them. */
+  notificationOffer?: NotificationOffer | null;
   comments?: number;
   onSendComments?: (words?: string) => void;
   onShowComments?: () => void;
@@ -290,6 +293,7 @@ export function ComposerNotes({
   suggestedReplies,
   needsProvider,
   onReply,
+  notificationOffer,
 }: {
   attachFault: string | null;
   sendFault: string | null;
@@ -299,9 +303,34 @@ export function ComposerNotes({
   suggestedReplies: readonly string[];
   needsProvider: boolean;
   onReply: (reply: string) => void;
+  notificationOffer: NotificationOffer | null;
 }) {
   return (
     <>
+      {notificationOffer === null ? null : (
+        <div className={styles.caution} data-slot="notification-offer">
+          <p role="status">
+            {wording.promptBox.notificationOffer[notificationOffer.place].words(
+              notificationOffer.whenDone,
+            )}
+          </p>
+          <div className={styles.cautionActions}>
+            <Button size="sm" onClick={notificationOffer.onAccept}>
+              {
+                wording.promptBox.notificationOffer[notificationOffer.place]
+                  .accept
+              }
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={notificationOffer.onDecline}
+            >
+              {wording.promptBox.notificationOffer.decline}
+            </Button>
+          </div>
+        </div>
+      )}
       {attachFault === null ? null : <Fault>{attachFault}</Fault>}
       {sendFault === null ? null : <Fault>{sendFault}</Fault>}
       {sendFault === null &&

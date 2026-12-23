@@ -1,6 +1,9 @@
 import { ipcMain, Notification, session } from "electron";
 import { place, type Target } from "@corbits-builder/schemas/notifications";
-import { FOLLOW_WORKSPACE_CHANNEL } from "../commands.ts";
+import {
+  FOLLOW_WORKSPACE_CHANNEL,
+  TRY_NOTIFICATION_CHANNEL,
+} from "../commands.ts";
 import { followFeed } from "./feed.ts";
 import { trayTarget } from "../background/tray.ts";
 import type { Answer } from "../background/tray-menu.ts";
@@ -56,6 +59,15 @@ export function installNotifications(
   const tell: Target = (feed) => {
     for (const target of targets) target(feed);
   };
+
+  // macOS asks the person to allow notifications at the first use of Notification. Left to the first
+  // notice, the question would come while they are away.
+  ipcMain.on(TRY_NOTIFICATION_CHANNEL, () => {
+    new Notification({
+      title: "Notifications are on",
+      body: "This is where Builder reaches you.",
+    }).show();
+  });
 
   ipcMain.on(FOLLOW_WORKSPACE_CHANNEL, (_event, tenantId: unknown) => {
     const origin = app.origin();

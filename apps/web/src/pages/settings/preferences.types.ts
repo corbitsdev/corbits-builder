@@ -7,16 +7,8 @@ import type {
   BuilderPreferencesValue,
   BuilderTechnicalSpeak,
   BuilderVerbosity,
-} from "../../queries/preferences.ts";
-
-export type {
-  BuilderPersonality,
-  BuilderPreferencesValue,
-  BuilderTechnicalSpeak,
-  BuilderVerbosity,
-};
-
-export type PreferencesSaveState = "idle" | "saving" | "saved" | "failed";
+  PreferencesSaveState,
+} from "../../lib/builder-preferences.ts";
 
 export type BuilderPreferencesViewProps = {
   preferences: BuilderPreferencesValue | null;

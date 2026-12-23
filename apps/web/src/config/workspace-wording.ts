@@ -1,4 +1,4 @@
-import { fileSize, forCount, megabytes } from "./shared.ts";
+import { fileSize, forCount, megabytes, productName } from "./shared.ts";
 
 const ATTACH_FAULTS: Record<string, string> = {
   material_type_not_accepted: "That file type is not supported yet.",
@@ -95,6 +95,20 @@ export const workspaceWording = {
     undoRemove: "Undo",
     removePick: (label: string) => `Remove “${label}”`,
     suggestedReplies: "Suggested replies",
+    notificationOffer: {
+      browser: {
+        words: (whenDone: boolean) =>
+          `Should ${productName} tell you when it needs you${whenDone ? " or is done" : ""}?`,
+        accept: "Notify me",
+      },
+      // The Mac app notifies from the start, so this states it rather than asks.
+      mac: {
+        words: (whenDone: boolean) =>
+          `${productName} tells you when it needs you${whenDone ? " or is done" : ""}. Allow it now, so macOS does not ask while you are away.`,
+        accept: "Allow",
+      },
+      decline: "Not now",
+    },
     commentsAfterQuestion:
       "Answer the question first, then send your comments.",
     commentsAfterApproval:

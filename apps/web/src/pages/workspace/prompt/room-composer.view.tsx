@@ -312,6 +312,9 @@ export function RoomComposerView(props: RoomComposerViewProps) {
           suggestedReplies={props.suggestedReplies}
           needsProvider={props.needsProvider}
           onReply={props.onReply}
+          notificationOffer={
+            hasPanel ? null : (props.notificationOffer ?? null)
+          }
         />
       }
       foot={

@@ -36,6 +36,8 @@ type DesktopBridge = {
   /** For the app's own notifications; an app from before them has neither, and can load this page. */
   followWorkspace?: (tenantId: string | undefined) => void;
   onOpenProject?: (listener: (projectId: string) => void) => () => void;
+  /** Shows one notification, so macOS asks the person to allow them; only the macOS app has it. */
+  tryNotification?: () => void;
   /** What the menu bar's panel asks of the app; an app from before the panel has none. */
   tray?: {
     /** Tells of the open workspace's feed, now and at each change; undefined once signed out. */

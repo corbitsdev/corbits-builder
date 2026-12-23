@@ -118,6 +118,59 @@ export const Sending: Story = {
 
 export const Working: Story = { args: { dock: working } };
 
+const offering = {
+  ...working,
+  notificationOffer: {
+    place: "browser",
+    whenDone: true,
+    onAccept: fn(),
+    onDecline: fn(),
+  },
+} satisfies ComposerDock;
+
+/** While it works, Builder offers once to tell the person when it needs them. */
+export const NotificationOffer: Story = {
+  args: { dock: offering },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const { browser, decline } = wording.promptBox.notificationOffer;
+    await userEvent.click(canvas.getByRole("button", { name: browser.accept }));
+    await expect(offering.notificationOffer.onAccept).toHaveBeenCalled();
+    await userEvent.click(canvas.getByRole("button", { name: decline }));
+    await expect(offering.notificationOffer.onDecline).toHaveBeenCalled();
+  },
+};
+
+/** The Mac app notifies already, so it says so and asks only to allow it now. */
+export const NotificationOfferOnMac: Story = {
+  args: {
+    dock: {
+      ...offering,
+      notificationOffer: { ...offering.notificationOffer, place: "mac" },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const { mac } = wording.promptBox.notificationOffer;
+    await expect(
+      within(canvasElement).getByText(mac.words(true)),
+    ).toBeVisible();
+  },
+};
+
+export const NotificationOfferNarrow: Story = {
+  args: { dock: offering, width: 360 },
+};
+
+/** What waits on the person comes first. */
+export const NoOfferBesideQuestion: Story = {
+  args: { ...asking, dock: offering },
+  play: async ({ canvasElement }) => {
+    await expect(
+      canvasElement.querySelector('[data-slot="notification-offer"]'),
+    ).toBeNull();
+  },
+};
+
 export const TypingWhileWorking: Story = {
   args: { dock: { ...working, text: "Also add the opening hours" } },
 };

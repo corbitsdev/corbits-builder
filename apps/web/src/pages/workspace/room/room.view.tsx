@@ -174,7 +174,7 @@ function dockForCover(
   covered: boolean,
 ): RoomContent["dock"] {
   if (dock.kind !== "composer" || !covered) return dock;
-  return { ...dock, suggestedReplies: [] };
+  return { ...dock, suggestedReplies: [], notificationOffer: null };
 }
 
 export function RoomView(props: RoomViewProps) {

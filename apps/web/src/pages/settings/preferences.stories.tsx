@@ -3,10 +3,8 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { wording } from "../../config.ts";
-import type {
-  BuilderPreferencesValue,
-  BuilderPreferencesViewProps,
-} from "./preferences.types.ts";
+import type { BuilderPreferencesValue } from "../../lib/builder-preferences.ts";
+import type { BuilderPreferencesViewProps } from "./preferences.types.ts";
 import { BuilderPreferencesView } from "./preferences.view.tsx";
 
 const defaultPreferences: BuilderPreferencesValue = {

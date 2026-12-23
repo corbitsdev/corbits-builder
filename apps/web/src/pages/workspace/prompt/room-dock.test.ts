@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { wording } from "../../../config.ts";
-import { roomDock, type DockRoom } from "./room-dock.ts";
+import { isWorking, roomDock, type DockRoom } from "./room-dock.ts";
 import { statusRooms } from "./sample-projects.testing.ts";
 
 type PlanSteps = DockRoom["composer"]["promptBox"]["facts"]["plan"];
@@ -44,6 +44,7 @@ const ready: DockRoom = {
     },
     comments: null,
     folder: null,
+    notificationOffer: null,
   },
 };
 
@@ -69,6 +70,14 @@ const runningStep: PlanSteps[number] = {
 };
 
 function none() {}
+
+test("Builder works while it thinks, writes or runs a step, and not between turns", () => {
+  const { phase } = ready;
+  expect(isWorking({ ...phase, thinking: true }, [])).toBe(true);
+  expect(isWorking({ ...phase, streaming: true }, [])).toBe(true);
+  expect(isWorking(phase, [runningStep])).toBe(true);
+  expect(isWorking(phase, [])).toBe(false);
+});
 
 describe("what the foot of the room holds", () => {
   test("an archived project offers to restore it, whatever else stands", () => {

@@ -23,11 +23,11 @@ import { SettingsGroup } from "./settings-section.tsx";
 import type {
   BuilderPersonality,
   BuilderPreferencesValue,
-  BuilderPreferencesViewProps,
   BuilderTechnicalSpeak,
   BuilderVerbosity,
   PreferencesSaveState,
-} from "./preferences.types.ts";
+} from "../../lib/builder-preferences.ts";
+import type { BuilderPreferencesViewProps } from "./preferences.types.ts";
 
 const text = wording.settings.preferences;
 

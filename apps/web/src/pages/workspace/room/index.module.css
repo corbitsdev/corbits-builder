@@ -140,11 +140,18 @@
   /* The scroll bar's room is kept whether the log overflows or not, so the prompt box growing or
      shrinking, which tips the log in and out of overflowing, never slides the turns sideways. */
   scrollbar-gutter: stable;
-  /* The log scrolls on past the fade at its foot, so its last line can always come clear of it.
-     The room is the fade's, after the log's own gap above it, not the log's bottom padding. */
+  /* The fade stands at the foot of the view, so the room for it is below, not this padding. */
   padding-bottom: 0;
   scroll-padding-bottom: var(--dock-height, 0px);
-  --dock-fade-clearance: calc(var(--dock-height, 0px) + var(--space-3));
+}
+
+/* The log scrolls on past the prompt box, so its last line can always come clear of it. The room is
+   part of the column, as the log stays at its end when the column grows: a taller box then lifts
+   the last line with it. The column's own gap above this makes up the rest of the room. */
+.conversationPane [data-slot="conversation-column"]::after {
+  content: "";
+  flex: none;
+  height: calc(var(--dock-height, 0px) - var(--space-1));
 }
 
 .conversationPane [data-slot="conversation-scroll-button"] {

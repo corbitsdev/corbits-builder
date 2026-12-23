@@ -69,6 +69,11 @@ every window closed, it opens Builder too.
 On macOS the first Cmd+Q with a window open asks whether Builder stays in the menu bar or quits, and keeps the answer;
 **Keep working after I quit** in Settings → Preferences changes it. Quit Builder in the tray's menu always ends it.
 
+macOS asks the person to allow notifications when the app first makes one. The page brings that
+moment forward: when the person accepts its offer in a project, it asks the app for one
+(`tryNotification`, which only the macOS app has). Electron has no call that says what the person
+answered; a notification that macOS refuses emits `failed`.
+
 ## Next step: packaging
 
 `bun build --compile` can't ship the server: it starts `.ts` files at run time, and plugins read

@@ -8,6 +8,7 @@ import {
   OPEN_PROJECT_CHANNEL,
   TRAY_FEED_CHANNEL,
   TRAY_PANEL_CHANNEL,
+  TRY_NOTIFICATION_CHANNEL,
   type TrayPanelRequest,
 } from "./commands.ts";
 import { FOLDER_CHANNEL } from "./folder.ts";
@@ -53,8 +54,10 @@ contextBridge.exposeInMainWorld("builderDesktop", {
     // Only a File the person dropped or picked has a path, so the page can't name one itself.
     pathOf: (dropped: File): string => webUtils.getPathForFile(dropped),
   },
-  // Cmd+Q is the Mac's key for quitting, so only there is there a choice of what it does.
+  // Cmd+Q is the Mac's key for quitting, so only there is there a choice of what it does. Only macOS
+  // asks the person to allow notifications, at the first one shown.
   ...(process.platform === "darwin" && {
+    tryNotification: (): void => ipcRenderer.send(TRY_NOTIFICATION_CHANNEL),
     onQuit: {
       get: (): Promise<unknown> => ipcRenderer.invoke(ON_QUIT_CHANNEL.get),
       set: (choice: string): Promise<unknown> =>

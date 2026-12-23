@@ -13,7 +13,7 @@
   background: var(--wb-background);
 }
 
-/* A quiet line on an archived project, with its way on beside it. */
+/* A quiet line about the project, such as that it is archived, with its way on beside it. */
 .caution {
   display: flex;
   flex-wrap: wrap;
@@ -27,6 +27,12 @@
 .caution p {
   margin: 0;
   flex: 1 1 18rem;
+}
+
+/* Two ways on stay together when the line has no room beside it. */
+.cautionActions {
+  display: flex;
+  gap: var(--space-2);
 }
 
 /* In the prompt box, one quiet line just above the words it is about: no band, no rule under it. */

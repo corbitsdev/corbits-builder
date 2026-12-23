@@ -11,24 +11,8 @@ import {
   serverCredentials,
   serverOrigin,
 } from "../api/transport.ts";
+import type { BuilderPreferencesValue } from "../lib/builder-preferences.ts";
 import { keys } from "./keys.ts";
-
-export type BuilderPersonality = "warm" | "direct" | "playful" | "formal";
-
-export type BuilderVerbosity = "terse" | "balanced" | "detailed";
-
-export type BuilderTechnicalSpeak = "plain" | "mixed" | "technical";
-
-export type BuilderPreferencesValue = {
-  personality: BuilderPersonality;
-  verbosity: BuilderVerbosity;
-  technicalSpeak: BuilderTechnicalSpeak;
-  questions: QuestionsPreference;
-  askBeforeDesign: boolean;
-  askBeforeBuild: boolean;
-  /** Not saved until the person changes one, so an older Builder still reads what was saved. */
-  notifications?: NotificationPreferences;
-};
 
 const DEFAULT_PREFERENCES: BuilderPreferencesValue = {
   personality: "warm",

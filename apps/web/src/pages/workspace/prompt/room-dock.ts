@@ -1,6 +1,7 @@
 import type { SettledFolder } from "../../../components/composer/project-folder.ts";
 import { wording } from "../../../config.ts";
 import { composerPlaceholder } from "./composer-placeholder.ts";
+import type { NotificationOffer } from "./notification-offer.model.ts";
 import type { BoxComments, PromptBox } from "./prompt-box.model.ts";
 import type { RoomDock } from "./prompt-box.types.ts";
 import type { RoomComposer } from "./room-composer-parts.tsx";
@@ -38,8 +39,25 @@ export type DockRoom = {
     comments: BoxComments | null;
     /** The folder a folder project works in, for the row under the box. */
     folder: SettledFolder | null;
+    notificationOffer: NotificationOffer | null;
   };
 };
+
+/** Whether Builder works on the project now, in the conversation or on a step of the plan. */
+export function isWorking(
+  phase: Pick<DockRoom["phase"], "streaming" | "thinking">,
+  plan: PromptBox["facts"]["plan"],
+): boolean {
+  return (
+    phase.streaming ||
+    phase.thinking ||
+    plan.some((step) =>
+      "steps" in step
+        ? step.steps.some((child) => child.state === "running")
+        : step.state === "running",
+    )
+  );
+}
 
 export function roomDock(room: DockRoom): RoomDock {
   const { phase, providerMissing } = room;
@@ -53,11 +71,6 @@ export function roomDock(room: DockRoom): RoomDock {
   if (room.folderMissing !== null)
     return { kind: "folder_missing", ...room.folderMissing };
   const { box, promptBox, comments } = room.composer;
-  const planRunning = promptBox.facts.plan.some((step) =>
-    "steps" in step
-      ? step.steps.some((child) => child.state === "running")
-      : step.state === "running",
-  );
   return {
     kind: "composer",
     ...box,
@@ -79,7 +92,7 @@ export function roomDock(room: DockRoom): RoomDock {
             ? {}
             : { onRetryConversation: room.composer.onRetryConversation }),
         }),
-    working: phase.streaming || phase.thinking || planRunning,
+    working: isWorking(phase, promptBox.facts.plan),
     placeholder: composerPlaceholder({
       questionsOpen: room.composer.questionOpen,
       screenReply: room.composer.screenReply,
@@ -92,6 +105,7 @@ export function roomDock(room: DockRoom): RoomDock {
     onEnableAi: room.composer.onEnableAi,
     status: promptBox.status,
     folder: room.composer.folder,
+    notificationOffer: room.composer.notificationOffer,
     suggestedReplies: room.composer.suggestedReplies,
     onReply: room.composer.onReply,
     // Words typed or comments beside a screen asking to approve something ask for changes instead.

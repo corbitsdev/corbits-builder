@@ -24,7 +24,7 @@ import {
 } from "../pane/pane-selection.ts";
 import { useDelivery } from "../prompt/delivery.model.ts";
 import { useCommentDrafts, usePromptBox } from "../prompt/prompt-box.model.ts";
-import { roomDock } from "../prompt/room-dock.ts";
+import { isWorking, roomDock } from "../prompt/room-dock.ts";
 import type { RoomSession } from "../room-session.ts";
 import type { SpaceScreenProps } from "../screens/plugin-screens.tsx";
 import type { AnswerOutcome } from "../screens/question-outcome.tsx";
@@ -32,6 +32,7 @@ import { MANUAL_TAB, USER_MANUAL_TAB } from "../tab-follow.ts";
 import { useProjectSidebar } from "../sidebar/project-sidebar.model.ts";
 import { useProjectFolderRow } from "./project-folder-row.model.ts";
 import { useFolderRetry, useProjectRestore } from "./project-restore.model.ts";
+import { useNotificationOffer } from "../prompt/notification-offer.model.ts";
 import { useRoomConversation } from "./room-conversation.model.ts";
 import type { ReadyRoomProps } from "./room-gate.model.ts";
 import {
@@ -290,6 +291,9 @@ function useRoomWorkspace(args: {
     hasApp: base.liveApp !== null,
   });
   const folder = useProjectFolderRow(props);
+  const notificationOffer = useNotificationOffer(
+    !conv.archived && isWorking(conv.phase, props.plan.steps),
+  );
   const { sidebar, projectMenu } = useProjectSidebar(session, {
     title: props.projectTitle,
     project: props.menuProject,
@@ -310,6 +314,7 @@ function useRoomWorkspace(args: {
     commentDrafts,
     promptBox,
     folder,
+    notificationOffer,
     sidebar,
     projectMenu,
   };
@@ -322,17 +327,9 @@ function assembleRoomDock(args: {
   setEnablingAi: (open: boolean) => void;
 }) {
   const { props, conv, ws } = args;
-  const planRunning = props.plan.steps.some((step) =>
-    "steps" in step
-      ? step.steps.some((child) => child.state === "running")
-      : step.state === "running",
-  );
   const canStop =
     !conv.archived &&
-    (conv.runId !== null ||
-      conv.phase.streaming ||
-      conv.phase.thinking ||
-      planRunning);
+    (conv.runId !== null || isWorking(conv.phase, props.plan.steps));
   const onStop = canStop
     ? () => {
         void (async () => {
@@ -377,6 +374,7 @@ function assembleRoomDock(args: {
       promptBox: ws.promptBox,
       comments: ws.commentDrafts.box,
       folder: ws.folder,
+      notificationOffer: ws.notificationOffer,
     },
   });
 }
