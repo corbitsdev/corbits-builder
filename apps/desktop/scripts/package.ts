@@ -3,19 +3,10 @@
 // Windows. The output is .desktop-build/release (electron-builder.yml).
 import { fileURLToPath } from "node:url";
 import { inheritedEnvironment } from "../src/environment.ts";
+import { describeCheckout, stampedVersion } from "./build-version.ts";
 
 const desktop = fileURLToPath(new URL("../", import.meta.url));
 const root = fileURLToPath(new URL("../../../", import.meta.url));
-
-function run(command: string[]): void {
-  const result = Bun.spawnSync(command, {
-    cwd: desktop,
-    stdout: "inherit",
-    stderr: "inherit",
-  });
-  if (result.exitCode !== 0)
-    throw new Error(`${command.join(" ")} exited ${String(result.exitCode)}`);
-}
 
 // Windows signing through Azure Artifact Signing, switched on by these four settings together. A
 // certificate file needs none of this: electron-builder reads WIN_CSC_LINK and WIN_CSC_KEY_PASSWORD
@@ -47,6 +38,25 @@ const version =
   (await manifestVersion(`${root}apps/web/package.json`)) ??
   (await manifestVersion(`${root}package.json`));
 
+const buildVersion = stampedVersion(version ?? "0.0.0", describeCheckout(root));
+console.log(`Building version ${buildVersion}`);
+
+// What the interface and the installer call this build (see build-version.ts). The web build and
+// the staging check read it from the environment, so all of them say the same thing.
+function run(command: string[]): void {
+  const result = Bun.spawnSync(command, {
+    cwd: desktop,
+    env: {
+      ...inheritedEnvironment,
+      BUILDER_BUILD_VERSION: buildVersion,
+    },
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  if (result.exitCode !== 0)
+    throw new Error(`${command.join(" ")} exited ${String(result.exitCode)}`);
+}
+
 // `--dir` stops at the unpacked app (.desktop-build/release/win-unpacked on Windows), which runs as it
 // is: for trying a change without waiting to compress and then run the installer.
 const unpackedOnly = process.argv.includes("--dir");
@@ -63,7 +73,7 @@ run([
   "bun",
   "run",
   "installer",
-  `-c.extraMetadata.version=${version ?? "0.0.0"}`,
+  `-c.extraMetadata.version=${buildVersion}`,
   ...(unpackedOnly ? ["--dir"] : []),
   ...azureSigningArguments(),
 ]);

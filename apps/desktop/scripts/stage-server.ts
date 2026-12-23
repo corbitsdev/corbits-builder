@@ -6,6 +6,7 @@
 import { chmod, cp, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inheritedEnvironment } from "../src/environment.ts";
 import { findCarriageReturns } from "./line-endings.ts";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
@@ -60,13 +61,16 @@ await cp(join(root, "apps/web/dist"), join(stage, "apps/web/dist"), {
   recursive: true,
 });
 
-// The interface takes its version from the web app's manifest when it is built. Check the bundle
-// says so, so an old build never ships under a new version.
-const { version } = (await Bun.file(
+// The interface takes its version from the build (BUILDER_BUILD_VERSION, set by package.ts) or else
+// the web app's manifest. Check the bundle says so, so an old build never ships under a new version.
+const webManifest = (await Bun.file(
   join(root, "apps/web/package.json"),
 ).json()) as {
   version: string;
 };
+const stamped = inheritedEnvironment["BUILDER_BUILD_VERSION"];
+const version =
+  stamped === undefined || stamped === "" ? webManifest.version : stamped;
 let bundled = false;
 for (const file of new Bun.Glob("assets/*.js").scanSync(
   join(stage, "apps/web/dist"),
@@ -79,7 +83,7 @@ for (const file of new Bun.Glob("assets/*.js").scanSync(
     bundled = true;
 if (!bundled)
   throw new Error(
-    `The built interface does not contain version ${version} (apps/web/package.json); rebuild apps/web.`,
+    `The built interface does not contain version ${version}; rebuild apps/web.`,
   );
 
 // The root manifest cut down to what the server needs, so a production install leaves out the

@@ -19,6 +19,8 @@ const WebEnv = type({
   "+": "delete",
   UI_PORT: port.default("5173"),
   UI_SERVER_ORIGIN: origin.default("http://localhost:8100"),
+  // What a desktop build calls itself when it is not a tagged release (apps/desktop/scripts/build-version.ts).
+  "BUILDER_BUILD_VERSION?": "string > 0",
 });
 
 export function readWebEnvironment(

@@ -7,7 +7,8 @@ import { readWebEnvironment } from "./environment.ts";
 import { productName } from "./src/config.ts";
 import packageJson from "./package.json" with { type: "json" };
 
-const { UI_PORT, UI_SERVER_ORIGIN } = readWebEnvironment();
+const { UI_PORT, UI_SERVER_ORIGIN, BUILDER_BUILD_VERSION } =
+  readWebEnvironment();
 
 // The commit the interface is built from, so a report can tell a stale tab from a newer server. A
 // build outside a git checkout does not know it.
@@ -33,7 +34,9 @@ export default defineConfig({
     },
   ],
   define: {
-    __BUILDER_VERSION__: JSON.stringify(packageJson.version),
+    __BUILDER_VERSION__: JSON.stringify(
+      BUILDER_BUILD_VERSION ?? packageJson.version,
+    ),
     __BUILDER_COMMIT__: JSON.stringify(buildCommit()),
     __BUILDER_BUILT_AT__: JSON.stringify(new Date().toISOString()),
   },
