@@ -1,4 +1,4 @@
-import { useContext, useState } from "react";
+import { useContext, useState, useSyncExternalStore } from "react";
 import { Button } from "@corbits/react-ui";
 import { PanelBottomClose, SlidersHorizontal } from "lucide-react";
 import { ComposerBridgeContext } from "@corbits-builder/plugin-ui/composer-bridge";
@@ -9,6 +9,14 @@ import { text } from "./definition.ts";
 import styles from "./slider-tray.module.css";
 
 const words = text.steps.scorecard;
+
+// On a phone, above all with its keyboard up, the cards and the open sliders do not both fit. The
+// keyboard changes the height of the visual viewport only, so a media query does not see it.
+const isShort = () => (window.visualViewport?.height ?? Infinity) <= 700;
+const onHeight = (changed: () => void) => {
+  window.visualViewport?.addEventListener("resize", changed);
+  return () => window.visualViewport?.removeEventListener("resize", changed);
+};
 
 /** The scorecard's sliders, in the prompt box, folding to one line that says where they are. */
 export function SliderTray({
@@ -21,7 +29,9 @@ export function SliderTray({
   disabled: boolean;
 }) {
   const renderPanel = useContext(ComposerBridgeContext)?.renderPanel ?? null;
-  const [folded, setFolded] = useState(false);
+  const short = useSyncExternalStore(onHeight, isShort, () => false);
+  const [chosen, setFolded] = useState<boolean>();
+  const folded = chosen ?? short;
   const toggle = folded ? words.adjust : words.hide;
   const tray = (
     <section
