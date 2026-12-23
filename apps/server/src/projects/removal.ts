@@ -226,7 +226,6 @@ export function removalOf(
       : blockers.length === 0
         ? "ready"
         : "blocked",
-    startedAt: stored.startedAt,
     blockers,
     approved: approvedSteps(project, checks),
   };

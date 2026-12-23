@@ -73,8 +73,6 @@ export type ExportDialogProps = {
 
 export type DeleteDialogProps = {
   project: MenuProject;
-  /** Why a delete that asked nothing was refused, when that opened the dialog. */
-  refusal: string | null;
   onClose: () => void;
   onDeleted: () => void;
   onStarted: () => void;
@@ -97,8 +95,7 @@ async function exportProject(
 }
 
 /**
- * Deletes the project or cancels its started removal, from its menu and from its room. A project
- * that is ready to delete goes at once; any other is asked about in the dialog.
+ * Asks about deleting the project or cancels its started removal, from its menu and from its room.
  */
 export function useProjectRemoval({
   project,
@@ -107,17 +104,16 @@ export function useProjectRemoval({
   onGone,
   onRemovalStarted,
 }: Omit<ProjectMenuHost, "onNotice">): {
+  /** Opens the dialog, which says what goes before anything is deleted. */
   onDelete: () => void;
-  /** Opens the dialog even when the project is ready to delete. */
-  onShow: () => void;
   onCancel: () => void;
-  /** A one-click delete or a cancel is on its way. */
+  /** A cancel is on its way. */
   busy: boolean;
   /** What the delete dialog needs while it is open. */
   dialog: DeleteDialogProps | null;
 } {
   const queryClient = useQueryClient();
-  const [asking, setAsking] = useState<{ refusal: string | null } | null>(null);
+  const [asking, setAsking] = useState(false);
   const reread = () => {
     void queryClient.invalidateQueries({
       queryKey: keys.project.of(project.id),
@@ -125,53 +121,31 @@ export function useProjectRemoval({
     onChanged();
   };
   const onDeleted = () => {
-    setAsking(null);
+    setAsking(false);
     onGone?.();
     onChanged();
   };
-  const remove = useMutation({
-    mutationFn: (startedAt: string) => deleteProject(project.id, [], startedAt),
-    onSuccess: onDeleted,
-    onError: async (cause) => {
-      if ((await changedBlockers(cause)) === undefined) {
-        onError(cause);
-        return;
-      }
-      setAsking({
-        refusal: await humanFaultWithCode(cause, wording.deleteProject.failed),
-      });
-      reread();
-    },
-  });
   const cancel = useMutation({
     mutationFn: () => cancelRemoval(project.id),
     onSuccess: reread,
     onError,
   });
-  const { removal } = project;
-  const onShow = () => setAsking({ refusal: null });
   return {
-    onDelete: () => {
-      if (removal?.status === "ready") remove.mutate(removal.startedAt);
-      else onShow();
-    },
-    onShow,
+    onDelete: () => setAsking(true),
     onCancel: () => cancel.mutate(),
-    busy: remove.isPending || cancel.isPending,
-    dialog:
-      asking === null
-        ? null
-        : {
-            project,
-            refusal: asking.refusal,
-            onClose: () => setAsking(null),
-            onDeleted,
-            onStarted: () => {
-              setAsking(null);
-              reread();
-              onRemovalStarted?.();
-            },
+    busy: cancel.isPending,
+    dialog: !asking
+      ? null
+      : {
+          project,
+          onClose: () => setAsking(false),
+          onDeleted,
+          onStarted: () => {
+            setAsking(false);
+            reread();
+            onRemovalStarted?.();
           },
+        },
   };
 }
 
@@ -235,7 +209,6 @@ export function useProjectMenu({ onNotice, ...host }: ProjectMenuHost): {
           onGone?.();
         }),
       onDelete: removal.onDelete,
-      asksBeforeDelete: project.removal?.status !== "ready",
       onCancelRemoval: project.removal === undefined ? null : removal.onCancel,
     },
     renameDialog: renaming
@@ -273,7 +246,6 @@ function deleteConsequences({
 /** Reads what deleting the project leaves behind and what must be dealt with first. */
 export function useDeleteDialog({
   project,
-  refusal,
   onClose,
   onDeleted,
   onStarted,
@@ -287,7 +259,7 @@ export function useDeleteDialog({
     refetchOnMount: "always",
     retry: false,
   });
-  const [failure, setFailure] = useState(refusal);
+  const [failure, setFailure] = useState<string | null>(null);
   const blockers = read.data?.removal.blockers ?? [];
   const shown = blockers.map(({ key }) => key);
   const refused = async (cause: unknown, fallback: string) => {

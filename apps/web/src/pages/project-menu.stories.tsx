@@ -94,7 +94,6 @@ const meta = {
     onToggleShipped: fn(),
     onToggleArchived: fn(),
     onDelete: fn(),
-    asksBeforeDelete: true,
     onCancelRemoval: null,
     renameDialog: null,
     exportDialog: null,
@@ -191,17 +190,6 @@ export const RemovingMenu: Story = {
     await userEvent.click(
       canvas.getByRole("button", { name: "Bakery orders" }),
     );
-  },
-};
-
-/** Ready to delete, the project goes without asking again. */
-export const ReadyToDeleteMenu: Story = {
-  args: { onCancelRemoval: fn(), asksBeforeDelete: false },
-  play: async ({ canvas, userEvent }) => {
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Bakery orders" }),
-    );
-    await screen.findByRole("menuitem", { name: words.confirm });
   },
 };
 

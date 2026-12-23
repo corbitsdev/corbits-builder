@@ -87,12 +87,10 @@ export function useRoomRemoval({
   dialog: DeleteDialogProps | null;
 } {
   const started =
-    removal === undefined ||
-    removal.status === "none" ||
-    removal.startedAt === undefined
+    removal === undefined || removal.status === "none"
       ? undefined
-      : { status: removal.status, startedAt: removal.startedAt };
-  const { onDelete, onShow, onCancel, busy, dialog } = useProjectRemoval({
+      : { status: removal.status };
+  const { onDelete, onCancel, busy, dialog } = useProjectRemoval({
     project: {
       id: projectId,
       title: projectTitle,
@@ -113,7 +111,7 @@ export function useRoomRemoval({
       left: removal.blockers.length,
       actions: mayChange ? { onDelete, onCancel, busy } : null,
     },
-    plan: { steps: removal.approved, onOpen: onShow },
+    plan: { steps: removal.approved, onOpen: onDelete },
     dialog,
   };
 }

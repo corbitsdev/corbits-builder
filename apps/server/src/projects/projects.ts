@@ -1160,11 +1160,11 @@ export class Projects {
               const { log, ...project } = await this.snapshotDataAndLog(record);
               const summary = this.summary(record, log, project.data);
               if (project.data.removal === undefined) return summary;
-              const { status, startedAt } = removalOf(
+              const { status } = removalOf(
                 project,
                 this.settings.pluginSettings(record.tenantId),
               );
-              return { ...summary, removal: { status, startedAt } };
+              return { ...summary, removal: { status } };
             }),
           ),
         });
@@ -1297,11 +1297,6 @@ export class Projects {
             return refuse(400, "invalid_deletion", body.summary);
           if (await this.isWorking(record))
             throw new Refused(409, "work_running", WORDING.workRunning);
-          if (body.removal !== undefined) {
-            const { data } = await this.snapshotDataAndLog(record);
-            if (body.removal !== data.removal?.startedAt)
-              return refuseChangedRemoval(this.blockersOf(record, data));
-          }
           if (this.stopped) {
             throw new Refused(
               503,

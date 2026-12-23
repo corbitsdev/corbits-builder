@@ -276,12 +276,10 @@ test("one start takes down two targets, one at a time, and leaves the project re
 
   endTurns();
   await stands("two", "ready");
-  const { startedAt } = await removal("two");
   expect(
     (
       await call("two", "DELETE", "", {
         ignoredBlockers: [],
-        removal: startedAt,
       })
     ).status,
   ).toBe(200);
@@ -527,25 +525,8 @@ test("a server that stops during a step leaves the removal unfinished, and a new
   endTurns();
   await stands("restart", "ready");
   expect(await steps("restart")).toEqual(["done", "done"]);
-  const { startedAt } = await removal("restart");
-  const deletion = { ignoredBlockers: [], removal: startedAt };
+  const deletion = { ignoredBlockers: [] };
   expect((await call("restart", "DELETE", "", deletion)).status).toBe(200);
-});
-
-test("a one-click delete after a cancel in another window deletes nothing", async () => {
-  const record = await projectWith("two-windows", release("cloudflare"));
-  await start("two-windows");
-  await save({ "publish.release": null });
-  endTurns();
-  await stands("two-windows", "ready");
-  const { startedAt } = await removal("two-windows");
-  await cancel("two-windows");
-  const refused = await call("two-windows", "DELETE", "", {
-    ignoredBlockers: [],
-    removal: startedAt,
-  });
-  expect(refused.body).toMatchObject({ code: "removal_changed", blockers: [] });
-  expect(store.state.projects).toContain(record);
 });
 
 test("what the person says in a plugin's tab moves a stopped removal to ready and back", async () => {
@@ -567,15 +548,11 @@ test("what the person says in a plugin's tab moves a stopped removal to ready an
 test("a started removal shows in the list, and its statements only to who may change the project", async () => {
   await projectWith("listed", release("cloudflare"));
   await start("listed");
-  const { startedAt } = await removal("listed");
   const response = await router.fetch(
     new Request(`http://localhost/api/tenants/${TENANT}/projects`),
   );
   const [summary] = ProjectSummaryList.assert(await response.json()).projects;
-  expect(summary?.removal).toEqual({
-    status: "removing",
-    startedAt: startedAt ?? "",
-  });
+  expect(summary?.removal).toEqual({ status: "removing" });
   spies.push(spyOn(authModule, "mayChange").mockReturnValue(false));
   expect(await removal("listed")).toMatchObject({
     status: "removing",

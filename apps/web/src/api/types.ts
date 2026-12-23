@@ -79,11 +79,7 @@ export type ProjectSummary = {
   createdAt: string;
   lastActivityAt: string;
   /** Only while a removal is started. */
-  removal?: {
-    status: StartedRemovalStatus;
-    /** The removal's start, which a delete that shows nothing sends back. */
-    startedAt: string;
-  };
+  removal?: { status: StartedRemovalStatus };
 };
 
 /** One row of the artifact list route: the current version of a project document. */

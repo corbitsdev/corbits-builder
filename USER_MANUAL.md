@@ -199,7 +199,7 @@ Then choose:
 - **Start removal** approves everything in the first list, and Builder does it in the chat. You may have to sign in to the service it was published to. Starting on an archived project restores it.
 - **Delete anyway** deletes the project and leaves everything listed as it is. Apps stay online and keep their hosting costs, and Builder can no longer update them or take them down, so you have to do that yourself.
 
-While a removal runs, its steps follow the plan's own steps in the plan panel, and each shows where it stands. Click one to read what you approved in full. A line above the prompt box says how far the removal is. When nothing is left on either list it says **Ready to delete**, and **Delete project** deletes it without asking again. If a step fails or you don't sign in, it says **Removal not finished**: choose **Show what is left** to start again or delete anyway. **Cancel removal** ends it at any time; what was already taken down stays down, and your plan is as it was.
+While a removal runs, its steps follow the plan's own steps in the plan panel, and each shows where it stands. Click one to read what you approved in full. A line above the prompt box says how far the removal is. When nothing is left on either list it says **Ready to delete**, and **Delete project** asks you once more before it deletes. If a step fails or you don't sign in, it says **Removal not finished**: choose **Show what is left** to start again or delete anyway. **Cancel removal** ends it at any time; what was already taken down stays down, and your plan is as it was.
 
 Neither **Start removal** nor deleting works while an agent is working. Stop it, or wait for it to finish. A project being removed can't be archived until the removal stops.
 

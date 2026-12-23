@@ -59,7 +59,6 @@ export function ProjectMenuView({
   onToggleShipped,
   onToggleArchived,
   onDelete,
-  asksBeforeDelete,
   onCancelRemoval,
   renameDialog,
   exportDialog,
@@ -117,9 +116,7 @@ export function ProjectMenuView({
             </MenuItem>
           )}
           <DangerMenuItem onSelect={onDelete}>
-            {asksBeforeDelete
-              ? `${wording.action.delete}…`
-              : wording.deleteProject.confirm}
+            {wording.action.delete}…
           </DangerMenuItem>
         </MenuPanel>
       </Menu>

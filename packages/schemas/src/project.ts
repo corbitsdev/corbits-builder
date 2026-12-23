@@ -115,12 +115,10 @@ export const ProjectRemovalStart = type({
   approved: "string[]",
 });
 export type ProjectRemovalStart = typeof ProjectRemovalStart.infer;
-// Deletes the project, leaving what the blockers with these keys name as it is. removal is the start
-// of the removal the person saw as ready, for a delete that asks nothing more.
+// Deletes the project, leaving what the blockers with these keys name as it is.
 export const ProjectDeletion = type({
   "+": "reject",
   ignoredBlockers: "string[]",
-  "removal?": "string > 0",
 });
 export type ProjectDeletion = typeof ProjectDeletion.infer;
 // Why a removal was not started or a project not deleted: what blocks it is not what the person was
@@ -146,8 +144,6 @@ export type ApprovedRemovalStep = typeof ApprovedRemovalStep.infer;
 export const ProjectRemoval = type({
   "+": "reject",
   status: StartedRemovalStatus.or("'none'"),
-  // When the removal was started, which a delete that asks nothing more sends back.
-  "startedAt?": "string > 0",
   // What blocks the removal now. Empty for a person who cannot change the project.
   blockers: ProjectRemovalBlocker.array(),
   // The approved steps that Builder does. Empty for a person who cannot change the project.
@@ -201,7 +197,6 @@ export const ProjectSummary = type({
   "removal?": {
     "+": "reject",
     status: StartedRemovalStatus,
-    startedAt: "string > 0",
   },
 });
 export type ProjectSummary = typeof ProjectSummary.infer;

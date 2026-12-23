@@ -19,8 +19,6 @@ export type ProjectMenuViewProps = {
   onToggleShipped: () => void;
   onToggleArchived: () => void;
   onDelete: () => void;
-  /** Deleting opens the dialog; a project ready to delete goes at once. */
-  asksBeforeDelete: boolean;
   /** Null while no removal is started. */
   onCancelRemoval: (() => void) | null;
   /** The rename dialog while it is open, else null. */

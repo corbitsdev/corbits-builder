@@ -210,19 +210,14 @@ export async function restoreProject(projectId: string): Promise<void> {
 
 /**
  * Deletes the project for good. A folder of the person's that it worked in stays, its documents up to
- * date. ignoredBlockers are the keys of the blockers the person was shown; removal is the start of the
- * removal they saw as ready, for a delete that shows none.
+ * date. ignoredBlockers are the keys of the blockers the person was shown.
  */
 export async function deleteProject(
   projectId: string,
   ignoredBlockers: readonly string[],
-  removal?: string,
 ): Promise<void> {
   const tenantId = await workspaceTenantId();
-  const deletion: ProjectDeletion = {
-    ignoredBlockers: [...ignoredBlockers],
-    ...(removal === undefined ? {} : { removal }),
-  };
+  const deletion: ProjectDeletion = { ignoredBlockers: [...ignoredBlockers] };
   await apiRequest(
     projectPath(tenantId, projectId),
     undefined,
