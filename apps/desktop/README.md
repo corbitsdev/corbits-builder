@@ -10,8 +10,8 @@ bun run desktop
 If `apps/web/dist` is missing, this builds the web interface first; after you change the interface,
 rebuild it yourself. Then it bundles `src/main.ts` to `dist/main.js` and starts Electron (which
 downloads its binary on first run). It starts Electron from a copy of its app bundle named Corbits Builder (`dist/Corbits Builder.app`,
-an APFS clone made once per Electron install), because macOS takes the name in the Dock and the app
-menu from the bundle.
+an APFS clone made again when Electron, the icon or the launcher changes), because macOS takes the
+name in the Dock and the app menu, and the icon in Spotlight and Finder, from the bundle.
 
 To work on the interface, run the web dev server (`bun run --cwd apps/web dev`) and start the app
 with `bun run desktop:dev` instead. Its windows load the interface from Vite at
@@ -44,9 +44,9 @@ server's ready URL once, or quit that server and let the app start one.
 The Dock shows one of three icons, Blueprint unless you pick another under Settings → Preferences →
 App icon, in its light or dark drawing as the system's appearance changes. (On Windows and Linux the
 windows show it.) The page asks for it through the preload's `builderDesktop` bridge; the main
-process checks the name and keeps it in `app-icon.json` in the app's user data folder.
-`assets/icons` holds a 512px PNG per icon and appearance, and each icon's Icon Composer source
-(`*.icon`) for packaging.
+process checks the name and keeps it in `app-icon.json` in the app's user data folder. Spotlight and
+Finder always show Blueprint. `assets/icons` holds a 512px PNG per icon and appearance, and each
+icon's Icon Composer source (`*.icon`) for packaging.
 
 ## Folder picker
 
