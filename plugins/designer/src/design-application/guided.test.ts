@@ -929,6 +929,30 @@ test("a font the person picks wins over one a comment set, for headings too", ()
   expect(picked).not.toMatch(/Fraunces|Serif headings/);
 });
 
+test("a picked palette and a moved slider take back what they cover, and no more", () => {
+  const size = { "size.control": "64px" };
+  const values = { "color.light.primary": "#7c3aed", ...size };
+  const purple = {
+    title: "Big purple",
+    not: "Not black",
+    picture: 2 as const,
+    values,
+  };
+  const cardOverrides = { [BUTTONS]: purple, [CORNERS]: ROUNDER };
+  const commented = {
+    ...ON_TYPOGRAPHY,
+    overrides: { ...NO_OVERRIDES, cardOverrides },
+  };
+  const left = (pick: Draft, over: string) =>
+    pickOver(commented, pick, over).overrides?.cardOverrides;
+  expect(left({ palette: "quiet" }, "color.")).toEqual({
+    [BUTTONS]: { picture: 2, values: size },
+    [CORNERS]: ROUNDER,
+  });
+  const moved = { sliders: { values: MOVED } };
+  expect(left(moved, "friendly-authority/")).toEqual({ [BUTTONS]: purple });
+});
+
 test("two cards cannot set one design value differently, whichever comes first", () => {
   const primary = (title: string, light: string, dark: string) => ({
     title,

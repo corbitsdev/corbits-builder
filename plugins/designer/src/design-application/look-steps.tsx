@@ -111,7 +111,7 @@ export function ColorStep({ draft, setDraft, disabled }: LookStepProps) {
       label={text.steps.color.label}
       options={PALETTE_CHOICES}
       choice={selected}
-      onChoose={(id) => setDraft({ palette: id })}
+      onChoose={(id) => setDraft(pickOver(draft, { palette: id }, "color."))}
       disabled={disabled}
       size="small"
       row={text.row}

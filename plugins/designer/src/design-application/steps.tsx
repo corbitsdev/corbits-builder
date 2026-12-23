@@ -18,6 +18,7 @@ import {
   NO_OVERRIDES,
   openingOn,
   overridesOf,
+  pickOver,
   sendOn,
   slidersOf,
   unsentComments,
@@ -191,14 +192,11 @@ function StepBody({ inspiration, step, draft, setDraft, submitting }: Props) {
       />
       <SliderTray
         sections={scorecard(sliders.values)}
-        onMove={(id, position) =>
-          setDraft({
-            sliders: {
-              ...sliders,
-              values: { ...sliders.values, [id]: position },
-            },
-          })
-        }
+        onMove={(id, position) => {
+          const values = { ...sliders.values, [id]: position };
+          const moved = { sliders: { ...sliders, values } };
+          setDraft(pickOver(draft, moved, `${id}/`));
+        }}
         disabled={submitting}
       />
     </>
