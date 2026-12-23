@@ -6,14 +6,13 @@ import { guidedSlidersOf, type Draft, homeOf, lookOf } from "../draft.ts";
 import { STEP_SAMPLE } from "../look/sample-page.ts";
 import { recommendedOn, type Element } from "../look/recommendation.ts";
 import { isPicked } from "../schema.ts";
-import { ThemeCard } from "./theme-card.tsx";
-import { TypeCard } from "./type-card.tsx";
-import styles from "./steps.module.css";
+import styles from "./look-steps.module.css";
 import {
   pairings,
   palettes,
   swatchesOf,
   typefacesOf,
+  type Swatches,
 } from "../look/palettes-and-pairings.ts";
 import { Preview } from "../look/preview.tsx";
 
@@ -164,5 +163,91 @@ export function TypographyStep({ draft, setDraft, disabled }: LookStepProps) {
         )}
       </ChoiceCards>
     </>
+  );
+}
+
+type ThemeCardProps = {
+  name: string;
+  description: string;
+  swatches: Swatches;
+  descriptionId?: string | undefined;
+};
+
+/** Follows Hi-fi component 134:31. */
+function ThemeCard({
+  name,
+  description,
+  swatches,
+  descriptionId,
+}: ThemeCardProps) {
+  return (
+    <span className={styles.face} data-slot="theme-card">
+      <span className={styles.swatches} aria-hidden="true">
+        {swatches.map((hex, index) => (
+          <span
+            key={index}
+            className={styles.swatch}
+            style={{ backgroundColor: hex }}
+          />
+        ))}
+      </span>
+      <span className={styles.name}>{name}</span>
+      <span id={descriptionId} className={styles.description}>
+        {description}
+      </span>
+    </span>
+  );
+}
+
+type TypeSpecimen = {
+  readonly title: string;
+  readonly subtitle: string;
+  readonly body: string;
+};
+
+type TypeCardProps = {
+  name: string;
+  fontsLabel: string;
+  headingFont: string;
+  bodyFont: string;
+  headingWeight: number;
+  specimen: TypeSpecimen;
+  fontsId?: string | undefined;
+};
+
+/** Follows Hi-fi component 134:32. */
+function TypeCard({
+  name,
+  fontsLabel,
+  headingFont,
+  bodyFont,
+  headingWeight,
+  specimen,
+  fontsId,
+}: TypeCardProps) {
+  return (
+    <span className={styles.face} data-slot="type-card">
+      <span className={styles.specimen} aria-hidden="true">
+        <span
+          className={styles.specimenTitle}
+          style={{ fontFamily: headingFont, fontWeight: headingWeight }}
+        >
+          {specimen.title}
+        </span>
+        <span
+          className={styles.specimenSubtitle}
+          style={{ fontFamily: bodyFont }}
+        >
+          {specimen.subtitle}
+        </span>
+        <span className={styles.specimenBody} style={{ fontFamily: bodyFont }}>
+          {specimen.body}
+        </span>
+      </span>
+      <span className={styles.name}>{name}</span>
+      <span id={fontsId} className={styles.description}>
+        {fontsLabel}
+      </span>
+    </span>
   );
 }

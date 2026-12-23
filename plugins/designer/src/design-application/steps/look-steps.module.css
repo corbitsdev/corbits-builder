@@ -1,0 +1,109 @@
+/* The sample lays out at a desktop's width, then draws at half size, wide enough to read as a page and short enough to leave the options in view. */
+.preview {
+  position: relative;
+  display: block;
+  aspect-ratio: 2 / 1;
+  overflow: hidden;
+  border-radius: var(--radius-dialog);
+  box-shadow: var(--wb-raised-shadow);
+}
+
+/* Before the first pick the place stands empty, a calm step off the page with no lift. */
+.preview[data-empty] {
+  background: var(--surface-half-step);
+  box-shadow: none;
+}
+
+.page {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  display: flex;
+  flex-direction: column;
+  width: 200%;
+  height: 200%;
+  transform: scale(0.5);
+  transform-origin: 0 0;
+}
+
+.face {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-2) var(--space-2) var(--space-3);
+}
+
+.name {
+  margin-top: var(--space-2);
+  padding-inline: 2px;
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
+  color: var(--wb-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.description {
+  padding-inline: 2px;
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
+  color: var(--wb-muted-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  width: 100%;
+  height: 40px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--wb-foreground) 9%, transparent);
+  border-radius: var(--radius-md);
+}
+
+.swatch {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* A sample of the pairing, drawn at its own sizes like the preview above it. */
+.specimen {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  height: 68px;
+  padding: var(--space-2) var(--space-3);
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--wb-foreground) 9%, transparent);
+  border-radius: var(--radius-md);
+  box-sizing: border-box;
+}
+
+.specimenTitle,
+.specimenSubtitle,
+.specimenBody {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.specimenTitle {
+  font-size: 1.125rem;
+  line-height: 1.15;
+  color: var(--wb-foreground);
+}
+
+.specimenSubtitle {
+  font-size: 0.75rem;
+  line-height: 1.2;
+  color: var(--wb-muted-foreground);
+}
+
+.specimenBody {
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--wb-foreground);
+}
