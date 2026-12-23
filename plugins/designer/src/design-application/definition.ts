@@ -30,9 +30,25 @@ import {
 } from "./palettes-and-pairings.ts";
 import { quickDesignById, type QuickDesign } from "./quick-designs.ts";
 import { Input, Output, VALUE } from "./schema.ts";
-import { scorecardChange, scorecardSeen } from "./scorecard-seen.ts";
+import {
+  mismatches,
+  scorecardChange,
+  scorecardSeen,
+} from "./scorecard-seen.ts";
 
 type Answer = typeof Output.infer;
+
+const CARD_OVERRIDES = [
+  `Changes to single cards, as { title, not, values?, sample? } by card: ${SLIDER_CARD_KEYS.join(", ")}.`,
+  'Give every card you change its title and its not each time. title says what the card now shows; not starts with "Not" and names what that rules out, as in "Slightly rounded corners" with "Not pill shapes".',
+  "values sets any of the scorecard's design values by name, written as CSS. The pictures and the finished design both use them, over the sliders, palette and fonts. They replace the values the card had. A color has a light and a dark value; set both, and the pictures show the light one.",
+  "A card with a picture needs a value that changes it: radius.md for corners, size.control and radius.control for buttons, space.3 for spacing. The decoration card also shows a drop shadow on panels, set with shadow.light.card and shadow.dark.card. A change that would leave the picture as it was is refused.",
+  "The design has one of each value, so two cards cannot set the same one differently: the accent and the buttons share color.light.primary. When a comment changes a value another changed card set, send that card too, with the new value and a title that is still true.",
+  'The picture has to show what the title says. When no value can show what a comment asks for, do not change another value to get the card taken: leave that card out, run this again with only step: "scorecard", and tell the person what the scorecard cannot show.',
+  'In --input: { "cardOverrides": { "<card>": { "title": "…", "not": "Not …", "values": { "<value name>": "<CSS>" } } } }.',
+  "sample is up to 40 characters of the app's own wording, for a card about words or for the words on the buttons card. On the vocabulary card make it a button's words, two or three of them, since the buttons card shows them too unless it has a sample of its own.",
+  "The answer to this call says what changed and what the person sees. Tell them only that. To them the scorecard never closed, so say what changed on it, not that you reopened it.",
+].join(" ");
 
 export type Prepared = {
   saved: Draft | null;
@@ -153,9 +169,9 @@ export const text = {
     said: "You said",
     objected: "You objected",
   },
-  customized: "Customized",
-  useSlider: "Use slider setting",
-  useSliderFor: (title: string) => `Use slider setting for ${title}`,
+  customized: "Edited",
+  undo: "Undo",
+  undoFor: (title: string) => `Undo changes to ${title}`,
   commentOn: (title: string) => `Comment on ${title}`,
   pin: (number: number, title: string) =>
     `Comment ${String(number)} on ${title}`,
@@ -315,6 +331,21 @@ export default defineSurface({
   input: Input,
   output: Output,
   settles: (output) => output.path !== "guided-feedback",
+  validate: (input, project) => {
+    const after = draftFor(input, project);
+    if (after === undefined || input.cardOverrides === undefined) return [];
+    const before = draftFor({ step: "scorecard" }, project) ?? after;
+    const wrong = mismatches(before, after, input.cardOverrides);
+    if (wrong.length === 0) return [];
+    // One problem for all the cards, so the agent reads the instructions once.
+    return [
+      {
+        field: "cardOverrides",
+        problem: `${wrong.join("; ")}.`,
+        about: CARD_OVERRIDES,
+      },
+    ];
+  },
   prepare: (input, project): Prepared => {
     const scorecard = draftFor(input, project);
     const prepared: Prepared = { saved: scorecard ?? savedDraft(project) };
@@ -343,7 +374,7 @@ export default defineSurface({
       chose: (output) => (addsOwn(output) ? undefined : chosenOf(output)),
     },
     summary:
-      'Shows the person six quick designs over the whole page, each as a preview, and asks for their inspiration: take a quick design whole, be guided to a look of their own, or describe what they like. Quick, guided, and palette+pairing inspiration answers save the chosen design tokens, which design drafts then start from. The answer by path: { path: "quick", design, details }, the quick design whose id is design; { path: "inspiration", ideas, palette?, pairing?, details? }, the look they described, linked, or attached in ideas, optionally with a color palette and type pairing; { path: "guided", sliders, overrides, palette, pairing, details }, four aesthetic sliders and what they mean, then a palette and a pairing; { path: "guided-feedback", sliders, overrides, details? } chooses no look yet when the person comments on the scorecard. Pass ideas and details, when given, to the design draft as lookIdeas, and pass createTheme: true when inspiration was supplied without a palette and pairing. On guided-feedback, read overrides.comments.comments and details, then run builder execute designer design-application with step: "scorecard" and the sliders or cardOverrides that answer them. The person\'s sliders and earlier card changes are saved, so pass only what changes.',
+      'Shows the person six quick designs over the whole page, each as a preview, and asks for their inspiration: take a quick design whole, be guided to a look of their own, or describe what they like. Quick, guided, and palette+pairing inspiration answers save the chosen design tokens, which design drafts then start from. The answer by path: { path: "quick", design, details }, the quick design whose id is design; { path: "inspiration", ideas, palette?, pairing?, details? }, the look they described, linked, or attached in ideas, optionally with a color palette and type pairing; { path: "guided", sliders, overrides, palette, pairing, details }, four aesthetic sliders and what they mean, then a palette and a pairing; { path: "guided-feedback", sliders, overrides, details? } chooses no look yet when the person comments on the scorecard. Pass ideas and details, when given, to the design draft as lookIdeas, and pass createTheme: true when inspiration was supplied without a palette and pairing. On guided-feedback, read overrides.comments.comments and details, then run builder execute designer design-application with step: "scorecard" and the cardOverrides that answer them. Change the card the comment is about; move a slider only when a comment is about the whole feel, since it changes its three cards and can change the suggested colors and fonts. The person\'s sliders and earlier card changes are saved, so leave out the sliders and cards that stay as they are.',
     when: "The person is to choose how their app looks before its design drafts: a new look or a redesign.",
     unless:
       "The person already chose a look and has not asked to change it, or asked to see a few ideas or directions, which designer mockup ideas show.",
@@ -358,13 +389,7 @@ export default defineSurface({
           '{ values: { "friendly-authority", "playful-serious", "young-mature", "mass-elite" }, notes? }. Each of the four values is 1, 2, 3 or 4. Start from the sliders in the guided-feedback answer. A card in cardOverrides keeps its change when its slider moves.',
       },
       cardOverrides: {
-        about: [
-          `Changes to single cards, as { title, not, values?, sample? } by card: ${SLIDER_CARD_KEYS.join(", ")}.`,
-          "values sets any of the scorecard's design values by name, written as CSS. The pictures and the finished design both use them, over the sliders, palette and fonts. They replace the values the card had. A color has a light and a dark value; set both.",
-          'In --input: { "cardOverrides": { "<card>": { "title": "…", "not": "Not …", "values": { "<value name>": "<CSS>" } } } }.',
-          "sample is up to 40 characters of the app's own wording, for a card about words. title and not say what the card now shows.",
-          "The answer to this call says what changed and what the person sees. Tell them only that. To them the scorecard never closed, so say what changed on it, not that you reopened it.",
-        ].join(" "),
+        about: CARD_OVERRIDES,
       },
     },
   },

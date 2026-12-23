@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Button } from "@corbits/react-ui";
+import { Undo2 } from "lucide-react";
 import { CommentArea } from "@corbits-builder/plugin-ui/comment-layer";
 import { text } from "../design-application/definition.ts";
 import styles from "./trait-card.module.css";
@@ -45,17 +46,21 @@ export function TraitCard({
         </article>
       </CommentArea>
       {reset !== undefined && (
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          className={styles.reset}
-          aria-label={text.useSliderFor(title)}
-          disabled={reset.disabled}
-          onClick={reset.onReset}
-        >
-          {text.useSlider}
-        </Button>
+        <div className={styles.corner}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className={styles.reset}
+            aria-label={text.undoFor(title)}
+            title={text.undo}
+            disabled={reset.disabled}
+            onClick={reset.onReset}
+          >
+            <Undo2 aria-hidden />
+            <span className={styles.undo}>{text.undo}</span>
+          </Button>
+        </div>
       )}
     </div>
   );

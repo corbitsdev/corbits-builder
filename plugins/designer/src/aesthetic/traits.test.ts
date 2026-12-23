@@ -114,3 +114,16 @@ describe("commentsOnCards", () => {
     ).toEqual({ comments: [corners], writing });
   });
 });
+
+test("the example words fit any app, and no summary says the person chose it", () => {
+  const stops = STOPS.flatMap((position) => scorecard(at(position)));
+  const samples = stops.flatMap(({ cards }) =>
+    cards.flatMap(({ look }) =>
+      look.kind === "vocabulary" ? [look.sample] : [],
+    ),
+  );
+  expect(samples).toHaveLength(STOPS.length);
+  for (const sample of samples)
+    expect(sample).not.toMatch(/pay|order|account/i);
+  for (const { summary } of stops) expect(summary).not.toMatch(/^You /);
+});

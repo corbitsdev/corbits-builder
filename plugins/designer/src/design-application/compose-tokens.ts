@@ -1,5 +1,6 @@
 import { type } from "arktype";
 import type { JsonObject } from "@corbits-builder/schemas/plugin-settings";
+import { JsonObject as JsonTree } from "@corbits-builder/schemas/plugin-settings";
 import {
   SPACE_STEPS,
   ThemeTokenFile,
@@ -17,7 +18,13 @@ import {
   type Kind,
   type Look as CardLook,
 } from "../aesthetic/traits.ts";
-import { valuesOn, withValues, type Placed } from "./card-values.ts";
+import {
+  isSeeThrough,
+  valuesOn,
+  withValues,
+  type Placed,
+} from "./card-values.ts";
+import { textOn } from "./contrast.ts";
 
 export type Palette = {
   readonly id: string;
@@ -50,9 +57,14 @@ const ColorToken = type({
 });
 const SchemeColors = type({
   card: ColorToken,
+  foreground: ColorToken,
   primary: ColorToken,
   "success-foreground": ColorToken,
   "warning-foreground": ColorToken,
+});
+const FillColors = SchemeColors.pick("card", "foreground", "primary").and({
+  accent: ColorToken,
+  "primary-foreground": ColorToken,
 });
 const PaletteSchemes = type({ light: SchemeColors, dark: SchemeColors });
 
@@ -154,20 +166,28 @@ function tinted({ $value }: typeof ColorToken.infer, percent: number) {
 function statusOf(
   scheme: SchemeColors,
   { tint, solid }: LookOf<"status">,
+  own: (name: string) => string | undefined,
 ): JsonObject {
   const tokens: JsonObject = {};
   for (const name of STATUS_NAMES) {
     tokens[name] = tinted(scheme[`${name}-foreground`], tint);
-    if (solid) tokens[`${name}-foreground`] = tinted(scheme.card, 100);
+    if (solid && !isSeeThrough(own(name)))
+      tokens[`${name}-foreground`] = tinted(scheme.card, 100);
   }
   return tokens;
 }
 
+// A size Builder set, in pixels, or the stop's own.
+function pxOr(own: string | undefined, preset: number): number {
+  if (own === undefined) return preset;
+  const size = Number.parseFloat(own) || 0;
+  return own.endsWith("rem") ? size * PX_PER_REM : size;
+}
+
 function cornersAt(position: Position, own: string | undefined): JsonObject {
-  let radius = Math.min(lookAt("corners", position).radius, ROUNDEST_PX);
+  const preset = Math.min(lookAt("corners", position).radius, ROUNDEST_PX);
   // The other corners follow a radius Builder set, unless it set them too.
-  if (own !== undefined) radius = Number.parseFloat(own) || 0;
-  if (own?.endsWith("rem")) radius *= PX_PER_REM;
+  const radius = pxOr(own, preset);
   let lg = 0;
   if (radius > 0)
     lg = Math.max(radius, Math.min(radius + SMALL_UNDER_PX, ROUNDEST_PX));
@@ -181,13 +201,18 @@ function cornersAt(position: Position, own: string | undefined): JsonObject {
 }
 
 // A status background is its status text's hue at the stop's tint. On a solid fill the text takes
-// the card color, the surface the status text was made to read on.
-function statusAt(palette: Palette, position: Position): SchemeTokens {
+// the card color, the surface the status text was made to read on. Over a see-through color Builder
+// set, the card color would vanish, so the text keeps its own.
+function statusAt(
+  palette: Palette,
+  position: Position,
+  own: Readonly<Record<string, string>>,
+): SchemeTokens {
   const schemes = schemesOf(palette);
   const look = lookAt("status", position);
   return {
-    light: statusOf(schemes.light, look),
-    dark: statusOf(schemes.dark, look),
+    light: statusOf(schemes.light, look, (name) => own[`color.light.${name}`]),
+    dark: statusOf(schemes.dark, look, (name) => own[`color.dark.${name}`]),
   };
 }
 
@@ -199,6 +224,42 @@ function accentAt(palette: Palette, position: Position): SchemeTokens {
     light: { accent: tinted(schemes.light.primary, tint) },
     dark: { accent: tinted(schemes.dark.primary, tint) },
   };
+}
+
+// The usual text reads on every fill Builder ships, but not on every color a comment can ask for: a
+// solid accent, or a button as light as its words.
+function withReadableText(
+  { tree, ...faults }: Placed,
+  own: Readonly<Record<string, string>>,
+): Placed {
+  const color: JsonObject = { ...JsonTree.assert(tree["color"]) };
+  for (const scheme of SCHEME_NAMES) {
+    const isOwn = (name: string) =>
+      own[`color.${scheme}.${name}`] !== undefined;
+    const tokens = JsonTree.assert(color[scheme]);
+    const colors = FillColors.assert(tokens);
+    const card = colors.card.$value;
+    const foreground = colors.foreground.$value;
+    const text: JsonObject = {};
+    if (!isOwn("accent-foreground")) {
+      const inks = { usual: foreground, other: card, card };
+      const $value = textOn(colors.accent.$value, inks);
+      // Held only where it differs: elsewhere it is the foreground, which needs no token.
+      if ($value !== foreground) text["accent-foreground"] = { $value };
+    }
+    // A palette's own button stays as it was designed.
+    if (isOwn("primary") && !isOwn("primary-foreground")) {
+      const usual = colors["primary-foreground"].$value;
+      const $value = textOn(colors.primary.$value, {
+        usual,
+        other: foreground,
+        card,
+      });
+      text["primary-foreground"] = { $value };
+    }
+    color[scheme] = { ...tokens, ...text };
+  }
+  return { tree: { ...tree, color }, ...faults };
 }
 
 function motionAt(position: Position): JsonObject {
@@ -219,9 +280,10 @@ function motionAt(position: Position): JsonObject {
   };
 }
 
-// Each step scales by the stop's gap against 12px, to a whole pixel and never under 1.
-function spacingAt(position: Position): JsonObject {
-  const { gap } = lookAt("spacing", position);
+// Each step scales by the gap against 12px, to a whole pixel and never under 1. A gap Builder set
+// moves the other steps too, unless it set them as well.
+function spacingAt(position: Position, own: string | undefined): JsonObject {
+  const gap = pxOr(own, lookAt("spacing", position).gap);
   const space: JsonObject = { $type: "dimension" };
   for (const step of SPACE_STEPS) {
     const value = Math.round((step * SPACE_UNIT_PX * gap) / UNIT_GAP_PX);
@@ -240,7 +302,7 @@ export function composeTree(
   const active = values ?? startingValue(SLIDERS);
   const own = valuesOn(cards);
   const schemes = schemesOf(palette);
-  const status = statusAt(palette, stopOf(active, "status"));
+  const status = statusAt(palette, stopOf(active, "status"), own);
   const accent = accentAt(palette, stopOf(active, "accent"));
   const color: JsonObject = { ...palette.colors };
   for (const scheme of SCHEME_NAMES)
@@ -248,6 +310,10 @@ export function composeTree(
       ...schemes[scheme],
       ...status[scheme],
       ...accent[scheme],
+      // Held only where a comment sets it: elsewhere it is the foreground, which needs no token.
+      ...(own[`color.${scheme}.accent-foreground`] !== undefined && {
+        "accent-foreground": schemes[scheme].foreground,
+      }),
     };
   // Without sliders (inspiration path), keep the chosen palette's own corners.
   let radius = cornersAt(stopOf(active, "corners"), own["radius.md"]);
@@ -264,9 +330,9 @@ export function composeTree(
       $type: "dimension",
       control: px(lookAt("buttons", stopOf(active, "buttons")).height),
     },
-    space: spacingAt(stopOf(active, "spacing")),
+    space: spacingAt(stopOf(active, "spacing"), own["space.3"]),
   };
-  return withValues(composed, own);
+  return withReadableText(withValues(composed, own), own);
 }
 
 export function composeSet(

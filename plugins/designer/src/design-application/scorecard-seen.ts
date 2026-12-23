@@ -1,5 +1,12 @@
 import { tokenValues } from "@corbits-builder/schemas/theme-tokens";
-import { draws, scorecard, wordsOn } from "../aesthetic/traits.ts";
+import type { CardOverrides } from "../aesthetic/schema.ts";
+import {
+  draws,
+  PROSE_KINDS,
+  scorecard,
+  wordsOn,
+  type ScorecardCard,
+} from "../aesthetic/traits.ts";
 import { slidersOf, type Draft } from "./guided.ts";
 import { scorecardTokens } from "./looks.ts";
 
@@ -10,13 +17,13 @@ const listed = (values: Readonly<Record<string, string>> = {}) =>
 
 const valuesOf = (draft: Draft) => tokenValues(scorecardTokens(draft));
 
-const cardsOf = (draft: Draft) =>
+const sectionsOf = (draft: Draft) =>
   scorecard(slidersOf(draft).values, draft.overrides?.cardOverrides);
 
 /** The scorecard as the person has it, card by card, with every value its pictures draw from. */
 export function scorecardSeen(draft: Draft): string {
   const lines = ["What the person sees on the scorecard now:"];
-  for (const { lead, other, position, id, cards } of cardsOf(draft)) {
+  for (const { lead, other, position, id, cards } of sectionsOf(draft)) {
     lines.push(`${lead} over ${other} (${id} slider at ${String(position)})`);
     for (const card of cards) {
       let line = `- ${card.key}: ${card.title}. ${card.not}.`;
@@ -34,29 +41,102 @@ export function scorecardSeen(draft: Draft): string {
   return lines.join("\n");
 }
 
+const cardsOf = (draft: Draft) =>
+  sectionsOf(draft).flatMap((section) => section.cards);
+
+// The pictures are always drawn in the light colors.
+const seenOn = (card: ScorecardCard, name: string, property: string) =>
+  !name.includes(".dark.") && draws(card, property);
+
+/** Each design value that differs, with the cards whose pictures draw it. */
+function changedValues(before: Draft, after: Draft) {
+  const old = valuesOf(before);
+  const cards = cardsOf(after);
+  return [...valuesOf(after)].flatMap(([name, { css, property }]) => {
+    const from = old.get(name)?.css;
+    if (from === css) return [];
+    const on = cards.filter((card) => seenOn(card, name, property));
+    return [{ name, from, css, on: on.map(({ key }) => key) }];
+  });
+}
+
+/**
+ * A design value two changed cards want differently. The design has one of each, so the card that
+ * lost it would keep a title that is no longer true.
+ */
+function clash(key: string, draft: Draft): string | undefined {
+  const cards = draft.overrides?.cardOverrides ?? {};
+  for (const [name, css] of Object.entries(cards[key]?.values ?? {}))
+    for (const [other, { title, values }] of Object.entries(cards)) {
+      const theirs = values?.[name];
+      if (theirs === undefined || theirs.toLowerCase() === css.toLowerCase())
+        continue;
+      return `${key} sets ${name} to ${css}, but ${other} ("${title ?? ""}") sets it to ${theirs}, and the design has only one ${name}. To change it, send ${other} in the same call too, with the same value and a title and not that are true of it, and tell the person both cards changed. To keep it, leave ${name} out of ${key}`;
+    }
+  return undefined;
+}
+
+/** What is wrong with each card change whose words and picture would not change together. */
+export function mismatches(
+  before: Draft,
+  after: Draft,
+  changes: CardOverrides,
+): string[] {
+  const changed = changedValues(before, after);
+  const saved = before.overrides?.cardOverrides ?? {};
+  return cardsOf(after).flatMap((card) => {
+    const { key, look } = card;
+    const change = changes[key];
+    if (change === undefined) return [];
+    const { title, not, sample, values = {} } = change;
+    if (title === undefined || not === undefined || !/^Not\s/.test(not))
+      return [`${key} needs a title and a not that starts with "Not"`];
+    const clashing = change.values && clash(key, after);
+    if (clashing !== undefined) return [clashing];
+    // Under words the card already had, its picture may only lose a value to a new one. The open page
+    // checks its input again, by then against the saved change itself, which loses none.
+    const kept = saved[key];
+    if (kept?.title === title && kept.not === not) {
+      const lost = changed
+        .filter(({ name, on }) => on.includes(key) && !(name in values))
+        .map(({ name }) => name)
+        .filter((name) => name in (kept.values ?? {}));
+      if (change.values === undefined || lost.length === 0) return [];
+      return [
+        `${key} keeps its title but loses ${lost.join(", ")}, since values replace the ones a card had. Send the values it keeps too, or a new title and not`,
+      ];
+    }
+    if (wordsOn(card) !== undefined) {
+      if (look.kind === "buttons" && sample !== undefined) return [];
+      if (look.kind !== "buttons" && PROSE_KINDS.has(look.kind)) return [];
+    }
+    if (changed.some(({ name, on }) => name in values && on.includes(key)))
+      return [];
+    const picture = { ...card, values };
+    const drawn = [...valuesOf(after)]
+      .filter(([name, { property }]) => seenOn(picture, name, property))
+      .map(([name]) => name);
+    return [
+      `the picture on ${key} would not change with its title. It draws ${drawn.join(", ")}. If one of them can show what the title says, set it to a new value. If none can show it, leave out ${key}`,
+    ];
+  });
+}
+
 /** What a call changed on the scorecard, and on which cards the person can see it. */
 export function scorecardChange(
   before: Draft,
   after: Draft,
   asked: readonly string[],
 ): string {
-  const old = valuesOf(before);
-  const cards = cardsOf(after).flatMap((section) => section.cards);
-  const redrawn = new Set<string>();
-  const lines: string[] = [];
-  for (const [name, { css, property }] of valuesOf(after)) {
-    const from = old.get(name)?.css;
-    if (from === css) continue;
-    const on = cards.filter((card) => draws(card, property));
-    for (const { key } of on) redrawn.add(key);
-    const seen = on.map(({ key }) => key).join(", ") || "no card";
-    lines.push(
-      `- ${name} from ${from ?? "nothing"} to ${css}, drawn on ${seen}`,
-    );
-  }
+  const changed = changedValues(before, after);
+  const redrawn = new Set(changed.flatMap(({ on }) => on));
+  const lines = changed.map(
+    ({ name, from, css, on }) =>
+      `- ${name} from ${from ?? "nothing"} to ${css}, drawn on ${on.join(", ") || "no card"}`,
+  );
   if (lines.length === 0) lines.push("Your call changed no design value.");
   else lines.unshift("Your call changed these design values:");
-  for (const card of cards) {
+  for (const card of cardsOf(after)) {
     if (!asked.includes(card.key)) continue;
     const words = wordsOn(card);
     if (words !== undefined)

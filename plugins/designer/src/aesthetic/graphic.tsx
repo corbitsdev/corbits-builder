@@ -92,7 +92,19 @@ function TypefaceScene() {
   );
 }
 
-function Scene({ look, label }: { look: Look; label: string }) {
+function Scene({
+  look,
+  label,
+  gray,
+  inked,
+  raised,
+}: {
+  look: Look;
+  label: string;
+  gray: boolean;
+  inked: boolean;
+  raised: boolean;
+}) {
   switch (look.kind) {
     case "corners":
       return <span className={styles.corners} />;
@@ -127,7 +139,12 @@ function Scene({ look, label }: { look: Look; label: string }) {
       return <LayoutScene {...look} />;
     case "decoration":
       return (
-        <span className={styles.decoration} data-decoration={look.decoration}>
+        <span
+          className={styles.decoration}
+          data-decoration={look.decoration}
+          data-gray={gray || undefined}
+          data-raised={raised || undefined}
+        >
           <span className={styles.heading} />
           <span className={styles.rule} />
           <span className={styles.bar} />
@@ -135,8 +152,12 @@ function Scene({ look, label }: { look: Look; label: string }) {
       );
     case "buttons":
       return (
-        <span className={styles.button} data-style={look.style}>
-          {label}
+        <span
+          className={styles.button}
+          data-style={look.style}
+          data-inked={inked || undefined}
+        >
+          <span className={styles.buttonLabel}>{label}</span>
         </span>
       );
     case "vocabulary":
@@ -178,11 +199,20 @@ function Panel({
 /** Draws in the design's own tokens, so a picture shows what the design will be. */
 export function TraitGraphic({
   look,
+  gray,
+  inked,
+  raised,
   words,
   label,
   tokens,
 }: {
   look: Look;
+  /** Whether the app's surfaces are gray, which its panels then are too. */
+  gray: boolean;
+  /** Whether a comment colored the buttons, which an outline then shows. */
+  inked: boolean;
+  /** Whether a comment gave the panels a shadow. */
+  raised: boolean;
   /** Shown in place of the picture. */
   words: string | undefined;
   label: string;
@@ -194,7 +224,13 @@ export function TraitGraphic({
   return (
     <Panel vars={vars} decorative={words === undefined}>
       {words === undefined ? (
-        <Scene look={look} label={label} />
+        <Scene
+          look={look}
+          label={label}
+          gray={gray}
+          inked={inked}
+          raised={raised}
+        />
       ) : (
         <span className={styles.words}>{words}</span>
       )}

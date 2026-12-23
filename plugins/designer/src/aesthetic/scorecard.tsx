@@ -158,6 +158,9 @@ export function Scorecard({
       graphic: (
         <TraitGraphic
           look={card.look}
+          gray={card.gray}
+          inked={card.inked}
+          raised={card.raised}
           words={wordsOn(card)}
           label={label}
           tokens={look}

@@ -1,6 +1,8 @@
 .card {
+  position: relative;
   display: grid;
-  grid-template-rows: 1fr;
+  /* A long word in the picture is cut short rather than widening the card. */
+  grid-template: 1fr / minmax(0, 1fr);
   min-width: 0;
   border-radius: var(--tray-card-radius, var(--radius-2xl));
   background: var(--surface-overlay);
@@ -23,12 +25,6 @@
   border-radius: inherit;
 }
 
-/* Under the comment area, whose surface takes every press on the card itself. */
-.reset {
-  justify-self: start;
-  margin: 0 var(--space-2) var(--space-2);
-}
-
 .inner {
   display: flex;
   flex-direction: column;
@@ -42,6 +38,41 @@
   display: grid;
   gap: var(--space-1);
   padding: var(--space-3) var(--space-1) var(--space-1);
+}
+
+/*
+ * Along the top of the picture. It comes after the comment surface at the same level, so it takes
+ * presses there, and stays under the room's fade over a scrolled card.
+ */
+.corner {
+  container: trait-card / inline-size;
+  position: absolute;
+  inset: calc(var(--space-2) + 6px) calc(var(--space-2) + 6px) auto;
+  z-index: 1;
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+.reset {
+  gap: var(--space-1);
+  height: 1.5rem;
+  padding: 0 6px;
+  background: var(--surface-overlay);
+  pointer-events: auto;
+}
+
+/* The button sets its icons larger than this one has room for. */
+.reset svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* The label would cover the picture on a narrow card, so only the arrow stays. */
+@container trait-card (width < 140px) {
+  .undo {
+    display: none;
+  }
 }
 
 /* On the muted fill, only the darker muted color keeps a 4.5:1 contrast. */

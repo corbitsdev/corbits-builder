@@ -153,11 +153,26 @@ export function commentsOnCards({
   return { comments: shown, writing: null };
 }
 
+// Whether the accent card leaves the app's surfaces gray, with no change of its own.
+function hasGraySurfaces(values: SliderValues, overrides: CardOverrides) {
+  return SLIDERS.some(({ id, cards }) =>
+    cards.some(({ stops }) => {
+      const { look } = atStop(stops, values[id]);
+      if (look.kind !== "accent" || look.tint > 0) return false;
+      return overrides[cardKey(id, look.kind)] === undefined;
+    }),
+  );
+}
+
+const setsColor = (values: Readonly<Record<string, string>> = {}) =>
+  Object.keys(values).some((name) => name.startsWith("color."));
+
 /**
  * The scorecard's sections for the sliders where the person left them, in the sliders' order. What
  * Builder changed on a card outlasts a moved slider.
  */
 export function scorecard(values: SliderValues, overrides: CardOverrides = {}) {
+  const graySurfaces = hasGraySurfaces(values, overrides);
   return SLIDERS.map((slider) => {
     const position = values[slider.id];
     const lead = atStop(LEADS, position);
@@ -173,7 +188,14 @@ export function scorecard(values: SliderValues, overrides: CardOverrides = {}) {
         const key = cardKey(slider.id, stops[0].look.kind);
         const own = overrides[key];
         const customized = own !== undefined;
-        return { key, customized, ...atStop(stops, position), ...own };
+        // Panels follow the surfaces, unless a comment colored the panels themselves.
+        const gray = graySurfaces && !setsColor(own?.values);
+        // An outline is neutral until a comment colors the buttons themselves.
+        const inked = own?.values?.["color.light.primary"] !== undefined;
+        // A panel is flat until a comment gives the panels themselves a shadow.
+        const raised = own?.values?.["shadow.light.card"] !== undefined;
+        const stop = atStop(stops, position);
+        return { key, customized, gray, inked, raised, ...stop, ...own };
       }),
     };
   });
@@ -182,9 +204,12 @@ export function scorecard(values: SliderValues, overrides: CardOverrides = {}) {
 type Section = ReturnType<typeof scorecard>[number];
 export type ScorecardCard = Section["cards"][number];
 
-/** The words on the example button, as the vocabulary card shows them. */
+/** The words on the example button: its own, or else those the vocabulary card shows. */
 export function buttonLabel(sections: readonly Section[]): string {
-  for (const { look, sample } of sections.flatMap(({ cards }) => cards))
+  const cards = sections.flatMap((section) => section.cards);
+  const own = cards.find(({ look }) => look.kind === "buttons")?.sample;
+  if (own !== undefined) return own;
+  for (const { look, sample } of cards)
     if (look.kind === "vocabulary") return sample ?? look.sample;
   throw new Error("No slider has a vocabulary card");
 }
@@ -200,7 +225,10 @@ export function wordsOn({
   title,
   values,
 }: ScorecardCard) {
-  if (!customized || values !== undefined) return undefined;
+  if (!customized) return undefined;
+  // Its picture is words, so the app's own always stand there.
+  if (look.kind === "vocabulary" && sample !== undefined) return sample;
+  if (values !== undefined) return undefined;
   if (PROSE_KINDS.has(look.kind)) return sample ?? title;
   return sample;
 }
@@ -247,6 +275,13 @@ const DRAWN: Readonly<Record<string, readonly string[]>> = {
   layout: ["radius-sm", "space-2"],
   "decoration/glow": ["primary", "warning-foreground", "radius-lg", "space-2"],
   "decoration/gradient": ["primary", "border", "radius-lg", "space-2"],
+  "decoration/glow/gray": [
+    "foreground",
+    "muted-foreground",
+    "radius-lg",
+    "space-2",
+  ],
+  "decoration/gradient/gray": ["foreground", "border", "radius-lg", "space-2"],
   "decoration/rule": ["space-2"],
   "decoration/none": ["space-2"],
   "buttons/filled": [
@@ -259,6 +294,13 @@ const DRAWN: Readonly<Record<string, readonly string[]>> = {
   ],
   "buttons/outlined": [
     "border",
+    "radius-control",
+    "control-height",
+    "font-size-body",
+    "font-sans",
+  ],
+  "buttons/outlined/inked": [
+    "primary",
     "radius-control",
     "control-height",
     "font-size-body",
@@ -277,29 +319,44 @@ const DRAWN: Readonly<Record<string, readonly string[]>> = {
 // The panel behind every picture is mixed from these.
 const ON_EVERY_CARD = ["foreground", "card"];
 
-function variantOf(look: Look) {
+function variantOf({
+  look,
+  gray,
+  inked,
+}: Pick<ScorecardCard, "look" | "gray" | "inked">) {
   if (look.kind === "accent" && look.bar === 0) return `${look.kind}/none`;
   if (look.kind === "empty-states") return `${look.kind}/${look.scene}`;
-  if (look.kind === "decoration") return `${look.kind}/${look.decoration}`;
-  if (look.kind === "buttons") return `${look.kind}/${look.style}`;
+  if (look.kind === "decoration") {
+    const shaded = look.decoration === "glow" || look.decoration === "gradient";
+    return `${look.kind}/${look.decoration}${gray && shaded ? "/gray" : ""}`;
+  }
+  if (look.kind === "buttons") {
+    const outline = look.style === "outlined" && inked ? "/inked" : "";
+    return `${look.kind}/${look.style}${outline}`;
+  }
   return look.kind;
+}
+
+function drawnBy(card: ScorecardCard): readonly string[] {
+  const drawn = [...ON_EVERY_CARD, ...(DRAWN[variantOf(card)] ?? [])];
+  if (card.look.kind === "decoration" && card.raised) drawn.push("shadow-card");
+  return drawn;
 }
 
 /** Whether a card's picture, rather than words in its place, draws from a CSS property. */
 export function draws(card: ScorecardCard, property: string): boolean {
-  if (wordsOn(card) !== undefined) return false;
-  if (ON_EVERY_CARD.includes(property)) return true;
-  return DRAWN[variantOf(card.look)]?.includes(property) ?? false;
+  return wordsOn(card) === undefined && drawnBy(card).includes(property);
 }
 
 // What graphic.tsx takes from the stop itself. The rest of a look is in the design's values.
-function sceneOf(look: Look, label: string) {
+function sceneOf(card: ScorecardCard, label: string) {
+  const { look } = card;
   if (look.kind === "tone") return [look.voice, look.heading];
   if (look.kind === "accent") return [look.bar];
   if (look.kind === "layout") return [look.layout, look.blocks];
   if (look.kind === "vocabulary") return [look.sample];
-  if (look.kind === "buttons") return [look.style, label];
-  return [variantOf(look)];
+  if (look.kind === "buttons") return [variantOf(card), label];
+  return [variantOf(card)];
 }
 
 /** What each card's picture shows, by card, to tell which pictures a change redraws. */
@@ -314,14 +371,8 @@ export function pictures(
       .map((card) => {
         const words = wordsOn(card);
         if (words !== undefined) return [card.key, JSON.stringify([words])];
-        const drawn = [
-          ...ON_EVERY_CARD,
-          ...(DRAWN[variantOf(card.look)] ?? []),
-        ].map((property) => tokens[property]);
-        return [
-          card.key,
-          JSON.stringify([sceneOf(card.look, label), ...drawn]),
-        ];
+        const drawn = drawnBy(card).map((property) => tokens[property]);
+        return [card.key, JSON.stringify([sceneOf(card, label), ...drawn])];
       }),
   );
 }

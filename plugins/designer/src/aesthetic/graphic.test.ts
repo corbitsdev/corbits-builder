@@ -3,7 +3,7 @@ import { startingValue } from "./schema.ts";
 import { draws, scorecard, SLIDERS } from "./traits.ts";
 
 // Set by graphic.tsx or by Builder's own page, not by the design.
-const OWN = /^(wb-|radius-(tile|xs|md)$|accent-width$|text-|warn$)/;
+const OWN = /^(wb-|radius-(tile|xs|md)$|accent-width$|text-|warn$|panel-)/;
 
 test("every design property the pictures read is known to redraw a card", async () => {
   const css = await Bun.file(`${import.meta.dir}/graphic.module.css`).text();

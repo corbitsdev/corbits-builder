@@ -243,11 +243,6 @@
   grid-template-columns: repeat(3, 1fr);
 }
 
-.layout[data-layout="grid"] .block:first-child {
-  grid-column: span 2;
-  grid-row: span 2;
-}
-
 .layout[data-layout="uneven"] {
   grid-template-columns: 2fr 1fr;
   align-items: center;
@@ -267,12 +262,28 @@
 .button {
   display: inline-flex;
   align-items: center;
+  box-sizing: border-box;
+  max-width: 100%;
   height: var(--control-height);
-  padding: 0 calc(var(--control-height) * 0.4);
+  padding: 0 8px;
   font-size: var(--font-size-body);
   border-radius: var(--radius-control);
   font-weight: 600;
   white-space: nowrap;
+}
+
+/* The room beside the words, which gives way before they are cut off in a narrow card. */
+.button::before,
+.button::after {
+  content: "";
+  flex: 0 9999 calc(var(--control-height) * 0.4 - 8px);
+}
+
+.buttonLabel {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .button[data-style="filled"] {
@@ -283,6 +294,11 @@
 .button[data-style="outlined"] {
   border: 1px solid var(--border);
   background: var(--card);
+}
+
+.button[data-style="outlined"][data-inked] {
+  border-color: var(--primary);
+  color: var(--primary);
 }
 
 .button[data-style="quiet"] {
@@ -355,12 +371,19 @@
 }
 
 .decoration {
+  --panel-hue: var(--primary);
+  --panel-end: var(--warning-foreground);
   display: grid;
   justify-items: center;
   gap: var(--space-2);
   width: 120px;
   padding: 12px;
   border-radius: var(--radius-lg);
+}
+
+.decoration[data-gray] {
+  --panel-hue: var(--foreground);
+  --panel-end: var(--muted-foreground);
 }
 
 .decoration .heading {
@@ -383,23 +406,28 @@
 .decoration[data-decoration="glow"] {
   background: linear-gradient(
     135deg,
-    color-mix(in oklab, var(--primary) 55%, var(--card)),
-    color-mix(in oklab, var(--warning-foreground) 35%, var(--card))
+    color-mix(in oklab, var(--panel-hue) 55%, var(--card)),
+    color-mix(in oklab, var(--panel-end) 35%, var(--card))
   );
-  box-shadow: 0 0 24px color-mix(in oklab, var(--primary) 40%, transparent);
+  box-shadow: 0 0 24px color-mix(in oklab, var(--panel-hue) 40%, transparent);
 }
 
 .decoration[data-decoration="gradient"] {
   border: 1px solid var(--border);
   background: linear-gradient(
     180deg,
-    color-mix(in oklab, var(--primary) 16%, var(--card)),
+    color-mix(in oklab, var(--panel-hue) 16%, var(--card)),
     var(--card)
   );
 }
 
 .decoration[data-decoration="rule"] .rule {
   display: block;
+}
+
+.decoration[data-raised] {
+  background-color: var(--card);
+  box-shadow: var(--shadow-card);
 }
 
 .spacing {
