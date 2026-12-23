@@ -23,6 +23,7 @@ import { lookAnswers } from "../look-answers.ts";
 import definition, { chosenOf, text } from "./definition.ts";
 import {
   backFrom,
+  CUSTOM_SET,
   GUIDED_START,
   NO_OVERRIDES,
   overridesOf,
@@ -31,6 +32,11 @@ import {
   type Draft,
 } from "./guided.ts";
 import { scorecardLook, scorecardTokens } from "./looks.ts";
+import {
+  composeSet,
+  pairingById,
+  paletteById,
+} from "./palettes-and-pairings.ts";
 import { Input, Output, VALUE } from "./schema.ts";
 import { stepBoxOf } from "./step-box.ts";
 
@@ -291,6 +297,25 @@ test("a card's tokens draw the pictures, outlast a moved slider, reach the saved
   expect(scorecardLook(reset)?.light).toMatchObject({
     radius: "2px",
     "radius-control": "2px",
+  });
+});
+
+test("a look saved before buttons had a height reopens with its colors and fonts", () => {
+  const answer = answered(ON_TYPOGRAPHY);
+  const { size: _later, ...tokens } = composeSet(
+    paletteById("glass"),
+    pairingById("console"),
+    MOVED,
+  );
+  const project = {
+    [VALUE.theme]: CUSTOM_SET,
+    [VALUE.tokens]: { [CUSTOM_SET]: tokens },
+    [VALUE.sliders]: answer.sliders,
+    [VALUE.overrides]: answer.overrides,
+  };
+  expect(definition.prepare?.(Input.assert({}), project).saved).toMatchObject({
+    palette: "glass",
+    pairing: "console",
   });
 });
 

@@ -273,15 +273,15 @@ function tokenSetsOf(output: Answer) {
   return sets;
 }
 
-function sameScheme(left: Scheme, right: Scheme): boolean {
-  const entries = Object.entries(left);
-  if (entries.length !== Object.keys(right).length) return false;
-  return entries.every(([key, value]) => right[key] === value);
+// A set saved by an earlier Builder can lack a token that sets hold today.
+function sameScheme(saved: Scheme, composed: Scheme): boolean {
+  return Object.entries(saved).every(([key, value]) => composed[key] === value);
 }
 
-function sameLook(left: Look, right: Look): boolean {
+function sameLook(saved: Look, composed: Look): boolean {
   return (
-    sameScheme(left.light, right.light) && sameScheme(left.dark, right.dark)
+    sameScheme(saved.light, composed.light) &&
+    sameScheme(saved.dark, composed.dark)
   );
 }
 
