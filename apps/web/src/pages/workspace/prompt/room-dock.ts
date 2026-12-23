@@ -43,22 +43,6 @@ export type DockRoom = {
   };
 };
 
-/** Whether Builder works on the project now, in the conversation or on a step of the plan. */
-export function isWorking(
-  phase: Pick<DockRoom["phase"], "streaming" | "thinking">,
-  plan: PromptBox["facts"]["plan"],
-): boolean {
-  return (
-    phase.streaming ||
-    phase.thinking ||
-    plan.some((step) =>
-      "steps" in step
-        ? step.steps.some((child) => child.state === "running")
-        : step.state === "running",
-    )
-  );
-}
-
 export function roomDock(room: DockRoom): RoomDock {
   const { phase, providerMissing } = room;
   if (room.archived)
@@ -71,6 +55,12 @@ export function roomDock(room: DockRoom): RoomDock {
   if (room.folderMissing !== null)
     return { kind: "folder_missing", ...room.folderMissing };
   const { box, promptBox, comments } = room.composer;
+  const planRunning = promptBox.facts.plan.some((step) =>
+    "steps" in step
+      ? step.steps.some((child) => child.state === "running")
+      : step.state === "running",
+  );
+  const working = phase.streaming || phase.thinking || planRunning;
   return {
     kind: "composer",
     ...box,
@@ -92,7 +82,7 @@ export function roomDock(room: DockRoom): RoomDock {
             ? {}
             : { onRetryConversation: room.composer.onRetryConversation }),
         }),
-    working: isWorking(phase, promptBox.facts.plan),
+    working,
     placeholder: composerPlaceholder({
       questionsOpen: room.composer.questionOpen,
       screenReply: room.composer.screenReply,
@@ -105,7 +95,7 @@ export function roomDock(room: DockRoom): RoomDock {
     onEnableAi: room.composer.onEnableAi,
     status: promptBox.status,
     folder: room.composer.folder,
-    notificationOffer: room.composer.notificationOffer,
+    notificationOffer: working ? room.composer.notificationOffer : null,
     suggestedReplies: room.composer.suggestedReplies,
     onReply: room.composer.onReply,
     // Words typed or comments beside a screen asking to approve something ask for changes instead.

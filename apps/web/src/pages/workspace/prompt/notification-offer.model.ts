@@ -4,7 +4,7 @@ import {
   type NotificationPreferences,
 } from "@corbits-builder/schemas/notifications";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { toast } from "sonner";
 import type { BrowserNotifies } from "../../../lib/browser-notifications.ts";
 import { desktopBridge } from "../../../lib/desktop-bridge.ts";
@@ -52,18 +52,8 @@ export async function acceptInBrowser(does: {
   if (answer === "allowed") does.save();
 }
 
-/** Whether a turn just ended with the offer in view: the person saw it and let it be. */
-export function wasIgnored(
-  before: { working: boolean; offered: boolean },
-  working: boolean,
-): boolean {
-  return before.working && before.offered && !working;
-}
-
-/** The offer while Builder works, or null once put away and where there is nothing to allow. */
-export function useNotificationOffer(
-  working: boolean,
-): NotificationOffer | null {
+/** The offer, or null once put away and where there is nothing to allow. */
+export function useNotificationOffer(): NotificationOffer | null {
   const { data: preferences } = useQuery(preferencesQuery);
   const browser = useBrowserNotifies();
   const { saveError, update } = usePreferencesSave();
@@ -77,17 +67,11 @@ export function useNotificationOffer(
       ? browser.notifies === "unasked"
       : tryNotification !== undefined && chosen.computer !== "never");
 
-  const before = useRef({ working, offered });
-  useEffect(() => {
-    if (wasIgnored(before.current, working)) putOfferAway();
-    before.current = { working, offered };
-  }, [working, offered]);
-
   useEffect(() => {
     if (saveError !== null) toast.error(saveError);
   }, [saveError]);
 
-  if (!offered || !working) return null;
+  if (!offered) return null;
   if (tryNotification !== undefined)
     return {
       place: "mac",

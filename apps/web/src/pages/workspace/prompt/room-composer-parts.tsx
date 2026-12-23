@@ -315,7 +315,11 @@ export function ComposerNotes({
             )}
           </p>
           <div className={styles.cautionActions}>
-            <Button size="sm" onClick={notificationOffer.onAccept}>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={notificationOffer.onAccept}
+            >
               {
                 wording.promptBox.notificationOffer[notificationOffer.place]
                   .accept

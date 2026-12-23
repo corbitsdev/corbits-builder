@@ -1,11 +1,7 @@
 import { expect, test } from "bun:test";
 import { DEFAULT_NOTIFICATIONS } from "@corbits-builder/schemas/notifications";
 import type { BrowserNotifies } from "../../../lib/browser-notifications.ts";
-import {
-  acceptInBrowser,
-  browserChoice,
-  wasIgnored,
-} from "./notification-offer.model.ts";
+import { acceptInBrowser, browserChoice } from "./notification-offer.model.ts";
 
 async function accept(answer: BrowserNotifies): Promise<string[]> {
   const did: string[] = [];
@@ -31,10 +27,4 @@ test("the offer stays and nothing is saved when the browser's question is closed
 test("a real answer puts the offer away, and only a yes is saved", async () => {
   expect(await accept("allowed")).toEqual(["put away", "save"]);
   expect(await accept("blocked")).toEqual(["put away"]);
-});
-
-test("an offer still in view when the turn ends was ignored", () => {
-  expect(wasIgnored({ working: true, offered: true }, false)).toBe(true);
-  expect(wasIgnored({ working: true, offered: true }, true)).toBe(false);
-  expect(wasIgnored({ working: true, offered: false }, false)).toBe(false);
 });
