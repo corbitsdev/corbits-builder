@@ -73,8 +73,8 @@ test.each([undefined, "default"] as const)(
 test.each([
   [undefined, "unsupported"],
   ["denied", "blocked"],
-  ["default", "fine"],
-  ["granted", "fine"],
+  ["default", "unasked"],
+  ["granted", "allowed"],
 ] as const)(
   "with the permission %p notifying is %s",
   (permission, notifies) => {

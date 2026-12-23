@@ -287,28 +287,42 @@ function NotificationPreferencesGroup({
   browserNotifies,
   afterQuit,
   onChange,
+  onAskBrowser,
 }: {
   notifications: NotificationPreferences;
   desktop: boolean;
   browserNotifies: BrowserNotifies;
   afterQuit: BuilderPreferencesViewProps["afterQuit"];
   onChange: (next: NotificationPreferences) => void;
+  onAskBrowser: () => void;
 }) {
   const words = text.notifications;
   const place = desktop ? "computer" : "browser";
+  const choice = notifications[place];
+  const browserHint =
+    desktop || browserNotifies === "allowed" ? undefined : (
+      <>
+        {words.browserHints[browserNotifies]}{" "}
+        {browserNotifies === "unasked" && choice !== "never" && (
+          <Button variant="link" size="sm" onClick={onAskBrowser}>
+            {words.allow}
+          </Button>
+        )}
+      </>
+    );
   const unsupported = !desktop && browserNotifies === "unsupported";
   return (
     <SettingsGroup title={words.title}>
       <SettingsSelectRow
         id="settings-pref-notifications"
         name={words.send}
-        hint={desktop ? undefined : words.browserHints[browserNotifies]}
+        hint={browserHint}
         values={NOTIFICATION_CHOICES}
         options={words.choices}
         // The saved choice counts for the person's other browsers, so here it only reads as none.
-        value={unsupported ? "never" : notifications[place]}
+        value={unsupported ? "never" : choice}
         disabled={unsupported}
-        onChange={(choice) => onChange({ ...notifications, [place]: choice })}
+        onChange={(next) => onChange({ ...notifications, [place]: next })}
       />
       {/* With the notifications: an app that quit cannot tell the person anything. */}
       {afterQuit === null ? null : (
@@ -345,6 +359,7 @@ export function BuilderPreferencesView({
   onToggleAskBeforeDesign,
   onToggleAskBeforeBuild,
   onChangeNotifications,
+  onAskBrowser,
 }: BuilderPreferencesViewProps) {
   if (preferences === null && fault !== null) {
     return (
@@ -392,6 +407,7 @@ export function BuilderPreferencesView({
         browserNotifies={browserNotifies}
         afterQuit={afterQuit}
         onChange={onChangeNotifications}
+        onAskBrowser={onAskBrowser}
       />
     </>
   );

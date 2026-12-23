@@ -1,7 +1,8 @@
 import { DEFAULT_NOTIFICATIONS } from "@corbits-builder/schemas/notifications";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { fn } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
+import { wording } from "../../config.ts";
 import type {
   BuilderPreferencesValue,
   BuilderPreferencesViewProps,
@@ -72,7 +73,7 @@ const meta = {
     saveState: "idle",
     saveError: null,
     desktop: false,
-    browserNotifies: "fine",
+    browserNotifies: "allowed",
     afterQuit: null,
     onRetryRead: fn(),
     onChangePersonality: fn(),
@@ -82,6 +83,7 @@ const meta = {
     onToggleAskBeforeDesign: fn(),
     onToggleAskBeforeBuild: fn(),
     onChangeNotifications: fn(),
+    onAskBrowser: fn(),
   },
   render: (args) => <Host {...args} />,
 } satisfies Meta<typeof BuilderPreferencesView>;
@@ -108,15 +110,28 @@ export const DirectTechnicalHandsOff: Story = {
   },
 };
 
-/** The person chose to hear of what is done, then pressed Block when the browser asked. */
-export const BrowserBlocks: Story = {
+/** The browser asked, and the person closed its question. */
+export const BrowserNotAnswered: Story = {
   args: {
     preferences: {
       ...defaultPreferences,
       notifications: { computer: "finished", browser: "finished" },
     },
-    browserNotifies: "blocked",
+    browserNotifies: "unasked",
   },
+  play: async ({ args, canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", {
+        name: wording.settings.preferences.notifications.allow,
+      }),
+    );
+    await expect(args.onAskBrowser).toHaveBeenCalled();
+  },
+};
+
+/** The person pressed Block when the browser asked. */
+export const BrowserBlocks: Story = {
+  args: { ...BrowserNotAnswered.args, browserNotifies: "blocked" },
 };
 
 /** On an iPhone, or in Chrome on Android; the choice is for the person's other browsers. */

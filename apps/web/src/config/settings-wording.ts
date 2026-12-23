@@ -448,10 +448,11 @@ export const settingsWording = {
           never: "Never",
         },
         browserHints: {
-          fine: `Your browser must allow notifications from ${productName}.`,
+          unasked: `Your browser must allow notifications from ${productName}.`,
           blocked: `Your browser blocks notifications from ${productName}. Allow them in its settings for this page.`,
           unsupported: `This browser cannot show notifications from ${productName}.`,
         },
+        allow: "Allow",
         afterQuit: "Keep working after I quit",
         // Only the macOS app has the choice, so this is its key.
         quitKey: "⌘Q",

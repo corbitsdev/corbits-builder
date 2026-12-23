@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { NotificationPreferences } from "@corbits-builder/schemas/notifications";
 import {
@@ -12,10 +12,7 @@ import {
   serverCredentials,
   serverOrigin,
 } from "../../api/transport.ts";
-import {
-  browserNotifies,
-  type BrowserNotifies,
-} from "../../lib/browser-notifications.ts";
+import { browserNotifies } from "../../lib/browser-notifications.ts";
 import { desktopBridge } from "../../lib/desktop-bridge.ts";
 import { humanFault } from "../../lib/human-fault.ts";
 import type {
@@ -26,7 +23,6 @@ import type {
 
 const PREFERENCES_QUERY_KEY = ["builderPreferences", "field"] as const;
 const ON_QUIT_QUERY_KEY = ["desktop", "onQuit"] as const;
-const BROWSER_NOTIFIES_QUERY_KEY = ["browser", "notifies"] as const;
 
 const DEFAULT_PREFERENCES: BuilderPreferencesValue = {
   personality: "warm",
@@ -271,15 +267,31 @@ function useAfterQuit(): BuilderPreferencesViewProps["afterQuit"] {
   };
 }
 
-/** Whether this browser can notify; read again when the person comes back from the browser's settings. */
-function useBrowserNotifies(): BrowserNotifies {
-  const { data = "fine" } = useQuery({
-    queryKey: BROWSER_NOTIFIES_QUERY_KEY,
-    queryFn: browserNotifies,
-    staleTime: 0,
-    meta: { persist: false },
-  });
-  return data;
+/** Whether this browser can notify now, also after the person changes it in the browser's own settings. */
+function useBrowserNotifies() {
+  const [notifies, setNotifies] = useState(browserNotifies);
+  useEffect(() => {
+    const left = new AbortController();
+    const { signal } = left;
+    const read = () => setNotifies(browserNotifies());
+    window.addEventListener("focus", read, { signal });
+    void (async () => {
+      try {
+        const status = await navigator.permissions.query({
+          name: "notifications",
+        });
+        status.addEventListener("change", read, { signal });
+      } catch {
+        // A browser without this event: coming back to the page is enough.
+      }
+    })();
+    return () => left.abort();
+  }, []);
+  const ask = async () => {
+    await Notification.requestPermission();
+    setNotifies(browserNotifies());
+  };
+  return { notifies, ask };
 }
 
 export function useBuilderPreferences(): BuilderPreferencesViewProps {
@@ -301,22 +313,11 @@ export function useBuilderPreferences(): BuilderPreferencesViewProps {
     enqueue(current, { ...current.value, ...patch });
   };
 
-  const askBrowser = async () => {
-    await Notification.requestPermission();
-    await queryClient.invalidateQueries({
-      queryKey: BROWSER_NOTIFIES_QUERY_KEY,
-    });
-  };
-
   const onChangeNotifications = (notifications: NotificationPreferences) => {
     update({ notifications });
     // The browser allows the ask only from a click, and every change is one.
-    if (
-      notifications.browser !== "never" &&
-      browser === "fine" &&
-      Notification.permission === "default"
-    )
-      void askBrowser();
+    if (notifications.browser !== "never" && browserNotifies() === "unasked")
+      void browser.ask();
   };
 
   return {
@@ -331,7 +332,7 @@ export function useBuilderPreferences(): BuilderPreferencesViewProps {
     saveState,
     saveError,
     desktop: desktopBridge !== undefined,
-    browserNotifies: browser,
+    browserNotifies: browser.notifies,
     afterQuit,
     onRetryRead: () => void query.refetch(),
     onChangePersonality: (personality) => update({ personality }),
@@ -341,5 +342,6 @@ export function useBuilderPreferences(): BuilderPreferencesViewProps {
     onToggleAskBeforeDesign: (askBeforeDesign) => update({ askBeforeDesign }),
     onToggleAskBeforeBuild: (askBeforeBuild) => update({ askBeforeBuild }),
     onChangeNotifications,
+    onAskBrowser: () => void browser.ask(),
   };
 }

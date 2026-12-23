@@ -42,4 +42,6 @@ export type BuilderPreferencesViewProps = {
   onToggleAskBeforeDesign: (value: boolean) => void;
   onToggleAskBeforeBuild: (value: boolean) => void;
   onChangeNotifications: (next: NotificationPreferences) => void;
+  /** Has the browser ask the person to allow notifications; it does so only from a click. */
+  onAskBrowser: () => void;
 };
