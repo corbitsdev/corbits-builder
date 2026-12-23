@@ -1,4 +1,4 @@
-import type { ComponentProps, CSSProperties, ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type {
   DesignFormFactor,
   FilesAddress,
@@ -6,9 +6,10 @@ import type {
   FormFactorSize,
 } from "@corbits-builder/schemas/artifact";
 import styles from "./device.module.css";
-import { FormFactorPage } from "./page-frame.tsx";
+import { sizeText } from "./form-factors.ts";
+import { PageFrame } from "./page-frame.tsx";
 
-export type DeviceStyle = CSSProperties & {
+type DeviceStyle = CSSProperties & {
   "--page-width": string;
   "--page-height": string;
   "--page-ratio": string;
@@ -149,24 +150,28 @@ export function DeviceStage({
 }
 
 /** A form factor's own live page, laid out at its exact size and drawn at the device's. */
-export function LivePage(props: ComponentProps<typeof FormFactorPage>) {
+export function LivePage({
+  files,
+  factor,
+  size,
+  route,
+}: ShownDevice & { files: FilesAddress; route?: string | undefined }) {
+  const url = `${files.url}form-factors/${factor.key}/index.html${route ? `#/${route}` : ""}`;
   return (
     <div className={styles.livePage}>
       <div className={styles.livePageSize}>
-        <FormFactorPage {...props} />
+        <PageFrame
+          files={{ ...files, url }}
+          title={`${factor.label}, ${sizeText(size)}`}
+        />
       </div>
     </div>
   );
 }
 
 /** Every form factor's live page at its first size, each on its device under its name. */
-export function DeviceRow({
-  files,
-  formFactors,
-}: {
-  files: FilesAddress;
-  formFactors: readonly DesignFormFactor[];
-}) {
+export function DeviceRow({ files }: { files: FilesAddress }) {
+  const { formFactors = [] } = files;
   return (
     <div className={styles.rowRoom} data-slot="device-row">
       <div className={styles.row}>

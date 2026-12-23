@@ -48,7 +48,6 @@ export const text = {
   desktop: "Try it on desktop",
   phone: "Try it on a phone",
   showAt: (size: string) => `Show at ${size}`,
-  openFormFactor: (label: string) => `Open ${label}`,
   noDesign: "There is no design to review yet.",
   approved: "You approved the design",
   commentOn: (route: string) => `Comment on ${route}`,

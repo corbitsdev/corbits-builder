@@ -65,7 +65,6 @@
   background: var(--wb-muted);
   width: 100%;
   aspect-ratio: var(--page-ratio);
-  border-radius: 0;
 }
 
 /* A kind of screen with no device of its own is a plain box, or the frame it brings. */

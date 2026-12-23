@@ -19,6 +19,7 @@ import {
 import {
   isBundleKind,
   isDocumentKind,
+  isDesignFolder,
 } from "@corbits-builder/schemas/artifact";
 import { holdsApp } from "@corbits-builder/schemas/app-files";
 import { AppRun } from "@corbits-builder/schemas/installed-workflows";
@@ -628,9 +629,8 @@ async function saveAsFolder(
             each.kind === given.kind &&
             (given.kind !== "design_option" || each.title === given.title),
         ));
-  const isDesign = given.kind === "design_option" || given.kind === "design";
   const last = prior?.versions.at(-1);
-  const ready = isDesign
+  const ready = isDesignFolder(given.kind)
     ? await readyDesign(session, folder, given.title, given.run, last)
     : undefined;
   if (typeof ready === "string") return ready;

@@ -130,7 +130,7 @@ export function formFactorValues(
   if (unknown.length > 0)
     return `${[...new Set(unknown)].join(" ")} The form factors are ${formFactorsText(known)}. When none fits, write it as below.\n\n${CREATE_ONE}`;
   const saved = SavedFormFactors(values[FORM_FACTOR]);
-  // A project with a design and nothing saved is for the web, as every one was.
+  // A project with a design and nothing saved is for the web.
   const web = designed ? [{ is: WEB_APP }] : [];
   const list = byKey(saved instanceof type.errors ? web : saved);
   // The ones an entry names: without a platform, every one it has.

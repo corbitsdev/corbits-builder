@@ -86,7 +86,6 @@ function renderReview({
   answer,
   version = 1,
   approval = { option: "opt-1" },
-  comments,
   onAside,
 }: {
   shots?: string[];
@@ -94,7 +93,6 @@ function renderReview({
   answer?: typeof Output.infer;
   version?: number;
   approval?: { option: string } | { unavailable: string };
-  comments?: Comment[];
   onAside?: (node: ReactNode) => void;
 }): string {
   const screen = (
@@ -116,9 +114,7 @@ function renderReview({
           },
         },
       }}
-      draft={
-        comments === undefined ? {} : { comments: { comments, writing: null } }
-      }
+      draft={{}}
       setDraft={() => {}}
       submit={async () => true}
       submitting={false}
@@ -350,8 +346,6 @@ describe("designer review screen", () => {
     expect(wordsIn(headerOf(".shots/threads.png", false, true))).toEqual([
       text.title,
     ]);
-    // A form factor opened without a picture has no screen to name.
-    expect(wordsIn(headerOf("", true))).toEqual(["Phone app, iOS"]);
   });
 
   test("ShotStage wraps the enlarged route PNG in ScreenshotPins and renders numbered pins", () => {

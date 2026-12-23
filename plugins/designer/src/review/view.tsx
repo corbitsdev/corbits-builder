@@ -343,9 +343,9 @@ function Review({
       data-slot="mockup-review"
       aria-label={text.title}
     >
-      {opened === undefined && at === undefined ? null : (
+      {opened === undefined ? null : (
         <EnlargedHeader
-          shot={opened ?? ""}
+          shot={opened}
           formFactors={formFactors}
           device={device}
           live={!commenting}

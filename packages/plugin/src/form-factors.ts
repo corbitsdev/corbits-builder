@@ -287,8 +287,7 @@ export function heldAndLacking(
   const formFactors = projectFormFactors(values, builtIn);
   if (typeof formFactors === "string" || formFactors.length === 0)
     return undefined;
-  // A version that names no form factors, such as every one filed before Builder had them, is one web
-  // page at the design's root.
+  // A version that names no form factors is one web page at the design's root.
   const designed: HeldAndLacking["held"] =
     design === undefined
       ? []

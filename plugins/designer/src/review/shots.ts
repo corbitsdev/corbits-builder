@@ -42,11 +42,8 @@ export const screensOf = (shots: readonly string[]) => [
 ];
 
 /** The picture to open at once: a lone one, unless a form factor would then go unseen. */
-function loneShot(
-  shots: readonly string[] | undefined,
-  formFactors: FormFactors,
-) {
-  const [lone, second] = shots ?? [];
+function loneShot(shots: readonly string[], formFactors: FormFactors) {
+  const [lone, second] = shots;
   if (lone === undefined || second !== undefined) return undefined;
   return (formFactors?.every((factor) => factorOfShot([factor], lone)) ?? true)
     ? lone

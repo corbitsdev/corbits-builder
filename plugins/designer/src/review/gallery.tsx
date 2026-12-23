@@ -1,5 +1,4 @@
 import type { RefObject } from "react";
-import { Button } from "@corbits/react-ui";
 import { Monitor } from "lucide-react";
 import { Device, deviceProps } from "@corbits-builder/plugin-ui/device";
 import { ChoiceSegments } from "@corbits-builder/plugin-ui/choice-segments";
@@ -158,15 +157,6 @@ export function Gallery({
           {...deviceProps(active, size)}
         >
           <Controls factors={formFactors} active={active} onActive={onTab} />
-          {shots.length === 0 && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => pictures.onOpen(`#/${active.key}__`)}
-            >
-              {text.openFormFactor(active.label)}
-            </Button>
-          )}
           <Screens {...pictures} shots={shots} device={active} />
         </section>
       )}
