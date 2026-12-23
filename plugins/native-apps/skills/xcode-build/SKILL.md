@@ -1,11 +1,13 @@
 ---
 name: xcode-build
-description: Build, run, test and debug an Xcode project or Swift package with MobileBuildMCP, and render SwiftUI #Preview images to check how screens look, for iOS, iPhone, iPad and macOS apps written in Swift, SwiftUI or Objective-C. Use to compile, launch in a simulator, run XCTest, read app logs or set LLDB breakpoints.
+description: Build, run, test and debug an Xcode project or Swift package with MobileBuildMCP, and render SwiftUI #Preview images to check how screens look, for iOS, iPhone, iPad and macOS apps written in Swift, SwiftUI or Objective-C. Get it before writing any code for these apps. Use to compile, launch in a simulator, run XCTest, read app logs or set LLDB breakpoints.
 ---
 
 # Building with Xcode
 
 This needs a Mac with Xcode, in a project set to Unrestricted. If `.inputs/workspace-map.md` says the project is Sandboxed, stop and say in your report that the person has to change it.
+
+iOS and macOS apps can't be built on any other computer. Run `xcodebuild -version` before you write any code. If it fails, stop and say in your report that this needs a Mac with Xcode.
 
 Apps with their own build command, such as Expo, React Native, Flutter or Gradle, build with that command. Use this skill for their Xcode side only when it fails.
 
@@ -15,7 +17,7 @@ Each shell call starts fresh, so begin every one that uses it with:
 
 ```sh
 export MOBILEBUILDMCP_SENTRY_DISABLED=true
-xc() { npx -y mobilebuildmcp@2.7.1 "$@"; }
+xc() { bun x mobilebuildmcp@2.7.1 "$@"; }
 ```
 
 Pass settings as flags. Don't run its `init`, `setup` or `upgrade`, which write configuration or install software. `xc simulator --help` lists the commands, and `--help` after a command lists its flags.

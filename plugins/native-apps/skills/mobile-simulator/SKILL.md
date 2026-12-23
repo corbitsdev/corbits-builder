@@ -7,6 +7,8 @@ description: Operate a running mobile app the way a person would with agent-devi
 
 This needs a project set to Unrestricted. If `.inputs/workspace-map.md` says the project is Sandboxed, stop and say in your report that the person has to change it.
 
+iOS simulators need a Mac with Xcode. For an iOS app on any other computer, stop and say so in your report.
+
 In a SwiftUI app, check how each view looks with `#Preview` first, as the `xcode-build` skill shows. Use this skill for full flows, where screens, data and navigation work together.
 
 Build and install the app first. The `xcode-build` skill does that for an Xcode project and makes the simulator. For any other iOS app, make a simulator the way that skill's "Your own simulator" section says, then use the project's own run command with it.
@@ -17,7 +19,7 @@ Each shell call starts fresh, so begin every one that uses it with:
 
 ```sh
 export AGENT_DEVICE_SESSION="builder-$(basename "$PWD")"
-ad() { npx -y agent-device@0.22.7 "$@"; }
+ad() { bun x agent-device@0.22.7 "$@"; }
 ```
 
 The session lasts across shell calls, and its name keeps it apart from other projects.
