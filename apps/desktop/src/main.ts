@@ -474,17 +474,23 @@ if (app.requestSingleInstanceLock()) {
     nativeTheme.on("updated", showAppIcon);
     installPermissions();
     installMenu();
-    installNotifications({
-      origin: () => origin,
-      icon: trayIcon(),
-      preload: PRELOAD,
-      openBuilder: () => {
-        if (frontWindow() === undefined) openNewWindow();
-      },
-      openProject,
-      newProject,
-      openSettings,
-    });
+    const install = () =>
+      installNotifications({
+        origin: () => origin,
+        icon: trayIcon(),
+        preload: PRELOAD,
+        openBuilder: () => {
+          if (frontWindow() === undefined) openNewWindow();
+        },
+        openProject,
+        newProject,
+        openSettings,
+      });
+    // On macOS a click on the tray's item opens a page of the server, so the item comes with the first
+    // window, which opens once the server is ready.
+    if (process.platform === "darwin")
+      app.once("browser-window-created", install);
+    else install();
     void launch();
   });
 } else {
