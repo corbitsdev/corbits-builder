@@ -69,6 +69,8 @@ export const keys = {
   modelLogin: (loginId: string) => ["modelLogin", loginId] as const,
   /** The person's versioned model choice field ({ value, version }). */
   modelChoiceField: ["modelChoice", "field"] as const,
+  /** How Builder talks, checks in and notifies the person, versioned ({ value, version }). */
+  preferences: ["builderPreferences", "field"] as const,
   /** What the server offers, such as folder projects. */
   serverFeatures: ["serverFeatures"] as const,
   /** The person's projects folder and default sandbox mode, versioned ({ value, version }). */

@@ -1,148 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { NotificationPreferences } from "@corbits-builder/schemas/notifications";
-import {
-  DEFAULT_QUESTIONS,
-  QuestionsPreference,
-} from "@corbits-builder/schemas/settings";
-import { type } from "arktype";
-import { workspaceTenantId } from "../../api/auth.ts";
-import {
-  ProductApiError,
-  serverCredentials,
-  serverOrigin,
-} from "../../api/transport.ts";
+import type { NotificationPreferences } from "@corbits-builder/schemas/notifications";
 import { browserNotifies } from "../../lib/browser-notifications.ts";
 import { desktopBridge } from "../../lib/desktop-bridge.ts";
 import { humanFault } from "../../lib/human-fault.ts";
+import { keys } from "../../queries/keys.ts";
+import {
+  preferencesQuery,
+  savePreferencesField,
+  type BuilderPreferencesValue,
+  type PreferencesField,
+} from "../../queries/preferences.ts";
 import type {
-  BuilderPreferencesValue,
   BuilderPreferencesViewProps,
   PreferencesSaveState,
 } from "./preferences.types.ts";
 
-const PREFERENCES_QUERY_KEY = ["builderPreferences", "field"] as const;
 const ON_QUIT_QUERY_KEY = ["desktop", "onQuit"] as const;
-
-const DEFAULT_PREFERENCES: BuilderPreferencesValue = {
-  personality: "warm",
-  verbosity: "balanced",
-  technicalSpeak: "plain",
-  questions: DEFAULT_QUESTIONS,
-  askBeforeDesign: true,
-  askBeforeBuild: true,
-};
-
-const BuilderPreferencesSchema = type({
-  "personality?": "'warm' | 'direct' | 'playful' | 'formal'",
-  "verbosity?": "'terse' | 'balanced' | 'detailed'",
-  "technicalSpeak?": "'plain' | 'mixed' | 'technical'",
-  "questions?": QuestionsPreference,
-  "askBeforeDesign?": "boolean",
-  "askBeforeBuild?": "boolean",
-  "notifications?": NotificationPreferences,
-});
-
-const PreferencesFieldSchema = type({
-  value: BuilderPreferencesSchema.or("null"),
-  version: "number.integer >= 0",
-});
-
-const PersonalSettingsResponse = type({
-  fields: {
-    "preferences?": PreferencesFieldSchema,
-  },
-});
-
-const SavePreferencesReceipt = type({
-  record: PersonalSettingsResponse,
-  "conflicts?": type({ field: "string" }).array(),
-});
-
-type PreferencesField = {
-  value: BuilderPreferencesValue;
-  version: number;
-};
-
-type SaveVariables = {
-  next: BuilderPreferencesValue;
-  baseVersion: number;
-};
-
-function personalSettingsUrl(tenantId: string): string {
-  return `${serverOrigin()}/api/tenants/${encodeURIComponent(tenantId)}/settings/me`;
-}
-
-function normalizeField(
-  field: typeof PreferencesFieldSchema.infer | undefined,
-): PreferencesField {
-  if (field === undefined) {
-    return { value: DEFAULT_PREFERENCES, version: 0 };
-  }
-  if (field.value === null) {
-    return { value: DEFAULT_PREFERENCES, version: field.version };
-  }
-  return {
-    value: {
-      ...DEFAULT_PREFERENCES,
-      ...field.value,
-    },
-    version: field.version,
-  };
-}
-
-async function fetchPreferencesField(): Promise<PreferencesField> {
-  const tenantId = await workspaceTenantId();
-  const response = await fetch(personalSettingsUrl(tenantId), {
-    method: "GET",
-    headers: { Accept: "application/json" },
-    cache: "no-store",
-    credentials: serverCredentials(),
-  });
-  if (!response.ok) throw new ProductApiError(response);
-  const parsed = PersonalSettingsResponse(await response.json());
-  if (parsed instanceof type.errors) {
-    throw new Error("Your preferences could not be read.");
-  }
-  return normalizeField(parsed.fields.preferences);
-}
-
-async function savePreferencesField({
-  next,
-  baseVersion,
-}: SaveVariables): Promise<{ saved: PreferencesField; conflict: boolean }> {
-  const tenantId = await workspaceTenantId();
-  const response = await fetch(`${personalSettingsUrl(tenantId)}/save`, {
-    method: "POST",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-    },
-    cache: "no-store",
-    credentials: serverCredentials(),
-    body: JSON.stringify({
-      command: "save_settings",
-      idempotencyKey: crypto.randomUUID(),
-      fields: {
-        preferences: {
-          value: next,
-          baseVersion,
-        },
-      },
-    }),
-  });
-  if (!response.ok) throw new ProductApiError(response);
-  const parsed = SavePreferencesReceipt(await response.json());
-  if (parsed instanceof type.errors) {
-    throw new Error("Your preferences could not be saved.");
-  }
-  const conflict =
-    parsed.conflicts?.some((item) => item.field === "preferences") === true;
-  return {
-    saved: normalizeField(parsed.record.fields.preferences),
-    conflict,
-  };
-}
 
 async function drainPreferencesQueue(args: {
   queryClient: ReturnType<typeof useQueryClient>;
@@ -161,10 +35,8 @@ async function drainPreferencesQueue(args: {
   while (queuedValueRef.current !== null) {
     const target = queuedValueRef.current;
     queuedValueRef.current = null;
-    await queryClient.cancelQueries({ queryKey: PREFERENCES_QUERY_KEY });
-    const latest = queryClient.getQueryData<PreferencesField>(
-      PREFERENCES_QUERY_KEY,
-    );
+    await queryClient.cancelQueries({ queryKey: keys.preferences });
+    const latest = queryClient.getQueryData<PreferencesField>(keys.preferences);
     const baseVersion = lastSavedRef.current?.version ?? latest?.version ?? 0;
     const { saved, conflict } = await savePreferencesField({
       next: target,
@@ -173,7 +45,7 @@ async function drainPreferencesQueue(args: {
     lastSavedRef.current = saved;
     if (conflict) {
       queuedValueRef.current = null;
-      queryClient.setQueryData<PreferencesField>(PREFERENCES_QUERY_KEY, saved);
+      queryClient.setQueryData<PreferencesField>(keys.preferences, saved);
       setSaveState("failed");
       setSaveError(
         "Your preferences changed elsewhere. Showing the latest saved values.",
@@ -181,7 +53,7 @@ async function drainPreferencesQueue(args: {
       return;
     }
     queryClient.setQueryData<PreferencesField>(
-      PREFERENCES_QUERY_KEY,
+      keys.preferences,
       queuedValueRef.current === null
         ? saved
         : { value: queuedValueRef.current, version: saved.version },
@@ -214,7 +86,7 @@ function usePreferencesQueue() {
       queuedValueRef.current = null;
       if (lastSavedRef.current !== null) {
         queryClient.setQueryData<PreferencesField>(
-          PREFERENCES_QUERY_KEY,
+          keys.preferences,
           lastSavedRef.current,
         );
       }
@@ -232,7 +104,7 @@ function usePreferencesQueue() {
     next: BuilderPreferencesValue,
   ) => {
     if (!inFlightRef.current) lastSavedRef.current = current;
-    queryClient.setQueryData<PreferencesField>(PREFERENCES_QUERY_KEY, {
+    queryClient.setQueryData<PreferencesField>(keys.preferences, {
       value: next,
       version: lastSavedRef.current?.version ?? current.version,
     });
@@ -299,15 +171,11 @@ export function useBuilderPreferences(): BuilderPreferencesViewProps {
   const browser = useBrowserNotifies();
   const { queryClient, saveState, saveError, enqueue } = usePreferencesQueue();
 
-  const query = useQuery({
-    queryKey: PREFERENCES_QUERY_KEY,
-    meta: { persist: false },
-    queryFn: fetchPreferencesField,
-  });
+  const query = useQuery(preferencesQuery);
 
   const update = (patch: Partial<BuilderPreferencesValue>) => {
     const current =
-      queryClient.getQueryData<PreferencesField>(PREFERENCES_QUERY_KEY) ??
+      queryClient.getQueryData<PreferencesField>(keys.preferences) ??
       query.data;
     if (current === undefined) return;
     enqueue(current, { ...current.value, ...patch });
