@@ -409,7 +409,7 @@ export class Projects {
     userId: string | undefined,
     approved: readonly string[],
   ): Promise<Response> {
-    if ((await this.runningAgents(record)) > 0)
+    if (await this.isWorking(record))
       throw new Refused(409, "work_running", WORDING.workRunning);
     const now = await this.snapshotDataAndLog(record);
     if (isRemoving(now))
@@ -619,6 +619,12 @@ export class Projects {
   private async runningAgents(record: ProjectRecord): Promise<number> {
     const session = await this.activeSession(record.projectId);
     return session ? session.working().length : 0;
+  }
+
+  /** Whether the coordinator or an agent works in the project now. */
+  private async isWorking({ projectId }: ProjectRecord): Promise<boolean> {
+    const session = await this.activeSession(projectId);
+    return session !== undefined && !session.idle();
   }
 
   /** Where a project nobody has opened stands, from the same reading its page gets. */
@@ -1289,7 +1295,7 @@ export class Projects {
           const body = ProjectDeletion(await readJsonBody(request));
           if (body instanceof type.errors)
             return refuse(400, "invalid_deletion", body.summary);
-          if ((await this.runningAgents(record)) > 0)
+          if (await this.isWorking(record))
             throw new Refused(409, "work_running", WORDING.workRunning);
           if (body.removal !== undefined) {
             const { data } = await this.snapshotDataAndLog(record);

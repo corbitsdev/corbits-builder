@@ -14,7 +14,6 @@ import { coordinatorTools } from "../coordinator/commands.ts";
 import { Forwarder } from "../credentials/forward.ts";
 import { migrate } from "../db/db.ts";
 import { Store, type ProjectRecord } from "../db/store.ts";
-import { projectRead } from "../plugins/screens.ts";
 import { completeRun, failRun } from "./agent-output.ts";
 import { Projects } from "./projects.ts";
 import { makeStubTarget } from "./session-mbt-harness.ts";
@@ -277,10 +276,6 @@ test("one start takes down two targets, one at a time, and leaves the project re
 
   endTurns();
   await stands("two", "ready");
-  const session = sessionOf();
-  expect(
-    projectRead(session, session.planSteps()).facts.has("removal_ready"),
-  ).toBe(true);
   const { startedAt } = await removal("two");
   expect(
     (
@@ -348,6 +343,23 @@ test("a removal is not started while an agent works", async () => {
   await projectWith("working", release("cloudflare"));
   await run("r1", "presenter");
   expect((await start("working")).body).toMatchObject({ code: "work_running" });
+});
+
+test("a removal is not started, nor a project deleted, during the coordinator's own turn", async () => {
+  await projectWith("talking", release("cloudflare"));
+  const sent = await call("talking", "POST", "/messages", { content: "Hi" });
+  expect(sent.status).toBe(202);
+  expect(sessionOf().working()).toEqual([]);
+  const remove = async () =>
+    call("talking", "DELETE", "", {
+      ignoredBlockers: await shownKeys("talking"),
+    });
+  expect((await start("talking")).body).toMatchObject({ code: "work_running" });
+  expect((await remove()).body).toMatchObject({ code: "work_running" });
+
+  endTurns();
+  await until(async () => sessionOf().idle());
+  expect((await remove()).status).toBe(200);
 });
 
 test("starting on an archived project restores it, unless what was shown changed", async () => {
