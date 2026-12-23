@@ -72,7 +72,7 @@ const runningStep: PlanSteps[number] = {
 function none() {}
 
 describe("what the foot of the room holds", () => {
-  test("the offer to notify the person stands only while Builder works", () => {
+  test("the offer to notify the person stays when Builder stops working", () => {
     const notificationOffer = {
       place: "browser" as const,
       whenDone: true,
@@ -88,7 +88,7 @@ describe("what the foot of the room holds", () => {
       }),
     ).toMatchObject({ notificationOffer });
     expect(roomDock({ ...ready, composer })).toMatchObject({
-      notificationOffer: null,
+      notificationOffer,
     });
   });
 

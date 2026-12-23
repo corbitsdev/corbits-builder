@@ -49,7 +49,7 @@ export type RoomComposer = {
   status?: StatusPillContent | null;
   /** The folder a folder project works in, under the box. */
   folder?: SettledFolder | null;
-  /** The offer to notify the person, above the box while Builder works and nothing waits on them. */
+  /** The offer to notify the person, above the box until they answer it, unless something waits on them. */
   notificationOffer?: NotificationOffer | null;
   comments?: number;
   onSendComments?: (words?: string) => void;

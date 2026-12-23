@@ -380,7 +380,9 @@ function assembleRoomDock(args: {
       promptBox: ws.promptBox,
       comments: ws.commentDrafts.box,
       folder: ws.folder,
-      notificationOffer: ws.notificationOffer,
+      // A person who has written nothing yet does not know what they would hear about.
+      notificationOffer:
+        conv.shownTurns.length === 0 ? null : ws.notificationOffer,
     },
   });
 }

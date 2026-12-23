@@ -128,7 +128,7 @@ const offering = {
   },
 } satisfies ComposerDock;
 
-/** While it works, Builder offers once to tell the person when it needs them. */
+/** Until the person answers, Builder offers to tell them when it needs them. */
 export const NotificationOffer: Story = {
   args: { dock: offering },
   play: async ({ canvasElement }) => {

@@ -60,7 +60,6 @@ export function roomDock(room: DockRoom): RoomDock {
       ? step.steps.some((child) => child.state === "running")
       : step.state === "running",
   );
-  const working = phase.streaming || phase.thinking || planRunning;
   return {
     kind: "composer",
     ...box,
@@ -82,7 +81,7 @@ export function roomDock(room: DockRoom): RoomDock {
             ? {}
             : { onRetryConversation: room.composer.onRetryConversation }),
         }),
-    working,
+    working: phase.streaming || phase.thinking || planRunning,
     placeholder: composerPlaceholder({
       questionsOpen: room.composer.questionOpen,
       screenReply: room.composer.screenReply,
@@ -95,7 +94,7 @@ export function roomDock(room: DockRoom): RoomDock {
     onEnableAi: room.composer.onEnableAi,
     status: promptBox.status,
     folder: room.composer.folder,
-    notificationOffer: working ? room.composer.notificationOffer : null,
+    notificationOffer: room.composer.notificationOffer,
     suggestedReplies: room.composer.suggestedReplies,
     onReply: room.composer.onReply,
     // Words typed or comments beside a screen asking to approve something ask for changes instead.
