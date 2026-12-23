@@ -12,6 +12,9 @@ export type AppIcon = (typeof APP_ICONS)[number];
 /** What the desktop app's menus can ask of the page, such as Settings… (Cmd+,). */
 export type DesktopCommand = "openPreferences" | "newProject";
 
+/** What Cmd+Q does in the macOS app; "ask" until the person has chosen. */
+export type OnQuit = "ask" | "keep" | "quit";
+
 /** What the desktop app's preload adds to the page; each call is answered by its main process. */
 type DesktopBridge = {
   appIcon: {
@@ -24,10 +27,10 @@ type DesktopBridge = {
     /** Where a folder dropped on the page is on this machine; empty for a file the page made. */
     pathOf: (dropped: File) => string;
   };
-  /** What Cmd+Q does; only the macOS app has it. "ask" until the person has chosen. */
+  /** Only the macOS app has it. */
   onQuit?: {
-    get: () => Promise<"ask" | "keep" | "quit">;
-    set: (choice: "keep" | "quit") => Promise<void>;
+    get: () => Promise<OnQuit>;
+    set: (choice: Exclude<OnQuit, "ask">) => Promise<void>;
   };
   onCommand: (listener: (command: DesktopCommand) => void) => () => void;
   /** For the app's own notifications; an app from before them has neither, and can load this page. */

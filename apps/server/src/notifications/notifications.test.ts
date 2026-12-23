@@ -103,7 +103,7 @@ test("the feed comes at once, then only when it differs", async () => {
 
   // Nothing differs after the first save, so the next event is the second save's.
   await store.save();
-  now.preferences = { ...DEFAULT_NOTIFICATIONS, when: "always" };
+  now.preferences = { ...DEFAULT_NOTIFICATIONS, computer: "never" };
   await store.save();
   expect(await next()).toBe(event(now));
 
@@ -150,4 +150,30 @@ test("a report older than a minute no longer counts", async () => {
   const later = Date.now() + 60_000;
   spies.push(spyOn(Date, "now").mockReturnValue(later));
   expect(notifications.feed(TENANT, SINGLE_USER.id).here).toBe(false);
+});
+
+test("the switches saved before there was one choice open as the choice, with the other preferences kept", async () => {
+  const saved = (notifications: unknown) => ({
+    preferences: {
+      value: { personality: "direct", notifications },
+      version: 3,
+    },
+  });
+  spyOn(dbModule, "readDoc").mockResolvedValue({
+    settings: {
+      [TENANT]: {
+        "personal:switches": saved({
+          what: ["decision", "answer"],
+          where: ["computer"],
+          when: "always",
+        }),
+        "personal:choice": saved({ computer: "never", browser: "needed" }),
+      },
+    },
+  });
+  const { state } = await Store.open();
+  expect(state.settings[TENANT]).toEqual({
+    "personal:switches": saved({ computer: "finished", browser: "never" }),
+    "personal:choice": saved({ computer: "never", browser: "needed" }),
+  });
 });

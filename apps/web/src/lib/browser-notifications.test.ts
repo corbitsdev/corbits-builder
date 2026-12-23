@@ -11,7 +11,7 @@ const feed = feedOf(
       text: "Which color?",
     },
   ],
-  { where: ["browser"] },
+  { browser: "needed" },
 );
 
 /** A browser with this permission, or without notifications, and what happens in it. */

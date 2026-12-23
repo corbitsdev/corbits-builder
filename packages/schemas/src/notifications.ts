@@ -21,27 +21,40 @@ export const ProjectStanding = type({
 });
 export type ProjectStanding = typeof ProjectStanding.infer;
 
-export const NotificationKind = type(
-  "'decision' | 'answer' | 'failed' | 'step'",
-);
-export type NotificationKind = typeof NotificationKind.infer;
-export const NotificationPlace = type("'builder' | 'computer' | 'browser'");
-export type NotificationPlace = typeof NotificationPlace.infer;
+// When a place sends the person a notification: when a project waits on them, also when one is
+// done, or never.
+export const NotificationChoice = type("'needed' | 'finished' | 'never'");
+export type NotificationChoice = typeof NotificationChoice.infer;
 export const NotificationPreferences = type({
   "+": "reject",
-  what: NotificationKind.array(),
-  where: NotificationPlace.array(),
-  when: "'always' | 'away'",
+  computer: NotificationChoice,
+  browser: NotificationChoice,
 });
 export type NotificationPreferences = typeof NotificationPreferences.infer;
+/** Where a notification can show: the desktop app sends the computer's, a page the browser's. */
+export type NotificationPlace = keyof NotificationPreferences;
 
-// Builder interrupts only when it waits on the person, and only when they are elsewhere. A browser
-// asks for its permission from a click, so that place starts off and the person turns it on.
+// Builder interrupts only when it waits on the person. A browser asks for its permission from a
+// click, so that place starts off and the person turns it on.
 export const DEFAULT_NOTIFICATIONS: NotificationPreferences = {
-  what: ["decision", "failed"],
-  where: ["builder", "computer"],
-  when: "away",
+  computer: "needed",
+  browser: "never",
 };
+
+// Before there was one choice, each event and each place had a switch of its own.
+export const SwitchedNotifications = type({
+  what: type("'decision' | 'answer' | 'failed' | 'step'").array(),
+  where: type("'builder' | 'computer' | 'browser'").array(),
+}).pipe(({ what, where }): NotificationPreferences => {
+  let choice: NotificationChoice = "never";
+  if (what.includes("answer")) choice = "finished";
+  else if (what.includes("decision") || what.includes("failed"))
+    choice = "needed";
+  return {
+    computer: where.includes("computer") ? choice : "never",
+    browser: where.includes("browser") ? choice : "never",
+  };
+});
 
 // Everything a place needs, sent whole each time any of it changes. `here` says whether the person
 // is looking at Builder, in any of its pages.
@@ -74,12 +87,22 @@ type Notice = {
   body: string;
 };
 
-const KIND: Record<ProjectState, NotificationKind> = {
-  question: "decision",
-  approval: "decision",
-  error: "failed",
-  done: "answer",
-  working: "step",
+/** The states that wait on the person. */
+export type WaitingState = Extract<
+  ProjectState,
+  "question" | "approval" | "error"
+>;
+const WAITING: readonly ProjectState[] = [
+  "question",
+  "approval",
+  "error",
+] satisfies WaitingState[];
+
+/** The states each choice sends a notification of. */
+const SENT: Record<NotificationChoice, readonly ProjectState[]> = {
+  needed: WAITING,
+  finished: [...WAITING, "done"],
+  never: [],
 };
 
 const BODY: Record<ProjectState, (text: string) => string> = {
@@ -101,37 +124,13 @@ const SECTIONS: readonly [
 ];
 
 /** Whether a project in that state waits on the person. */
-export function needsYou(state: ProjectState): boolean {
-  return KIND[state] === "decision" || KIND[state] === "failed";
+export function needsYou(state: ProjectState): state is WaitingState {
+  return WAITING.includes(state);
 }
 
-/** The feed as that place shows it: nothing when the person turned the place off. */
-export function feedFor(
-  feed: NotificationFeed | undefined,
-  name: NotificationPlace,
-): NotificationFeed | undefined {
-  return feed?.preferences.where.includes(name) ? feed : undefined;
-}
-
-/** The projects whose standing the person asked to hear about. */
-export function wanted(feed: NotificationFeed | undefined): ProjectStanding[] {
-  if (feed === undefined) return [];
-  return feed.projects.filter((project) =>
-    feed.preferences.what.includes(KIND[project.state]),
-  );
-}
-
-/** How many projects wait on the person, of those they asked to hear about. */
+/** How many projects wait on the person. */
 export function waiting(feed: NotificationFeed | undefined): number {
-  return wanted(feed).filter(({ state }) => needsYou(state)).length;
-}
-
-/** What a project's standing says in a line. Work under way says nothing until a step completes. */
-function said({
-  state,
-  text = "",
-}: Pick<ProjectStanding, "state" | "text">): string | undefined {
-  return state === "working" && text === "" ? undefined : BODY[state](text);
+  return feed?.projects.filter(({ state }) => needsYou(state)).length ?? 0;
 }
 
 /**
@@ -145,23 +144,28 @@ export function sections(projects: readonly ProjectStanding[] = []): {
   return SECTIONS.flatMap(([label, holds]) => {
     const rows = projects
       .filter(({ state }) => holds(state))
-      .map((project) => ({
-        ...project,
-        // Under "Done" the line would say Done again.
-        line: project.state === "done" ? undefined : said(project),
-      }));
+      .map((project) => {
+        const { state, text = "" } = project;
+        // Under "Done" the line would say Done again, and work under way says nothing until a step
+        // completes.
+        const silent = state === "done" || (state === "working" && text === "");
+        return { ...project, line: silent ? undefined : BODY[state](text) };
+      });
     return rows.length === 0 ? [] : [{ label, rows }];
   });
 }
 
-/** What to tell the person now: at most one notice a project. */
-export function notices(feed: NotificationFeed | undefined): Notice[] {
-  return wanted(feed).flatMap(({ projectId, title, state, text = "" }) => {
-    const body = said({ state, text });
-    return body === undefined
-      ? []
-      : [{ id: `${projectId}:${state}:${text}`, projectId, title, body }];
-  });
+/** What that place tells the person now: at most one notice a project. */
+function notices(feed: NotificationFeed, name: NotificationPlace): Notice[] {
+  const sent = SENT[feed.preferences[name]];
+  return feed.projects
+    .filter(({ state }) => sent.includes(state))
+    .map(({ projectId, title, state, text = "" }) => ({
+      id: `${projectId}:${state}:${text}`,
+      projectId,
+      title,
+      body: BODY[state](text),
+    }));
 }
 
 /**
@@ -169,9 +173,9 @@ export function notices(feed: NotificationFeed | undefined): Notice[] {
  * Given the feed (or nothing, once signed out), it takes away the notices that are gone, then shows
  * those that are new, so the same feed twice changes nothing and news of a project replaces its
  * earlier news. A place the person turned off shows nothing and takes away what it showed. A notice
- * that appears while the person is here, and asked to hear only when away, counts as shown: it does
- * not pop up later. `show` may return what takes its notice away again, and `looking` is the place's
- * own knowledge that the person is here.
+ * that appears while the person is here counts as shown: it does not pop up later. `show` may
+ * return what takes its notice away again, and `looking` is the place's own knowledge that the
+ * person is here.
  */
 export function place(
   name: NotificationPlace,
@@ -181,7 +185,7 @@ export function place(
   // A notice that never popped up is kept too, with nothing to take away.
   const showing = new Map<string, (() => void) | void>();
   return (feed) => {
-    const current = notices(feedFor(feed, name));
+    const current = feed ? notices(feed, name) : [];
     const ids = new Set(current.map((notice) => notice.id));
     for (const [id, remove] of showing) {
       if (ids.has(id)) continue;
@@ -189,7 +193,7 @@ export function place(
       remove?.();
     }
     // The server may not have heard yet that the person is looking.
-    const quiet = feed?.preferences.when === "away" && (feed.here || looking());
+    const quiet = feed?.here === true || looking();
     for (const notice of current)
       if (!showing.has(notice.id))
         showing.set(notice.id, quiet ? undefined : show(notice));

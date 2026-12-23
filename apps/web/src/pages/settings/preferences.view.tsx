@@ -2,18 +2,18 @@ import { Switch } from "@corbits/react-ui";
 import { InfoTooltip } from "@corbits-builder/plugin-ui/tooltip";
 import {
   DEFAULT_NOTIFICATIONS,
-  type NotificationKind,
-  type NotificationPlace,
+  type NotificationChoice,
   type NotificationPreferences,
 } from "@corbits-builder/schemas/notifications";
 import type { QuestionsPreference } from "@corbits-builder/schemas/settings";
-import { Fragment, useId, type ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { wording } from "../../config.ts";
 import styles from "./preferences.module.css";
 import {
   Banner,
   BannerAction,
   Button,
+  KeyHint,
   QuietState,
   type Tone,
 } from "../../components/primitives.tsx";
@@ -55,11 +55,10 @@ const QUESTIONS: readonly QuestionsPreference[] = [
   "decide_for_me",
 ];
 
-const NOTIFICATION_KINDS: readonly NotificationKind[] = [
-  "decision",
-  "answer",
-  "failed",
-  "step",
+const NOTIFICATION_CHOICES: readonly NotificationChoice[] = [
+  "needed",
+  "finished",
+  "never",
 ];
 
 const SAVE_TONES: Record<Exclude<PreferencesSaveState, "idle">, Tone> = {
@@ -281,85 +280,44 @@ function CheckInPreferencesGroup({
   );
 }
 
-function toggled<T>(values: readonly T[], value: T, on: boolean): T[] {
-  return on ? [...values, value] : values.filter((entry) => entry !== value);
-}
-
-function SwitchRow({
-  label,
-  hint,
-  checked,
-  onChange,
-}: {
-  label: string;
-  hint?: string | undefined;
-  checked: boolean;
-  onChange: (on: boolean) => void;
-}) {
-  const id = useId();
-  return (
-    <SettingsRow label={label} hint={hint} htmlFor={id}>
-      <Switch
-        id={id}
-        label={label}
-        checked={checked}
-        onCheckedChange={onChange}
-      />
-    </SettingsRow>
-  );
-}
-
 function NotificationPreferencesGroup({
   notifications,
   desktop,
-  keepRunning,
+  afterQuit,
   onChange,
 }: {
   notifications: NotificationPreferences;
   desktop: boolean;
-  keepRunning: BuilderPreferencesViewProps["keepRunning"];
+  afterQuit: BuilderPreferencesViewProps["afterQuit"];
   onChange: (next: NotificationPreferences) => void;
 }) {
-  const { what, where, when } = notifications;
   const words = text.notifications;
-  const places: readonly NotificationPlace[] = [
-    "builder",
-    desktop ? "computer" : "browser",
-  ];
-  const change = (patch: Partial<NotificationPreferences>) =>
-    onChange({ ...notifications, ...patch });
+  const place = desktop ? "computer" : "browser";
   return (
-    <SettingsGroup title={words.title} lead={words.lead}>
-      {NOTIFICATION_KINDS.map((kind) => (
-        <SwitchRow
-          key={kind}
-          label={words.what[kind]}
-          checked={what.includes(kind)}
-          onChange={(on) => change({ what: toggled(what, kind, on) })}
-        />
-      ))}
-      {places.map((place) => (
-        <SwitchRow
-          key={place}
-          label={words.where[place]}
-          hint={place === "browser" ? words.browserHint : undefined}
-          checked={where.includes(place)}
-          onChange={(on) => change({ where: toggled(where, place, on) })}
-        />
-      ))}
-      <SwitchRow
-        label={words.away}
-        checked={when === "away"}
-        onChange={(on) => change({ when: on ? "away" : "always" })}
+    <SettingsGroup title={words.title}>
+      <SettingsSelectRow
+        id="settings-pref-notifications"
+        name={words.send}
+        hint={desktop ? undefined : words.browserHint}
+        values={NOTIFICATION_CHOICES}
+        options={words.choices}
+        value={notifications[place]}
+        onChange={(choice) => onChange({ ...notifications, [place]: choice })}
       />
       {/* With the notifications: an app that quit cannot tell the person anything. */}
-      {keepRunning === null ? null : (
-        <SwitchRow
-          label={words.keepRunning}
-          hint={words.keepRunningHint}
-          checked={keepRunning.on}
-          onChange={keepRunning.onChange}
-        />
+      {afterQuit === null ? null : (
+        <SettingsRow
+          label={<KeyHint label={words.afterQuit} keys={[afterQuit.quitKey]} />}
+          hint={words.afterQuitHints[afterQuit.choice]}
+          htmlFor="settings-pref-after-quit"
+        >
+          <Switch
+            id="settings-pref-after-quit"
+            label={words.afterQuit}
+            checked={afterQuit.choice === "keep"}
+            onCheckedChange={afterQuit.onChange}
+          />
+        </SettingsRow>
       )}
     </SettingsGroup>
   );
@@ -371,7 +329,7 @@ export function BuilderPreferencesView({
   saveState,
   saveError,
   desktop,
-  keepRunning,
+  afterQuit,
   onRetryRead,
   onChangePersonality,
   onChangeVerbosity,
@@ -424,7 +382,7 @@ export function BuilderPreferencesView({
       <NotificationPreferencesGroup
         notifications={preferences.notifications ?? DEFAULT_NOTIFICATIONS}
         desktop={desktop}
-        keepRunning={keepRunning}
+        afterQuit={afterQuit}
         onChange={onChangeNotifications}
       />
     </>

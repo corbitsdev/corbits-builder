@@ -245,7 +245,7 @@ function usePreferencesQueue() {
 }
 
 /** What Cmd+Q does in the desktop app, once its main process has said; null where it has no such choice. */
-function useKeepRunning(): BuilderPreferencesViewProps["keepRunning"] {
+function useAfterQuit(): BuilderPreferencesViewProps["afterQuit"] {
   const queryClient = useQueryClient();
   const bridge = desktopBridge?.onQuit;
   const query = useQuery({
@@ -257,9 +257,11 @@ function useKeepRunning(): BuilderPreferencesViewProps["keepRunning"] {
   const choice = query.data ?? null;
   if (bridge === undefined || choice === null) return null;
   return {
-    on: choice === "keep",
-    onChange: (on) => {
-      const next = on ? "keep" : "quit";
+    choice,
+    // Only the macOS app has the choice, so this is its key.
+    quitKey: "⌘Q",
+    onChange: (keep) => {
+      const next = keep ? "keep" : "quit";
       queryClient.setQueryData(ON_QUIT_QUERY_KEY, next);
       void bridge.set(next);
     },
@@ -267,7 +269,7 @@ function useKeepRunning(): BuilderPreferencesViewProps["keepRunning"] {
 }
 
 export function useBuilderPreferences(): BuilderPreferencesViewProps {
-  const keepRunning = useKeepRunning();
+  const afterQuit = useAfterQuit();
   const { queryClient, saveState, saveError, enqueue } = usePreferencesQueue();
 
   const query = useQuery({
@@ -288,7 +290,7 @@ export function useBuilderPreferences(): BuilderPreferencesViewProps {
     update({ notifications });
     // The browser allows the ask only from a click, and every change is one. Safari on iPhone has no Notification.
     if (
-      notifications.where.includes("browser") &&
+      notifications.browser !== "never" &&
       "Notification" in window &&
       Notification.permission === "default"
     )
@@ -307,7 +309,7 @@ export function useBuilderPreferences(): BuilderPreferencesViewProps {
     saveState,
     saveError,
     desktop: desktopBridge !== undefined,
-    keepRunning,
+    afterQuit,
     onRetryRead: () => void query.refetch(),
     onChangePersonality: (personality) => update({ personality }),
     onChangeVerbosity: (verbosity) => update({ verbosity }),

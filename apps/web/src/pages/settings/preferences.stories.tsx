@@ -72,7 +72,7 @@ const meta = {
     saveState: "idle",
     saveError: null,
     desktop: false,
-    keepRunning: null,
+    afterQuit: null,
     onRetryRead: fn(),
     onChangePersonality: fn(),
     onChangeVerbosity: fn(),
@@ -99,15 +99,26 @@ export const DirectTechnicalHandsOff: Story = {
       questions: "decide_for_me",
       askBeforeDesign: false,
       askBeforeBuild: false,
-      notifications: {
-        what: ["decision", "answer", "failed", "step"],
-        where: ["computer"],
-        when: "always",
-      },
+      notifications: { computer: "finished", browser: "never" },
     },
     desktop: true,
-    keepRunning: { on: true, onChange: fn() },
+    afterQuit: { choice: "keep", quitKey: "⌘Q", onChange: fn() },
     saveState: "saved",
+  },
+};
+
+/** The Mac app until its first quit, which asks. */
+export const BeforeFirstQuit: Story = {
+  args: {
+    desktop: true,
+    afterQuit: { choice: "ask", quitKey: "⌘Q", onChange: fn() },
+  },
+};
+
+export const QuittingStopsWork: Story = {
+  args: {
+    desktop: true,
+    afterQuit: { choice: "quit", quitKey: "⌘Q", onChange: fn() },
   },
 };
 

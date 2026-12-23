@@ -441,22 +441,19 @@ export const settingsWording = {
       },
       notifications: {
         title: "Notifications",
-        lead: "Choose what you hear about, where, and when.",
-        what: {
-          decision: "A decision that is needed",
-          answer: "An answer that arrived",
-          failed: `${productName} stopped on an error`,
-          step: "A step that completed",
-        },
-        where: {
-          builder: `In ${productName}, on the project's tab`,
-          computer: "This computer",
-          browser: "This browser",
+        send: "Send notifications",
+        choices: {
+          needed: `When ${productName} needs me`,
+          finished: `When ${productName} needs me or finishes`,
+          never: "Never",
         },
         browserHint: `Your browser must allow notifications from ${productName}.`,
-        away: "Only when I am away",
-        keepRunning: `Keep ${productName} in the menu bar on ⌘Q`,
-        keepRunningHint: `Projects go on working and ${productName} tells you when one needs you. Quit ${productName} still ends it.`,
+        afterQuit: "Keep working after I quit",
+        afterQuitHints: {
+          ask: `${productName} asks the first time I quit.`,
+          keep: `Find ${productName} in the menu bar.`,
+          quit: "Quitting stops all work.",
+        },
       },
     },
     plugins: {

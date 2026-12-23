@@ -1,5 +1,6 @@
 import type { NotificationPreferences } from "@corbits-builder/schemas/notifications";
 import type { QuestionsPreference } from "@corbits-builder/schemas/settings";
+import type { OnQuit } from "../../lib/desktop-bridge.ts";
 
 export type BuilderPersonality = "warm" | "direct" | "playful" | "formal";
 
@@ -26,8 +27,12 @@ export type BuilderPreferencesViewProps = {
   saveState: PreferencesSaveState;
   saveError: string | null;
   desktop: boolean;
-  /** Whether Cmd+Q leaves the desktop app in the menu bar; null where the app has no such choice. */
-  keepRunning: { on: boolean; onChange: (on: boolean) => void } | null;
+  /** What the app does when the person quits it, and the key for that; null where it has no such choice. */
+  afterQuit: {
+    choice: OnQuit;
+    quitKey: string;
+    onChange: (keep: boolean) => void;
+  } | null;
   onRetryRead: () => void;
   onChangePersonality: (value: BuilderPersonality) => void;
   onChangeVerbosity: (value: BuilderVerbosity) => void;

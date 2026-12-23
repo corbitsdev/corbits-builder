@@ -2,6 +2,7 @@ import {
   currentProfile,
   StoredModelChoice,
 } from "@corbits-builder/schemas/models";
+import { SwitchedNotifications } from "@corbits-builder/schemas/notifications";
 import type { AppFolderIsolation } from "@corbits-builder/schemas/project";
 import { type } from "arktype";
 import { readDoc, writeDoc } from "./db.ts";
@@ -67,6 +68,9 @@ export type State = {
 const KEY = "server";
 
 const ScopeWithModels = type({ models: { value: StoredModelChoice } });
+const ScopeWithSwitches = type({
+  preferences: { value: { notifications: SwitchedNotifications } },
+});
 
 /** The person's roles in a workspace; none when they are not a member. */
 export function rolesIn(
@@ -130,9 +134,11 @@ export class Store {
       if (project.profile !== null)
         project.profile = currentProfile(project.profile);
     for (const scopes of Object.values(saved?.settings ?? {}))
-      for (const [name, scope] of Object.entries(scopes)) {
-        const migrated = ScopeWithModels(scope);
-        if (!(migrated instanceof type.errors)) scopes[name] = migrated;
+      for (const name of Object.keys(scopes)) {
+        for (const older of [ScopeWithModels, ScopeWithSwitches]) {
+          const migrated = older(scopes[name]);
+          if (!(migrated instanceof type.errors)) scopes[name] = migrated;
+        }
       }
     return new Store({
       workspaces: saved?.workspaces ?? [],

@@ -1,34 +1,60 @@
 import { expect, test } from "bun:test";
 import { feed, standing } from "./notifications.fixtures.ts";
-import { feedFor, notices, place, waiting, wanted } from "./notifications.ts";
+import {
+  DEFAULT_NOTIFICATIONS,
+  place,
+  SwitchedNotifications,
+  type NotificationPreferences,
+  waiting,
+} from "./notifications.ts";
 
-test("by default only a project that waits on the person is wanted", () => {
-  const all = feed([
-    standing("a", "question", "Who can use it?"),
-    standing("b", "approval", "Requirements"),
-    standing("c", "error", "The build failed"),
-    standing("d", "working", "Design"),
-    standing("e", "done"),
-  ]);
-  expect(wanted(all).map((project) => project.projectId)).toEqual([
-    "a",
-    "b",
-    "c",
-  ]);
-  expect(notices(all).map((notice) => notice.projectId)).toEqual([
-    "a",
-    "b",
-    "c",
-  ]);
+const EVERY_STATE = [
+  standing("a", "question", "Who can use it?"),
+  standing("b", "approval", "Requirements"),
+  standing("c", "error", "The build failed"),
+  standing("d", "working", "Design"),
+  standing("e", "done"),
+];
+
+test.each([
+  ["needed", ["a", "b", "c"]],
+  ["finished", ["a", "b", "c", "e"]],
+  ["never", []],
+] as const)("the choice %s sends notifications of %p", (choice, sent) => {
+  const shown: string[] = [];
+  const show = place("computer", ({ projectId }) => void shown.push(projectId));
+  show(feed(EVERY_STATE, { computer: choice }));
+  expect(shown).toEqual([...sent]);
 });
 
-test("work under way is wanted once steps are on, and says something only when a step completes", () => {
-  const quiet = feed([standing("a", "working")], { what: ["step"] });
-  expect(wanted(quiet)).toHaveLength(1);
-  expect(notices(quiet)).toEqual([]);
-  expect(
-    notices(feed([standing("a", "working", "Design")], { what: ["step"] })),
-  ).toHaveLength(1);
+test("each place has its own choice, and a browser starts off", () => {
+  const shown: string[] = [];
+  const show = place("browser", ({ projectId }) => void shown.push(projectId));
+  show(feed(EVERY_STATE));
+  expect(shown).toEqual([]);
+  show(feed(EVERY_STATE, { computer: "never", browser: "needed" }));
+  expect(shown).toEqual(["a", "b", "c"]);
+});
+
+test.each<[string[], string[], NotificationPreferences]>([
+  // The defaults of before are the defaults of now.
+  [["decision", "failed"], ["builder", "computer"], DEFAULT_NOTIFICATIONS],
+  [["failed"], ["computer"], { computer: "needed", browser: "never" }],
+  [["answer"], ["computer"], { computer: "finished", browser: "never" }],
+  [
+    ["decision", "answer", "failed", "step"],
+    ["computer", "browser"],
+    { computer: "finished", browser: "finished" },
+  ],
+  [["decision"], ["browser"], { computer: "never", browser: "needed" }],
+  // No choice sends steps alone, and nobody gets more than they left on.
+  [["step"], ["computer", "browser"], { computer: "never", browser: "never" }],
+  [["decision"], ["builder"], { computer: "never", browser: "never" }],
+  [[], ["computer"], { computer: "never", browser: "never" }],
+])("switches %p in %p become %p", (what, where, choices) => {
+  expect(SwitchedNotifications({ what, where, when: "always" })).toEqual(
+    choices,
+  );
 });
 
 function recorder() {
@@ -50,7 +76,7 @@ test("a place shows what is new, removes what is gone, and ignores a repeat", ()
   const failed = [standing("a", "error", "The build failed")];
   sync(feed(failed));
   // A place that is turned off shows nothing, and neither does one whose person signed out.
-  sync(feed(failed, { where: ["builder"] }));
+  sync(feed(failed, { computer: "never" }));
   sync(feed(failed));
   sync(undefined);
   expect(log).toEqual([
@@ -63,29 +89,13 @@ test("a place shows what is new, removes what is gone, and ignores a repeat", ()
   ]);
 });
 
-test("the count is of the projects that wait on the person, of those they hear about", () => {
-  const all = [
-    standing("a", "approval"),
-    standing("b", "error"),
-    standing("c", "working"),
-  ];
+test("the count is of the projects that wait on the person, whatever they are sent", () => {
   expect(waiting(undefined)).toBe(0);
-  expect(waiting(feed(all))).toBe(2);
-  expect(waiting(feed(all, { what: ["failed"] }))).toBe(1);
-  // Work under way is heard of once steps are on, but it does not wait on the person.
-  expect(waiting(feed(all, { what: ["decision", "failed", "step"] }))).toBe(2);
-  // An answer that arrived is a project that is done.
-  expect(
-    wanted(feed([standing("d", "done")], { what: ["answer"] })),
-  ).toHaveLength(1);
-  // A place the person turned off has no feed, so it counts and shows nothing.
-  expect(waiting(feedFor(feed(all, { where: ["computer"] }), "builder"))).toBe(
-    0,
-  );
-  expect(waiting(feedFor(feed(all), "builder"))).toBe(2);
+  expect(waiting(feed(EVERY_STATE, { computer: "never" }))).toBe(3);
+  expect(waiting(feed(EVERY_STATE, { computer: "finished" }))).toBe(3);
 });
 
-test("a notice that appears while the person is here never pops up, unless they asked for always", () => {
+test("a notice that appears while the person is here never pops up", () => {
   const { log, sync } = recorder();
   const asks = [standing("a", "question", "Who can use it?")];
   sync(feed(asks, { here: true }));
@@ -93,6 +103,4 @@ test("a notice that appears while the person is here never pops up, unless they 
   sync(feed(asks));
   sync(feed([]));
   expect(log).toEqual([]);
-  sync(feed(asks, { here: true, when: "always" }));
-  expect(log).toEqual(["show a:question:Who can use it?"]);
 });
