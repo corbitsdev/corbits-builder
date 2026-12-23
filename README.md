@@ -41,7 +41,7 @@ docker compose -f deploy/compose.yaml up --build
 | `apps/web/`     | Vite, React 19, TanStack Query, CSS Modules, and Storybook 11 web interface.                                                                                                   |
 | `apps/desktop/` | Electron shell that runs `apps/server` as a sidecar and shows the web interface in its windows.                                                                                |
 | `packages/`     | Shared workspace packages: `ai`, `isolation`, `plan`, `plugin`, `plugin-ui`, `publish-contract`, `schemas`, and `zip`.                                                         |
-| `plugins/`      | Ten built-in plugins: `cloudflare`, `coder`, `designer`, `digitalocean`, `presenter`, `product`, `publish`, `search`, `server`, and `stakeholder-approvals`.                   |
+| `plugins/`      | Eleven built-in plugins: `cloudflare`, `coder`, `designer`, `digitalocean`, `native-apps`, `presenter`, `product`, `publish`, `search`, `server`, and `stakeholder-approvals`. |
 
 ## Self-Hosting & Upgrading
 

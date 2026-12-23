@@ -1,0 +1,11 @@
+{
+  "name": "@corbits-builder/native-apps",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Skills for building, debugging and checking native Apple and mobile apps.",
+  "license": "SEE LICENSE IN ../../LICENSE.md",
+  "type": "module",
+  "dependencies": {
+    "@corbits-builder/plugin": "workspace:*"
+  }
+}

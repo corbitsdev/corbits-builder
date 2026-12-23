@@ -248,6 +248,13 @@
         "@types/react": "19.3.0",
       },
     },
+    "plugins/native-apps": {
+      "name": "@corbits-builder/native-apps",
+      "version": "0.1.0",
+      "dependencies": {
+        "@corbits-builder/plugin": "workspace:*",
+      },
+    },
     "plugins/presenter": {
       "name": "@corbits-builder/presenter",
       "version": "0.2.0",
@@ -446,6 +453,8 @@
     "@corbits-builder/digitalocean": ["@corbits-builder/digitalocean@workspace:plugins/digitalocean"],
 
     "@corbits-builder/isolation": ["@corbits-builder/isolation@workspace:packages/isolation"],
+
+    "@corbits-builder/native-apps": ["@corbits-builder/native-apps@workspace:plugins/native-apps"],
 
     "@corbits-builder/plan": ["@corbits-builder/plan@workspace:packages/plan"],
 
