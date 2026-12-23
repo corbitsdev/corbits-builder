@@ -363,10 +363,6 @@ export const coreWording = {
     folderRefusal,
     /** Titles the reason a picked folder was not switched to. */
     cannotUse: "This folder can't be used",
-    /** The offer for a folder that holds files and no project file, and what its info mark says. */
-    analyze: `Convert to a ${productName} project`,
-    analyzeInfo: `${productName} will inspect this project and create a problem brief and product requirements`,
-    aboutAnalyze: "About converting this folder",
     /** Another project already has the picked folder, so the page offers to go to that one. */
     existing: {
       title: (action: string, title: string) => `${action} “${title}”?`,

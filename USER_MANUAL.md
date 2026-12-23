@@ -119,7 +119,7 @@ In the folder:
 
 **Import as Builder project** appears when the folder you pick holds `builder-documents/project.json`. It brings back that project's documents, unapproved. Unticked, those documents are replaced by the new project's.
 
-**Convert to a Builder project** appears when the folder holds files but no project file. Builder inspects the code first and writes a problem brief and product requirements from it for you to approve, with what it inferred marked. It does the same when you import a project file that has neither document. Untick it to start with your own message alone.
+When the folder already holds code, Builder reads what it needs of it and starts on what you asked for. It writes a problem brief or product requirements only when the work needs them, with what it inferred marked. The same goes for a project file that has neither document.
 
 If a project already works in the folder you pick, in one inside it or in one that contains it, Builder names that project and offers to open it, or to restore it if it is archived. What you typed goes with you. **Cancel** keeps the folder you had.
 

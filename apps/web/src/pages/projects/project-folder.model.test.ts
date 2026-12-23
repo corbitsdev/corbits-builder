@@ -58,18 +58,18 @@ describe("what the folder row says", () => {
       notes: [],
       refusal: null,
       offersImport: false,
-      offersAnalysis: false,
+      hasCode: false,
       canStart: true,
     });
   });
 
-  test("a folder with files and no project file is offered for conversion", () => {
+  test("only a folder with files and no project file is told of as code", () => {
     expect(reading(PICKED, { files: true })).toMatchObject({
-      offersAnalysis: true,
+      hasCode: true,
       offersImport: false,
     });
     expect(reading(PICKED, { files: true, project: true })).toMatchObject({
-      offersAnalysis: false,
+      hasCode: false,
       offersImport: true,
     });
   });
@@ -134,7 +134,7 @@ describe("what the folder row says", () => {
 describe("which request a send makes", () => {
   const send = (
     place: Pick<ProjectPlace, "path" | "asProject"> &
-      Partial<Pick<ProjectPlace, "analyze">>,
+      Partial<Pick<ProjectPlace, "hasCode">>,
     hasFiles = false,
     isolation: ProjectPlace["isolation"] = "sandbox",
   ) =>
@@ -142,7 +142,7 @@ describe("which request a send makes", () => {
       opening: "Sell bread\nto shops",
       hasFiles,
       profile: undefined,
-      place: { analyze: false, ...place, isolation },
+      place: { hasCode: false, ...place, isolation },
     });
 
   test("a new folder goes with its mode alone", () => {
@@ -164,7 +164,7 @@ describe("which request a send makes", () => {
         place: {
           path: PICKED,
           asProject: false,
-          analyze: false,
+          hasCode: false,
           isolation: undefined,
         },
       }).payload.appFolder,
@@ -180,7 +180,7 @@ describe("which request a send makes", () => {
         place: {
           path: null,
           asProject: false,
-          analyze: false,
+          hasCode: false,
           isolation: undefined,
         },
       }),
@@ -198,8 +198,8 @@ describe("which request a send makes", () => {
       });
   });
 
-  test("code to analyze puts Builder's request before the prompt, which names the project alone", () => {
-    const place = { path: PICKED, asProject: false, analyze: true };
+  test("a folder with code puts Builder's word of it before the prompt, which names the project alone", () => {
+    const place = { path: PICKED, asProject: false, hasCode: true };
     expect(send(place).payload).toMatchObject({
       problemStatement: `${EXISTING_CODE_LEAD}\n\nSell bread\nto shops`,
     });

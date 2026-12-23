@@ -2283,7 +2283,7 @@ describe("making a project in a folder", () => {
     expect(existsSync(own)).toBe(false);
   });
 
-  test("a folder with code and neither brief nor requirements has its code analyzed on import", async () => {
+  test("a folder with code and neither brief nor requirements is imported as code that already exists", async () => {
     const own = join(root, "own");
     const documents = join(own, DOCUMENTS_DIRECTORY, "project.json");
     await place(documents, PROJECT_JSON);

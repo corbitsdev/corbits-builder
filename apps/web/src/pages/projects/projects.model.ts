@@ -177,8 +177,8 @@ type UnsentProject = {
   /** The folder picked for it. A start with another folder is another project. */
   path: string | null;
   isolation: ProjectPlace["isolation"];
-  /** Its folder's code is to be read before the opening. */
-  analyze: boolean;
+  /** Its opening still has to tell of the code in its folder. */
+  hasCode: boolean;
   /** The opening it already has, if it was made with one. */
   told: string | null;
 };
@@ -257,7 +257,7 @@ function useProjectStart(params: ProjectStartParams) {
     else params.setActivity("starting");
     const opening = params.idea.trim();
     const hasStagedFiles = stagedFiles.length > 0;
-    const { path, isolation, analyze } = params.place;
+    const { path, isolation, hasCode } = params.place;
     let made = params.unsent?.path === path ? params.unsent : null;
     params.onStarting(
       made === null
@@ -280,7 +280,7 @@ function useProjectStart(params: ProjectStartParams) {
           projectId: created,
           path,
           isolation,
-          analyze,
+          hasCode,
           told: request.payload.problemStatement === undefined ? null : opening,
         };
         params.onCreated(created);
@@ -292,7 +292,7 @@ function useProjectStart(params: ProjectStartParams) {
       }
       const { projectId } = made;
       const { told } = made;
-      // Only the first opening carries the request to read the code.
+      // Only the first opening tells of the code in the folder.
       const untold =
         told === null
           ? openingFor(opening, made)

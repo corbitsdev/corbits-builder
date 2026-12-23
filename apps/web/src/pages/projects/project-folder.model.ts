@@ -39,8 +39,8 @@ export type ProjectPlace = {
   path: string | null;
   /** Import the project file the folder holds rather than start afresh in it. */
   asProject: boolean;
-  /** Convert the folder: have its code read, and its brief and requirements written, before the opening. */
-  analyze: boolean;
+  /** The folder holds files and no project file, so the coordinator is told of the code. */
+  hasCode: boolean;
   /** The mode the person chose for this project; undefined leaves it to their saved default. */
   isolation: AppFolderIsolation | undefined;
 };
@@ -102,7 +102,7 @@ export function readFolder({
   refused,
 }: FolderReading): Pick<ProjectFolderRow, "label" | "notes" | "refusal"> & {
   offersImport: boolean;
-  offersAnalysis: boolean;
+  hasCode: boolean;
   canStart: boolean;
 } {
   let refusal = refused?.message ?? null;
@@ -116,14 +116,14 @@ export function readFolder({
       notes: [],
       refusal,
       offersImport: false,
-      offersAnalysis: false,
+      hasCode: false,
       canStart: refusal === null,
     };
   const offersImport =
     inspection?.project === true && refused?.ofFolder !== true;
   const notes: string[] = [];
-  // A folder without files has nothing to read, and one with a project file has its documents.
-  const offersAnalysis =
+  // A folder with a project file has its documents to start from.
+  const hasCode =
     refusal === null && inspection?.files === true && !inspection.project;
   if (refusal === null) {
     if (offersImport && !asProject) notes.push(text.asProjectHint);
@@ -134,7 +134,7 @@ export function readFolder({
     notes,
     refusal,
     offersImport,
-    offersAnalysis,
+    hasCode,
     // Starting before the server has looked could replace the documents the folder holds.
     canStart: refusal === null && inspection !== undefined,
   };
@@ -144,11 +144,11 @@ type StartRequest =
   | { via: "create"; payload: Parameters<typeof createProject>[0] }
   | { via: "import"; payload: Parameters<typeof importProjectFolder>[0] };
 
-/** The opening as the coordinator gets it, after Builder's request to read the folder's code first. */
+/** The opening as the coordinator gets it, after Builder's word that the folder holds code. */
 export const openingFor = (
   opening: string,
-  { analyze }: Pick<ProjectPlace, "analyze">,
-) => (analyze ? `${EXISTING_CODE_LEAD}\n\n${opening}` : opening);
+  { hasCode }: Pick<ProjectPlace, "hasCode">,
+) => (hasCode ? `${EXISTING_CODE_LEAD}\n\n${opening}` : opening);
 
 /** The request that starts a project from the prompt box. */
 export function startRequest({
@@ -212,7 +212,6 @@ export function useProjectFolder({
   const takesFolders = useServerFeatures().data?.appFolder === true;
   const [picked, setPicked] = useState<string | null>(null);
   const [asProject, setAsProject] = useState(true);
-  const [analyze, setAnalyze] = useState(true);
   // A pick is looked at before the page switches to it, and nothing starts or is picked meanwhile.
   const [inspecting, setInspecting] = useState(false);
   const [existing, setExisting] = useState<AppFolderHolder | null>(null);
@@ -243,7 +242,6 @@ export function useProjectFolder({
     });
     setPicked(path);
     setAsProject(true);
-    setAnalyze(true);
     setRefused(null);
   };
   const choosePicked = async (path: string) => {
@@ -270,7 +268,6 @@ export function useProjectFolder({
   // The project already holds the folder, so what a new one would find there does not apply.
   const resuming = resumes(picked);
   const offersImport = reading.offersImport && !resuming;
-  const offersAnalysis = reading.offersAnalysis && !resuming;
   const goTo = async ({ projectId, title, archived }: AppFolderHolder) => {
     if (archived) {
       setRestoring(true);
@@ -326,7 +323,6 @@ export function useProjectFolder({
           },
         }
       : null,
-    analyze: offersAnalysis ? { checked: analyze, onChange: setAnalyze } : null,
     notes: resuming ? [] : reading.notes,
     refusal: resuming ? null : reading.refusal,
   };
@@ -349,7 +345,7 @@ export function useProjectFolder({
   const place: ProjectPlace = {
     path: picked,
     asProject: offersImport && asProject,
-    analyze: offersAnalysis && analyze,
+    hasCode: reading.hasCode && !resuming,
     isolation: chosenIsolation ?? undefined,
   };
   return {

@@ -206,7 +206,6 @@ export function FolderRow({
   disabled,
   choice,
   asProject,
-  analyze,
   notes,
   refusal,
 }: ProjectFolderRow) {
@@ -235,20 +234,6 @@ export function FolderRow({
               checked={asProject.checked}
               disabled={disabled}
               onCheckedChange={asProject.onChange}
-            />
-          </span>
-        )}
-        {analyze === null ? null : (
-          <span className={styles.asProject}>
-            <Checkbox
-              label={text.analyze}
-              checked={analyze.checked}
-              disabled={disabled}
-              onCheckedChange={analyze.onChange}
-            />
-            <InfoTooltip
-              label={text.analyzeInfo}
-              triggerLabel={text.aboutAnalyze}
             />
           </span>
         )}

@@ -99,9 +99,6 @@
 }
 
 .asProject {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
   flex: none;
   margin-inline-start: auto;
 }

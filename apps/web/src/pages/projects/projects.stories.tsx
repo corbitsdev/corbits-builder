@@ -210,7 +210,6 @@ const newFolder: ProjectFolderRow = {
     onPick: fn(),
   },
   asProject: null,
-  analyze: null,
   notes: [],
   refusal: null,
 };
@@ -251,24 +250,6 @@ export const FolderPickedProjectFileLeftOut: Story = {
     asProject: { checked: false, onChange: fn() },
     notes: [text.asProjectHint],
   }),
-};
-
-/** The folder holds code and no project file, so Builder offers to convert it. */
-export const FolderPickedWithCode: Story = {
-  args: inFolder({
-    ...repository,
-    analyze: { checked: true, onChange: fn() },
-  }),
-};
-
-export const FolderConvertExplained: Story = {
-  args: FolderPickedWithCode.args!,
-  play: async ({ canvasElement }) => {
-    await userEvent.hover(
-      within(canvasElement).getByRole("button", { name: text.aboutAnalyze }),
-    );
-    await screen.findByRole("tooltip");
-  },
 };
 
 /** The home page keeps the folder it had while it offers the project that holds the picked one. */

@@ -136,7 +136,7 @@ export const IMPORTED_PROJECT_LEAD =
 // The lead of the opening message of a project made from code that has no brief or requirements yet;
 // the conversation shows it as a divider too.
 export const EXISTING_CODE_LEAD =
-  "This project starts from code that already exists, in app/. Read it first: its README, manifests, source, tests and docs, and any documents already filed. Then write the problem brief, and after it the product requirements, from what the code establishes. Mark what you inferred, and put each to me for approval. Don't change the code, and don't ask me what it already answers. Finish by telling me in a few plain sentences what the project is and what comes next.";
+  "This project starts from code that already exists, in app/. Read what you need of it first, and any documents already filed, and don't ask me what they already answer. Then start on what I ask for below. Write a problem brief or product requirements only when that work needs them: write them from the code, and mark what you inferred. If I ask for nothing below, tell me in a few plain sentences what the project is and what could come next.";
 
 // The server tells the coordinator where the person's attached files are on a line before their
 // words. The model reads the line; the conversation shows the files, not the line.

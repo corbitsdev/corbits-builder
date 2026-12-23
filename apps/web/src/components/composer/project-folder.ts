@@ -33,8 +33,6 @@ export type ProjectFolderRow = {
   choice: FolderChoice | null;
   /** The offer to import the project file the folder holds; null when it holds none. */
   asProject: { checked: boolean; onChange: (checked: boolean) => void } | null;
-  /** The offer to convert the code in the folder to a project; null when it holds none, or a project file. */
-  analyze: { checked: boolean; onChange: (checked: boolean) => void } | null;
   /** What the person should know about the folder before starting in it. */
   notes: readonly string[];
   /** Why no project can be made there. */

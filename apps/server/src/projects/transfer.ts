@@ -641,7 +641,7 @@ type ImportSource = {
   /** The folder the project file was read from, which the new project works in, and its mode. */
   appFolder?: ProjectFolderImport["appFolder"];
   /** The folder holds code, and the project file neither says what problem it solves nor what it must do. */
-  needsAnalysis?: boolean;
+  undocumentedCode?: boolean;
   /** The person's own first message. */
   problemStatement?: string;
 };
@@ -686,7 +686,7 @@ async function folderSource(
     omitted: [],
     attachments: await attachmentsIn(join(path, DOCUMENTS_DIRECTORY)),
     appFolder: { ...body.appFolder, path },
-    needsAnalysis:
+    undocumentedCode:
       !project.documents.some(
         ({ kind }) =>
           kind === "problem_brief" || kind === "product_requirements",
@@ -997,7 +997,7 @@ async function importProjectResponse(
               title: read.file.title,
               profile,
               problemStatement: [
-                read.needsAnalysis ? WORDING.existingCode : WORDING.imported,
+                read.undocumentedCode ? WORDING.existingCode : WORDING.imported,
                 materials.length > 0 ? WORDING.materialNote(materials) : "",
                 "",
                 read.problemStatement ?? "",
