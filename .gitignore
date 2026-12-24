@@ -5,3 +5,5 @@ storybook-static
 plugins/digitalocean/skills/digitalocean/server.js
 
 .desktop-build
+test-results
+.tmp

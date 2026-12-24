@@ -1,0 +1,202 @@
+name: UI visual evidence
+
+# `edited` is for a change of base branch, which changes what the report compares.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+# A title or body edit gets a group of its own, so it cannot cancel a capture in progress.
+concurrency:
+  group: visual-${{ github.event.pull_request.number }}-${{ (github.event.action != 'edited' || github.event.changes.base) && 'capture' || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    # Skipping this skips capture too. A skipped run publishes nothing.
+    if: github.event.action != 'edited' || github.event.changes.base
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: read
+    outputs:
+      visual: ${{ steps.filter.outputs.visual }}
+      tool: ${{ steps.filter.outputs.tool }}
+    steps:
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          filters: |
+            visual:
+              - 'apps/web/**'
+              - 'packages/**'
+              - 'plugins/**'
+              - 'patches/**'
+              - 'vendor/**'
+              - 'bun.lock'
+              - 'bunfig.toml'
+              - 'package.json'
+              - 'tsconfig*.json'
+              - '.github/**'
+              - 'scripts/visual/**'
+            tool:
+              - 'scripts/visual/**'
+              - '.github/workflows/visual.yml'
+
+  # Apart from the capture, and only for changes to the tool: some of these tests read app files, so
+  # a failure must never stop a pull request from getting its screenshots.
+  tool-tests:
+    name: UI screenshot tool tests
+    needs: changes
+    if: needs.changes.outputs.tool == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # Before the tests, so the ones that drive a browser run instead of skipping.
+      - name: Install the browser
+        run: bunx --no-install playwright install --with-deps chromium
+      - name: Test the visual tooling
+        run: bun run test:visual
+
+  capture:
+    name: UI screenshots
+    needs: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RUN: ${{ needs.changes.outputs.visual == 'true' }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      STORYBOOK_DISABLE_TELEMETRY: "1"
+    steps:
+      - if: env.RUN == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      # Compare against where the branch left the base branch, so commits that landed on the base
+      # since then are not shown as reversed differences.
+      - if: env.RUN == 'true'
+        name: Check out the merge base
+        shell: bash
+        run: |
+          merge_base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+          echo "MERGE_BASE_SHA=$merge_base" >> "$GITHUB_ENV"
+          # The tool runs from the head checkout. A branch cut before it landed has none, so skip.
+          # A branch that deletes it still has it at the merge base, and fails as it should.
+          tool=scripts/visual/capture.ts
+          if ! git cat-file -e "$HEAD_SHA:$tool" 2>/dev/null && ! git cat-file -e "$merge_base:$tool" 2>/dev/null; then
+            echo "::notice::UI screenshots skipped: this branch predates the screenshot tool. Merge the base branch to get them."
+            echo "RUN=false" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          mkdir -p test-results/visual
+          # NUL-delimited: without -z git quotes names with non-ASCII characters ("caf\303\251.png").
+          git diff --name-only -z --no-renames "$merge_base" "$HEAD_SHA" > test-results/visual-changed-files.txt
+      - if: env.RUN == 'true'
+        uses: ./.github/actions/setup
+      - if: env.RUN == 'true'
+        run: echo "VISUAL_START=$(date +%s)" >> "$GITHUB_ENV"
+      - if: env.RUN == 'true'
+        name: Build both exact revisions
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p test-results/visual
+          # Here, not before setup: setup keys its cache on every package.json it can see.
+          git worktree add --detach .tmp/visual-base "$MERGE_BASE_SHA"
+          bun install --cwd .tmp/visual-base --frozen-lockfile
+          bun run --cwd .tmp/visual-base/apps/web build-storybook 2>&1 | tee test-results/visual/base-build.log
+          bun run --cwd apps/web build-storybook 2>&1 | tee test-results/visual/head-build.log
+      - if: env.RUN == 'true'
+        name: Install the browser
+        run: bunx --no-install playwright install --with-deps chromium
+      # The "before" pictures depend only on what this key names, so a later push to the same pull
+      # request reuses them. The image version is in it because a new image can change fonts.
+      - if: env.RUN == 'true'
+        name: Key the saved "before" pictures
+        shell: bash
+        env:
+          CODE_HASH: ${{ hashFiles('scripts/visual/**', '.github/workflows/visual.yml', '.github/actions/setup/**') }}
+        run: |
+          playwright=$(bunx --no-install playwright --version | awk '{print $2}')
+          echo "BEFORE_KEY=visual-before-$ImageOS-$ImageVersion-$playwright-$CODE_HASH-$MERGE_BASE_SHA" >> "$GITHUB_ENV"
+      # A cache entry cannot be rewritten, so each run saves under its own name and restores the
+      # newest entry with the same key.
+      - if: env.RUN == 'true'
+        name: Restore the saved "before" pictures
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tmp/visual-before-cache
+          key: ${{ env.BEFORE_KEY }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ env.BEFORE_KEY }}-
+      - if: env.RUN == 'true'
+        name: Mark what was restored
+        shell: bash
+        run: |
+          mkdir -p .tmp/visual-before-cache
+          touch .tmp/visual-before-restored
+      - if: env.RUN == 'true'
+        name: Capture
+        # Under the job limit on purpose: a step timeout fails the run, which posts a comment.
+        # A job timeout cancels it, which posts nothing.
+        timeout-minutes: 50
+        shell: bash
+        run: |
+          set -o pipefail
+          bun scripts/visual/capture.ts .tmp/visual-base/apps/web/storybook-static apps/web/storybook-static test-results/visual "$MERGE_BASE_SHA" "$HEAD_SHA" test-results/visual-changed-files.txt --before-cache=.tmp/visual-before-cache 2>&1 | tee test-results/visual/capture.log
+      # always(), because a newer push cancels this run and its pictures are still good.
+      - if: ${{ always() && env.RUN == 'true' }}
+        id: before
+        name: Look for new "before" pictures
+        shell: bash
+        run: |
+          if [ -f .tmp/visual-before-restored ] && [ -n "$(find .tmp/visual-before-cache -name '*.png' -newer .tmp/visual-before-restored)" ]; then
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: ${{ always() && steps.before.outputs.new == 'true' }}
+        name: Save the "before" pictures
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tmp/visual-before-cache
+          key: ${{ env.BEFORE_KEY }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - if: ${{ !cancelled() && env.RUN == 'true' }}
+        name: Record the timing
+        shell: bash
+        run: |
+          echo "Build, browser setup and capture: $(($(date +%s) - VISUAL_START)) seconds" >> "$GITHUB_STEP_SUMMARY"
+      - if: ${{ !cancelled() && env.RUN == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-visual-evidence
+          # report.html is its own artifact below, so it is left out of the ZIP.
+          path: |
+            test-results/visual/
+            !test-results/visual/report.html
+          if-no-files-found: error
+          retention-days: 30
+      # Small and on its own, so the publisher can read it without downloading the screenshots.
+      - if: ${{ !cancelled() && env.RUN == 'true' && hashFiles('test-results/visual/report.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-visual-manifest
+          path: test-results/visual/report.json
+          if-no-files-found: error
+          retention-days: 30
+      # Uploaded unzipped, so a reviewer opens the report in the browser in one click.
+      - if: ${{ !cancelled() && env.RUN == 'true' && hashFiles('test-results/visual/report.html') != '' }}
+        id: report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: test-results/visual/report.html
+          archive: false
+          retention-days: 30
+      - if: ${{ !cancelled() && steps.report.outputs.artifact-url != '' }}
+        shell: bash
+        run: echo "[Open the report](${{ steps.report.outputs.artifact-url }})" >> "$GITHUB_STEP_SUMMARY"

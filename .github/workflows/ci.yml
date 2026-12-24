@@ -46,6 +46,7 @@ jobs:
               - "plugins/**"
               - "test/**"
               - "lint/**"
+              - "scripts/**"
               - ".oxlintrc.json"
               - ".oxfmtrc.json"
               - ".dependency-cruiser.cjs"
