@@ -130,6 +130,14 @@ describe("the standings", () => {
     expect(states()).toEqual([]);
   });
 
+  test("a finished reply is told without its Markdown signs", async () => {
+    const { standings, now, work } = following();
+    await work(true);
+    now.reply = "## Ready\n\n- **Your page** is at [Shop](http://shop.test).";
+    await work(false);
+    expect(standings.of("t")[0]?.text).toBe("Ready Your page is at Shop.");
+  });
+
   test("a step that completes while the work goes on is the news, once", async () => {
     const { standings, now, work } = following();
     now.steps = [step("a", "done"), step("b", "needs_you")];

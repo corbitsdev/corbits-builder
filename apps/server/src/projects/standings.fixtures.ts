@@ -53,12 +53,16 @@ export function fake() {
     steps: [] as PlanViewStep[],
     working: false,
     stops: 0,
+    reply: "",
   };
   const session = {
     project: {
       data,
       openQuestions: () => now.questions,
-      history: () => [],
+      history: () =>
+        now.reply === ""
+          ? []
+          : [{ type: "message", from: "builder", text: now.reply }],
       working: () => now.working,
       subscribe: (listener: (heard: Heard) => void) => {
         listeners.add(listener);

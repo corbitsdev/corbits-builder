@@ -43,6 +43,15 @@ test("work under way is wanted once steps are on, and says something only when a
   ).toHaveLength(1);
 });
 
+test("a finished task says how Builder's reply starts, and a project without a name shows Builder", () => {
+  const said = (project: ReturnType<typeof standing>) =>
+    notices(feed([project])).map(({ title, body }) => [title, body]);
+  expect(said(standing("Shop", "done", "The page is ready."))).toEqual([
+    ["Shop", "The page is ready."],
+  ]);
+  expect(said(standing("New Project", "done"))).toEqual([["Builder", "Done"]]);
+});
+
 function recorder() {
   const log: string[] = [];
   const sync = place("computer", ({ id }) => {

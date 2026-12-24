@@ -1,4 +1,5 @@
 import { type } from "arktype";
+import { UNNAMED_PROJECT } from "./project.ts";
 
 // Where a project stands for someone who is not looking at it. The first three wait on the person.
 export const ProjectState = type(
@@ -96,7 +97,7 @@ const BODY: Record<ProjectState, (text: string) => string> = {
   question: (text) => text || "Has a question for you",
   approval: (text) => `Approve ${text}`,
   error: (text) => text || "Stopped on an error",
-  done: () => "Done",
+  done: (text) => text || "Done",
   working: (text) => `${text} is done`,
 };
 
@@ -156,7 +157,7 @@ export function sections(projects: readonly ProjectStanding[] = []): {
       .filter(({ state }) => holds(state))
       .map((project) => ({
         ...project,
-        // Under "Done" the line would say Done again.
+        // Its heading says Done already.
         line: project.state === "done" ? undefined : said(project),
       }));
     return rows.length === 0 ? [] : [{ label, rows }];
@@ -169,7 +170,14 @@ export function notices(feed: NotificationFeed | undefined): Notice[] {
     const body = said({ state, text });
     return body === undefined
       ? []
-      : [{ id: `${projectId}:${state}:${text}`, projectId, title, body }];
+      : [
+          {
+            id: `${projectId}:${state}:${text}`,
+            projectId,
+            title: title === UNNAMED_PROJECT ? "Builder" : title,
+            body,
+          },
+        ];
   });
 }
 
