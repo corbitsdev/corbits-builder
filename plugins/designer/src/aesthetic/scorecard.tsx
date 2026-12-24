@@ -70,30 +70,21 @@ function Meter({ position }: { position: Position }) {
   );
 }
 
-function scrollTo(anchor: string, block: ScrollLogicalPosition) {
-  let behavior: ScrollBehavior = "smooth";
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches)
-    behavior = "auto";
-  document.getElementById(anchor)?.scrollIntoView({ behavior, block });
-}
-
-function goTo(anchor: string) {
-  scrollTo(anchor, "start");
-  // Scrolling alone leaves focus on the chip, so the next Tab would start from the top again.
-  document.getElementById(`${anchor}-title`)?.focus({ preventScroll: true });
-}
-
 /** Shows what a moved slider changed: brings its section into view and rings its cards. */
-function useMovedSection(position: Position | undefined, anchor: string) {
+function useMovedSection(position: Position | undefined) {
+  const section = useRef<HTMLElement>(null);
   const shown = useRef(position);
   useEffect(() => {
-    if (position === undefined || shown.current === position) return;
+    if (section.current === null || shown.current === position) return;
     shown.current = position;
-    scrollTo(anchor, "nearest");
-    const cards = document
-      .getElementById(anchor)
-      ?.querySelectorAll('[data-slot="trait-card"]');
-    for (const card of cards ?? [])
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    section.current.scrollIntoView({
+      behavior: still ? "auto" : "smooth",
+      block: "nearest",
+    });
+    for (const card of section.current.querySelectorAll(
+      '[data-slot="trait-card"]',
+    ))
       card.animate(
         [
           { boxShadow: "0 0 0 2px var(--wb-action)" },
@@ -102,28 +93,25 @@ function useMovedSection(position: Position | undefined, anchor: string) {
         ],
         { duration: 1600, easing: "ease-out" },
       );
-  }, [position, anchor]);
+  }, [position]);
+  return section;
 }
 
 function Section({
-  anchor,
   heading,
   aside,
   summary,
   cards,
   wideFirst,
   position,
-}: Part & { anchor: string }) {
-  useMovedSection(position, anchor);
+}: Part) {
+  const section = useMovedSection(position);
+  const title = useId();
   const wide = wideCards(cards.length, wideFirst);
   return (
-    <section
-      id={anchor}
-      className={styles.section}
-      aria-labelledby={`${anchor}-title`}
-    >
+    <section ref={section} className={styles.section} aria-labelledby={title}>
       <header className={styles.sectionHead}>
-        <h3 id={`${anchor}-title`} className={styles.lead} tabIndex={-1}>
+        <h3 id={title} className={styles.lead}>
           {heading}
         </h3>
         {aside}
@@ -210,46 +198,15 @@ export function Scorecard({
       words={text}
       disabled={disabled}
     >
-      <Sheet sections={sections} parts={parts} style={shared} />
-    </CommentLayer>
-  );
-}
-
-function Sheet({
-  sections,
-  parts,
-  style,
-}: {
-  sections: ReturnType<typeof scorecard>;
-  parts: readonly Part[];
-  style: SharedLook;
-}) {
-  // Prefixed per scorecard, so two on one page do not share section ids.
-  const base = useId();
-  const anchor = (id: string) => `${base}scorecard-${id}`;
-  return (
-    <div
-      className={styles.scorecard}
-      style={style}
-      data-slot="aesthetic-scorecard"
-    >
-      <nav className={styles.chips} aria-label={text.sliders}>
-        {sections.map((section) => (
-          <button
-            key={section.id}
-            type="button"
-            className={styles.chip}
-            aria-label={text.goTo(section.lead)}
-            onClick={() => goTo(anchor(section.id))}
-          >
-            {section.lead}
-            <Meter position={section.position} />
-          </button>
+      <div
+        className={styles.scorecard}
+        style={shared}
+        data-slot="aesthetic-scorecard"
+      >
+        {parts.map((part) => (
+          <Section key={part.id} {...part} />
         ))}
-      </nav>
-      {parts.map((part) => (
-        <Section key={part.id} anchor={anchor(part.id)} {...part} />
-      ))}
-    </div>
+      </div>
+    </CommentLayer>
   );
 }

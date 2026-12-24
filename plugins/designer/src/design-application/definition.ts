@@ -173,8 +173,6 @@ export const text = {
     strongly: "Strongly",
     somewhat: "Somewhat",
   } satisfies Record<Strength, string>,
-  sliders: "Your choices",
-  goTo: (side: string) => `Go to ${side}`,
   inspiration: "Your design inspiration",
   inspirationSummary: "References and notes you shared so far.",
   sources: {
