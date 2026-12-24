@@ -46,6 +46,7 @@ const TESTS_AND_STORIES = "\\.(test|stories|testing)\\.tsx?$";
 // Files that run only at build time or describe types, never at run time.
 const BUILD_ONLY = [
   TESTS_AND_STORIES,
+  "\\.fixtures\\.tsx?$",
   "\\.d\\.ts$",
   "(^|/)vite\\.config\\.ts$",
   "(^|/)\\.storybook/",
@@ -479,7 +480,7 @@ module.exports = {
     doNotFollow: { path: "(^|/)node_modules/" },
     exclude: {
       path: [
-        "(^|/)(dist|storybook-static)/",
+        "^(apps|packages|plugins)/[^/]+/(dist|storybook-static)/",
         // Plugin assets hold templates, themes, and token files, including starters with their own packages.
         "^plugins/[^/]+/assets/",
         // dependency-cruiser's swc AST walker does not yet support Explicit Resource Management (`await using`).
