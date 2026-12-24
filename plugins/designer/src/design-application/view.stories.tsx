@@ -1,5 +1,6 @@
 import { useState, type ComponentProps } from "react";
 import type { Draft } from "./guided.ts";
+import type { MadePalettes } from "./made-palettes.ts";
 import { palettes } from "./palettes-and-pairings.ts";
 import DesignApplication from "./view.tsx";
 
@@ -40,6 +41,55 @@ export const Typography: Story = {
       path: "inspiration",
       step: "typography",
       ...(palettes[0] === undefined ? {} : { palette: palettes[0].id }),
+    },
+  },
+};
+
+const MADE_FOR_APP: MadePalettes = [
+  {
+    name: "Patisserie",
+    why: "Cream walls and dark green doors.",
+    page: "#f4eddc",
+    card: "#fffdf6",
+    text: "#1b3327",
+    main: "#1e3d2f",
+    highlight: "#c9a86a",
+  },
+  {
+    name: "Night Sky",
+    why: "The sky an hour after sunset.",
+    page: "#0a1838",
+    card: "#14244c",
+    text: "#eef2fb",
+    main: "#ffd400",
+    highlight: "#7fb0ff",
+  },
+];
+
+const inMadePalette = (step: "color" | "typography", palette: string) => ({
+  draft: {
+    path: "inspiration" as const,
+    step,
+    palettes: MADE_FOR_APP,
+    palette,
+  },
+});
+
+/** The step preview in a palette the agent made for this app. */
+export const ColorMadeForApp: Story = {
+  args: inMadePalette("color", "app:Patisserie"),
+};
+
+/** A dark palette opens the preview in dark. */
+export const ColorMadeForDarkApp: Story = {
+  args: inMadePalette("color", "app:Night Sky"),
+};
+
+export const TypographyMadeForDarkApp: Story = {
+  args: {
+    draft: {
+      ...inMadePalette("typography", "app:Night Sky").draft,
+      pairing: "editorial",
     },
   },
 };

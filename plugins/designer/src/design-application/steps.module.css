@@ -6,11 +6,11 @@
   max-width: 920px;
 }
 
-/* The sample lays out at a desktop's width, then draws at half size, wide enough to read as a page and short enough to leave the options in view. */
+/* The frame takes the sample page's shape. The step sets --page-width and --page-height from the page's own size. */
 .preview {
   position: relative;
   display: block;
-  aspect-ratio: 2 / 1;
+  aspect-ratio: var(--page-width) / var(--page-height);
   overflow: hidden;
   border-radius: var(--radius-dialog);
   box-shadow: var(--wb-raised-shadow);
@@ -22,14 +22,19 @@
   box-shadow: none;
 }
 
+/* The page keeps its own size and scales to the frame, so its text and corners keep their proportions at any width. --fit is the frame's width against the page's. */
 .page {
   position: absolute;
   inset-block-start: 0;
   inset-inline-start: 0;
   display: flex;
   flex-direction: column;
-  width: 200%;
-  height: 200%;
-  transform: scale(0.5);
+  width: calc(var(--page-width) * 1px);
+  height: calc(var(--page-height) * 1px);
+  transform: scale(var(--fit, 1));
   transform-origin: 0 0;
+}
+
+.fitted {
+  display: block;
 }
