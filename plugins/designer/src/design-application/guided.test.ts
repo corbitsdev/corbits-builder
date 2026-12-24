@@ -266,6 +266,39 @@ test("a card's own look sets its picture and tokens to a value no preset has, an
   });
 });
 
+test("a comment on a finished look keeps every picked palette and pairing", () => {
+  for (const { id: palette } of palettes)
+    for (const { id: pairing } of pairings) {
+      const answer = answered({ ...ON_TYPOGRAPHY, palette, pairing });
+      // Sending the comment saves the moved sliders and the open comments, but no new set.
+      const project = {
+        [VALUE.theme]: definition.writes?.[VALUE.theme]?.(answer),
+        [VALUE.tokens]: definition.writes?.[VALUE.tokens]?.(answer),
+        [VALUE.sliders]: { values: { ...MOVED, "playful-serious": 1 } },
+        [VALUE.overrides]: COMMENTED,
+      };
+      const reopened = definition.prepare?.(
+        {
+          step: "scorecard",
+          cardOverrides: {
+            [CORNERS]: { look: SIX_PX, title: "Soft", not: "Not sharp" },
+          },
+        },
+        project,
+      ).saved;
+      expect(reopened).toMatchObject({ palette, pairing });
+      const onColor = advance({
+        ...reopened,
+        step: "color",
+      });
+      expect(onColor).toMatchObject({ step: "typography", palette, pairing });
+      expect(definition.prepare?.({}, project).saved).toMatchObject({
+        palette,
+        pairing,
+      });
+    }
+});
+
 test("the design gets the corner every card draws, at each stop and at the roundest a comment can ask for", () => {
   const [palette] = palettes;
   const [pairing] = pairings;

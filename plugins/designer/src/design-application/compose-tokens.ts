@@ -176,6 +176,11 @@ function spacingOf({ gap }: LookOf<"spacing">): JsonObject {
   return space;
 }
 
+/** A reopened look finds its saved picks by this text, so changing it loses earlier ones. */
+export function describeSet(palette: Palette, pairing: Pairing): string {
+  return `${palette.name} colors with ${pairing.name} fonts.`;
+}
+
 export function composeSet(
   palette: Palette,
   pairing: Pairing,
@@ -201,7 +206,7 @@ export function composeSet(
   if (values === undefined && palette.radius !== undefined)
     radius = palette.radius;
   return {
-    $description: `${palette.name} colors with ${pairing.name} fonts.`,
+    $description: describeSet(palette, pairing),
     color,
     ...palette.surfaces,
     font: pairing.fonts,

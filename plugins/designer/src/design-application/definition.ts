@@ -1,11 +1,7 @@
 import { type } from "arktype";
 import { defineSurface, type ProjectValues } from "@corbits-builder/plugin";
 import {
-  fromTokenFile,
-  readTokenSet,
   TokenSets,
-  type Look,
-  type Scheme,
   type ThemeTokenFile,
 } from "@corbits-builder/schemas/theme-tokens";
 import {
@@ -25,6 +21,7 @@ import {
 } from "./guided.ts";
 import {
   composeSet,
+  describeSet,
   pairingById,
   pairings,
   paletteById,
@@ -251,43 +248,27 @@ function tokenSetsOf(output: Answer) {
   return sets;
 }
 
-function sameScheme(left: Scheme, right: Scheme): boolean {
-  const entries = Object.entries(left);
-  if (entries.length !== Object.keys(right).length) return false;
-  return entries.every(([key, value]) => right[key] === value);
+// The saved set names its palette and pairing, and is the only record of them. Sliders and comments
+// that changed after it was saved do not change the names.
+function savedPicks(project: ProjectValues): Draft {
+  const sets = TokenSets(project[VALUE.tokens]);
+  if (project[VALUE.theme] !== CUSTOM_SET || sets instanceof type.errors)
+    return {};
+  const named = sets[CUSTOM_SET]?.["$description"];
+  for (const palette of palettes)
+    for (const pairing of pairings)
+      if (named === describeSet(palette, pairing))
+        return { palette: palette.id, pairing: pairing.id };
+  return {};
 }
 
-function sameLook(left: Look, right: Look): boolean {
-  return (
-    sameScheme(left.light, right.light) && sameScheme(left.dark, right.dark)
-  );
-}
-
-// The saved set is the only record of a custom choice. Comparing parsed looks ignores JSONB key
-// reordering when matching the pair that composes it again.
 function customDraft(project: ProjectValues): Draft {
   const sliders = DesignSliders(project[VALUE.sliders]);
   const overrides = DesignOverrides(project[VALUE.overrides]);
-  let draft: Draft = pathChange("inspiration");
-  if (!(sliders instanceof type.errors) && !(overrides instanceof type.errors))
-    draft = { ...pathChange("guided"), sliders, overrides };
-  const saved = readTokenSet({
-    sets: project[VALUE.tokens],
-    use: CUSTOM_SET,
-  });
-  if (!("look" in saved)) return draft;
-  const values = draft.sliders?.values;
-  const cards = draft.overrides?.cardOverrides;
-  for (const palette of palettes)
-    for (const pairing of pairings)
-      if (
-        sameLook(
-          saved.look,
-          fromTokenFile(composeSet(palette, pairing, values, cards)),
-        )
-      )
-        return { ...draft, palette: palette.id, pairing: pairing.id };
-  return draft;
+  const picks = savedPicks(project);
+  if (sliders instanceof type.errors || overrides instanceof type.errors)
+    return { ...pathChange("inspiration"), ...picks };
+  return { ...pathChange("guided"), sliders, overrides, ...picks };
 }
 
 function savedDraft(project: ProjectValues): Draft | null {
@@ -350,6 +331,7 @@ export default defineSurface({
       return {
         saved: {
           ...pathChange("guided"),
+          ...savedPicks(project),
           step: "scorecard",
           sliders,
           overrides: next,

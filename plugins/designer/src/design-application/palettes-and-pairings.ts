@@ -15,7 +15,12 @@ import { lookOf } from "../aesthetic/traits.ts";
 import type { Pairing, Palette } from "./compose-tokens.ts";
 import { quickDesigns, type QuickDesign } from "./quick-designs.ts";
 
-export { composeSet, type Pairing, type Palette } from "./compose-tokens.ts";
+export {
+  composeSet,
+  describeSet,
+  type Pairing,
+  type Palette,
+} from "./compose-tokens.ts";
 
 const Families = type({ $value: "string | string[]" });
 const PairingFamilies = type({
