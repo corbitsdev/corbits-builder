@@ -55,6 +55,7 @@ const ON_TYPOGRAPHY: Draft = {
   pairing: "console",
 };
 const WORDS = "Warm, never twee";
+const TYPEFACE = "young-mature/typeface";
 const CORNERS = "friendly-authority/corners";
 const TONE = "friendly-authority/tone";
 const STATUS = "friendly-authority/status";
@@ -430,6 +431,25 @@ test("a color ask cannot reword a card whose picture stays the same", () => {
   expect(ask(own).ok).toBe(true);
   const smaller = { ...own.look, height: 40 };
   expect(ask({ ...own, title: "Smaller", look: smaller }).ok).toBe(true);
+});
+
+test("asking for serif body text cannot reword the lettering card", () => {
+  const card = {
+    look: { kind: "typeface", heading: "serif" },
+    title: "All serif text",
+    not: "Not sans-serif body text",
+  };
+  const asked = (look: object) =>
+    validateInput(
+      "look",
+      definition,
+      { cardOverrides: { [TYPEFACE]: { ...card, look } } },
+      {},
+    );
+  const same = asked(card.look);
+  if (same.ok) throw new Error("Words changed over the same picture");
+  expect(same.text).toContain("No pair has serif body text");
+  expect(asked({ ...card.look, body: "serif" }).ok).toBe(false);
 });
 
 test("a scorecard main reworded opens with its words", () => {

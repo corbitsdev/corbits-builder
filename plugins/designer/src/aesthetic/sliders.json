@@ -295,8 +295,7 @@
             "not": "Not classic lettering",
             "look": {
               "kind": "typeface",
-              "heading": "geometric",
-              "body": "geometric"
+              "heading": "geometric"
             }
           },
           {
@@ -304,8 +303,7 @@
             "not": "Not classic lettering",
             "look": {
               "kind": "typeface",
-              "heading": "sans",
-              "body": "sans"
+              "heading": "sans"
             }
           },
           {
@@ -313,17 +311,15 @@
             "not": "Not geometric sans",
             "look": {
               "kind": "typeface",
-              "heading": "serif",
-              "body": "sans"
+              "heading": "serif"
             }
           },
           {
-            "title": "Classic lettering throughout",
+            "title": "Classic, serif headings",
             "not": "Not round, modern lettering",
             "look": {
               "kind": "typeface",
-              "heading": "serif",
-              "body": "serif"
+              "heading": "serif"
             }
           }
         ]

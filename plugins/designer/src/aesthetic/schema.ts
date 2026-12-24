@@ -114,8 +114,6 @@ export const InspirationInputCards = InspirationInputCard.array()
   );
 export type InspirationInputCards = typeof InspirationInputCards.infer;
 
-const Family = type("'geometric' | 'sans' | 'serif'");
-
 /**
  * How one card looks. sliders.json holds a preset at each stop, and a comment can set any other
  * value in these ranges, which the coordinator is told. They keep a picture inside its card and the
@@ -153,7 +151,11 @@ export const Look = type.or(
     kind: "'motion'",
     motion: "'bounce' | 'glide' | 'nudge' | 'still'",
   },
-  { "+": "reject", kind: "'typeface'", heading: Family, body: Family },
+  {
+    "+": "reject",
+    kind: "'typeface'",
+    heading: "'geometric' | 'sans' | 'serif'",
+  },
   {
     "+": "reject",
     kind: "'layout'",

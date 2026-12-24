@@ -57,7 +57,7 @@ const PRESETS = SLIDERS.flatMap(({ id, cards }) =>
 const CARD_LOOKS = CardLook.expression
   .replaceAll(", + (undeclared): reject", "")
   .replaceAll(/number <= (\d+) & >= (\d+)/g, "$2 to $1");
-const CARD_OVERRIDES = `{ look, title, not } by card target, all three for each card you change, as in { "friendly-authority/corners": { look: { kind: "corners", radius: 6 }, title: "Slightly rounded corners", not: "Not pill shapes" } }. title and not say only what look shows. No look sets a color: for a color, tell the person it did not change and that they pick from a few ready palettes in the color step, after Looks right, which may not have it. Allowed looks: ${CARD_LOOKS}. Numbers at slider stops 1 to 4: ${PRESETS}.`;
+const CARD_OVERRIDES = `{ look, title, not } by card target, all three for each card you change, as in { "friendly-authority/corners": { look: { kind: "corners", radius: 6 }, title: "Slightly rounded corners", not: "Not pill shapes" } }. title and not say only what look shows. No look sets a color or the body font: for those, tell the person it did not change and that after Looks right they pick from a few ready palettes in the color step and font pairs in the font step, which may not have it. No pair has serif body text. Allowed looks: ${CARD_LOOKS}. Numbers at slider stops 1 to 4: ${PRESETS}.`;
 
 export type Prepared = {
   saved: Draft | null;
@@ -339,7 +339,7 @@ export default defineSurface({
         const card = shown.get(key);
         if (card === undefined || !sameCardLook(card.look, look)) return [];
         if (card.title === title && card.not === not) return [];
-        return `${key} must change its look with its words: it already shows this look. If no look can show what they asked, leave the card out, which keeps it as it is, words included, and tell the person what did not change. They pick colors from a few ready palettes in the color step, after Looks right, which may not have the one they asked for`;
+        return `${key} must change its look with its words: it already shows this look. If no look can show what they asked, leave the card out, which keeps it as it is, words included, and tell the person what did not change. After Looks right they pick from a few ready palettes in the color step and font pairs in the font step, which may not have what they asked for`;
       },
     );
     if (partial.length === 0) return [];

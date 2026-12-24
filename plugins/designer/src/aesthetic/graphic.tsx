@@ -89,15 +89,13 @@ function LayoutScene(look: Extract<Look, { kind: "layout" }>) {
   );
 }
 
-function TypefaceScene({ heading, body }: Extract<Look, { kind: "typeface" }>) {
+function TypefaceScene({ heading }: Extract<Look, { kind: "typeface" }>) {
   return (
     <span className={styles.type}>
       <span className={styles.specimen} data-family={heading}>
         {text.pictures.specimen}
       </span>
-      <span className={styles.body} data-family={body}>
-        {text.pictures.body}
-      </span>
+      <span className={styles.body}>{text.pictures.body}</span>
     </span>
   );
 }
