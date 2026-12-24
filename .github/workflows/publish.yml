@@ -21,7 +21,8 @@ permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  # Each merge gets its image, because a release needs the one built from its own commit.
+  queue: max
 
 jobs:
   publish:
