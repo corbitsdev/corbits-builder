@@ -391,10 +391,8 @@ test("a changed card takes its own look, a title and a Not line together", () =>
     const refused = ask(card);
     if (refused.ok) throw new Error("A card was taken in part");
     expect(refused.text).toContain(`${CORNERS} must have a corners look`);
-    expect(refused.text).toContain(
-      'Sharp corners {"kind":"corners","radius":0}',
-    );
-    expect(refused.text).toContain("radius: number <= 20 & >= 0");
+    expect(refused.text).toContain("radius: 0 to 20");
+    expect(refused.text).toContain(`${CORNERS} radius 20, 16, 10, 0`);
   }
   const several = validateInput(
     "look",
@@ -404,9 +402,34 @@ test("a changed card takes its own look, a title and a Not line together", () =>
   );
   if (several.ok) throw new Error("Cards were taken in part");
   expect(several.text).toContain(`${STATUS} must have a status look`);
-  expect(several.text.split("The presets the sliders start from")).toHaveLength(
-    2,
-  );
+  expect(several.text.split("Allowed looks")).toHaveLength(2);
+});
+
+test("a color ask cannot reword a card whose picture stays the same", () => {
+  const buttons = "mass-elite/buttons";
+  const own = {
+    look: { kind: "buttons", height: 56, label: 18, style: "filled" },
+    title: "Extra large buttons",
+    not: "Not small targets",
+  };
+  const project = {
+    [VALUE.sliders]: { values: MOVED },
+    [VALUE.overrides]: { ...NO_OVERRIDES, cardOverrides: { [buttons]: own } },
+  };
+  const ask = (card: object) =>
+    validateInput(
+      "look",
+      definition,
+      { step: "scorecard", cardOverrides: { [buttons]: card } },
+      project,
+    );
+  const purple = ask({ ...own, title: "Purple buttons" });
+  if (purple.ok) throw new Error("Words changed over the same picture");
+  expect(purple.text).toContain("tell the person what did not change");
+  expect(purple.text).toContain("color step");
+  expect(ask(own).ok).toBe(true);
+  const smaller = { ...own.look, height: 40 };
+  expect(ask({ ...own, title: "Smaller", look: smaller }).ok).toBe(true);
 });
 
 test("a scorecard main reworded opens with its words", () => {

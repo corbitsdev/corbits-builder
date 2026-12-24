@@ -10,7 +10,12 @@ import {
   Look as CardLook,
   type InspirationInputCard,
 } from "../aesthetic/schema.ts";
-import { cardKey, SLIDERS, type Strength } from "../aesthetic/traits.ts";
+import {
+  cardKey,
+  scorecard,
+  SLIDERS,
+  type Strength,
+} from "../aesthetic/traits.ts";
 import {
   CUSTOM_SET,
   movedSliders,
@@ -32,20 +37,27 @@ import { Input, Output, VALUE } from "./schema.ts";
 
 type Answer = typeof Output.infer;
 
-// The coordinator sets a card's values beside these, so it need not guess what a number looks like.
+// The numbers a card has at each stop, so the coordinator knows which way "rounder" goes.
 const PRESETS = SLIDERS.flatMap(({ id, cards }) =>
-  cards.map(({ stops }) => {
-    const looks = stops.map(
-      ({ title, look }) => `${title} ${JSON.stringify(look)}`,
+  cards.flatMap(({ stops }) => {
+    const [first] = stops;
+    const names = Object.entries(first.look).flatMap(([name, value]) =>
+      typeof value === "number" ? [name] : [],
     );
-    return `${cardKey(id, stops[0].look.kind)}: ${looks.join(" | ")}`;
+    if (names.length === 0) return [];
+    const numbers = names.map((name) => {
+      const each = stops.map(({ look }) =>
+        new Map(Object.entries(look)).get(name),
+      );
+      return `${name} ${each.join(", ")}`;
+    });
+    return [`${cardKey(id, first.look.kind)} ${numbers.join(" and ")}`];
   }),
 ).join("; ");
-const CARD_LOOKS = CardLook.expression.replaceAll(
-  ", + (undeclared): reject",
-  "",
-);
-const CARD_OVERRIDES = `{ look, title, not } by card target, all three for each card you change. look is what the card draws and what the design is built with, and it changes that card without moving its slider. Set the values the comment asks for, not the nearest preset, within these: ${CARD_LOOKS}. Write a sample for this person's app; the button card shows it too. title and not say what look shows, and not starts with "Not" and names what the card rules out, as in "Slightly rounded corners" with "Not pill shapes". The presets the sliders start from, first side to second: ${PRESETS}.`;
+const CARD_LOOKS = CardLook.expression
+  .replaceAll(", + (undeclared): reject", "")
+  .replaceAll(/number <= (\d+) & >= (\d+)/g, "$2 to $1");
+const CARD_OVERRIDES = `{ look, title, not } by card target, all three for each card you change, as in { "friendly-authority/corners": { look: { kind: "corners", radius: 6 }, title: "Slightly rounded corners", not: "Not pill shapes" } }. title and not say only what look shows. No look sets a color: for a color, tell the person it did not change and that they pick from a few ready palettes in the color step, after Looks right, which may not have it. Allowed looks: ${CARD_LOOKS}. Numbers at slider stops 1 to 4: ${PRESETS}.`;
 
 export type Prepared = {
   saved: Draft | null;
@@ -279,6 +291,31 @@ function savedDraft(project: ProjectValues): Draft | null {
   return { path: "quick", design: theme };
 }
 
+/** The scorecard a call opens on, before the call's own card changes. */
+function openedOn(
+  input: { sliders?: object | undefined },
+  project: ProjectValues,
+) {
+  const rawO = DesignOverrides(project[VALUE.overrides]);
+  const rawS = DesignSliders(project[VALUE.sliders]);
+  const before = {
+    overrides: rawO instanceof type.errors ? NO_OVERRIDES : rawO,
+    ...(rawS instanceof type.errors ? {} : { sliders: rawS }),
+  };
+  const sliders = { ...slidersOf(before), ...input.sliders };
+  // A slider the coordinator moves takes back earlier changes to its cards, as the person's does.
+  const { overrides = before.overrides } = movedSliders(before, sliders.values);
+  return { sliders, overrides };
+}
+
+// Saved JSON can hold the same look with its fields in another order.
+function sameCardLook(shown: CardLook, asked: CardLook): boolean {
+  const values = new Map(Object.entries(shown));
+  return Object.entries(asked).every(
+    ([name, value]) => values.get(name) === value,
+  );
+}
+
 export default defineSurface({
   slot: "stage",
   reply: "Choose a look, or tell me what you would like instead.",
@@ -289,13 +326,22 @@ export default defineSurface({
   // Words alone would leave a card whose picture and tokens contradict its title, and a look alone
   // would keep the preset's title. The card prints not under the title as it stands, so without its
   // "Not" it reads as a second, opposite claim.
-  validate: ({ cardOverrides = {} }) => {
-    const partial = Object.entries(cardOverrides).flatMap(
+  validate: (input, project) => {
+    const { sliders, overrides } = openedOn(input, project);
+    const shown = new Map(
+      scorecard(sliders.values, overrides.cardOverrides).flatMap(({ cards }) =>
+        cards.map((card) => [card.key, card]),
+      ),
+    );
+    const partial = Object.entries(input.cardOverrides ?? {}).flatMap(
       ([key, { look, title, not = "" }]) => {
         const kind = key.slice(key.indexOf("/") + 1);
-        if (look?.kind === kind && title !== undefined && /^not\s/i.test(not))
-          return [];
-        return `${key} must have a ${kind} look, a title, and a not that starts with "Not"`;
+        if (look?.kind !== kind || title === undefined || !/^not\s/i.test(not))
+          return `${key} must have a ${kind} look, a title, and a not that starts with "Not"`;
+        const card = shown.get(key);
+        if (card === undefined || !sameCardLook(card.look, look)) return [];
+        if (card.title === title && card.not === not) return [];
+        return `${key} must change its look with its words: it already shows this look. If no look can show what they asked, leave the card out, which keeps it as it is, words included, and tell the person what did not change. They pick colors from a few ready palettes in the color step, after Looks right, which may not have the one they asked for`;
       },
     );
     if (partial.length === 0) return [];
@@ -310,18 +356,7 @@ export default defineSurface({
   },
   prepare: (input, project): Prepared => {
     if (input.step || input.sliders || input.cardOverrides) {
-      const rawO = DesignOverrides(project[VALUE.overrides]);
-      const rawS = DesignSliders(project[VALUE.sliders]);
-      const before = {
-        overrides: rawO instanceof type.errors ? NO_OVERRIDES : rawO,
-        ...(rawS instanceof type.errors ? {} : { sliders: rawS }),
-      };
-      const sliders = { ...slidersOf(before), ...input.sliders };
-      // A slider the coordinator moves takes back earlier changes to its cards, as the person's does.
-      const { overrides = before.overrides } = movedSliders(
-        before,
-        sliders.values,
-      );
+      const { sliders, overrides } = openedOn(input, project);
       const inspiration = input.inspiration ?? overrides.inspiration;
       const cards = { ...overrides.cardOverrides, ...input.cardOverrides };
       const { comments } = NO_OVERRIDES;
