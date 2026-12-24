@@ -2,11 +2,20 @@ import { Switch } from "@corbits/react-ui";
 import { InfoTooltip } from "@corbits-builder/plugin-ui/tooltip";
 import {
   DEFAULT_NOTIFICATIONS,
+  notifyAbout,
   type NotificationKind,
-  type NotificationPlace,
   type NotificationPreferences,
 } from "@corbits-builder/schemas/notifications";
-import type { QuestionsPreference } from "@corbits-builder/schemas/settings";
+import {
+  PERSONALITIES,
+  QUESTIONS,
+  TECHNICAL_SPEAKS,
+  VERBOSITIES,
+  type Personality,
+  type QuestionsPreference,
+  type TechnicalSpeak,
+  type Verbosity,
+} from "@corbits-builder/schemas/settings";
 import { Fragment, useId, type ReactNode } from "react";
 import { wording } from "../../config.ts";
 import styles from "./preferences.module.css";
@@ -20,46 +29,20 @@ import {
 import { SettingsRow, SettingsSelectRow } from "./settings-row.tsx";
 import { SettingsGroup } from "./settings-section.tsx";
 import type {
-  BuilderPersonality,
   BuilderPreferencesValue,
   BuilderPreferencesViewProps,
-  BuilderTechnicalSpeak,
-  BuilderVerbosity,
   PreferencesSaveState,
 } from "./preferences.types.ts";
 
 const text = wording.settings.preferences;
 
-const PERSONALITIES: readonly BuilderPersonality[] = [
-  "warm",
-  "direct",
-  "playful",
-  "formal",
-];
-
-const VERBOSITIES: readonly BuilderVerbosity[] = [
-  "terse",
-  "balanced",
-  "detailed",
-];
-
-const TECHNICAL_SPEAKS: readonly BuilderTechnicalSpeak[] = [
-  "plain",
-  "mixed",
-  "technical",
-];
-
-const QUESTIONS: readonly QuestionsPreference[] = [
-  "every_decision",
-  "essentials",
-  "decide_for_me",
-];
-
-const NOTIFICATION_KINDS: readonly NotificationKind[] = [
-  "decision",
-  "answer",
-  "failed",
-  "step",
+const NOTIFICATION_SWITCHES: readonly {
+  label: string;
+  kinds: readonly NotificationKind[];
+}[] = [
+  { label: text.notifications.what.decision, kinds: ["decision"] },
+  { label: text.notifications.what.answer, kinds: ["answer", "step"] },
+  { label: text.notifications.what.failed, kinds: ["failed"] },
 ];
 
 const SAVE_TONES: Record<Exclude<PreferencesSaveState, "idle">, Tone> = {
@@ -193,9 +176,9 @@ function TalkPreferencesGroup({
   preferences: BuilderPreferencesValue;
   saveState: PreferencesSaveState;
   saveError: string | null;
-  onChangePersonality: (value: BuilderPersonality) => void;
-  onChangeVerbosity: (value: BuilderVerbosity) => void;
-  onChangeTechnicalSpeak: (value: BuilderTechnicalSpeak) => void;
+  onChangePersonality: (value: Personality) => void;
+  onChangeVerbosity: (value: Verbosity) => void;
+  onChangeTechnicalSpeak: (value: TechnicalSpeak) => void;
 }) {
   return (
     <SettingsGroup title={text.talk} lead={saveLead(saveState)}>
@@ -289,11 +272,13 @@ function SwitchRow({
   label,
   hint,
   checked,
+  disabled = false,
   onChange,
 }: {
   label: string;
   hint?: string | undefined;
   checked: boolean;
+  disabled?: boolean;
   onChange: (on: boolean) => void;
 }) {
   const id = useId();
@@ -303,6 +288,7 @@ function SwitchRow({
         id={id}
         label={label}
         checked={checked}
+        disabled={disabled}
         onCheckedChange={onChange}
       />
     </SettingsRow>
@@ -312,47 +298,78 @@ function SwitchRow({
 function NotificationPreferencesGroup({
   notifications,
   desktop,
-  keepRunning,
+  blocked,
   onChange,
 }: {
   notifications: NotificationPreferences;
   desktop: boolean;
-  keepRunning: BuilderPreferencesViewProps["keepRunning"];
+  blocked: BuilderPreferencesViewProps["blocked"];
   onChange: (next: NotificationPreferences) => void;
 }) {
-  const { what, where, when } = notifications;
+  const { what, where } = notifications;
   const words = text.notifications;
-  const places: readonly NotificationPlace[] = [
-    "builder",
-    desktop ? "computer" : "browser",
-  ];
-  const change = (patch: Partial<NotificationPreferences>) =>
-    onChange({ ...notifications, ...patch });
+  const place = desktop ? "computer" : "browser";
+  const chosen = blocked === null && where.includes(place) ? what : [];
   return (
     <SettingsGroup title={words.title} lead={words.lead}>
-      {NOTIFICATION_KINDS.map((kind) => (
+      {blocked === null ? null : (
+        <SettingsRow label={words.blocked} hint={words.blockedHint[place]}>
+          {blocked.onOpenSettings && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={blocked.onOpenSettings}
+            >
+              {words.openSettings}
+            </Button>
+          )}
+        </SettingsRow>
+      )}
+      {NOTIFICATION_SWITCHES.map(({ label, kinds }) => (
         <SwitchRow
-          key={kind}
-          label={words.what[kind]}
-          checked={what.includes(kind)}
-          onChange={(on) => change({ what: toggled(what, kind, on) })}
+          key={label}
+          label={label}
+          checked={kinds.some((kind) => chosen.includes(kind))}
+          disabled={blocked !== null}
+          onChange={(on) => {
+            const others = chosen.filter((kind) => !kinds.includes(kind));
+            onChange(
+              notifyAbout(
+                place,
+                on ? [...others, ...kinds] : others,
+                notifications,
+              ),
+            );
+          }}
         />
       ))}
-      {places.map((place) => (
-        <SwitchRow
-          key={place}
-          label={words.where[place]}
-          hint={place === "browser" ? words.browserHint : undefined}
-          checked={where.includes(place)}
-          onChange={(on) => change({ where: toggled(where, place, on) })}
-        />
-      ))}
+    </SettingsGroup>
+  );
+}
+
+export function GeneralPreferencesGroup({
+  preferences,
+  keepRunning,
+  onChangeNotifications,
+  children,
+}: BuilderPreferencesViewProps & { children: ReactNode }) {
+  const words = wording.settings.general;
+  const notifications = preferences?.notifications ?? DEFAULT_NOTIFICATIONS;
+  return (
+    <SettingsGroup title={words.section}>
+      {children}
       <SwitchRow
-        label={words.away}
-        checked={when === "away"}
-        onChange={(on) => change({ when: on ? "away" : "always" })}
+        label={words.tabStatus}
+        hint={words.tabStatusHint}
+        checked={notifications.where.includes("builder")}
+        disabled={preferences === null}
+        onChange={(on) =>
+          onChangeNotifications({
+            ...notifications,
+            where: toggled(notifications.where, "builder", on),
+          })
+        }
       />
-      {/* With the notifications: an app that quit cannot tell the person anything. */}
       {keepRunning === null ? null : (
         <SwitchRow
           label={words.keepRunning}
@@ -371,7 +388,7 @@ export function BuilderPreferencesView({
   saveState,
   saveError,
   desktop,
-  keepRunning,
+  blocked,
   onRetryRead,
   onChangePersonality,
   onChangeVerbosity,
@@ -424,7 +441,7 @@ export function BuilderPreferencesView({
       <NotificationPreferencesGroup
         notifications={preferences.notifications ?? DEFAULT_NOTIFICATIONS}
         desktop={desktop}
-        keepRunning={keepRunning}
+        blocked={blocked}
         onChange={onChangeNotifications}
       />
     </>

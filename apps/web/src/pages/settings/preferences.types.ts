@@ -1,22 +1,16 @@
 import type { NotificationPreferences } from "@corbits-builder/schemas/notifications";
-import type { QuestionsPreference } from "@corbits-builder/schemas/settings";
+import type {
+  BuilderPreferences,
+  Personality,
+  QuestionsPreference,
+  TechnicalSpeak,
+  Verbosity,
+} from "@corbits-builder/schemas/settings";
 
-export type BuilderPersonality = "warm" | "direct" | "playful" | "formal";
-
-export type BuilderVerbosity = "terse" | "balanced" | "detailed";
-
-export type BuilderTechnicalSpeak = "plain" | "mixed" | "technical";
-
-export type BuilderPreferencesValue = {
-  personality: BuilderPersonality;
-  verbosity: BuilderVerbosity;
-  technicalSpeak: BuilderTechnicalSpeak;
-  questions: QuestionsPreference;
-  askBeforeDesign: boolean;
-  askBeforeBuild: boolean;
-  /** Not saved until the person changes one, so an older Builder still reads what was saved. */
-  notifications?: NotificationPreferences;
-};
+export type BuilderPreferencesValue = Required<
+  Omit<BuilderPreferences, "notifications">
+> &
+  Pick<BuilderPreferences, "notifications">;
 
 export type PreferencesSaveState = "idle" | "saving" | "saved" | "failed";
 
@@ -26,12 +20,14 @@ export type BuilderPreferencesViewProps = {
   saveState: PreferencesSaveState;
   saveError: string | null;
   desktop: boolean;
+  /** Null while they are allowed. Only the Mac app can open the settings that block them. */
+  blocked: { onOpenSettings?: () => void } | null;
   /** Whether Cmd+Q leaves the desktop app in the menu bar; null where the app has no such choice. */
   keepRunning: { on: boolean; onChange: (on: boolean) => void } | null;
   onRetryRead: () => void;
-  onChangePersonality: (value: BuilderPersonality) => void;
-  onChangeVerbosity: (value: BuilderVerbosity) => void;
-  onChangeTechnicalSpeak: (value: BuilderTechnicalSpeak) => void;
+  onChangePersonality: (value: Personality) => void;
+  onChangeVerbosity: (value: Verbosity) => void;
+  onChangeTechnicalSpeak: (value: TechnicalSpeak) => void;
   onChangeQuestions: (value: QuestionsPreference) => void;
   onToggleAskBeforeDesign: (value: boolean) => void;
   onToggleAskBeforeBuild: (value: boolean) => void;

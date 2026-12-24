@@ -32,6 +32,21 @@ const SOON_MS = 50;
 const about = (text: string | undefined) =>
   text === undefined ? {} : { text: text.slice(0, TEXT_LIMIT) };
 
+function startOfReply(session: Session): string | undefined {
+  const last = session.project
+    .history()
+    .findLast((event) => event.type === "message");
+  if (last?.type !== "message" || last.from !== "builder") return undefined;
+  // A notification shows Markdown signs as they are.
+  const said = last.text
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/^\s*(#+|>|[-*])\s+/gm, "")
+    .replace(/\*\*|`/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return said || undefined;
+}
+
 const doneSteps = (steps: readonly PlanViewStep[]) =>
   new Map(
     actionSteps(steps)
@@ -248,12 +263,9 @@ export class Standings {
       project.stands = { state: "working", ...about(step) };
     } else if (now) project.stands = now;
     // Work the person stopped has no answer to tell of.
-    else if (
-      was?.state === "done" ||
-      (was?.state === "working" && project.stops === session.stopEpoch)
-    )
-      project.stands = { state: "done" };
-    else delete project.stands;
+    else if (was?.state === "working" && project.stops === session.stopEpoch)
+      project.stands = { state: "done", ...about(startOfReply(session)) };
+    else if (was?.state !== "done") delete project.stands;
   }
 
   private tell(): void {

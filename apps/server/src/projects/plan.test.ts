@@ -10,7 +10,7 @@ import {
   PLAN_CHANGE_KEEP_LABEL,
   setPlanCommand,
 } from "../coordinator/command-handlers.ts";
-import type { BuilderPreferences } from "../settings/settings-records.ts";
+import type { BuilderPreferences } from "@corbits-builder/schemas/settings";
 import {
   agentStartApprovalRefusal,
   factsOf,

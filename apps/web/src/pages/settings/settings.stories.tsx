@@ -7,7 +7,10 @@ import { CollaboratorsView } from "./collaborators/collaborators.view.tsx";
 import pluginSettings from "./plugins/plugin-settings.stories.tsx";
 import { PluginSettingsView } from "./plugins/plugin-settings.view.tsx";
 import preferences from "./preferences.stories.tsx";
-import { BuilderPreferencesView } from "./preferences.view.tsx";
+import {
+  BuilderPreferencesView,
+  GeneralPreferencesGroup,
+} from "./preferences.view.tsx";
 import providers from "./providers/providers.stories.tsx";
 import { ProvidersSectionView } from "./providers/providers.view.tsx";
 import secrets from "./secrets.stories.tsx";
@@ -72,7 +75,14 @@ const meta = {
     tab: "providers",
     onTabChange: fn(),
     providers: <ProvidersSectionView {...providers.args} />,
-    preferences: <BuilderPreferencesView {...preferences.args} />,
+    preferences: (general) => (
+      <>
+        <GeneralPreferencesGroup {...preferences.args}>
+          {general}
+        </GeneralPreferencesGroup>
+        <BuilderPreferencesView {...preferences.args} />
+      </>
+    ),
     collaborators: <CollaboratorsView {...collaborators.args} />,
     secrets: <SecretsSectionView {...secrets.args} />,
     plugins: <PluginSettingsView {...pluginSettings.args} />,
@@ -116,11 +126,11 @@ export const Preferences: Story = {
     const canvas = within(canvasElement);
     await expect(
       canvas.queryByRole("radiogroup", {
-        name: wording.settings.appearance.appIcon,
+        name: wording.settings.general.appIcon,
       }),
     ).toBeNull();
     const toggle = canvas.getByRole("switch", {
-      name: wording.settings.appearance.pointerCursors,
+      name: wording.settings.general.pointerCursors,
     });
     await expect(toggle).not.toBeChecked();
     await userEvent.click(toggle);
@@ -147,7 +157,7 @@ export const DesktopPreferences: Story = {
     const canvas = within(canvasElement);
     await userEvent.click(
       canvas.getByRole("radio", {
-        name: wording.settings.appearance.appIcons.wireframe,
+        name: wording.settings.general.appIcons.wireframe,
       }),
     );
     await expect(args.appearance.appIcon?.onIconChange).toHaveBeenCalledWith(

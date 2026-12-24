@@ -1,9 +1,10 @@
 import { type } from "arktype";
+import { UNNAMED_PROJECT } from "./project.ts";
 
-// Where a project stands for someone who is not looking at it. The first three wait on the person.
-export const ProjectState = type(
-  "'question' | 'approval' | 'error' | 'working' | 'done'",
-);
+export const WaitingState = type("'question' | 'approval' | 'error'");
+export type WaitingState = typeof WaitingState.infer;
+// Where a project stands for someone who is not looking at it.
+export const ProjectState = WaitingState.or("'working' | 'done'");
 export type ProjectState = typeof ProjectState.infer;
 
 export const ProjectStanding = type({
@@ -21,9 +22,8 @@ export const ProjectStanding = type({
 });
 export type ProjectStanding = typeof ProjectStanding.infer;
 
-export const NotificationKind = type(
-  "'decision' | 'answer' | 'failed' | 'step'",
-);
+const NOTIFICATION_KINDS = ["decision", "answer", "failed", "step"] as const;
+export const NotificationKind = type.enumerated(...NOTIFICATION_KINDS);
 export type NotificationKind = typeof NotificationKind.infer;
 export const NotificationPlace = type("'builder' | 'computer' | 'browser'");
 export type NotificationPlace = typeof NotificationPlace.infer;
@@ -35,13 +35,23 @@ export const NotificationPreferences = type({
 });
 export type NotificationPreferences = typeof NotificationPreferences.infer;
 
-// Builder interrupts only when it waits on the person, and only when they are elsewhere. A browser
-// asks for its permission from a click, so that place starts off and the person turns it on.
+// Builder interrupts only when the person is elsewhere. A browser asks for its permission from a
+// click, so that place starts off and the person turns it on.
 export const DEFAULT_NOTIFICATIONS: NotificationPreferences = {
-  what: ["decision", "failed"],
+  what: [...NOTIFICATION_KINDS],
   where: ["builder", "computer"],
   when: "away",
 };
+
+export function notifyAbout(
+  place: NotificationPlace,
+  kinds: NotificationKind[],
+  preferences: NotificationPreferences,
+): NotificationPreferences {
+  const others = preferences.where.filter((name) => name !== place);
+  if (kinds.length === 0) return { ...preferences, where: others };
+  return { ...preferences, what: kinds, where: [...others, place] };
+}
 
 // Everything a place needs, sent whole each time any of it changes. `here` says whether the person
 // is looking at Builder, in any of its pages.
@@ -87,7 +97,7 @@ const BODY: Record<ProjectState, (text: string) => string> = {
   question: (text) => text || "Has a question for you",
   approval: (text) => `Approve ${text}`,
   error: (text) => text || "Stopped on an error",
-  done: () => "Done",
+  done: (text) => text || "Done",
   working: (text) => `${text} is done`,
 };
 
@@ -101,8 +111,8 @@ const SECTIONS: readonly [
 ];
 
 /** Whether a project in that state waits on the person. */
-export function needsYou(state: ProjectState): boolean {
-  return KIND[state] === "decision" || KIND[state] === "failed";
+export function needsYou(state: ProjectState): state is WaitingState {
+  return WaitingState.allows(state);
 }
 
 /** The feed as that place shows it: nothing when the person turned the place off. */
@@ -147,7 +157,7 @@ export function sections(projects: readonly ProjectStanding[] = []): {
       .filter(({ state }) => holds(state))
       .map((project) => ({
         ...project,
-        // Under "Done" the line would say Done again.
+        // Its heading says Done already.
         line: project.state === "done" ? undefined : said(project),
       }));
     return rows.length === 0 ? [] : [{ label, rows }];
@@ -160,7 +170,14 @@ export function notices(feed: NotificationFeed | undefined): Notice[] {
     const body = said({ state, text });
     return body === undefined
       ? []
-      : [{ id: `${projectId}:${state}:${text}`, projectId, title, body }];
+      : [
+          {
+            id: `${projectId}:${state}:${text}`,
+            projectId,
+            title: title === UNNAMED_PROJECT ? "Builder" : title,
+            body,
+          },
+        ];
   });
 }
 

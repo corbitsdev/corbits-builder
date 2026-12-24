@@ -64,7 +64,11 @@ system's notifications. A target is a function that is given the feed, so anothe
 and one more entry in that list.
 It lists every project in the feed in the tray (the menu bar on macOS); Settings → Preferences →
 Notifications decides which ones its count includes and which system notifications show. The tray's
-menu also shows the New project page, opens Settings and quits. On macOS a click with either button
+menu also shows the New project page, opens Settings and quits.
+macOS asks for permission when the first workspace opens. Electron does not say what the person answered, so
+`src/notifications/permission.m` reads it from macOS, and Settings turns the switches off while macOS does not allow them.
+`bun run build` compiles that file on a Mac, with Apple's command line tools (`xcode-select --install`).
+On macOS a click with either button
 opens a panel in place of the menu; it opens Builder too, since Builder can run there with every window closed.
 On macOS the first Cmd+Q with a window open asks whether Builder stays in the menu bar or quits, and keeps the answer;
 Settings → Preferences changes it. Quit Builder in the tray always ends it.

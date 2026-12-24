@@ -1,5 +1,6 @@
 import { app as electronApp, Menu, Tray, type NativeImage } from "electron";
 import {
+  feedFor,
   waiting,
   type NotificationFeed,
   type Target,
@@ -41,9 +42,10 @@ export function trayTarget(
   let told: { feed: NotificationFeed | undefined } | undefined;
 
   const tray = new Tray(app.icon);
+  const waitingCount = () => waiting(feedFor(told?.feed, "computer"));
   /** Beside the glyph the macOS menu bar shows the count alone. */
   const drawTitle = () => {
-    const count = waiting(told?.feed);
+    const count = waitingCount();
     const title = count === 0 ? "" : String(count);
     if (title === drawn) return;
     drawn = title;
@@ -51,7 +53,7 @@ export function trayTarget(
   };
   const drawMenu = () => {
     const menu = trayMenu(told?.feed, actions);
-    const count = waiting(told?.feed);
+    const count = waitingCount();
     // A click is lost when its menu is replaced at that moment, and on Linux a tooltip
     // replaces the menu too, so only a changed tray is drawn.
     // The question ids are compared too: a click answers the question its menu was drawn for,

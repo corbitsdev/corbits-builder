@@ -20,7 +20,10 @@ import { join } from "node:path";
 import * as aiModule from "@corbits-builder/ai";
 import { defineBuilderDirector, type Inference } from "@corbits-builder/ai";
 import type { WorkStanding } from "@corbits-builder/schemas/plugin-settings";
-import { DEFAULT_QUESTIONS } from "@corbits-builder/schemas/settings";
+import {
+  DEFAULT_QUESTIONS,
+  type BuilderPreferences,
+} from "@corbits-builder/schemas/settings";
 import { type } from "arktype";
 import {
   PLAN_CHANGE_APPROVE_LABEL,
@@ -36,7 +39,6 @@ import { coordinatorTools } from "../coordinator/commands.ts";
 import { CATALOG } from "../plugins/catalog.ts";
 import { resolveSettings } from "../plugins/settings.ts";
 import { readyPlanSteps } from "./plan.ts";
-import type { BuilderPreferences } from "../settings/settings-records.ts";
 import { Forwarder } from "../credentials/forward.ts";
 import { openCore } from "../core/runtime.ts";
 import { migrate } from "../db/db.ts";

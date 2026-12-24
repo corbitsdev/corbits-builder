@@ -30,6 +30,7 @@ import { bunExecutable, interfaceOverride } from "./environment.ts";
 import { keptChoice } from "./background/kept-choice.ts";
 import { allowsPermission, isAppURL, opensExternally } from "./navigation.ts";
 import { installNotifications } from "./notifications/notifications.ts";
+import { installNotificationPermission } from "./notifications/permission.ts";
 import {
   cmdQ,
   isOnQuit,
@@ -473,6 +474,7 @@ if (app.requestSingleInstanceLock()) {
     showAppIcon();
     nativeTheme.on("updated", showAppIcon);
     installPermissions();
+    installNotificationPermission();
     installMenu();
     const install = () =>
       installNotifications({

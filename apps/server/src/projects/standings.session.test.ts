@@ -49,13 +49,17 @@ async function followed(projectId: string, delayMs: number) {
     if (states.at(-1) !== state) states.push(state);
   });
   standings.opened(record(projectId, "Shop"), opened.session);
-  return { ...opened, states };
+  return { ...opened, states, standings };
 }
 
 test("a real session that answers ends as done", async () => {
-  const { session, states } = await followed("standings-answered", 150);
+  const { session, states, standings } = await followed(
+    "standings-answered",
+    150,
+  );
   await session.tell("hello");
   await Bun.sleep(600);
+  expect(standings.of("t")[0]?.text).toBe("ok");
   await session.close();
   expect(states).toEqual(["working", "done"]);
 });

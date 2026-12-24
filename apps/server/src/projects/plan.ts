@@ -28,7 +28,7 @@ import {
   standingOf,
   type ReadinessState,
 } from "../plugins/facts.ts";
-import type { BuilderPreferences } from "../settings/settings-records.ts";
+import type { BuilderPreferences } from "@corbits-builder/schemas/settings";
 import {
   PlanStep,
   type ActionStep,

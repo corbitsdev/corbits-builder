@@ -1,9 +1,9 @@
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { NotificationPreferences } from "@corbits-builder/schemas/notifications";
+import type { NotificationPreferences } from "@corbits-builder/schemas/notifications";
 import {
   DEFAULT_QUESTIONS,
-  QuestionsPreference,
+  readBuilderPreferences,
 } from "@corbits-builder/schemas/settings";
 import { type } from "arktype";
 import { workspaceTenantId } from "../../api/auth.ts";
@@ -32,18 +32,8 @@ const DEFAULT_PREFERENCES: BuilderPreferencesValue = {
   askBeforeBuild: true,
 };
 
-const BuilderPreferencesSchema = type({
-  "personality?": "'warm' | 'direct' | 'playful' | 'formal'",
-  "verbosity?": "'terse' | 'balanced' | 'detailed'",
-  "technicalSpeak?": "'plain' | 'mixed' | 'technical'",
-  "questions?": QuestionsPreference,
-  "askBeforeDesign?": "boolean",
-  "askBeforeBuild?": "boolean",
-  "notifications?": NotificationPreferences,
-});
-
 const PreferencesFieldSchema = type({
-  value: BuilderPreferencesSchema.or("null"),
+  value: "unknown",
   version: "number.integer >= 0",
 });
 
@@ -75,18 +65,9 @@ function personalSettingsUrl(tenantId: string): string {
 function normalizeField(
   field: typeof PreferencesFieldSchema.infer | undefined,
 ): PreferencesField {
-  if (field === undefined) {
-    return { value: DEFAULT_PREFERENCES, version: 0 };
-  }
-  if (field.value === null) {
-    return { value: DEFAULT_PREFERENCES, version: field.version };
-  }
   return {
-    value: {
-      ...DEFAULT_PREFERENCES,
-      ...field.value,
-    },
-    version: field.version,
+    value: { ...DEFAULT_PREFERENCES, ...readBuilderPreferences(field?.value) },
+    version: field?.version ?? 0,
   };
 }
 
@@ -266,7 +247,29 @@ function useKeepRunning(): BuilderPreferencesViewProps["keepRunning"] {
   };
 }
 
+async function notificationsAllowed(): Promise<boolean> {
+  if (desktopBridge !== undefined)
+    return (await desktopBridge.notifications?.allowed()) ?? true;
+  return "Notification" in window && Notification.permission !== "denied";
+}
+
+function useBlockedNotifications(): BuilderPreferencesViewProps["blocked"] {
+  const { data: allowed } = useQuery({
+    queryKey: ["notificationsAllowed"],
+    queryFn: notificationsAllowed,
+    // Nothing tells the page when the person allows them, there or in the question macOS shows.
+    refetchInterval: 2_000,
+    meta: { persist: false },
+  });
+  if (allowed !== false) return null;
+  const system = desktopBridge?.notifications;
+  return system === undefined
+    ? {}
+    : { onOpenSettings: () => void system.openSettings() };
+}
+
 export function useBuilderPreferences(): BuilderPreferencesViewProps {
+  const blocked = useBlockedNotifications();
   const keepRunning = useKeepRunning();
   const { queryClient, saveState, saveError, enqueue } = usePreferencesQueue();
 
@@ -307,6 +310,7 @@ export function useBuilderPreferences(): BuilderPreferencesViewProps {
     saveState,
     saveError,
     desktop: desktopBridge !== undefined,
+    blocked,
     keepRunning,
     onRetryRead: () => void query.refetch(),
     onChangePersonality: (personality) => update({ personality }),

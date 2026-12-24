@@ -14,6 +14,10 @@ import {
   type WorkAdmission,
   type WorkStanding,
 } from "@corbits-builder/schemas/plugin-settings";
+import {
+  readBuilderPreferences,
+  type BuilderPreferences,
+} from "@corbits-builder/schemas/settings";
 import { type } from "arktype";
 import { personOf, requireWorkspaceChange } from "../auth/auth.ts";
 import {
@@ -60,7 +64,6 @@ import {
   isRunnableProfile,
   liveCatalogRows,
   parseAppFolderSettings,
-  parseBuilderPreferences,
   parsePluginSettingsValue,
   pluginsOf,
   probeProvider,
@@ -69,7 +72,6 @@ import {
   saveSettingsRecord,
   scopeRecord,
   selectDefaultProfile,
-  type BuilderPreferences,
 } from "./settings-records.ts";
 
 export type PluginAccess = ReturnType<Settings["pluginAccess"]>;
@@ -108,11 +110,11 @@ export class Settings {
 
   /** Resolved Builder preferences for this workspace, with personal scope overriding tenant scope. */
   preferencesFor(tenantId: string, userId?: string): BuilderPreferences {
-    const tenant = parseBuilderPreferences(
+    const tenant = readBuilderPreferences(
       scopeRecord(this.store, tenantId, "tenant").preferences?.value,
     );
     if (userId === undefined) return tenant;
-    const personal = parseBuilderPreferences(
+    const personal = readBuilderPreferences(
       scopeRecord(this.store, tenantId, `personal:${userId}`).preferences
         ?.value,
     );

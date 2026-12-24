@@ -1,6 +1,7 @@
 import { type, type Type } from "arktype";
 import { AppFolderIsolation, ProjectId } from "./project.ts";
 import { ModelChoice, StoredModelChoice } from "./models.ts";
+import { NotificationPreferences } from "./notifications.ts";
 import { PluginSettingsValue } from "./plugin-settings.ts";
 
 const version = type("number.integer >= 0").atMost(Number.MAX_SAFE_INTEGER);
@@ -73,11 +74,45 @@ export const SettingsSave = type({
 });
 export type SettingsSave = typeof SettingsSave.infer;
 // How much Builder asks before it decides for the person.
-export const QuestionsPreference = type(
-  "'every_decision' | 'essentials' | 'decide_for_me'",
-);
+export const QUESTIONS = [
+  "every_decision",
+  "essentials",
+  "decide_for_me",
+] as const;
+export const QuestionsPreference = type.enumerated(...QUESTIONS);
 export type QuestionsPreference = typeof QuestionsPreference.infer;
 export const DEFAULT_QUESTIONS: QuestionsPreference = "every_decision";
+export const PERSONALITIES = ["warm", "direct", "playful", "formal"] as const;
+export const Personality = type.enumerated(...PERSONALITIES);
+export type Personality = typeof Personality.infer;
+export const VERBOSITIES = ["terse", "balanced", "detailed"] as const;
+export const Verbosity = type.enumerated(...VERBOSITIES);
+export type Verbosity = typeof Verbosity.infer;
+export const TECHNICAL_SPEAKS = ["plain", "mixed", "technical"] as const;
+export const TechnicalSpeak = type.enumerated(...TECHNICAL_SPEAKS);
+export type TechnicalSpeak = typeof TechnicalSpeak.infer;
+export const BuilderPreferences = type({
+  "+": "reject",
+  "personality?": Personality,
+  "verbosity?": Verbosity,
+  "technicalSpeak?": TechnicalSpeak,
+  "questions?": QuestionsPreference,
+  "askBeforeDesign?": "boolean",
+  "askBeforeBuild?": "boolean",
+  // Not saved until the person changes one, so an older Builder still reads what was saved.
+  "notifications?": NotificationPreferences,
+});
+export type BuilderPreferences = typeof BuilderPreferences.infer;
+
+// Another version of Builder may have saved a value that this one does not know. Only that one is
+// dropped, so the person keeps the rest.
+export function readBuilderPreferences(saved: unknown): BuilderPreferences {
+  const known = Object.entries(saved ?? {}).filter(([name, value]) =>
+    BuilderPreferences.allows({ [name]: value }),
+  );
+  return BuilderPreferences.assert(Object.fromEntries(known));
+}
+
 export const ProviderAvailability = type.or(
   { "+": "reject", state: "'configured'" },
   {

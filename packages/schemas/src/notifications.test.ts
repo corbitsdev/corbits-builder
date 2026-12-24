@@ -1,8 +1,16 @@
 import { expect, test } from "bun:test";
 import { feed, standing } from "./notifications.fixtures.ts";
-import { feedFor, notices, place, waiting, wanted } from "./notifications.ts";
+import {
+  DEFAULT_NOTIFICATIONS,
+  feedFor,
+  notices,
+  place,
+  notifyAbout,
+  waiting,
+  wanted,
+} from "./notifications.ts";
 
-test("by default only a project that waits on the person is wanted", () => {
+test("by default every project is wanted", () => {
   const all = feed([
     standing("a", "question", "Who can use it?"),
     standing("b", "approval", "Requirements"),
@@ -14,11 +22,15 @@ test("by default only a project that waits on the person is wanted", () => {
     "a",
     "b",
     "c",
+    "d",
+    "e",
   ]);
   expect(notices(all).map((notice) => notice.projectId)).toEqual([
     "a",
     "b",
     "c",
+    "d",
+    "e",
   ]);
 });
 
@@ -29,6 +41,15 @@ test("work under way is wanted once steps are on, and says something only when a
   expect(
     notices(feed([standing("a", "working", "Design")], { what: ["step"] })),
   ).toHaveLength(1);
+});
+
+test("a finished task says how Builder's reply starts, and a project without a name shows Builder", () => {
+  const said = (project: ReturnType<typeof standing>) =>
+    notices(feed([project])).map(({ title, body }) => [title, body]);
+  expect(said(standing("Shop", "done", "The page is ready."))).toEqual([
+    ["Shop", "The page is ready."],
+  ]);
+  expect(said(standing("New Project", "done"))).toEqual([["Builder", "Done"]]);
 });
 
 function recorder() {
@@ -95,4 +116,14 @@ test("a notice that appears while the person is here never pops up, unless they 
   expect(log).toEqual([]);
   sync(feed(asks, { here: true, when: "always" }));
   expect(log).toEqual(["show a:question:Who can use it?"]);
+});
+
+test("a place is on while it tells of any kind, and off once it tells of none", () => {
+  const on = notifyAbout("browser", ["failed"], DEFAULT_NOTIFICATIONS);
+  expect(on.what).toEqual(["failed"]);
+  expect(on.where).toContain("browser");
+  expect(notifyAbout("browser", [], on)).toEqual({
+    ...on,
+    where: ["builder", "computer"],
+  });
 });

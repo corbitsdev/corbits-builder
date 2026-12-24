@@ -11,6 +11,7 @@ import {
   type TrayPanelRequest,
 } from "./commands.ts";
 import { FOLDER_CHANNEL } from "./folder.ts";
+import { NOTIFICATION_PERMISSION_CHANNEL } from "./notifications/permission-channel.ts";
 import type { Choice } from "./background/tray-menu.ts";
 import { WINDOW_RADIUS_SWITCH } from "./window-corner.ts";
 
@@ -59,6 +60,12 @@ contextBridge.exposeInMainWorld("builderDesktop", {
       get: (): Promise<unknown> => ipcRenderer.invoke(ON_QUIT_CHANNEL.get),
       set: (choice: string): Promise<unknown> =>
         ipcRenderer.invoke(ON_QUIT_CHANNEL.set, choice),
+    },
+    notifications: {
+      allowed: (): Promise<unknown> =>
+        ipcRenderer.invoke(NOTIFICATION_PERMISSION_CHANNEL.allowed),
+      openSettings: (): Promise<unknown> =>
+        ipcRenderer.invoke(NOTIFICATION_PERMISSION_CHANNEL.openSettings),
     },
   }),
   /** Calls the listener with each command the app's menus send; returns how to stop. */

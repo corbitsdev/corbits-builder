@@ -9,8 +9,3 @@
 .mark[data-mark="error"] {
   color: var(--wb-destructive);
 }
-
-/* Nothing waits on the person, so the mark is as quiet as the tab's other icons. */
-.mark:is([data-mark="working"], [data-mark="done"]) {
-  color: var(--wb-muted-foreground);
-}

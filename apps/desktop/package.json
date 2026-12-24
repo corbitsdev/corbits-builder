@@ -4,7 +4,7 @@
   "type": "module",
   "main": "dist/main.js",
   "scripts": {
-    "build": "bun run --cwd ../.. build:plugins && bun build src/main.ts --target=node --format=esm --external electron --outfile dist/main.js && bun build src/preload.ts --format=cjs --external electron --outfile dist/preload.cjs",
+    "build": "bun run --cwd ../.. build:plugins && bun build src/main.ts --target=node --format=esm --external electron --outfile dist/main.js && bun build src/preload.ts --format=cjs --external electron --outfile dist/preload.cjs && bun scripts/native.ts",
     "build:web-if-missing": "test -f ../web/dist/index.html || bun run --cwd ../web build",
     "start": "bun run build:web-if-missing && bun run build && bun src/launch.ts",
     "dev": "bun run build && BUILDER_DESKTOP_UI_URL=${BUILDER_DESKTOP_UI_URL:-http://localhost:5173} bun src/launch.ts",
@@ -17,7 +17,8 @@
     "@corbits-builder/schemas": "workspace:*",
     "@types/node": "24.19.5",
     "electron": "45.7.0",
-    "electron-builder": "26.18.1"
+    "electron-builder": "26.18.1",
+    "node-api-headers": "1.9.0"
   },
   "optionalDependencies": {
     "electron-liquid-glass": "1.1.1"

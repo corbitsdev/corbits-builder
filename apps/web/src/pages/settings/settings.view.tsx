@@ -37,13 +37,13 @@ const SETTINGS_TABS: readonly { id: SettingsTab; label: string }[] = [
 
 const THEME_OPTIONS = (["light", "system", "dark"] as const).map((mode) => ({
   id: mode,
-  label: wording.settings.appearance.themes[mode],
+  label: wording.settings.general.themes[mode],
   picture: <ThemePicture mode={mode} />,
 }));
 
 const APP_ICON_OPTIONS = APP_ICONS.map((icon) => ({
   id: icon,
-  label: wording.settings.appearance.appIcons[icon],
+  label: wording.settings.general.appIcons[icon],
   picture: <AppIconPicture icon={icon} />,
 }));
 
@@ -81,8 +81,7 @@ export function SettingsView({
     if (active === "about") return <About feedback={feedback} />;
     return (
       <SettingsPage title={wording.settings.tab.preferences}>
-        <Appearance {...appearance} />
-        {preferences}
+        {preferences(<GeneralRows {...appearance} />)}
       </SettingsPage>
     );
   };
@@ -178,16 +177,16 @@ function useEscapeBack(onBack: (() => void) | undefined) {
   }, [onBack]);
 }
 
-function Appearance({
+function GeneralRows({
   theme,
   onThemeChange,
   appIcon,
   pointerCursors,
   onPointerCursorsChange,
 }: AppearanceProps) {
-  const copy = wording.settings.appearance;
+  const copy = wording.settings.general;
   return (
-    <SettingsGroup title={copy.section}>
+    <>
       <SettingsRow
         label={copy.theme}
         hint={copy.themeHint}
@@ -228,7 +227,7 @@ function Appearance({
           onCheckedChange={onPointerCursorsChange}
         />
       </SettingsRow>
-    </SettingsGroup>
+    </>
   );
 }
 
