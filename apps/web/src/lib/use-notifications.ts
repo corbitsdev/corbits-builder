@@ -2,7 +2,7 @@ import {
   feedFor,
   needsYou,
   type NotificationFeed,
-  type ProjectState,
+  type WaitingState,
 } from "@corbits-builder/schemas/notifications";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { workspaceTenantId } from "../api/auth.ts";
@@ -15,14 +15,14 @@ const PRESENCE_MS = 30_000;
 
 /**
  * Follows the open workspace's feed: the page's title, the browser's notifications and the desktop
- * app show it, and the server hears whether the person is looking. Returns the state for each
- * project's tab. Until `ready`, there is no workspace to follow.
+ * app show it, and the server hears whether the person is looking. Until `ready`, there is no
+ * workspace to follow.
  */
 export function useNotifications(
   ready: boolean,
   selected: string | null,
   openProject: (projectId: string) => void,
-): ReadonlyMap<string, ProjectState> {
+): ReadonlyMap<string, WaitingState> {
   const [followed, setFollowed] = useState<{
     tenantId: string;
     feed?: NotificationFeed;
@@ -115,11 +115,15 @@ export function useNotifications(
   }, [tenantId, selected, standing]);
 
   // Nothing of it shows when Builder is not a place the person chose.
-  const shown = feedFor(feed, "builder")?.projects ?? [];
-  const count = shown.filter(({ state }) => needsYou(state)).length;
+  const waiting = (feedFor(feed, "builder")?.projects ?? []).flatMap(
+    ({ projectId, state }) =>
+      needsYou(state) ? [[projectId, state] as const] : [],
+  );
+  const count = waiting.length;
   useEffect(() => {
     document.title = count > 0 ? `(${String(count)}) ${title}` : title;
   }, [count, title]);
 
-  return new Map(shown.map(({ projectId, state }) => [projectId, state]));
+  // The person already sees the project on screen.
+  return new Map(waiting.filter(([projectId]) => projectId !== selected));
 }

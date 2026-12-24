@@ -1,10 +1,10 @@
 import { type } from "arktype";
 import { UNNAMED_PROJECT } from "./project.ts";
 
-// Where a project stands for someone who is not looking at it. The first three wait on the person.
-export const ProjectState = type(
-  "'question' | 'approval' | 'error' | 'working' | 'done'",
-);
+export const WaitingState = type("'question' | 'approval' | 'error'");
+export type WaitingState = typeof WaitingState.infer;
+// Where a project stands for someone who is not looking at it.
+export const ProjectState = WaitingState.or("'working' | 'done'");
 export type ProjectState = typeof ProjectState.infer;
 
 export const ProjectStanding = type({
@@ -111,8 +111,8 @@ const SECTIONS: readonly [
 ];
 
 /** Whether a project in that state waits on the person. */
-export function needsYou(state: ProjectState): boolean {
-  return KIND[state] === "decision" || KIND[state] === "failed";
+export function needsYou(state: ProjectState): state is WaitingState {
+  return WaitingState.allows(state);
 }
 
 /** The feed as that place shows it: nothing when the person turned the place off. */

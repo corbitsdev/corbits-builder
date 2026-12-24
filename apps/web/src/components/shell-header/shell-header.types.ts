@@ -1,12 +1,11 @@
 import type { Ref } from "react";
-import type { ProjectState } from "@corbits-builder/schemas/notifications";
+import type { WaitingState } from "@corbits-builder/schemas/notifications";
 
 /** A project open as a tab in the shell's header. */
 export type ProjectTab = {
   id: string;
   title: string;
-  /** Where it stands, drawn as an icon; left out, the tab is its title alone. */
-  state?: ProjectState | undefined;
+  state?: WaitingState | undefined;
 };
 
 export type ShellHeaderViewProps = {
