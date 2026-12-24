@@ -441,22 +441,12 @@ export const settingsWording = {
       },
       notifications: {
         title: "Notifications",
-        lead: "Choose what you hear about, where, and when.",
+        lead: `When ${productName} notifies you`,
         what: {
-          decision: "A decision that is needed",
-          answer: "An answer that arrived",
-          failed: `${productName} stopped on an error`,
-          step: "A step that completed",
+          decision: `${productName} needs an answer from me`,
+          answer: `${productName} completes a task`,
+          failed: `${productName} has a problem`,
         },
-        where: {
-          builder: `In ${productName}, on the project's tab`,
-          computer: "This computer",
-          browser: "This browser",
-        },
-        browserHint: `Your browser must allow notifications from ${productName}.`,
-        away: "Only when I am away",
-        keepRunning: `Keep ${productName} in the menu bar on ⌘Q`,
-        keepRunningHint: `Projects go on working and ${productName} tells you when one needs you. Quit ${productName} still ends it.`,
       },
     },
     plugins: {
@@ -497,8 +487,8 @@ export const settingsWording = {
       done: "Done",
       about: (label: string) => `About ${label}`,
     },
-    appearance: {
-      section: "Appearance",
+    general: {
+      section: "General",
       theme: "Theme",
       themeHint: `Pick a look for ${productName}.`,
       themes: { light: "Light", system: "System", dark: "Dark" },
@@ -512,6 +502,10 @@ export const settingsWording = {
       pointerCursors: "Use pointer cursors",
       pointerCursorsHint:
         "Change the cursor to a pointer when hovering over interactive elements.",
+      tabStatus: "Show status on the project tab",
+      tabStatusHint: `${productName} will show a ? when waiting for a question or a ! when something goes wrong.`,
+      keepRunning: "Keep working after I quit",
+      keepRunningHint: `On ⌘Q, ${productName} stays in the menu bar, and your projects go on.`,
     },
     account: {
       name: "Name",

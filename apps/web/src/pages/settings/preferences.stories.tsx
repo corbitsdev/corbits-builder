@@ -106,7 +106,6 @@ export const DirectTechnicalHandsOff: Story = {
       },
     },
     desktop: true,
-    keepRunning: { on: true, onChange: fn() },
     saveState: "saved",
   },
 };

@@ -1,6 +1,10 @@
+import type { ReactNode } from "react";
 import { ProvidersSection } from "./providers/providers.jsx";
 import { useBuilderPreferences } from "./preferences.model.ts";
-import { BuilderPreferencesView } from "./preferences.view.tsx";
+import {
+  BuilderPreferencesView,
+  GeneralPreferencesGroup,
+} from "./preferences.view.tsx";
 import { useProjectPreferences } from "./project-preferences.model.ts";
 import { ProjectPreferencesView } from "./project-preferences.view.tsx";
 import { usePluginSettings } from "./plugins/plugin-settings.model.ts";
@@ -24,7 +28,7 @@ export function Settings(props: SettingsProps) {
     <SettingsView
       {...view}
       providers={<ProvidersSection onChanged={props.onChanged} />}
-      preferences={<BuilderPreferencesSection />}
+      preferences={(general) => <BuilderPreferencesSection general={general} />}
       collaborators={<Collaborators user={props.user ?? null} />}
       secrets={<Secrets />}
       plugins={<PluginSettings />}
@@ -33,11 +37,15 @@ export function Settings(props: SettingsProps) {
 }
 
 // Its own component, so each section reads the server only while its tab is open.
-function BuilderPreferencesSection() {
+function BuilderPreferencesSection({ general }: { general: ReactNode }) {
+  const preferences = useBuilderPreferences();
   const projects = useProjectPreferences();
   return (
     <>
-      <BuilderPreferencesView {...useBuilderPreferences()} />
+      <GeneralPreferencesGroup {...preferences}>
+        {general}
+      </GeneralPreferencesGroup>
+      <BuilderPreferencesView {...preferences} />
       {projects === null ? null : <ProjectPreferencesView {...projects} />}
     </>
   );

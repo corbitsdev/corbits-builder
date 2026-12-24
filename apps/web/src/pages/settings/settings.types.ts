@@ -7,7 +7,7 @@ import type { AppIcon } from "../../lib/desktop-bridge.ts";
 /** The sections that read the server for themselves, each drawn only while its tab is open. */
 export type SettingsSlots = {
   providers: ReactNode;
-  preferences: ReactNode;
+  preferences: (general: ReactNode) => ReactNode;
   collaborators: ReactNode;
   secrets: ReactNode;
   plugins: ReactNode;

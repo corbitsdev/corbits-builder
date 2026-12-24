@@ -1,7 +1,6 @@
 import {
   feedFor,
-  waiting,
-  wanted,
+  needsYou,
   type NotificationFeed,
   type ProjectState,
 } from "@corbits-builder/schemas/notifications";
@@ -116,13 +115,11 @@ export function useNotifications(
   }, [tenantId, selected, standing]);
 
   // Nothing of it shows when Builder is not a place the person chose.
-  const shown = feedFor(feed, "builder");
-  const count = waiting(shown);
+  const shown = feedFor(feed, "builder")?.projects ?? [];
+  const count = shown.filter(({ state }) => needsYou(state)).length;
   useEffect(() => {
     document.title = count > 0 ? `(${String(count)}) ${title}` : title;
   }, [count, title]);
 
-  return new Map(
-    wanted(shown).map(({ projectId, state }) => [projectId, state]),
-  );
+  return new Map(shown.map(({ projectId, state }) => [projectId, state]));
 }

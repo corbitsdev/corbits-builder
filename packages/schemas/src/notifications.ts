@@ -21,12 +21,7 @@ export const ProjectStanding = type({
 });
 export type ProjectStanding = typeof ProjectStanding.infer;
 
-export const NOTIFICATION_KINDS = [
-  "decision",
-  "answer",
-  "failed",
-  "step",
-] as const;
+const NOTIFICATION_KINDS = ["decision", "answer", "failed", "step"] as const;
 export const NotificationKind = type.enumerated(...NOTIFICATION_KINDS);
 export type NotificationKind = typeof NotificationKind.infer;
 export const NotificationPlace = type("'builder' | 'computer' | 'browser'");
@@ -39,13 +34,23 @@ export const NotificationPreferences = type({
 });
 export type NotificationPreferences = typeof NotificationPreferences.infer;
 
-// Builder interrupts only when it waits on the person, and only when they are elsewhere. A browser
-// asks for its permission from a click, so that place starts off and the person turns it on.
+// Builder interrupts only when the person is elsewhere. A browser asks for its permission from a
+// click, so that place starts off and the person turns it on.
 export const DEFAULT_NOTIFICATIONS: NotificationPreferences = {
-  what: ["decision", "failed"],
+  what: [...NOTIFICATION_KINDS],
   where: ["builder", "computer"],
   when: "away",
 };
+
+export function notifyAbout(
+  place: NotificationPlace,
+  kinds: NotificationKind[],
+  preferences: NotificationPreferences,
+): NotificationPreferences {
+  const others = preferences.where.filter((name) => name !== place);
+  if (kinds.length === 0) return { ...preferences, where: others };
+  return { ...preferences, what: kinds, where: [...others, place] };
+}
 
 // Everything a place needs, sent whole each time any of it changes. `here` says whether the person
 // is looking at Builder, in any of its pages.
