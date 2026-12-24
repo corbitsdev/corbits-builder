@@ -35,7 +35,7 @@ function previewOf(text: string): string {
 }
 
 /**
- * Pure deterministic thrash detector for `defineAgent({ before })`.
+ * Pure deterministic thrash detector for `agent({ before })`.
  * Inspects `state.conversation` for consecutive identical failing tool calls since the last
  * user message or successful tool call, returning `{ show }` to steer at `THRASH_WARN_AT`
  * or `{ fail }` to halt at `THRASH_HALT_AT`.

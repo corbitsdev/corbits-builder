@@ -152,7 +152,9 @@ test("runtime.erase({ unnamed: true }) preserves filed folder blobs while deleti
       new TextEncoder().encode("orphan"),
       "application/octet-stream",
     );
-    await localCore.runtime.erase(project.coreRunId, { unnamed: true });
+    await localCore.runtime.operator.erase(project.coreRunId, {
+      unnamed: true,
+    });
     let missing = false;
     try {
       await localCore.runtime.bytes(project.coreRunId).open(orphan);

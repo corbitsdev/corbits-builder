@@ -206,7 +206,7 @@ Neither **Start removal** nor deleting works while an agent is working. Stop it,
 
 ## 9. Self-Hosting & Upgrading
 
-Run Corbits Builder as a single container with Docker Compose (`deploy/compose.yaml`) or directly with Bun. All application state (`builder.db`) and Corbits Core run logs (`core.db`) are stored locally in embedded SQLite inside `BUILDER_DATA` (no external database service is required).
+Run Corbits Builder as a single container with Docker Compose (`deploy/compose.yaml`) or directly with Bun. All application state (`builder.db`) and Corbits Core run logs (`core.db`) are stored locally in embedded SQLite inside `BUILDER_DATA` (no external database service is required). The small `core.db-open` beside `core.db` is only a lock, which tells a starting server whether another one has `core.db` open; it holds no data and needs no backup.
 
 ### Environment variables
 

@@ -19,6 +19,7 @@ const runImportRule = (
   filename: string,
   imported: string,
   local = imported,
+  source = "@corbits-experimental/core-adapter-kit",
 ) => {
   const reports: string[] = [];
   const visitor = rule.create({
@@ -27,6 +28,7 @@ const runImportRule = (
     report: ({ message }) => reports.push(message),
   });
   visitor.ImportDeclaration?.({
+    source: { value: source },
     specifiers: [
       {
         type: "ImportSpecifier",
@@ -132,6 +134,51 @@ describe("corbits-builder/shell-only-tools", () => {
         "createAgent",
       ),
     ).toHaveLength(0);
+  });
+
+  test("rejects importing tool from Corbits Core only", () => {
+    const from = (source: string) =>
+      runImportRule(
+        "/repo/apps/server/src/core/runtime.ts",
+        "tool",
+        "t",
+        source,
+      );
+    expect(from("@corbits-experimental/core")).toHaveLength(1);
+    expect(from("../tools.ts")).toHaveLength(0);
+  });
+
+  test("rejects tool() called through a namespace of Corbits Core only", () => {
+    const calling = (source: string, property: string) => {
+      const reports: string[] = [];
+      const visitor = rule.create({
+        filename: "/repo/apps/server/src/core/runtime.ts",
+        cwd: "/repo",
+        report: ({ message }) => reports.push(message),
+      });
+      visitor.ImportDeclaration?.({
+        source: { value: source },
+        specifiers: [
+          {
+            type: "ImportNamespaceSpecifier",
+            local: { type: "Identifier", name: "core" },
+          },
+        ],
+      } as never);
+      visitor.CallExpression?.({
+        type: "CallExpression",
+        callee: {
+          type: "MemberExpression",
+          computed: false,
+          object: { type: "Identifier", name: "core" },
+          property: { type: "Identifier", name: property },
+        },
+      });
+      return reports;
+    };
+    expect(calling("@corbits-experimental/core", "tool")).toHaveLength(1);
+    expect(calling("@corbits-experimental/core", "agent")).toEqual([]);
+    expect(calling("../tools.ts", "tool")).toEqual([]);
   });
 
   test("allows packages/ai/src/agent.ts and test files", () => {

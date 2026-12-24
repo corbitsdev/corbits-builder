@@ -13,13 +13,8 @@
     "@corbits-builder/publish-contract": "workspace:*",
     "@corbits-builder/schemas": "workspace:*",
     "@corbits-experimental/core": "catalog:",
-    "@corbits-experimental/core-adapter-blobs-sqlite": "catalog:",
     "@corbits-experimental/core-adapter-crypto-webcrypto": "catalog:",
-    "@corbits-experimental/core-adapter-inbox-sqlite": "catalog:",
     "@corbits-experimental/core-adapter-inference-scripted": "catalog:",
-    "@corbits-experimental/core-adapter-lease-sqlite": "catalog:",
-    "@corbits-experimental/core-adapter-log-store-sqlite": "catalog:",
-    "@corbits-experimental/core-local": "catalog:",
     "@corbits-experimental/core-protocol": "catalog:",
     "@corbits/zip": "workspace:*",
     "@hono/bun": "^1.0.1",
@@ -29,5 +24,9 @@
     "drizzle-orm": "^0.45.4",
     "hono": "^5.0.2",
     "oauth4webapi": "^3.8.9"
+  },
+  "devDependencies": {
+    "@corbits-experimental/core-adapter-blobs-sqlite": "catalog:",
+    "@corbits-experimental/core-adapter-lease-sqlite": "catalog:"
   }
 }

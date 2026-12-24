@@ -713,7 +713,7 @@ function unauthorizedMessage(isChatGpt: boolean, isXai: boolean): string {
 /**
  * Creates a Core Inference adapter for the OpenAI Responses API, ChatGPT Responses backend, and xAI
  * Responses API using `providerCall` from `@corbits-experimental/core-adapter-kit`.
- * Corbits Core v0.47.1 ships Anthropic and OpenAI Chat Completions adapters only; delete this file
+ * Corbits Core v0.49.0 ships Anthropic and OpenAI Chat Completions adapters only; delete this file
  * once Core provides a native Responses adapter upstream.
  */
 export function createResponsesInference(

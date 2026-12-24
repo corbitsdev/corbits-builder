@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Tool } from "@corbits-builder/ai";
 import { unzip } from "@corbits/zip";
-import { defineAgent } from "@corbits-experimental/core";
+import { agent } from "@corbits-experimental/core";
 import {
   callTool,
   createInferenceScripted,
@@ -165,18 +165,18 @@ test("the debug bundle carries the project's logs and export but no secret value
     });
     const childKey = `${projectId}/agent-1`;
     core.registerChild(childKey, {
-      director: defineAgent({
-        id: "specialist",
-        systemPrompt: "You are a specialist.",
-        conversation: "open",
+      director: agent({
+        name: "specialist",
+        instructions: "You are a specialist.",
+        conversation: true,
         tools: [shellTool],
       }),
       shellTool,
     });
-    await core.runtime.run(core.childDirector, {
-      trigger: { type: "message", payload: "print the key" },
+    const run = await core.runtime.start(core.childDirector, "print the key", {
       labels: { projectId, childKey },
     });
+    await run.settled();
     core.unregisterChild(childKey);
 
     const response = await call(`/projects/${projectId}/diagnostics/bundle`, {

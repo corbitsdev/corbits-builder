@@ -29,7 +29,7 @@ test("a server feature or plugin may not import Corbits Core", () => {
   expect(
     reports(
       "plugins/coder/src/tools.ts",
-      "../../node_modules/@corbits-experimental/core-local/src/index.ts",
+      "../../node_modules/@corbits-experimental/core/src/index.ts",
     ),
   ).toBe(1);
 });
@@ -45,10 +45,7 @@ test("the seam and tests import Corbits Core", () => {
     ),
   ).toBe(0);
   expect(
-    reports(
-      "apps/server/src/core/runtime.ts",
-      "@corbits-experimental/core-local",
-    ),
+    reports("apps/server/src/core/runtime.ts", "@corbits-experimental/core"),
   ).toBe(0);
   expect(
     reports(

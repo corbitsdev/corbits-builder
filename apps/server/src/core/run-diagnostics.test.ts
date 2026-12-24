@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Tool } from "@corbits-builder/ai";
-import { defineAgent } from "@corbits-experimental/core";
+import { agent as defineCoreAgent } from "@corbits-experimental/core";
 import {
   callTool,
   createInferenceScripted,
@@ -34,10 +34,10 @@ const shellTool: Tool = {
       : "exit code 0\nok",
 };
 
-const specialist = defineAgent({
-  id: "specialist",
-  systemPrompt: "You are a specialist.",
-  conversation: "open",
+const specialist = defineCoreAgent({
+  name: "specialist",
+  instructions: "You are a specialist.",
+  conversation: true,
   tools: [shellTool],
 });
 
@@ -45,10 +45,11 @@ async function runChild(core: Core, projectId: string, agent: string) {
   const childKey = `${projectId}/${agent}`;
   core.registerChild(childKey, { director: specialist, shellTool });
   try {
-    return await core.runtime.run(core.childDirector, {
-      trigger: { type: "message", payload: "work" },
+    const run = await core.runtime.start(core.childDirector, "work", {
       labels: { projectId, childKey },
     });
+    await run.settled();
+    return run;
   } finally {
     core.unregisterChild(childKey);
   }
@@ -79,7 +80,7 @@ test("each run of a project says where it is, what it ran and which commands fai
   const [log, ...others] = await core.readRunLogs("sb-one");
   expect(others).toEqual([]);
   expect(log?.summary).toMatchObject({
-    runId: report.runId,
+    runId: report.id,
     director: "child-director",
     childKey: "sb-one/agent-1",
     phase: "idle",

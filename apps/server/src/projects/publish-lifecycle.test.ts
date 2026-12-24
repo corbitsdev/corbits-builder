@@ -673,7 +673,7 @@ test("stale deploy-report origin after v2 save shows changes with take-down, and
 test("no-flash gap #1: waking noteRecorded holds origins and publishing before userTurnRecorded commits", async () => {
   const c = await open("p-note-before-turn", { delayMs: 80 });
   await pressPublish(c);
-  const allEvents = await c.s.core.runtime.events(c.s.project.coreRunId);
+  const allEvents = await c.s.core.runtime.open(c.s.project.coreRunId).log();
   const noteIdx = allEvents.findLastIndex(
     (event) => event.kind === "input.builder:noteRecorded",
   );
@@ -698,9 +698,11 @@ test("no-flash gap #1: waking noteRecorded holds origins and publishing before u
 
   // Sync the live project to the exact pre-userTurnRecorded prefix with no active handoff.
   expect(c.s.project.hasActiveHandoff()).toBe(false);
-  const eventsSpy = spyOn(c.s.core.runtime, "events").mockResolvedValueOnce(
-    beforeTurn,
-  );
+  const run = c.s.core.runtime.open(c.s.project.coreRunId);
+  const eventsSpy = spyOn(c.s.core.runtime, "open").mockReturnValueOnce({
+    ...run,
+    log: async () => beforeTurn,
+  });
   await c.s.project.sync(false);
   eventsSpy.mockRestore();
   expect(c.s.project.working()).toBe(true);
