@@ -10,7 +10,6 @@ const feed = (...states: ProjectState[]) =>
   );
 
 const ignore = {
-  openBuilder: () => {},
   openProject: () => {},
   answer: () => {},
   newProject: () => {},
@@ -23,7 +22,7 @@ const clickAll = (menu: MenuItemConstructorOptions[]) => {
 };
 
 test("projects are listed by where they stand, those that need the person first", () => {
-  const menu = trayMenu(feed("done", "working", "question"), false, ignore);
+  const menu = trayMenu(feed("done", "working", "question"), ignore);
   expect(menu.flatMap(({ id }) => id ?? [])).toEqual([
     "p-question",
     "p-working",
@@ -31,20 +30,16 @@ test("projects are listed by where they stand, those that need the person first"
   ]);
 });
 
-test("each item does its own thing, and Builder is opened only while every window is closed", () => {
+test("each item does its own thing", () => {
   const calls: string[] = [];
   const actions = {
     ...ignore,
-    openBuilder: () => calls.push("builder"),
     openProject: (projectId: string) => calls.push(projectId),
     newProject: () => calls.push("new"),
     openSettings: () => calls.push("settings"),
     quit: () => calls.push("quit"),
   };
-  clickAll(trayMenu(feed("approval"), true, actions));
-  expect(calls).toEqual(["builder", "p-approval", "new", "settings", "quit"]);
-  calls.length = 0;
-  clickAll(trayMenu(feed("approval"), false, actions));
+  clickAll(trayMenu(feed("approval"), actions));
   expect(calls).toEqual(["p-approval", "new", "settings", "quit"]);
 });
 
@@ -60,7 +55,7 @@ test("a question with one choice is answered from its row", () => {
     ],
   };
   asking.projects[0] = { ...asking.projects[0]!, choice };
-  const row = trayMenu(asking, false, {
+  const row = trayMenu(asking, {
     ...ignore,
     answer: (...given) => calls.push(given),
     openProject: (id) => calls.push(["open", id]),

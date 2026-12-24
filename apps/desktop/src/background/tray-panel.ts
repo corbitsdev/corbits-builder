@@ -19,8 +19,6 @@ const FIRST_HEIGHT = 320;
  * capture of a system menu bar menu there. `windowCornerRadius` measures title bar windows instead.
  */
 const RADIUS = 16;
-/** How long after the panel closed a press on the tray item still counts as the press that closed it. */
-const SAME_PRESS_MS = 200;
 
 let panel: BrowserWindow | undefined;
 
@@ -92,10 +90,12 @@ function createPanel(url: string, preload: string): BrowserWindow {
   return window;
 }
 
-/** Makes a click on the macOS menu bar item show and hide the panel. */
+/** Makes a click on the macOS menu bar item, with either button, show and hide the panel. */
 export function installTrayPanel(
   tray: Tray,
   app: TrayActions & {
+    /** Brings Builder's window forward, or opens one when every window is closed. */
+    openBuilder: () => void;
     origin: () => string | undefined;
     preload: string;
     /** Sends the panel the feed it starts with. */
@@ -103,13 +103,12 @@ export function installTrayPanel(
     answer: Answer;
   },
 ): void {
-  let hiddenAt = 0;
-  let closing = false;
+  // A press on the item takes the focus from an open panel, which hides it before the click arrives.
+  let closedByPress = false;
 
   const hide = () => {
-    if (!panel?.isVisible()) return;
-    hiddenAt = Date.now();
-    panel.hide();
+    panel?.hide();
+    closedByPress = false;
   };
 
   const reveal = (window: BrowserWindow) => {
@@ -132,7 +131,14 @@ export function installTrayPanel(
     created.webContents.once("did-finish-load", () => {
       reveal(created);
     });
-    created.on("blur", hide);
+    created.on("blur", () => {
+      if (!created.isVisible()) return;
+      hide();
+      const { x, y } = screen.getCursorScreenPoint();
+      const item = tray.getBounds();
+      closedByPress =
+        x >= item.x && x < item.x + item.width && y < item.y + item.height;
+    });
     created.on("closed", () => {
       panel = undefined;
     });
@@ -149,16 +155,15 @@ export function installTrayPanel(
 
   // Otherwise the second of two quick clicks is reported as a double click and does nothing.
   tray.setIgnoreDoubleClickEvents(true);
-  // A press on the item can take the focus from an open panel, which hides it before the click
-  // arrives; the click would then open it again. So the press decides what its click does.
-  tray.on("mouse-down", () => {
-    closing =
-      panel?.isVisible() === true || Date.now() - hiddenAt < SAME_PRESS_MS;
-  });
-  tray.on("click", () => {
-    if (closing) hide();
+  const click = () => {
+    if (closedByPress || panel?.isVisible()) hide();
     else show();
-    closing = false;
+  };
+  tray.on("click", click);
+  tray.on("right-click", click);
+  // The mouse does not report a move while a button is down, so the press that closed the panel is over.
+  tray.on("mouse-move", () => {
+    closedByPress = false;
   });
 
   ipcMain.handle(TRAY_PANEL_CHANNEL, (event, message: unknown) => {

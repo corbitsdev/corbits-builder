@@ -15,10 +15,8 @@ export type Answer = (
   label: string,
 ) => Promise<boolean>;
 
-/** What the native menu and the macOS panel both let the person do. */
+/** What the tray's menu and the macOS panel both let the person do. */
 export type TrayActions = {
-  /** Brings Builder's window forward, or opens one when every window is closed. */
-  openBuilder: () => void;
   openProject: (projectId: string) => void;
   newProject: () => void;
   openSettings: () => void;
@@ -33,18 +31,11 @@ function short(words: string, most: number): string {
 /** The tray's menu as a template, so a menu that did not change is not drawn again. */
 export function trayMenu(
   feed: NotificationFeed | undefined,
-  closed: boolean,
   actions: TrayActions & {
     answer: (projectId: string, choice: Choice, label: string) => void;
   },
 ): MenuItemConstructorOptions[] {
-  const menu: MenuItemConstructorOptions[] = closed
-    ? [
-        { label: "Open Builder", click: actions.openBuilder },
-        { type: "separator" },
-      ]
-    : [];
-  const before = menu.length;
+  const menu: MenuItemConstructorOptions[] = [];
   for (const { label, rows } of sections(feed?.projects)) {
     menu.push(
       { label, enabled: false },
@@ -73,7 +64,7 @@ export function trayMenu(
       }),
     );
   }
-  if (menu.length > before) menu.push({ type: "separator" });
+  if (menu.length > 0) menu.push({ type: "separator" });
   menu.push(
     { label: "New project", click: actions.newProject },
     { type: "separator" },

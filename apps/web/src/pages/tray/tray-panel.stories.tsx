@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn } from "storybook/test";
-import { wording } from "../../config.ts";
 import { TrayPanelView } from "./tray-panel.view.tsx";
 
 const LONG_TITLE =
@@ -149,13 +148,7 @@ export const ManyProjects: Story = {
   },
 };
 
-export const Empty: Story = {
-  play: async ({ canvas }) => {
-    await expect(canvas.getByText(wording.tray.empty)).toBeVisible();
-  },
-};
+/** With no project to show, or before they are read: the commands alone, with one separator between them. */
+export const Empty: Story = {};
 
 export const SignedOut: Story = { args: { projects: "signedOut" } };
-
-/** Before the projects are read: the commands alone, with one separator between them. */
-export const Reading: Story = { args: { projects: null } };

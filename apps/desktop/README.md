@@ -64,10 +64,10 @@ system's notifications. A target is a function that is given the feed, so anothe
 and one more entry in that list.
 It lists every project in the feed in the tray (the menu bar on macOS); Settings → Preferences →
 Notifications decides which ones its count includes and which system notifications show. The tray's
-menu also shows the New project page, opens Settings and quits; on macOS, where Builder can run with
-every window closed, it opens Builder too.
+menu also shows the New project page, opens Settings and quits. On macOS a click with either button
+opens a panel in place of the menu; it opens Builder too, since Builder can run there with every window closed.
 On macOS the first Cmd+Q with a window open asks whether Builder stays in the menu bar or quits, and keeps the answer;
-Settings → Preferences changes it. Quit Builder in the tray's menu always ends it.
+Settings → Preferences changes it. Quit Builder in the tray always ends it.
 
 On Windows a double-click on the tray's icon brings Builder's window to the front, and a right click opens the menu.
 

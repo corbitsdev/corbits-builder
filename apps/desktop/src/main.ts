@@ -87,7 +87,7 @@ let origin: string | undefined;
 let quitting = false;
 let appIcon: AppIcon = DEFAULT_APP_ICON;
 let onQuit: OnQuit = "ask";
-/** The window the person last used, which a tray's menu acts on while another app is in front. */
+/** The window the person last used, which the tray acts on while another app is in front. */
 let lastUsed: BrowserWindow | undefined;
 
 function log(line: string): void {
@@ -474,17 +474,23 @@ if (app.requestSingleInstanceLock()) {
     nativeTheme.on("updated", showAppIcon);
     installPermissions();
     installMenu();
-    installNotifications({
-      origin: () => origin,
-      icon: trayIcon(),
-      preload: PRELOAD,
-      openBuilder: () => {
-        if (frontWindow() === undefined) openNewWindow();
-      },
-      openProject,
-      newProject,
-      openSettings,
-    });
+    const install = () =>
+      installNotifications({
+        origin: () => origin,
+        icon: trayIcon(),
+        preload: PRELOAD,
+        openBuilder: () => {
+          if (frontWindow() === undefined) openNewWindow();
+        },
+        openProject,
+        newProject,
+        openSettings,
+      });
+    // On macOS a click on the tray's item opens a page of the server, so the item comes with the first
+    // window, which opens once the server is ready.
+    if (process.platform === "darwin")
+      app.once("browser-window-created", install);
+    else install();
     void launch();
   });
 } else {

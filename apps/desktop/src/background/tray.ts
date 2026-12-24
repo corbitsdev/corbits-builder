@@ -11,14 +11,15 @@ import {
   type Choice,
   type TrayActions,
 } from "./tray-menu.ts";
-import { appWindows, installTrayPanel, sendFeed } from "./tray-panel.ts";
+import { installTrayPanel, sendFeed } from "./tray-panel.ts";
 
 /**
- * The tray's item as a target of the feed: the count, the menu of the projects by where they
- * stand, and on macOS the panel a click opens.
+ * The tray's item as a target of the feed: the count, and the projects by where they stand, in a
+ * panel on macOS and in a menu elsewhere.
  */
 export function trayTarget(
   app: Omit<TrayActions, "quit"> & {
+    openBuilder: () => void;
     origin: () => string | undefined;
     icon: NativeImage;
     preload: string;
@@ -40,9 +41,6 @@ export function trayTarget(
   let told: { feed: NotificationFeed | undefined } | undefined;
 
   const tray = new Tray(app.icon);
-  // Only macOS keeps the app running with every window closed, so only there is Builder to open.
-  const currentMenu = () =>
-    trayMenu(told?.feed, mac && appWindows().length === 0, actions);
   /** Beside the glyph the macOS menu bar shows the count alone. */
   const drawTitle = () => {
     const count = waiting(told?.feed);
@@ -52,7 +50,7 @@ export function trayTarget(
     tray.setTitle(title);
   };
   const drawMenu = () => {
-    const menu = currentMenu();
+    const menu = trayMenu(told?.feed, actions);
     const count = waiting(told?.feed);
     // A click is lost when its menu is replaced at that moment, and on Linux a tooltip
     // replaces the menu too, so only a changed tray is drawn.
@@ -80,11 +78,6 @@ export function trayTarget(
         if (told) sendFeed(told.feed);
       },
     });
-    // macOS opens a menu that is set on the item on the left click too, which is the panel's, so
-    // the menu is only popped up. It keeps Quit in reach when the panel's page does not load.
-    tray.on("right-click", () =>
-      tray.popUpContextMenu(Menu.buildFromTemplate(currentMenu())),
-    );
   }
 
   return (feed) => {

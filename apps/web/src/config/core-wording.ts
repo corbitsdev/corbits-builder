@@ -631,7 +631,6 @@ export const coreWording = {
     label: `${productName} projects`,
     unsent: `That answer was not sent. Try again, or open ${productName}.`,
     stopped: "Stopped",
-    empty: "Nothing needs you",
     signedOut: `Open ${productName} to sign in.`,
     openBuilder: `Open ${productName}`,
     quit: `Quit ${productName}`,
