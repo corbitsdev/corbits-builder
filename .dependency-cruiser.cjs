@@ -481,8 +481,9 @@ module.exports = {
     exclude: {
       path: [
         "^(apps|packages|plugins)/[^/]+/(dist|storybook-static)/",
-        // Plugin assets hold templates, themes, and token files, including starters with their own packages.
-        "^plugins/[^/]+/assets/",
+        // Plugin assets hold templates and themes, including starters with their own packages. Token
+        // files stay in: screens import them, and the screenshot picker follows those imports.
+        "^plugins/[^/]+/assets/(?!tokens/)",
         // dependency-cruiser's swc AST walker does not yet support Explicit Resource Management (`await using`).
         "^packages/isolation/src/core-isolation\\.test\\.ts$",
       ],

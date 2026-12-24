@@ -1,0 +1,34 @@
+{
+  "newProject": {
+    "component": "apps/web/src/pages/projects/projects.tsx",
+    "scene": "screens-projects-home--with-recent-projects"
+  },
+  "library": {
+    "component": "apps/web/src/pages/projects/project-library.tsx",
+    "scene": "screens-projects-library--tiles"
+  },
+  "project": {
+    "component": "apps/web/src/pages/workspace/room/index.tsx",
+    "scene": "screens-workspace-room--conversation"
+  },
+  "settings": {
+    "component": "apps/web/src/pages/settings/settings.tsx",
+    "scene": "screens-settings-settings--models"
+  },
+  "noProject": {
+    "component": "apps/web/src/App.view.tsx",
+    "scene": "screens-shell-app--no-project-to-show"
+  },
+  "projectLoadFailure": {
+    "component": "apps/web/src/App.view.tsx",
+    "scene": "screens-shell-app--project-load-failed"
+  },
+  "signIn": {
+    "component": "apps/web/src/pages/auth/auth.view.tsx",
+    "scene": "screens-auth--sign-in"
+  },
+  "inviteAccept": {
+    "component": "apps/web/src/pages/invite-accept/invite-accept.view.tsx",
+    "scene": "screens-invitation--invited"
+  }
+}
