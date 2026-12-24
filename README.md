@@ -33,6 +33,20 @@ docker compose -f deploy/compose.yaml up --build
 | `bun run --cwd apps/web build`           | Build the production web bundle.                                            |
 | `bun run --cwd apps/web build-storybook` | Build Storybook 11 static docs for `apps/web`.                              |
 
+## Visual evidence
+
+A **story** is a small example file (`*.stories.tsx`) that shows one screen or component in one fixed state. The visual evidence pipeline photographs stories, not the running app, so a screen that has no story is never checked.
+
+To compare your branch with a base locally:
+
+```sh
+bun run visual:local origin/main --workers=5
+```
+
+The base is the merge base of your branch and the ref you pass. Output goes to `test-results/visual/`; open `report.html` there. Staged and uncommitted changes are included, and the report says so. CI runs the same capture on pull requests that touch the web app, packages, plugins or the workflow, at a desktop width (1440 px) and a phone width (390 px), in light mode.
+
+A run photographs the stories that import a changed file, directly or through other files, and nothing else. It reads each revision's imports with dependency-cruiser and captures every story it reaches, up to 80. Past that it keeps the ones closest to the change: the pages it reaches, the story files it edits, then the nearest components, dealt one story file at a time so no file takes every place. A change that reaches everything is spread across story files. The report says how many were left out. A change to the Storybook preview, the Storybook or Vite config, or a dependency or TypeScript settings file reaches every story. So does a change that reaches a plugin's `plugin.ts` or `definition.ts`, which the preview loads for every story. Only differences are shown in full; unchanged stories are counted. A pull request that reaches no story gets no comment. A later push to the same pull request reuses the "before" pictures, so it takes about half the capture time. They are taken again when the merge base, the capture code, the browser or the runner image changes. Stories with a play function (an interaction test) are never captured, since some cannot finish in an automated run. The report counts them, and also lists changed images or fonts that no import leads to.
+
 ## Repository layout
 
 | Path            | Role                                                                                                                                                                           |
