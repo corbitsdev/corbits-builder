@@ -1,6 +1,7 @@
 import { type } from "arktype";
 import { expect, test } from "bun:test";
 import { validateInput } from "@corbits-builder/plugin";
+import { readTokenSet } from "@corbits-builder/schemas/theme-tokens";
 import {
   MAX_NOTES_LENGTH,
   STOPS,
@@ -279,6 +280,18 @@ test("the design gets the corner every card draws, at each stop and at the round
         radius: { md: { $value: { value: radius, unit: "px" } } },
       });
     }
+});
+
+test("every tenth of a pixel a comment can ask for makes a set that saves", () => {
+  for (let tenths = 0; tenths <= 200; tenths += 1) {
+    const look = { kind: "corners" as const, radius: tenths / 10 };
+    const answer = answered({
+      ...ON_TYPOGRAPHY,
+      overrides: { ...NO_OVERRIDES, cardOverrides: { [CORNERS]: { look } } },
+    });
+    const file = definition.writes?.[VALUE.tokens]?.(answer);
+    expect(readTokenSet({ sets: file, use: "custom" })).toHaveProperty("look");
+  }
 });
 
 test("the designer reads the values of a look no token carries", () => {

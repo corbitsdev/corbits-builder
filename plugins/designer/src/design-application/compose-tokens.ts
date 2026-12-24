@@ -83,8 +83,9 @@ type SchemeColors = typeof SchemeColors.infer;
 
 type SchemeTokens = Readonly<Record<(typeof SCHEME_NAMES)[number], JsonObject>>;
 
+// Sums of the fractions a comment can set, as 6.4 - 4, leave a long decimal that no token file takes.
 function px(value: number) {
-  return { $value: { value, unit: "px" } };
+  return { $value: { value: Math.round(value * 100) / 100, unit: "px" } };
 }
 
 function ms(value: number) {
