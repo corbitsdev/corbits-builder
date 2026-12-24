@@ -182,6 +182,7 @@ function finishedAnswer(draft: Draft, details = notesOf(draft)) {
     candidate["sliders"] = keptSliders(draft.sliders);
   if ("overrides" in candidate && draft.overrides !== undefined)
     candidate["overrides"] = withoutInspirationImages(draft.overrides);
+  if (draft.palettes !== undefined) candidate["palettes"] = draft.palettes;
   const answer = Output(candidate);
   if (answer instanceof type.errors) return undefined;
   return answer;

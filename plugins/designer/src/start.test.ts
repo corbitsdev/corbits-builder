@@ -16,10 +16,8 @@ import {
   pairingById,
   paletteById,
 } from "./design-application/palettes-and-pairings.ts";
-import {
-  quickDesignById,
-  quickDesigns,
-} from "./design-application/quick-designs.ts";
+import { designById } from "./design-application/made-palettes.ts";
+import { quickDesigns } from "./design-application/quick-designs.ts";
 import prompt from "./prompt.ts";
 import starter from "./start.ts";
 
@@ -107,7 +105,7 @@ function unused(): never {
 }
 
 function requireDesign(id: string) {
-  const found = quickDesignById(id);
+  const found = designById(id);
   if (found === undefined) throw new Error(`missing quick design ${id}`);
   return found;
 }

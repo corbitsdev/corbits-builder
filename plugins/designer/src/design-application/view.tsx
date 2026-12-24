@@ -21,7 +21,7 @@ import { answerOf, askingOf, pickedOf } from "./inspiration.ts";
 import { LOOK_SAMPLE } from "./look-sample.ts";
 import { Preview } from "./look-steps.tsx";
 import { QuickDesignCard } from "./quick-design-card.tsx";
-import { quickDesigns } from "./quick-designs.ts";
+import { designsWith, MADE } from "./made-palettes.ts";
 import { CLEARED, type Input, type Output } from "./schema.ts";
 import { StepHeading } from "../step-heading.tsx";
 import { DesignStep, DesignStepBack, sendTo, type Part } from "./steps.tsx";
@@ -134,12 +134,11 @@ function DesignApplication(props: Props) {
     data.inspiration,
     resources.documents,
   );
-  let active = draft;
-  let set: Part["setDraft"] = (change) => props.setDraft(change);
-  if (draft.path === undefined && saved !== null) {
-    active = saved;
-    set = (change) => props.setDraft({ ...saved, ...change });
-  }
+  const picks = draft.path === undefined && saved !== null ? saved : draft;
+  const active =
+    data.palettes === undefined ? picks : { ...picks, palettes: data.palettes };
+  const set: Part["setDraft"] = (change) =>
+    props.setDraft({ ...active, ...change });
   if (answer !== undefined) return <LookSettled answer={answer} />;
   const part: Part = {
     inspiration,
@@ -171,13 +170,21 @@ const SCHEME_OPTIONS = [
   { id: "dark", label: text.scheme.dark },
 ] as const;
 
+// Two palettes made for the app take the place of the two designs that are mostly their colors.
+const LED_BY_COLOR = ["pastel", "color-field"];
+
 function QuickDesigns(part: Part) {
   const { draft, setDraft, submitting } = part;
-  const [scheme, setScheme] = useState<"light" | "dark">("light");
-  // Rebuild card frames only when the preview light/dark toggle changes.
+  const offered = designsWith(draft.palettes).filter(
+    ({ id }) => draft.palettes === undefined || !LED_BY_COLOR.includes(id),
+  );
+  const [chosen, setChosen] = useState<"light" | "dark">();
+  // A dark app opens the screen in dark.
+  const scheme = chosen ?? offered[0]?.home ?? "light";
+  // Rebuild card frames only when the designs or the preview light/dark toggle change.
   const designs = useMemo(
     () =>
-      quickDesigns.map((design) => ({
+      offered.map((design) => ({
         id: design.id,
         label: design.name,
         name: design.name,
@@ -185,12 +192,13 @@ function QuickDesigns(part: Part) {
           <Preview
             sample={LOOK_SAMPLE}
             look={design.look}
-            home={scheme}
+            // A palette made for the app shows in its own mode until the person switches.
+            home={chosen ?? (design.id.startsWith(MADE) ? design.home : scheme)}
             classes={styles}
           />
         ),
       })),
-    [scheme],
+    [offered, chosen, scheme],
   );
   const picked = pickedOf(draft);
   const asking = askingOf(draft);
@@ -234,7 +242,7 @@ function QuickDesigns(part: Part) {
           options={SCHEME_OPTIONS}
           choice={scheme}
           onChoose={(id) => {
-            if (id === "light" || id === "dark") setScheme(id);
+            if (id === "light" || id === "dark") setChosen(id);
           }}
         />
       </div>

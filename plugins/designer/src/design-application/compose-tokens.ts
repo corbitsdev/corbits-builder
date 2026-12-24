@@ -21,8 +21,11 @@ export type Palette = {
   readonly id: string;
   readonly name: string;
   readonly colors: JsonObject;
-  /** The design's card shadow and panel material, the groups that go with its colors. */
-  readonly surfaces: Pick<ThemeTokenFile, "shadow" | "material">;
+  /** The design's card shadow and panel material, the groups that go with its colors, and any notes. */
+  readonly surfaces: Pick<
+    ThemeTokenFile,
+    "shadow" | "material" | "$extensions"
+  >;
   /** The design's own corners, kept when no sliders set them. */
   readonly radius?: JsonObject;
   /** The design's own note on how it uses color. */

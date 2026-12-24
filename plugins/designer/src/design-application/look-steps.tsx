@@ -17,11 +17,6 @@ import { ThemeCard } from "./theme-card.tsx";
 import { TypeCard } from "./type-card.tsx";
 import styles from "./steps.module.css";
 
-const PALETTE_CHOICES = paletteOptions.map((palette) => ({
-  ...palette,
-  label: palette.name,
-}));
-
 const PAIRING_CHOICES = pairingOptions.map((pairing) => ({
   ...pairing,
   label: pairing.name,
@@ -92,6 +87,7 @@ function recommendationOf(
   if (recommended === undefined) return undefined;
   let reason = text.recommendedFor[element](recommended.design.name);
   if (recommended.source === "sliders") reason = text.recommendedBySliders;
+  if (recommended.source === "app") reason = text.recommendedForApp;
   return {
     id: recommended.id,
     reason,
@@ -102,14 +98,13 @@ function recommendationOf(
 export function ColorStep({ draft, setDraft, disabled }: LookStepProps) {
   // The host reads the draft afresh only when it changes, so the preview redraws only then.
   const look = useMemo(() => lookOf(draft), [draft]);
+  const choices = paletteOptions(draft.palettes);
   const selected = isPicked(draft.palette) ? draft.palette : null;
-  const hasSelection = PALETTE_CHOICES.some(
-    (palette) => palette.id === selected,
-  );
+  const hasSelection = choices.some((palette) => palette.id === selected);
   return (
     <ChoiceCards
       label={text.steps.color.label}
-      options={PALETTE_CHOICES}
+      options={choices}
       choice={selected}
       onChoose={(id) => setDraft({ palette: id })}
       disabled={disabled}
@@ -122,7 +117,7 @@ export function ColorStep({ draft, setDraft, disabled }: LookStepProps) {
     >
       {(palette, descriptionId) => (
         <ThemeCard
-          name={palette.name}
+          name={palette.label}
           description={palette.description}
           swatches={palette.swatches}
           descriptionId={descriptionId}

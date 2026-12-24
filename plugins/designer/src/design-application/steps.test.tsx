@@ -9,6 +9,7 @@ import {
 import type { DesignOverrides } from "../aesthetic/schema.ts";
 import { slidersOf, type Draft } from "./guided.ts";
 import { DesignStep, scorecardComments, type Part } from "./steps.tsx";
+import DesignApplication from "./view.tsx";
 
 const pin = (id: string, text: string) => ({
   id,
@@ -123,4 +124,38 @@ test("sliders step puts Continue in the primary action slot and advances with de
     step: "scorecard",
     sliders: slidersOf({}),
   });
+});
+
+test("the first screen shows six designs, with or without palettes made for the app", () => {
+  const colors = {
+    why: "Cream walls and dark green doors.",
+    page: "#f4eddc",
+    card: "#fffdf6",
+    text: "#1b3327",
+    main: "#1e3d2f",
+    highlight: "#c9a86a",
+  };
+  const made = [
+    { ...colors, name: "Patisserie" },
+    { ...colors, name: "Boulangerie" },
+  ];
+  const cardsWith = (palettes?: typeof made) =>
+    renderToStaticMarkup(
+      <DesignApplication
+        prepared={{
+          input: {},
+          data: { saved: null, palettes },
+          project: {},
+          resources: {},
+        }}
+        draft={{}}
+        setDraft={() => undefined}
+        submit={() => Promise.resolve(true)}
+        submitting={false}
+        fault={undefined}
+        answer={undefined}
+      />,
+    ).split('data-slot="quick-design-card"').length - 1;
+  expect(cardsWith()).toBe(6);
+  expect(cardsWith(made)).toBe(6);
 });

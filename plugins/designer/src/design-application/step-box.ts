@@ -35,7 +35,8 @@ export function stepBoxOf(step: Step, draft: Draft): StepBox {
     };
   if (step === "color") {
     let chip: string | undefined;
-    if (isPicked(draft.palette)) chip = paletteById(draft.palette).name;
+    if (isPicked(draft.palette))
+      chip = paletteById(draft.palette, draft.palettes).name;
     return { ...box, chip, clear: { palette: CLEARED } };
   }
   let chip: string | undefined;
