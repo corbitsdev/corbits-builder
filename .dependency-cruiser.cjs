@@ -52,6 +52,9 @@ const BUILD_ONLY = [
   "^scripts/",
 ];
 
+// Plugin and shared views, which only the interface's build reads.
+const VIEWS = "^(packages|plugins)/.*\\.tsx$";
+
 const workspaceAreaRules = Object.entries(WORKSPACE_AREAS).map(
   ([area, below]) => ({
     name: `web-workspace-${area}-layer`,
@@ -178,11 +181,25 @@ module.exports = {
       comment:
         "Code that runs in the server, the interface or a plugin does not import a devDependency, which a production install leaves out.",
       severity: "error",
-      from: { path: "^(apps|packages|plugins)/", pathNot: BUILD_ONLY },
+      from: {
+        path: "^(apps|packages|plugins)/",
+        pathNot: [...BUILD_ONLY, VIEWS],
+      },
       to: {
         dependencyTypes: ["npm-dev"],
         dependencyTypesNot: ["type-only"],
       },
+    },
+    {
+      name: "server-code-does-not-import-views",
+      comment:
+        "The server runs a plugin's .ts files. Its .tsx views are bundled into the interface, and their packages are left out of the server.",
+      severity: "error",
+      from: {
+        path: "^(apps/server|packages|plugins)/.*\\.ts$",
+        pathNot: BUILD_ONLY,
+      },
+      to: { path: "\\.tsx$", dependencyTypesNot: ["type-only"] },
     },
     {
       name: "web-shell-below-pages",

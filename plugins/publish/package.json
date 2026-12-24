@@ -9,12 +9,12 @@
     "@corbits-builder/plugin": "workspace:*",
     "@corbits-builder/plugin-ui": "workspace:*",
     "@corbits-builder/publish-contract": "workspace:*",
-    "@corbits/react-ui": "0.5.1",
-    "arktype": "catalog:",
-    "lucide-react": "0.577.0",
-    "react": "19.3.0"
+    "arktype": "catalog:"
   },
   "devDependencies": {
-    "@types/react": "19.3.0"
+    "@corbits/react-ui": "0.5.1",
+    "@types/react": "19.3.0",
+    "lucide-react": "0.577.0",
+    "react": "19.3.0"
   }
 }

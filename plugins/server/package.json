@@ -8,10 +8,10 @@
   "dependencies": {
     "@corbits-builder/plugin": "workspace:*",
     "@corbits-builder/plugin-ui": "workspace:*",
-    "arktype": "catalog:",
-    "react": "19.3.0"
+    "arktype": "catalog:"
   },
   "devDependencies": {
-    "@types/react": "19.3.0"
+    "@types/react": "19.3.0",
+    "react": "19.3.0"
   }
 }
