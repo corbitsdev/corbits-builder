@@ -30,14 +30,14 @@ export const quickDesigns: readonly QuickDesign[] = [
   quickDesign("console", "Console", consoleTokens),
 ];
 
-function quickDesign(id: string, name: string, raw: unknown): QuickDesign {
+export function quickDesign(
+  id: string,
+  name: string,
+  raw: unknown,
+): QuickDesign {
   const tokens = ThemeTokenFile.assert(raw);
   const look = fromTokenFile(tokens);
   const home = designNotesOf(tokens)?.home;
   if (home === undefined) return { id, name, tokens, look };
   return { id, name, tokens, look, home };
-}
-
-export function quickDesignById(id: string): QuickDesign | undefined {
-  return quickDesigns.find((design) => design.id === id);
 }
