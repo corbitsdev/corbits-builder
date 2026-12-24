@@ -16,6 +16,7 @@ WORKDIR /app
 
 COPY package.json bun.lock ./
 COPY patches ./patches
+# apps/web is left out on purpose: the server serves its built files and needs none of its packages.
 COPY packages/ai/package.json ./packages/ai/package.json
 COPY packages/isolation/package.json ./packages/isolation/package.json
 COPY packages/plan/package.json ./packages/plan/package.json
@@ -35,14 +36,18 @@ COPY plugins/search/package.json ./plugins/search/package.json
 COPY plugins/server/package.json ./plugins/server/package.json
 COPY plugins/stakeholder-approvals/package.json ./plugins/stakeholder-approvals/package.json
 COPY apps/server/package.json ./apps/server/package.json
-COPY apps/web/package.json ./apps/web/package.json
 
 # Without the plugins' sources here, the root postinstall that bundles their skills cannot run.
 RUN bun install --frozen-lockfile --production --ignore-scripts
 
-FROM oven/bun:1.4.5-debian AS runtime
+FROM oven/bun:1.4.5-slim AS runtime
+
+# Debian fixes reach the image through the upgrade below, which the build cache would otherwise keep
+# at an old day's packages. The Publish workflow passes a new value for each run.
+ARG RUNTIME_CACHE_ID
 
 RUN apt-get update \
+  && apt-get upgrade -y --no-install-recommends \
   && apt-get install -y --no-install-recommends ca-certificates git curl bubblewrap socat ripgrep openssh-client netcat-openbsd \
     libasound2 libatk-bridge2.0-0 libcups2 libgbm1 libnss3 libpango-1.0-0 libcairo2 libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libxrandr2 \
   && rm -rf /var/lib/apt/lists/*
