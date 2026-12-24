@@ -64,4 +64,4 @@ When the product has screens, save `requirements.outline` with this document's e
 }
 ```
 
-`mostlyOn` is `"phone"` or `"computer"`. `compared` is `true` when people filter or compare records, `false` when they open one at a time. Add no other keys. Save with `builder files save … --values <file>`, or write `out/values.json` from a subagent.
+`mostlyOn` is `"phone"` or `"computer"`. `lists` is for records that people add and open, such as orders or tasks. Controls and settings are not records. If the app has no records, save `"lists": []`. `compared` is `true` when people filter or compare records, `false` when they open one at a time. Add no other keys. Save with `builder files save … --values <file>`, or write `out/values.json` from a subagent.
