@@ -2,8 +2,8 @@
 
 Builder is an app where a person talks to one coordinator. The coordinator
 delegates work to sandboxed child directors to build, write, design, test, and
-publish software and documents on a server built on Corbits Core `0.47.1`
-(`createLocalRuntime`).
+publish software and documents on a server built on Corbits Core `0.49.0`
+(`runtime`).
 Start with [README.md](README.md), [USER_MANUAL.md](USER_MANUAL.md), and
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -16,7 +16,7 @@ checks:
 Dependencies flow strictly upward through five layers (enforced by
 `.dependency-cruiser.cjs` and `lint/rules/`):
 
-- **L0 (Core):** `@corbits-experimental/core*` (`0.47.1`, root catalog). Only
+- **L0 (Core):** `@corbits-experimental/core*` (`0.49.0`, root catalog). Only
   `packages/ai`, `packages/isolation`, and `apps/server/src/core` import Core.
 - **L0.5 (Schemas):** `packages/schemas`, `packages/plan`, `packages/zip`. Pure
   types and helpers with zero upward or Core imports.
@@ -32,13 +32,13 @@ Dependencies flow strictly upward through five layers (enforced by
 
 ## Architecture Rules
 
-- **Build on Corbits Core:** Use Core's `createLocalRuntime` for runs,
+- **Build on Corbits Core:** Use Core's `runtime` for runs,
   directors, gates, children, compaction, and the event log rather than
   reimplementing them. Core state lives in `core.db` and application state in
   `builder.db` (100% `bun:sqlite`).
 - **Shell-only `builder` CLI:** Every agent capability runs through the
   sandboxed `builder` CLI via the single `shell` tool registered in
-  `packages/ai/src/agent.ts`. Never add native LLM tools (`defineTool` or
+  `packages/ai/src/agent.ts`. Never add native LLM tools (`tool`, `defineTool` or
   `createToolsFromHandlers`) outside `packages/ai/src/agent.ts` and tests.
 - **Plugins-as-code isolation:** Each child director lives in its own folder
   under `plugins/` (manifest, roles, prompts, actions, screens, skills,

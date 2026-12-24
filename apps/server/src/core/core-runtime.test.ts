@@ -3,19 +3,25 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  createBuilderAgent,
   createModelInference,
   createRoutedShellTool,
+  createShellTool,
   defineBuilderDirector,
   type Model,
   type Tool,
 } from "@corbits-builder/ai";
-import { defineAgent } from "@corbits-experimental/core";
+import {
+  agent as defineCoreAgent,
+  defineDirector,
+} from "@corbits-experimental/core";
 import { createCryptoWebcrypto } from "@corbits-experimental/core-adapter-crypto-webcrypto";
 import {
   callTool,
   createInferenceScripted,
   say,
 } from "@corbits-experimental/core-adapter-inference-scripted";
+import { createLeaseSqlite } from "@corbits-experimental/core-adapter-lease-sqlite";
 import {
   envelopeHash,
   type BytesReader,
@@ -43,7 +49,7 @@ const {
 } = await import("../db/db.ts");
 const { Store } = await import("../db/store.ts");
 const { createWorkspaceAccess } = await import("./access.ts");
-const { openCore } = await import("./runtime.ts");
+const { builderModule, openCore } = await import("./runtime.ts");
 const { createVaultSecrets } = await import("./secrets.ts");
 
 const tempDirs: string[] = [];
@@ -488,16 +494,16 @@ describe("Core Workspace Access port", () => {
   });
 });
 
-describe("Core LocalRuntime SQLite restart persistence", () => {
+describe("Core SQLite restart persistence", () => {
   test("persists conversation and >16 KiB spilled blobs across runtime restarts on core.db", async () => {
     const dir = makeTempDir();
     const corePath = join(dir, "core.db");
     const largeReply = `LARGE-${"x".repeat(20_000)}`;
 
-    const agent = defineAgent({
-      id: "persisted-agent",
-      systemPrompt: "You reply concisely.",
-      conversation: "open",
+    const agent = defineCoreAgent({
+      name: "persisted-agent",
+      instructions: "You reply concisely.",
+      conversation: true,
     });
 
     const first = openCore({
@@ -508,11 +514,10 @@ describe("Core LocalRuntime SQLite restart persistence", () => {
 
     let runId: string;
     try {
-      const report = await first.runtime.run(agent, {
-        trigger: { type: "message", payload: "hello before restart" },
-      });
-      runId = report.runId;
-      expect(report.status).toBe("running");
+      const run = await first.runtime.start(agent, "hello before restart");
+      const report = await run.settled();
+      runId = run.id;
+      expect(report.status).toBe("waiting");
     } finally {
       await first.close();
     }
@@ -526,9 +531,9 @@ describe("Core LocalRuntime SQLite restart persistence", () => {
     });
 
     try {
-      await second.runtime.send(runId, "hello after restart");
-      const resumed = await second.runtime.run(runId);
-      expect(resumed.status).toBe("running");
+      const run = second.runtime.open(runId);
+      await run.send("hello after restart");
+      expect((await run.settled()).status).toBe("waiting");
 
       const state = await second.runtime.state(runId);
       const texts = state.conversation.flatMap((entry) =>
@@ -581,10 +586,10 @@ describe("Core LocalRuntime SQLite restart persistence", () => {
         },
       };
 
-      const innerDirector = defineAgent({
-        id: "specialist",
-        systemPrompt: "You are a specialist.",
-        conversation: "open",
+      const innerDirector = defineCoreAgent({
+        name: "specialist",
+        instructions: "You are a specialist.",
+        conversation: true,
         tools: [shellTool],
       });
 
@@ -595,12 +600,14 @@ describe("Core LocalRuntime SQLite restart persistence", () => {
 
       let runId1: string;
       try {
-        const report = await first.runtime.run(first.childDirector, {
-          trigger: { type: "message", payload: "run shell" },
-          labels: { projectId: "proj-1", childKey: key1 },
-        });
-        runId1 = report.runId;
-        expect(report.status).toBe("running");
+        const run = await first.runtime.start(
+          first.childDirector,
+          "run shell",
+          { labels: { projectId: "proj-1", childKey: key1 } },
+        );
+        const report = await run.settled();
+        runId1 = run.id;
+        expect(report.status).toBe("waiting");
         expect(report.reply).toBe("specialist done");
       } finally {
         first.unregisterChild(key1);
@@ -615,12 +622,14 @@ describe("Core LocalRuntime SQLite restart persistence", () => {
       const key2 = "proj-2/agent-2";
       first.registerChild(key2, { director: innerDirector, shellTool });
       try {
-        const report = await first.runtime.run(first.childDirector, {
-          trigger: { type: "message", payload: "persist me" },
-          labels: { projectId: "proj-2", childKey: key2 },
-        });
-        persistedRunId = report.runId;
-        expect(report.status).toBe("running");
+        const run = await first.runtime.start(
+          first.childDirector,
+          "persist me",
+          { labels: { projectId: "proj-2", childKey: key2 } },
+        );
+        const report = await run.settled();
+        persistedRunId = run.id;
+        expect(report.status).toBe("waiting");
       } finally {
         first.unregisterChild(key2);
       }
@@ -681,4 +690,355 @@ test("the coordinator records a blocked Gemini prompt with no text or candidates
   } finally {
     await core.close();
   }
+});
+
+describe("what is given to a project's run", () => {
+  const AT = "2026-01-01T00:00:00.000Z";
+  const forProject = {
+    tenantId: "tenant-1",
+    workspaceId: "workspace-1",
+    principal: undefined,
+  };
+  const note = (text: string, id: string) =>
+    builderModule.inputs.noteRecorded({ text, wakes: false, at: AT }, { id });
+
+  async function openProject(
+    script: Parameters<typeof createInferenceScripted>[0]["script"] = [],
+  ) {
+    const dir = makeTempDir();
+    const dbPath = join(dir, "core.db");
+    const core = openCore({ dbPath });
+    const inference = createInferenceScripted({ script });
+    const shellTool = createShellTool({
+      target: {
+        paths: { workspace: dir },
+        hostPath: (path) => join(dir, path),
+        modelText: (text) => text,
+        exec: async (command) => {
+          if (command === "broken") throw new Error("The sandbox is gone.");
+          return { code: 0, output: command, timedOut: false };
+        },
+      },
+    });
+    core.registerProject("project-1", {
+      coordinatorDirector: defineBuilderDirector({
+        id: "coordinator",
+        systemPrompt: "You reply concisely.",
+        model: GEMINI,
+        tools: [shellTool],
+      }),
+      shellTool,
+      inference,
+    });
+    const runId = await core.ensureProjectRun("project-1", forProject);
+    return { core, dbPath, inference, runId };
+  }
+
+  test("an input comes back as the event it became, and is in the snapshot", async () => {
+    const { core, runId } = await openProject();
+    try {
+      const { head } = await core.readSnapshot(runId);
+      const [one, two] = await Promise.all([
+        core.commitInput(runId, note("one", "note-1")),
+        core.commitInput(runId, note("two", "note-2")),
+      ]);
+      expect(one).toMatchObject({
+        kind: "input.builder:noteRecorded",
+        data: { inputId: "builder:note-1", data: { text: "one" } },
+      });
+      expect(one.seq).toBeGreaterThan(head);
+      expect(two.seq).toBeGreaterThan(one.seq);
+      const { state } = await core.readSnapshot(runId);
+      expect(state.pendingNotes.map(({ text }) => text)).toEqual([
+        "one",
+        "two",
+      ]);
+    } finally {
+      await core.close();
+    }
+  });
+
+  test("an input is refused where the run is gone, has ended, or the log cannot be written", async () => {
+    const { core, dbPath, runId } = await openProject();
+    const refused = async (given: Promise<unknown>) => {
+      const settled = await Promise.race([
+        given.then(
+          () => "taken",
+          () => "refused",
+        ),
+        Bun.sleep(8_000).then(() => "waits for ever"),
+      ]);
+      expect(settled).toBe("refused");
+    };
+    try {
+      await refused(core.commitInput("no-such-run", note("lost", "note-1")));
+
+      const childKey = "project-1/agent-1";
+      const child = defineBuilderDirector({
+        id: "child",
+        systemPrompt: "You work.",
+        model: GEMINI,
+      });
+      const shellTool = createRoutedShellTool(() => undefined);
+      core.registerChild(childKey, { director: child, shellTool });
+      const agent = createBuilderAgent({
+        id: "child-director",
+        director: core.childDirector,
+        labels: { projectId: "project-1", childKey },
+        systemPrompt: "",
+        model: GEMINI,
+        runtime: core.runtime,
+      });
+      expect((await agent.send("Work")).error).toBeDefined();
+      const ended = agent.runId ?? "";
+      expect(await core.readChildStatus(ended)).toMatchObject({
+        status: "failed",
+      });
+      await refused(core.commitInput(ended, note("late", "note-2")));
+
+      const other = openSqliteDatabase(dbPath);
+      other.run(
+        "CREATE TRIGGER full BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+      );
+      other.close();
+      await refused(core.commitInput(runId, note("unkept", "note-3")));
+    } finally {
+      await core.close();
+    }
+  }, 30_000);
+
+  test("an answer comes back once its question is closed", async () => {
+    const { core, runId } = await openProject([say("Green it is.")]);
+    try {
+      await core.commitInput(
+        runId,
+        builderModule.inputs.openQuestion(
+          {
+            questionId: "q-1",
+            asked: { plugin: "designer", action: "colour", input: {} },
+            at: AT,
+          },
+          { id: "open-1" },
+        ),
+      );
+      const asked = await core.readSnapshot(runId);
+      expect(asked.openQuestions.map(({ id }) => id)).toEqual(["q-1"]);
+
+      const gate = { runId, gateId: "project__q-1" };
+      await core.answerGate(gate, { content: { reply: "Green" } });
+      const answered = await core.readSnapshot(runId);
+      expect(answered.openQuestions).toEqual([]);
+      expect(answered.log.at(-1)?.type).toBe("answer");
+      const again = core.answerGate(gate, { content: { reply: "Blue" } });
+      expect(
+        await again.then(
+          () => "taken",
+          () => "refused",
+        ),
+      ).toBe("refused");
+    } finally {
+      await core.close();
+    }
+  });
+
+  test("an answer comes back only once its question is closed", async () => {
+    // It takes the answer at once, and closes its question when it hears a message.
+    const slow = defineDirector({
+      id: "slow",
+      decide(_state, cause) {
+        if (cause.type === "started") {
+          return [
+            {
+              type: "append",
+              event: {
+                kind: "gate.opened",
+                data: { gateId: "q", type: "answer", request: "Which?" },
+              },
+            },
+          ];
+        }
+        return cause.type === "input" && cause.event.kind === "input.message"
+          ? [
+              {
+                type: "append",
+                event: { kind: "gate.cleared", data: { gateId: "q" } },
+              },
+            ]
+          : [];
+      },
+    });
+    const core = openCore({
+      dbPath: join(makeTempDir(), "core.db"),
+      directors: [slow],
+    });
+    try {
+      const run = await core.runtime.start(slow, undefined);
+      await run.settled();
+      let isBack = false;
+      const given = (async () => {
+        await core.answerGate(
+          { runId: run.id, gateId: "q" },
+          { content: "Green" },
+        );
+        isBack = true;
+      })();
+      const isTaken = async () =>
+        (await run.log()).some(({ kind }) => kind === "input.answer");
+      while (!(await isTaken())) await Bun.sleep(5);
+      await Bun.sleep(50);
+      expect(isBack).toBe(false);
+      await run.send("Close it.");
+      await given;
+      expect(await run.gates()).toEqual([]);
+    } finally {
+      await core.close();
+    }
+  });
+
+  test("a watcher hears from the event it names until it stops", async () => {
+    const { core, runId } = await openProject();
+    try {
+      const first = await core.commitInput(runId, note("one", "note-1"));
+      const second = await core.commitInput(runId, note("two", "note-2"));
+      const heard: number[] = [];
+      const stop = core.watch(runId, first.seq, ({ seq }) => heard.push(seq));
+      while (heard.length === 0) await Bun.sleep(5);
+      await Bun.sleep(20);
+      expect(second.seq).toBeGreaterThan(first.seq);
+      expect(heard[0]).toBe(second.seq);
+      const before = heard.length;
+      await core.commitInput(runId, note("three", "note-3"));
+      while (heard.length === before) await Bun.sleep(5);
+      stop();
+      const after = heard.length;
+      await core.commitInput(runId, note("four", "note-4"));
+      await Bun.sleep(20);
+      expect(heard).toHaveLength(after);
+    } finally {
+      await core.close();
+    }
+  });
+
+  test("a run whose lease a killed server left behind goes on at once", async () => {
+    const { core, dbPath, runId } = await openProject();
+    await core.close();
+    const killed = openSqliteDatabase(dbPath);
+    const held = await createLeaseSqlite({ database: killed }).acquire({
+      runId,
+      executorId: "builder-local",
+      ttlMs: 60_000,
+    });
+    expect(held.ok).toBe(true);
+    killed.close();
+
+    const next = openCore({ dbPath });
+    try {
+      const at = performance.now();
+      await next.commitInput(runId, note("after", "note-1"));
+      expect(performance.now() - at).toBeLessThan(5_000);
+    } finally {
+      await next.close();
+    }
+  }, 30_000);
+
+  test("a closed Core says that it is closed", async () => {
+    const { core, runId } = await openProject();
+    await core.close();
+    const saying = async (given: Promise<unknown>) => {
+      try {
+        await given;
+        return "taken";
+      } catch (cause) {
+        return (cause as Error).message;
+      }
+    };
+    expect(
+      await Promise.all([
+        saying(core.commitInput(runId, note("late", "note-1"))),
+        saying(core.answerGate({ runId, gateId: "q" }, { content: "late" })),
+        saying(core.stopTurn(runId)),
+        saying(core.ensureProjectRun("project-2", forProject)),
+      ]),
+    ).toEqual([
+      "Core runtime is closed.",
+      "Core runtime is closed.",
+      "Core runtime is closed.",
+      "Core runtime is closed.",
+    ]);
+  });
+
+  test("a second server on the same core.db does not cut off the turn of the first", async () => {
+    const reply = Promise.withResolvers<void>();
+    const asked = Promise.withResolvers<void>();
+    const { core, dbPath, inference, runId } = await openProject(async () => {
+      asked.resolve();
+      await reply.promise;
+      return say("The first one's reply.");
+    });
+    await core.pushMessage(runId, "Work");
+    await asked.promise;
+    const second = openCore({ dbPath });
+    try {
+      const idle = second.waitIdle(runId);
+      await Bun.sleep(300);
+      reply.resolve();
+      await core.waitIdle(runId);
+      await idle;
+      expect(inference.requests).toHaveLength(1);
+      const { log } = await second.readSnapshot(runId);
+      expect(log.at(-1)).toMatchObject({
+        type: "message",
+        text: "The first one's reply.",
+      });
+    } finally {
+      await second.close();
+      await core.close();
+    }
+  }, 30_000);
+
+  test("the coordinator reads what the project's own shell answered, as it answered it", async () => {
+    const { core, inference, runId } = await openProject([
+      callTool("shell", { command: "ls" }),
+      callTool("shell", {}),
+      callTool("shell", { command: "broken" }),
+      say("done"),
+    ]);
+    try {
+      await core.pushMessage(runId, "Work", "[map]\n");
+      await core.waitIdle(runId);
+      const turns = inference.requests.at(-1)?.turns ?? [];
+      expect(turns[0]?.content).toEqual([
+        { type: "text", text: "[map]\nWork" },
+      ]);
+      expect(
+        turns.flatMap(({ content }) =>
+          content.flatMap((block) =>
+            block.type === "tool_result"
+              ? [{ content: block.content, isError: block.isError }]
+              : [],
+          ),
+        ),
+      ).toEqual([
+        {
+          content: [{ type: "text", text: "exit code 0\nls" }],
+          isError: undefined,
+        },
+        {
+          content: [
+            {
+              type: "text",
+              text: expect.stringContaining("Not run: this call had no"),
+            },
+          ],
+          isError: true,
+        },
+        {
+          content: [{ type: "text", text: "The sandbox is gone." }],
+          isError: true,
+        },
+      ]);
+    } finally {
+      await core.close();
+    }
+  });
 });

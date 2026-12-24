@@ -1,25 +1,26 @@
 import { readFile, realpath, stat } from "node:fs/promises";
 import { extname, isAbsolute } from "node:path";
 import {
-  defineAgent,
+  agent,
+  content,
+  isFailed,
+  runtime,
+  tool,
   type After,
   type AgentContext,
   type Before,
   type Compactor,
+  type Gate,
+  type Run,
+  type Runtime,
   type SeamContext,
 } from "@corbits-experimental/core";
-import {
-  createToolsFromHandlers,
-  defineTool,
-  type Tool,
-} from "@corbits-experimental/core-adapter-kit";
-import {
-  createLocalRuntime,
-  type LocalRuntime,
-} from "@corbits-experimental/core-local";
+import type { Tool } from "@corbits-experimental/core-adapter-kit";
 import {
   bytes,
   imageBlock,
+  ofKind,
+  runReport,
   textOf,
   type CancelRequest,
   type ContentBlock,
@@ -29,9 +30,9 @@ import {
   type InferenceSourceRef,
   type PortContext,
   type RunReport,
-  type RunState,
   type ToolDefinition,
 } from "@corbits-experimental/core-protocol";
+import { type } from "arktype";
 import {
   createModelInference,
   joinSignedText,
@@ -44,7 +45,7 @@ import type { ShellTarget } from "./tools.ts";
 
 export { detectThrash, THRASH_HALT_AT, THRASH_WARN_AT } from "./thrash.ts";
 export type { Tool } from "@corbits-experimental/core-adapter-kit";
-export type { LocalRuntime } from "@corbits-experimental/core-local";
+export type { Runtime } from "@corbits-experimental/core";
 export type {
   Inference,
   RunReport,
@@ -153,31 +154,34 @@ export type ShellToolOptions = {
   signal?: () => AbortSignal | undefined;
 };
 
-const SHELL_TOOL_DEFINITION = {
+const SHELL_INPUT = {
+  type: "object",
+  properties: {
+    command: {
+      type: "string",
+      description: "The command, as you would type it in sh.",
+    },
+    timeout_seconds: {
+      type: "number",
+      description: "Seconds before the command is stopped. Default 30.",
+    },
+    show: {
+      type: "array",
+      items: { type: "string" },
+      description:
+        "Paths of PNG, JPEG, GIF or WebP images in your workspace to look at, such as a screenshot the command saved.",
+    },
+  },
+  required: ["command"],
+} as const;
+// Shown to the model and held against nothing, so a call that only comes close still runs:
+// a timeout given as text counts, and a call that was cut off is answered in our own words.
+const SHELL = {
   name: "shell",
   description:
     "Runs a shell command in your isolated workspace and returns its exit code and combined output. Use it to read, write, run and check anything there, including builder commands. stdin is closed. A command still running after timeout_seconds is stopped, so give long builds and installs a longer timeout. Images listed in show are shown to you after the output.",
-  inputSchema: {
-    type: "object",
-    properties: {
-      command: {
-        type: "string",
-        description: "The command, as you would type it in sh.",
-      },
-      timeout_seconds: {
-        type: "number",
-        description: "Seconds before the command is stopped. Default 30.",
-      },
-      show: {
-        type: "array",
-        items: { type: "string" },
-        description:
-          "Paths of PNG, JPEG, GIF or WebP images in your workspace to look at, such as a screenshot the command saved.",
-      },
-    },
-    required: ["command"],
-  },
-} as const;
+  input: SHELL_INPUT,
+};
 // A reply that reaches the output limit ends inside its last call, whose arguments then hold no command.
 const NO_COMMAND =
   "Not run: this call had no readable command, because its arguments were cut off or malformed. Send it again. If it was long, split it into smaller calls, such as writing a large file in parts.";
@@ -186,19 +190,19 @@ const NO_COMMAND =
 export function createRoutedShellTool(
   resolve: (context: PortContext) => Tool | undefined,
 ): Tool {
-  return defineTool({
-    ...SHELL_TOOL_DEFINITION,
+  const { name, description, input } = SHELL;
+  return {
+    name,
+    description,
+    inputSchema: input,
     async handler(args, use) {
       const delegated = resolve(use.context);
       if (!delegated) {
-        return {
-          content: "Project session is closed.",
-          isError: true,
-        };
+        return { content: "Project session is closed.", isError: true };
       }
       return delegated.handler(args, use);
     },
-  });
+  };
 }
 
 /** Creates Builder's sandboxed `shell` tool as a native Core `Tool`. */
@@ -209,12 +213,11 @@ export function createShellTool(options: ShellToolOptions): Tool {
     deadline = () => undefined,
     onOutOfTime,
   } = options;
-  return defineTool({
-    ...SHELL_TOOL_DEFINITION,
-    async handler(args, use) {
+  return tool({
+    ...SHELL,
+    run: async (args, use) => {
       const command = args["command"];
-      if (typeof command !== "string")
-        return { content: NO_COMMAND, isError: true };
+      if (typeof command !== "string") throw new Error(NO_COMMAND);
       const raw = Number(args["timeout_seconds"]);
       const seconds =
         Number.isFinite(raw) && raw > 0
@@ -249,16 +252,15 @@ export function createShellTool(options: ShellToolOptions): Tool {
         notes.push(...loaded.notes.map((note) => `[Not shown: ${note}.]`));
       }
 
-      const content = [
+      const text = [
         `exit code ${String(result.code)}\n${result.output}`,
         ...notes,
       ]
         .filter((part) => part !== "")
         .join("\n");
-      if (images.length > 0) {
-        return [{ type: "text", text: content }, ...images];
-      }
-      return content;
+      return images.length > 0
+        ? content([{ type: "text", text }, ...images])
+        : text;
     },
   });
 }
@@ -284,7 +286,7 @@ export type BuilderDirectorOptions = {
 };
 
 /**
- * Defines a Builder agent as a Core `Director` via `defineAgent` with `conversation: "open"`,
+ * Defines a Builder agent with Core's `agent` as an open conversation, with
  * deterministic compaction (`keepRecent`), and pure thrash detection in `before`.
  */
 export function defineBuilderDirector(
@@ -304,17 +306,17 @@ export function defineBuilderDirector(
     };
   };
 
-  return defineAgent({
-    id: normalizeDirectorId(options.id),
-    systemPrompt: options.systemPrompt,
-    source:
+  return agent({
+    name: normalizeDirectorId(options.id),
+    instructions: options.systemPrompt,
+    model:
       options.source ??
       (() => ({ sourceId: "default", model: resolveModel().model })),
     inference: options.inferenceOptions ?? defaultInference,
-    conversation: "open",
+    conversation: true,
     ...(options.tools !== undefined ? { tools: options.tools } : {}),
     compactor,
-    maxTurns: options.maxTurns ?? DEFAULT_MAX_TURNS,
+    limits: { turnsPerReply: options.maxTurns ?? DEFAULT_MAX_TURNS },
     before(ctx) {
       if (ctx.answer !== undefined) {
         const { content } = ctx.answer;
@@ -371,11 +373,11 @@ export type BuilderAgentOptions = {
   id: string;
   /** Pre-constructed Core director to reuse instead of building a second one. */
   director?: Director;
-  /** Existing Core runId to resume on a shared LocalRuntime. */
+  /** Existing Core runId to resume on a shared runtime. */
   runId?: string;
-  /** Called immediately after a fresh Core run is started, before driving inference. */
+  /** Called with a fresh Core run's id just before the run starts, so that it can be found after a crash. */
   onRunStarted?: (runId: string) => void | Promise<void>;
-  /** Authenticated actor id passed to Core `runtime.run(..., { principal })`. */
+  /** Authenticated actor id the Core run is started for. */
   principal?: string;
   /** Labels (such as `{ tenantId, projectId }`) attached to the Core run. */
   labels?: Record<string, string>;
@@ -392,10 +394,10 @@ export type BuilderAgentOptions = {
   /** Additional or standalone Core `Tool`s. */
   tools?: readonly Tool[];
   /**
-   * Optional shared `LocalRuntime` (for example, the server's SQLite-backed runtime with
+   * Optional shared `Runtime` (for example, the server's SQLite-backed runtime with
    * Secrets, Isolation, and Access ports). When omitted, a private in-process runtime is created.
    */
-  runtime?: LocalRuntime;
+  runtime?: Runtime;
   /** Optional custom `Inference` port used when `runtime` is omitted (e.g. scripted tests). */
   inference?: Inference;
   /** Optional fetch override for the default model inference adapter. */
@@ -422,68 +424,29 @@ export type BuilderAgent = {
   close(): Promise<void>;
 };
 
-function errorCodeOf(cause: unknown): string | undefined {
-  if (typeof cause !== "object" || cause === null) return undefined;
-  if (
-    "failure" in cause &&
-    typeof cause.failure === "object" &&
-    cause.failure !== null &&
-    "code" in cause.failure &&
-    typeof cause.failure.code === "string"
-  ) {
-    return cause.failure.code;
-  }
-  return "code" in cause && typeof cause.code === "string"
-    ? cause.code
-    : undefined;
-}
+// What Core answers of a run that cannot be gone on with, or of a gate that is gone: the message then begins a new run.
+const RUN_GONE = [
+  "no-such-run",
+  "run-deleted",
+  "run-ended",
+  "unresolved",
+  "not-found",
+];
+const MinutesExpired = type({ reason: "'minutes_expired'" });
 
-function isMissingRunError(cause: unknown): boolean {
-  const code = errorCodeOf(cause);
-  return (
-    code === "no-such-run" ||
-    code === "run-not-found" ||
-    code === "run-deleted" ||
-    code === "director-not-found"
-  );
-}
-
-function isRecoverableResumeError(cause: unknown): boolean {
-  if (isMissingRunError(cause)) return true;
-  const code = errorCodeOf(cause);
-  return (
-    code === "not-found" ||
-    code === "unresolved" ||
-    code === "ended-records-only" ||
-    code === "run-ended" ||
-    code === "input.refused"
-  );
-}
-
-function isRecoverableResumeReport(report: RunReport): boolean {
-  if (report.status === "cancelled") return true;
-  if (report.status !== "failed") return false;
-  const code = report.error?.code;
-  return (
-    code === "director-not-found" ||
-    code === "run-not-found" ||
-    code === "no-such-run" ||
-    code === "run-ended" ||
-    code === "input.refused"
-  );
-}
+/** Whether the agent itself asks, because its time is up or its session closed: the next message is the answer. */
+const isPause = (gate: Gate): boolean =>
+  gate.type === "answer" && gate.call === undefined;
 
 /**
- * Creates a live Builder agent backed by Core's `defineAgent` and `LocalRuntime`.
- * Accepts either a shared `LocalRuntime` or spins up an owned in-process `LocalRuntime`.
+ * Creates a live Builder agent backed by Core's `agent` and `runtime`.
+ * Accepts either a shared `Runtime` or spins up an owned one in memory.
  */
 export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
   const { model, hooks = {}, deadline = () => undefined } = options;
   let closed = false;
   let outOfTime = false;
-  let cancelledThisTurn = false;
-  let pendingCancel: CancelRequest | undefined;
-  let activeRunId = options.runId;
+  let cancelled: CancelRequest | undefined;
 
   const tools: Tool[] = options.director
     ? []
@@ -526,159 +489,113 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       ...(options.after ? { after: options.after } : {}),
     });
 
-  const ownsRuntime = options.runtime === undefined;
-  const runtime: LocalRuntime =
+  const app =
     options.runtime ??
-    createLocalRuntime({
-      directors: [director],
-      ports: {
-        inference:
-          options.inference ??
-          createModelInference(
-            model,
-            options.fetch ? { fetch: options.fetch } : {},
-          ),
-        tools: createToolsFromHandlers({ tools }),
-      },
+    runtime({
+      uses: [director],
+      inference:
+        options.inference ??
+        createModelInference(
+          model,
+          options.fetch ? { fetch: options.fetch } : {},
+        ),
     });
+  let run: Run | undefined =
+    options.runId === undefined ? undefined : app.open(options.runId);
+
+  /** Begins a run with this message, and drives it until it rests. */
+  const begin = async (text: string) => {
+    run = undefined;
+    const runId = crypto.randomUUID();
+    await options.onRunStarted?.(runId);
+    if (closed) throw new AgentClosedError();
+    const begun = await app.start(director, text, {
+      runId,
+      ...(options.principal !== undefined
+        ? { principal: options.principal }
+        : {}),
+      ...(options.labels !== undefined ? { labels: options.labels } : {}),
+    });
+    run = begun;
+    if (cancelled) await begun.cancel(cancelled.reason, cancelled);
+    return { run: begun, from: 1, at: await begun.settled() };
+  };
+
+  /** Gives this message to the run there is, and drives it until it rests; undefined where that run has ended or is gone. */
+  const goOn = async (text: string) => {
+    if (!run) return undefined;
+    const held = run;
+    try {
+      const { head, status } = await held.state();
+      if (status.status !== "running") return undefined;
+      const pause = (await held.gates()).find(isPause);
+      await (pause ? pause.answer(text) : held.send(text));
+      if (closed) throw new AgentClosedError();
+      const at = await held.settled();
+      const hasEnded =
+        at.status === "cancelled" || isFailed(at.error, "director-not-found");
+      return hasEnded && !cancelled
+        ? undefined
+        : { run: held, from: head + 1, at };
+    } catch (cause) {
+      if (isFailed(cause, ...RUN_GONE)) return undefined;
+      throw cause;
+    }
+  };
 
   return {
     get runId() {
-      return activeRunId;
+      return run?.id;
     },
     director,
     async send(text: string): Promise<BuilderSendResult> {
       if (closed) throw new AgentClosedError();
       outOfTime = false;
-      cancelledThisTurn = false;
-      pendingCancel = undefined;
-      let priorConversationLength = 0;
-      let priorLastSeq = 0;
-      const startFresh = async (): Promise<RunReport> => {
-        priorConversationLength = 0;
-        priorLastSeq = 0;
-        // Start the Core run first so activeRunId is persisted before driving inference,
-        // allowing Turn 1 cancellation to cancel Core cleanly.
-        const runId = await runtime.start(director, {
-          input: text,
-          ...(options.principal !== undefined
-            ? { principal: options.principal }
-            : {}),
-          ...(options.labels !== undefined ? { labels: options.labels } : {}),
-        });
-        activeRunId = runId;
-        if (closed) throw new AgentClosedError();
-        await options.onRunStarted?.(runId);
-        if (closed) throw new AgentClosedError();
-        if (pendingCancel !== undefined) {
-          const request = pendingCancel;
-          pendingCancel = undefined;
-          await runtime.cancel(runId, request);
-        }
-        return runtime.run(runId);
-      };
+      cancelled = undefined;
+      try {
+        const {
+          run: one,
+          from,
+          at,
+        } = (await goOn(text)) ?? (await begin(text));
 
-      let report: RunReport;
-      if (activeRunId === undefined) {
-        report = await startFresh();
-      } else {
-        let existing: RunState | undefined;
-        try {
-          existing = await runtime.state(activeRunId);
-        } catch (cause) {
-          if (!isMissingRunError(cause)) throw cause;
-          existing = undefined;
-        }
-        if (!existing || existing.status.status !== "running") {
-          activeRunId = undefined;
-          report = await startFresh();
-        } else {
-          priorConversationLength = existing.conversation.length;
-          priorLastSeq = existing.conversation.at(-1)?.seq ?? 0;
-          try {
-            const pauseGate = existing.gates.find(
-              (gate) =>
-                gate.type === "answer" && gate.gateId.startsWith("before-"),
-            );
-            if (pauseGate) {
-              await runtime.answer(
-                { runId: activeRunId, gateId: pauseGate.gateId },
-                { content: text },
-              );
-            } else {
-              await runtime.send(activeRunId, text);
-            }
-            if (closed) throw new AgentClosedError();
-            report = await runtime.run(activeRunId);
-            if (!cancelledThisTurn && isRecoverableResumeReport(report)) {
-              activeRunId = undefined;
-              report = await startFresh();
-            }
-          } catch (cause) {
-            if (!isRecoverableResumeError(cause)) throw cause;
-            activeRunId = undefined;
-            report = await startFresh();
-          }
-        }
+        const said = ofKind(await one.log({ from }), "turn.appended").findLast(
+          ({ data }) => data.turn.role === "assistant",
+        );
+        const reply =
+          said && !at.error
+            ? textOf(joinSignedText(said.data.turn.content))
+            : "";
+        const pause = at.gates.find(isPause);
+        const report = runReport(await one.state());
+        if (reply.trim() !== "") await hooks.said?.(reply);
+        if (report.error) await hooks.error?.(report.error.message);
+        return {
+          reply,
+          outOfTime:
+            outOfTime ||
+            (options.isOutOfTime?.() ?? false) ||
+            MinutesExpired.allows(pause?.request),
+          paused: pause !== undefined,
+          ...(report.error ? { error: report.error.message } : {}),
+          report,
+        };
+      } catch (cause) {
+        // Core says it of its runtime, closed under way; whoever sends knows it as the agent.
+        throw isFailed(cause, "closed") ? new AgentClosedError() : cause;
       }
-      const conversation = report.state?.conversation ?? [];
-      const newEntries =
-        conversation.length >= priorConversationLength
-          ? conversation.slice(priorConversationLength)
-          : conversation.filter((entry) => entry.seq > priorLastSeq);
-      const lastReply = newEntries.findLast(
-        (entry) => entry.turn.role === "assistant",
-      );
-      let reply = "";
-      if (
-        report.status !== "cancelled" &&
-        report.status !== "failed" &&
-        lastReply !== undefined
-      ) {
-        reply = textOf(joinSignedText(lastReply.turn.content));
-      }
-      const pauseGates = report.gates.filter(
-        (gate) =>
-          gate.runId === report.runId &&
-          gate.type === "answer" &&
-          gate.gateId.startsWith("before-"),
-      );
-      const paused = pauseGates.length > 0;
-      const minutesExpired = pauseGates.some(
-        (gate) =>
-          typeof gate.request === "object" &&
-          gate.request !== null &&
-          "reason" in gate.request &&
-          gate.request.reason === "minutes_expired",
-      );
-      if (reply.trim() !== "") await hooks.said?.(reply);
-      if (report.error) await hooks.error?.(report.error.message);
-      return {
-        reply,
-        outOfTime:
-          outOfTime || (options.isOutOfTime?.() ?? false) || minutesExpired,
-        paused,
-        ...(report.error ? { error: report.error.message } : {}),
-        report,
-      };
     },
     async cancel(
       request: CancelRequest = { reason: "cancelled" },
     ): Promise<void> {
       if (closed) return;
-      cancelledThisTurn = true;
-      if (activeRunId === undefined) {
-        pendingCancel = request;
-        return;
-      }
-      await runtime.cancel(activeRunId, request);
+      cancelled = request;
+      await run?.cancel(request.reason, request);
     },
     async close(): Promise<void> {
       if (closed) return;
       closed = true;
-      if (ownsRuntime) {
-        await runtime[Symbol.asyncDispose]();
-      }
+      if (!options.runtime) await app[Symbol.asyncDispose]();
     },
   };
 }

@@ -108,7 +108,7 @@ function makeLocalToolsPort(
   };
 }
 
-describe("Corbits Core 0.47.1 SQLite durability E2E", () => {
+describe("Corbits Core 0.49.0 SQLite durability E2E", () => {
   test("1. Deterministic replay + mid-run restart recovery with >16 KiB spilled blobs on core.db", async () => {
     const dir = makeTempDir();
     const corePath = join(dir, "core.db");
@@ -129,14 +129,13 @@ describe("Corbits Core 0.47.1 SQLite durability E2E", () => {
     let runId: string;
     let firstEventCount = 0;
     try {
-      const report = await first.runtime.run(director, {
-        trigger: { type: "message", payload: "before restart" },
-      });
-      runId = report.runId;
-      expect(report.status).toBe("running");
+      const run = await first.runtime.start(director, "before restart");
+      const report = await run.settled();
+      runId = run.id;
+      expect(report.status).toBe("waiting");
 
-      const stored = await first.runtime.events(runId, { stored: true });
-      const hydrated = await first.runtime.events(runId);
+      const stored = await first.runtime.open(runId).log({ stored: true });
+      const hydrated = await first.runtime.open(runId).log();
       firstEventCount = hydrated.length;
       expect(firstEventCount).toBeGreaterThan(0);
 
@@ -147,7 +146,7 @@ describe("Corbits Core 0.47.1 SQLite durability E2E", () => {
       await first.close();
     }
 
-    // Reopen a fresh LocalRuntime + bun:sqlite connection against the exact same core.db.
+    // Reopen a fresh runtime + bun:sqlite connection against the exact same core.db.
     const second = openCore({
       dbPath: corePath,
       directors: [director],
@@ -157,13 +156,13 @@ describe("Corbits Core 0.47.1 SQLite durability E2E", () => {
     });
 
     try {
-      const persistedEvents = await second.runtime.events(runId);
+      const persistedEvents = await second.runtime.open(runId).log();
       expect(persistedEvents.length).toBe(firstEventCount);
       expect(JSON.stringify(persistedEvents)).toContain(largePayload);
 
-      await second.runtime.send(runId, "after restart");
-      const resumed = await second.runtime.run(runId);
-      expect(resumed.status).toBe("running");
+      const run = second.runtime.open(runId);
+      await run.send("after restart");
+      expect((await run.settled()).status).toBe("waiting");
 
       const state = await second.runtime.state(runId);
       const texts = state.conversation.flatMap((entry) =>
@@ -260,14 +259,13 @@ describe("Corbits Core 0.47.1 SQLite durability E2E", () => {
 
     let runId: string;
     try {
-      const report = await first.runtime.run(gatedDirector, {
-        trigger: { type: "message", payload: "Deploy now" },
-      });
-      runId = report.runId;
-      expect(report.status).toBe("running");
+      const run = await first.runtime.start(gatedDirector, "Deploy now");
+      const report = await run.settled();
+      runId = run.id;
+      expect(report.status).toBe("waiting");
       expect(deployExecutions).toBe(0);
 
-      const open = await first.runtime.gates({ runId });
+      const open = await first.runtime.open(runId).gates();
       expect(open).toHaveLength(1);
       expect(open[0]?.type).toBe("approval");
     } finally {
@@ -286,19 +284,16 @@ describe("Corbits Core 0.47.1 SQLite durability E2E", () => {
     });
 
     try {
-      const openBeforeApprove = await second.runtime.gates({ runId });
+      const openBeforeApprove = await second.runtime.open(runId).gates();
       expect(openBeforeApprove).toHaveLength(1);
       expect(openBeforeApprove[0]?.type).toBe("approval");
 
-      await second.runtime.answer(openBeforeApprove[0], {
-        decision: "approved",
-        reason: "Approved by operator",
-      });
-      const pausedOnAnswer = await second.runtime.run(runId);
-      expect(pausedOnAnswer.status).toBe("running");
+      await openBeforeApprove[0]?.approve();
+      const pausedOnAnswer = await second.runtime.open(runId).settled();
+      expect(pausedOnAnswer.status).toBe("waiting");
       expect(deployExecutions).toBe(1);
 
-      const openAnswerGates = await second.runtime.gates({ runId });
+      const openAnswerGates = await second.runtime.open(runId).gates();
       expect(openAnswerGates).toHaveLength(1);
       expect(openAnswerGates[0]?.type).toBe("answer");
     } finally {
@@ -315,16 +310,14 @@ describe("Corbits Core 0.47.1 SQLite durability E2E", () => {
     });
 
     try {
-      const openAnswerGates = await third.runtime.gates({ runId });
+      const openAnswerGates = await third.runtime.open(runId).gates();
       expect(openAnswerGates).toHaveLength(1);
       expect(openAnswerGates[0]?.type).toBe("answer");
 
-      await third.runtime.answer(openAnswerGates[0], {
-        content: "ship-it",
-      });
-      const resumed = await third.runtime.run(runId);
-      expect(resumed.status).toBe("running");
-      expect(await third.runtime.gates({ runId })).toHaveLength(0);
+      await openAnswerGates[0]?.answer("ship-it");
+      const resumed = await third.runtime.open(runId).settled();
+      expect(resumed.status).toBe("waiting");
+      expect(await third.runtime.open(runId).gates()).toHaveLength(0);
 
       const state = await third.runtime.state(runId);
       const texts = state.conversation.flatMap((entry) =>
@@ -379,13 +372,12 @@ describe("Corbits Core 0.47.1 SQLite durability E2E", () => {
     });
 
     try {
-      const report = await handle.runtime.run(thrashDirector, {
-        trigger: { type: "message", payload: "Run build" },
-      });
+      const run = await handle.runtime.start(thrashDirector, "Run build");
+      const report = await run.settled();
       expect(report.status).toBe("failed");
       expect(report.error?.code).toBe("thrash-halt");
 
-      const state = await handle.runtime.state(report.runId);
+      const state = await handle.runtime.state(run.id);
       const steeringMessages = state.conversation
         .filter((entry) => entry.turn.role === "user")
         .flatMap((entry) =>
@@ -722,7 +714,9 @@ describe("Corbits Core 0.47.1 SQLite durability E2E", () => {
     });
 
     try {
-      await third.runtime.cancel(savedRunId, { reason: "poisoned_inbox" });
+      await third.runtime.operator.cancel(savedRunId, {
+        reason: "poisoned_inbox",
+      });
       const agent3 = createBuilderAgent({
         id: "coordinator",
         runId: savedRunId,
@@ -760,11 +754,10 @@ describe("Corbits Core 0.47.1 SQLite durability E2E", () => {
 
     let runId: string;
     try {
-      const report = await first.runtime.run(director, {
-        trigger: { type: "message", payload: "create big blob" },
-      });
-      runId = report.runId;
-      expect(report.status).toBe("running");
+      const run = await first.runtime.start(director, "create big blob");
+      const report = await run.settled();
+      runId = run.id;
+      expect(report.status).toBe("waiting");
     } finally {
       await first.close();
     }

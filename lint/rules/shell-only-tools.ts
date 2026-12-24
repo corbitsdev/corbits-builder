@@ -6,11 +6,15 @@ import { IN_TEST, toPosix, type Node, type Rule } from "../rule.ts";
 // contracts between sandboxed CLI commands and direct tool calls.
 const ALLOWED_FILES = new Set(["packages/ai/src/agent.ts"]);
 const FORBIDDEN_CALLS = new Set(["defineTool", "createToolsFromHandlers"]);
+// Too common a word to forbid by itself: `tool` counts only where it comes from Core, by name or through a namespace.
+const FORBIDDEN_FROM_CORE = "tool";
+const CORE = /^@corbits-experimental\/core[^/]*(\/|$)/;
 
 type CalleeNode = {
   type?: string;
   name?: string;
   computed?: boolean;
+  object?: { type?: string; name?: string };
   property?: { type?: string; name?: string; value?: unknown };
 };
 
@@ -28,6 +32,7 @@ type ImportSpecifierNode = {
 
 type ImportNode = {
   type?: string;
+  source?: { value?: unknown } | null;
   specifiers?: ImportSpecifierNode[];
 };
 
@@ -54,6 +59,12 @@ const calledName = (callee: CalleeNode | undefined): string | undefined => {
   return undefined;
 };
 
+/** The name a namespace of Core is imported under: `core` in `import * as core from "@corbits-experimental/core"`. */
+const namespaceName = (specifier: ImportSpecifierNode): string | undefined =>
+  specifier.type === "ImportNamespaceSpecifier"
+    ? specifier.local?.name
+    : undefined;
+
 const importedName = (specifier: ImportSpecifierNode): string | undefined => {
   if (specifier.type !== "ImportSpecifier") return undefined;
   if (typeof specifier.imported?.name === "string")
@@ -76,10 +87,16 @@ const isAllowed = (filename: string | undefined, cwd: string | undefined) => {
 const rule: Rule = {
   create: (context): Record<string, (node: Node) => void> => {
     if (isAllowed(context.filename, context.cwd)) return {};
+    const coreNamespaces = new Set<string>();
     return {
       CallExpression(node: CallNode) {
         const name = calledName(node.callee);
-        if (name && FORBIDDEN_CALLS.has(name)) {
+        const isOfCore = coreNamespaces.has(node.callee?.object?.name ?? "");
+        if (
+          name &&
+          (FORBIDDEN_CALLS.has(name) ||
+            (isOfCore && name === FORBIDDEN_FROM_CORE))
+        ) {
           context.report({
             node,
             message: `Agents stay shell-only via the builder CLI. Do not call ${name}() outside packages/ai/src/agent.ts.`,
@@ -87,9 +104,16 @@ const rule: Rule = {
         }
       },
       ImportDeclaration(node: ImportNode) {
+        const fromCore = CORE.test(String(node.source?.value));
         for (const specifier of node.specifiers ?? []) {
+          const namespace = namespaceName(specifier);
+          if (fromCore && namespace) coreNamespaces.add(namespace);
           const name = importedName(specifier);
-          if (name && FORBIDDEN_CALLS.has(name)) {
+          if (
+            name &&
+            (FORBIDDEN_CALLS.has(name) ||
+              (fromCore && name === FORBIDDEN_FROM_CORE))
+          ) {
             context.report({
               node: specifier,
               message: `Agents stay shell-only via the builder CLI. Do not import ${name} outside packages/ai/src/agent.ts.`,

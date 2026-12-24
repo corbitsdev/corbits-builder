@@ -1937,7 +1937,7 @@ describe("Core hard cutover and failure surfacing regressions", () => {
   });
 });
 
-describe("Shared server-wide LocalRuntime multi-project isolation", () => {
+describe("Shared server-wide runtime multi-project isolation", () => {
   test("isolates onDelta, turnAbort, model, shell target, and deleteRun across concurrent projects", async () => {
     const dataDirectory = await mkdtemp(
       join(tmpdir(), "builder-shared-runtime-isolation-"),
@@ -2268,7 +2268,7 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
             ),
         ).toBe(true);
 
-        // 3. Closing + natively deleting Project A leaves Project B healthy on the same LocalRuntime.
+        // 3. Closing + natively deleting Project A leaves Project B healthy on the same runtime.
         const runsA = await sharedCore.listRunsByProject("proj-shared-a");
         expect(runsA.length).toBeGreaterThan(0);
         await sessionA.close();
@@ -2946,9 +2946,9 @@ describe("live savedModel refusal memory and missing-provider error", () => {
       activeModel = undefined;
       await session.tell("Turn 3");
       await session.core.waitIdle(session.project.coreRunId);
-      const events = await session.core.runtime.events(
-        session.project.coreRunId,
-      );
+      const events = await session.core.runtime
+        .open(session.project.coreRunId)
+        .log();
       const recordedError = events.findLast(
         (event) => event.kind === "builder:errorRecorded",
       );

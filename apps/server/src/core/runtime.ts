@@ -2,26 +2,19 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createRoutedShellTool, type Tool } from "@corbits-builder/ai";
 import type { WorkOrigin } from "@corbits-builder/plugin";
-import { defineDirector } from "@corbits-experimental/core";
-import { createBlobsSqlite } from "@corbits-experimental/core-adapter-blobs-sqlite";
+import {
+  defineDirector,
+  isFailed,
+  runtime,
+  type Runtime,
+} from "@corbits-experimental/core";
 import { createCryptoWebcrypto } from "@corbits-experimental/core-adapter-crypto-webcrypto";
-import { createInboxSqlite } from "@corbits-experimental/core-adapter-inbox-sqlite";
-import { createLeaseSqlite } from "@corbits-experimental/core-adapter-lease-sqlite";
-import { createLogStoreSqlite } from "@corbits-experimental/core-adapter-log-store-sqlite";
+import { sqlite } from "@corbits-experimental/core/sqlite";
 import {
-  createLocalRuntime,
-  LocalError,
-  type LocalPorts,
-  type LocalRuntime,
-} from "@corbits-experimental/core-local";
-import {
-  filledLog,
-  followEvents,
   moduleFold,
-  TERMINAL_KINDS,
   type Access,
+  type BytesReader,
   type Cause,
-  type Clock,
   type Command,
   type Crypto,
   type Director,
@@ -30,16 +23,13 @@ import {
   type GateRef,
   type Inference,
   type Isolation,
-  type Lease,
-  type LogStore,
   type NewInput,
-  type OpenGate,
+  type RunState,
   type RunStatus,
   type Secrets,
   type SpillOptions,
   type Tools,
 } from "@corbits-experimental/core-protocol";
-import { type } from "arktype";
 import type { Vault } from "../credentials/vault.ts";
 import { openSqliteDatabase } from "../db/db.ts";
 import { defaultDataDirectory } from "../db/environment.ts";
@@ -91,8 +81,6 @@ export interface ChildDirectorBinding {
 export interface ChildRunStatus {
   readonly runId: string;
   readonly status: RunStatus;
-  readonly pauseGateId?: string;
-  readonly conversationLength: number;
   readonly cycleTurns: number;
 }
 
@@ -126,12 +114,17 @@ export interface OpenCoreOptions {
   readonly isolation?: Isolation;
   readonly directors?: readonly Director[];
   readonly executorId?: string;
-  readonly clock?: Clock;
   readonly spill?: SpillOptions;
 }
 
+/** Core's runtime, and beside it what the projects read by a run's id. */
+type CoreRuntime = Runtime & {
+  bytes(runId: string): BytesReader;
+  state(runId: string): Promise<RunState>;
+};
+
 export interface Core {
-  readonly runtime: LocalRuntime;
+  readonly runtime: CoreRuntime;
   readonly crypto: Crypto;
   readonly coordinatorDirector: Director;
   readonly childDirector: Director;
@@ -145,7 +138,6 @@ export interface Core {
   commitInput(runId: string, input: NewInput): Promise<Event>;
   readSnapshot(runId: string): Promise<ProjectSnapshot>;
   readSnapshotByProject(projectId: string): Promise<ProjectSnapshot>;
-  openGates(runId: string): Promise<OpenGate[]>;
   answerGate(gate: GateRef, answer: GateAnswer): Promise<void>;
   pushMessage(
     runId: string,
@@ -159,6 +151,7 @@ export interface Core {
     afterSeq: number,
     onEvent: (event: ProjectCoreWatchEvent) => void,
   ): () => void;
+  /** Drives the run until it rests, also one that nobody was at, and comes back then. */
   waitIdle(runId: string): Promise<void>;
   registerProject(projectId: string, binding: ProjectRuntimeBinding): void;
   unregisterProject(projectId: string): void;
@@ -189,7 +182,6 @@ export function coreVersion(): string {
 
 const DEFAULT_EXECUTOR_ID = "builder-local";
 const projectFold = moduleFold([builderModule]);
-const InputIdData = type({ inputId: "string > 0" });
 
 function isAsyncDisposable(value: unknown): value is AsyncDisposable {
   return (
@@ -230,21 +222,6 @@ function emptySnapshot(): ProjectSnapshot {
   };
 }
 
-function failureCode(cause: unknown): string | undefined {
-  return cause instanceof LocalError ? cause.failure.code : undefined;
-}
-
-function ignoreRunGone(cause: unknown): void {
-  const code = failureCode(cause);
-  if (code === "no-such-run" || code === "run-ended") return;
-  throw cause;
-}
-
-function ignoreNoSuchRun(cause: unknown): void {
-  if (failureCode(cause) === "no-such-run") return;
-  throw cause;
-}
-
 function closedDirectorCommands(
   cause: Cause,
   code: string,
@@ -255,19 +232,6 @@ function closedDirectorCommands(
   return [{ type: "fail", error: { code, message, retryable: false } }];
 }
 
-function addListener<K, V>(map: Map<K, Set<V>>, key: K, fn: V): () => void {
-  let set = map.get(key);
-  if (!set) {
-    set = new Set();
-    map.set(key, set);
-  }
-  set.add(fn);
-  return () => {
-    set.delete(fn);
-    if (set.size === 0) map.delete(key);
-  };
-}
-
 /** Opens Core's durable SQLite runtime (`core.db`) with WAL mode and all four SQLite storage ports. */
 export function openCore(options: OpenCoreOptions = {}): Core {
   const dbPath =
@@ -275,41 +239,11 @@ export function openCore(options: OpenCoreOptions = {}): Core {
     join(options.dataDirectory ?? defaultDataDirectory(), "core.db");
   const coreDb = openSqliteDatabase(dbPath);
   const crypto = options.crypto ?? createCryptoWebcrypto();
-  const clock = options.clock;
-  const executorId = options.executorId ?? DEFAULT_EXECUTOR_ID;
   const projects = new Map<string, ProjectRuntimeBinding>();
   const childDirectors = new Map<string, ChildDirectorBinding>();
-  const runWaiters = new Map<string, Set<() => void>>();
-  const driveFailures = new Map<string, Set<(cause: unknown) => void>>();
-  const activeDrives = new Map<string, Promise<void>>();
-  const dirtyDrives = new Set<string>();
   const ensuringRuns = new Map<string, Promise<string>>();
   const closeAbort = new AbortController();
-  let reclaimed: Promise<void> | undefined;
   let closePromise: Promise<void> | undefined;
-
-  const wakeRun = (runId: string): void => {
-    const waiters = runWaiters.get(runId);
-    if (!waiters) return;
-    runWaiters.delete(runId);
-    for (const wake of waiters) wake();
-  };
-
-  const waitNextAppend = (
-    runId: string,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    if (signal.aborted) return Promise.resolve();
-    return new Promise<void>((resolve) => {
-      const done = () => {
-        unsub();
-        signal.removeEventListener("abort", done);
-        resolve();
-      };
-      const unsub = addListener(runWaiters, runId, done);
-      signal.addEventListener("abort", done, { once: true });
-    });
-  };
 
   const coordinatorDirector = defineDirector({
     id: "coordinator",
@@ -385,59 +319,7 @@ export function openCore(options: OpenCoreOptions = {}): Core {
     },
   };
 
-  const rawLogStore = createLogStoreSqlite({ database: coreDb });
-  const logStore: LogStore = {
-    ...rawLogStore,
-    async append(req, signal) {
-      const result = await rawLogStore.append(req, signal);
-      if (result.ok) wakeRun(req.runId);
-      return result;
-    },
-  };
-  const rawLease = createLeaseSqlite({
-    database: coreDb,
-    ...(clock ? { clock } : {}),
-  });
-  const ensureReclaimed = (): Promise<void> => {
-    reclaimed ??= (async () => {
-      try {
-        let cursor: string | undefined;
-        do {
-          if (closeAbort.signal.aborted) return;
-          const page = await rawLogStore.listRuns({
-            live: true,
-            ...(cursor !== undefined ? { cursor } : {}),
-          });
-          for (const runId of page.runIds) {
-            if (closeAbort.signal.aborted) return;
-            const held = await rawLease.holder({ runId });
-            if (held?.executorId === executorId) {
-              await rawLease.release({ runId, lease: held.lease });
-            }
-          }
-          cursor = page.cursor;
-        } while (cursor !== undefined);
-      } catch (cause) {
-        reclaimed = undefined;
-        throw cause;
-      }
-    })();
-    return reclaimed;
-  };
-  const lease: Lease = {
-    ...rawLease,
-    async acquire(req, signal) {
-      if (signal?.aborted) return rawLease.acquire(req, signal);
-      await ensureReclaimed();
-      return rawLease.acquire(req, signal);
-    },
-  };
-  const inbox = createInboxSqlite({
-    database: coreDb,
-    ...(clock ? { clock } : {}),
-  });
-  const blobs = createBlobsSqlite({ database: coreDb });
-  const hydratedLog = filledLog(rawLogStore, blobs);
+  const stores = sqlite(coreDb);
   const secrets =
     options.secrets ??
     (options.vault
@@ -450,108 +332,46 @@ export function openCore(options: OpenCoreOptions = {}): Core {
         })
       : undefined);
 
-  const ports: Partial<LocalPorts> = {
-    logStore,
-    lease,
-    inbox,
-    blobs,
-    inference: options.inference ?? routedInference,
-    ...(secrets ? { secrets } : {}),
-    ...(options.access ? { access: options.access } : {}),
-    ...(options.tools ? { tools: options.tools } : {}),
-    ...(options.isolation ? { isolation: options.isolation } : {}),
-  };
-
   const customDirectors = options.directors ?? [];
   const customRefs = new Set(customDirectors.map((d) => d.ref));
-  const runtime = createLocalRuntime({
-    ports,
-    directors: [
+  const opened = runtime({
+    stores,
+    uses: [
       ...[coordinatorDirector, childDirector, projectDirector].filter(
         (d) => !customRefs.has(d.ref),
       ),
       ...customDirectors,
     ],
-    executorId,
-    ...(clock ? { clock } : {}),
+    inference: options.inference ?? routedInference,
+    ...(options.access ? { access: options.access } : {}),
+    adapters: {
+      ...(secrets ? { secrets } : {}),
+      ...(options.tools ? { tools: options.tools } : {}),
+      ...(options.isolation ? { isolation: options.isolation } : {}),
+    },
+    executorId: options.executorId ?? DEFAULT_EXECUTOR_ID,
+    // The server is alone on core.db: what a killed one was at goes on at once.
+    reclaim: true,
     ...(options.spill ? { spill: options.spill } : {}),
   });
 
-  const ensureDrive = (runId: string): void => {
-    if (closeAbort.signal.aborted) return;
-    if (activeDrives.has(runId)) {
-      dirtyDrives.add(runId);
-      return;
-    }
-    const drive = (async () => {
-      let failed = false;
-      try {
-        await runtime.run(runId);
-      } catch (cause) {
-        failed = true;
-        const listeners = driveFailures.get(runId);
-        if (listeners) for (const notify of listeners) notify(cause);
-      } finally {
-        activeDrives.delete(runId);
-        wakeRun(runId);
-        if (
-          dirtyDrives.delete(runId) &&
-          !closeAbort.signal.aborted &&
-          !failed
-        ) {
-          ensureDrive(runId);
-        }
-      }
-    })();
-    activeDrives.set(runId, drive);
+  const checkOpen = (): void => {
+    if (closeAbort.signal.aborted) throw new Error("Core runtime is closed.");
   };
 
-  async function waitForMatch<T>(
-    runId: string,
-    start: () => Promise<void>,
-    match: (event: Event) => { done: true; value: T } | { done: false },
-    endedMessage: string,
-  ): Promise<T> {
-    if (closeAbort.signal.aborted) throw new Error("Core runtime is closed.");
-    const abort = new AbortController();
-    const onClose = () => abort.abort(new Error(endedMessage));
-    closeAbort.signal.addEventListener("abort", onClose, { once: true });
-    let driveError: unknown;
-    let hasDriveError = false;
-    const unsubFailure = addListener(driveFailures, runId, (cause) => {
-      driveError = cause;
-      hasDriveError = true;
-      abort.abort(cause);
-    });
-    try {
-      const fromSeq = (await rawLogStore.head({ runId })) + 1;
-      await start();
-      ensureDrive(runId);
-      const stream = followEvents(
-        hydratedLog,
-        { runId, fromSeq },
-        () => waitNextAppend(runId, abort.signal),
-        abort.signal,
-      );
-      for await (const event of stream) {
-        const result = match(event);
-        if (result.done) return result.value;
-        if (TERMINAL_KINDS.has(event.kind)) throw new Error(endedMessage);
-      }
-      if (hasDriveError) throw driveError;
-      throw new Error(endedMessage);
-    } finally {
-      abort.abort();
-      closeAbort.signal.removeEventListener("abort", onClose);
-      unsubFailure();
-    }
-  }
+  const app: CoreRuntime = {
+    ...opened,
+    bytes: (runId) => ({
+      open: (...what) => opened.open(runId).bytes(...what),
+    }),
+    state: (runId) => opened.open(runId).state(),
+  };
 
   async function readRunState(runId: string) {
     try {
-      return await runtime.state(runId);
+      return await app.state(runId);
     } catch (cause) {
-      if (failureCode(cause) === "no-such-run") return undefined;
+      if (isFailed(cause, "no-such-run")) return undefined;
       throw cause;
     }
   }
@@ -560,60 +380,55 @@ export function openCore(options: OpenCoreOptions = {}): Core {
     projectId: string,
     runOptions: EnsureProjectRunOptions,
   ): Promise<string> {
-    if (closeAbort.signal.aborted) throw new Error("Core runtime is closed.");
-    const runId = await runtime.start(runOptions.director ?? projectDirector, {
-      trigger: { type: "project.created", payload: null },
-      labels: {
-        ...runOptions.labels,
-        tenantId: runOptions.tenantId,
-        workspaceId: runOptions.workspaceId,
-        projectId,
-        kind: "project",
+    checkOpen();
+    const run = await app.start(
+      runOptions.director ?? projectDirector,
+      undefined,
+      {
+        trigger: { type: "project.created", payload: null },
+        labels: {
+          ...runOptions.labels,
+          tenantId: runOptions.tenantId,
+          workspaceId: runOptions.workspaceId,
+          projectId,
+          kind: "project",
+        },
+        ...(runOptions.principal !== undefined
+          ? { principal: runOptions.principal }
+          : {}),
       },
-      ...(runOptions.principal !== undefined
-        ? { principal: runOptions.principal }
-        : {}),
-    });
-    await runtime.run(runId);
-    return runId;
+    );
+    await run.settled();
+    return run.id;
   }
 
   async function findProjectRun(
     projectId: string,
   ): Promise<string | undefined> {
-    const { runIds } = await rawLogStore.listRuns({
-      labels: { projectId, kind: "project" },
-    });
-    return runIds.at(-1);
+    const runs = await app.runs({ labels: { projectId, kind: "project" } });
+    return runs.at(-1)?.id;
   }
 
-  async function commitInput(runId: string, input: NewInput): Promise<Event> {
-    const parsed = InputIdData(input.data);
-    if (parsed instanceof type.errors) {
-      throw new Error("commitInput requires an input with inputId.");
+  async function endRun(runId: string, reason: string): Promise<void> {
+    const run = app.open(runId);
+    try {
+      await run.cancel(reason);
+      await run.settled();
+    } catch (cause) {
+      if (!isFailed(cause, "no-such-run", "run-ended")) throw cause;
     }
-    const { inputId } = parsed;
-    return waitForMatch<Event>(
-      runId,
-      () => runtime.push(runId, input),
-      (event) => {
-        if (event.kind === "input.refused") {
-          if (event.data.inputId !== inputId) return { done: false };
-          throw new Error(
-            event.data.message ?? `Input ${inputId} was refused.`,
-          );
-        }
-        const data = InputIdData(event.data);
-        return !(data instanceof type.errors) && data.inputId === inputId
-          ? { done: true, value: event }
-          : { done: false };
-      },
-      `Run ${runId} ended before input ${inputId} committed.`,
-    );
   }
+
+  const commitInput = async (
+    runId: string,
+    input: NewInput,
+  ): Promise<Event> => {
+    checkOpen();
+    return app.open(runId).push(input);
+  };
 
   return {
-    runtime,
+    runtime: app,
     crypto,
     coordinatorDirector,
     childDirector,
@@ -649,50 +464,33 @@ export function openCore(options: OpenCoreOptions = {}): Core {
     },
     commitInput,
     async readSnapshot(runId) {
-      return snapshotFromEvents(await runtime.events(runId));
+      return snapshotFromEvents(await app.open(runId).log());
     },
     async readSnapshotByProject(projectId) {
       const runId = await findProjectRun(projectId);
       if (!runId) return emptySnapshot();
       try {
-        return snapshotFromEvents(await runtime.events(runId));
+        return snapshotFromEvents(await app.open(runId).log());
       } catch (cause) {
-        if (failureCode(cause) === "no-such-run") return emptySnapshot();
+        if (isFailed(cause, "no-such-run")) return emptySnapshot();
         throw cause;
       }
     },
-    openGates(runId) {
-      return runtime.gates({ runId });
-    },
-    async answerGate(gate, answer) {
-      const inputId = `answer-${gate.gateId}-${globalThis.crypto.randomUUID().slice(0, 8)}`;
-      let answered = false;
-      await waitForMatch<void>(
-        gate.runId,
-        () =>
-          runtime.push(gate.runId, {
-            kind: "input.answer",
-            data: { inputId, gateId: gate.gateId, answer },
-          }),
-        (event) => {
-          if (!answered) {
-            if (event.kind === "input.refused") {
-              if (event.data.inputId !== inputId) return { done: false };
-              throw new Error(
-                event.data.message ?? `Answer ${inputId} was refused.`,
-              );
-            }
-            if (event.kind === "input.answer" && event.data.inputId === inputId)
-              answered = true;
-            return { done: false };
-          }
-          return event.kind === "gate.cleared" &&
-            event.data.gateId === gate.gateId
-            ? { done: true, value: undefined }
-            : { done: false };
+    async answerGate({ runId, gateId }, answer) {
+      checkOpen();
+      const run = app.open(runId);
+      const { seq } = await run.push({
+        kind: "input.answer",
+        data: {
+          inputId: `answer-${gateId}-${globalThis.crypto.randomUUID().slice(0, 8)}`,
+          gateId,
+          answer,
         },
-        `Run ${gate.runId} ended before answer ${inputId} cleared gate ${gate.gateId}.`,
-      );
+      });
+      for await (const { kind, data } of run.events({ from: seq })) {
+        if (kind === "gate.cleared" && data.gateId === gateId) return;
+      }
+      throw new Error(`Run ${runId} ended before gate ${gateId} was cleared.`);
     },
     async pushMessage(runId, content, contextPrefix, attachments = []) {
       const committed = await commitInput(runId, {
@@ -722,39 +520,30 @@ export function openCore(options: OpenCoreOptions = {}): Core {
       );
     },
     watch(runId, afterSeq, onEvent) {
-      const abort = new AbortController();
-      const onClose = () => abort.abort();
-      if (closeAbort.signal.aborted) abort.abort();
-      else closeAbort.signal.addEventListener("abort", onClose, { once: true });
-      const stream = followEvents(
-        hydratedLog,
-        { runId, fromSeq: afterSeq + 1 },
-        () => waitNextAppend(runId, abort.signal),
-        abort.signal,
-      );
+      const stopped = new AbortController();
+      const { signal } = stopped;
       void (async () => {
         try {
-          for await (const event of stream) {
-            if (abort.signal.aborted) break;
+          const run = app.open(runId);
+          for await (const event of run.events({
+            from: afterSeq + 1,
+            signal,
+          })) {
+            if (signal.aborted) return;
             const classified = classifyCoreEvent(event);
             if (classified) onEvent(classified);
           }
         } catch {
-          // Stream ends cleanly on runtime close or run deletion.
-        } finally {
-          closeAbort.signal.removeEventListener("abort", onClose);
+          // The run was deleted.
         }
       })();
-      return () => {
-        abort.abort();
-        closeAbort.signal.removeEventListener("abort", onClose);
-      };
+      return () => stopped.abort();
     },
     async waitIdle(runId) {
-      while (true) {
-        const active = activeDrives.get(runId);
-        if (!active) return;
-        await active.catch(() => {});
+      try {
+        await app.open(runId).settled();
+      } catch {
+        // Whoever gave the run its input hears why it could not go on.
       }
     },
     registerProject(projectId, binding) {
@@ -773,66 +562,42 @@ export function openCore(options: OpenCoreOptions = {}): Core {
     async readChildStatus(childRunId) {
       const state = await readRunState(childRunId);
       if (!state) return undefined;
-      const pauseGate = state.gates.find(
-        (g) => g.type === "answer" && g.gateId.startsWith("before-"),
-      );
       return {
         runId: childRunId,
         status: state.status.status,
-        ...(pauseGate ? { pauseGateId: pauseGate.gateId } : {}),
-        conversationLength: state.conversation.length,
         cycleTurns: state.usage.cycleTurns,
       };
     },
-    async cancelChild(childRunId, reason = "stopped") {
-      const state = await readRunState(childRunId);
-      if (!state || state.status.status !== "running") return;
-      await runtime.cancel(childRunId, { reason }).catch(ignoreRunGone);
-      await runtime.run(childRunId).catch(ignoreRunGone);
-    },
+    cancelChild: (childRunId, reason = "stopped") => endRun(childRunId, reason),
     async listRunsByProject(projectId) {
-      const { runIds } = await rawLogStore.listRuns({ labels: { projectId } });
-      return runIds;
+      const runs = await app.runs({ labels: { projectId } });
+      return runs.map((run) => run.id);
     },
     async readRunLogs(projectId) {
-      const { runIds } = await rawLogStore.listRuns({ labels: { projectId } });
+      const runs = await app.runs({ labels: { projectId } });
       return Promise.all(
-        runIds.map(async (runId) =>
-          runLog(
-            runId,
-            await runtime.state(runId),
-            await runtime.events(runId),
-          ),
+        runs.map(async (run) =>
+          runLog(run.id, await run.state(), await run.log()),
         ),
       );
     },
     async deleteRun(runId) {
-      const state = await readRunState(runId);
-      if (state?.status.status === "running") {
-        await runtime
-          .cancel(runId, { reason: "project_deleted" })
-          .catch(ignoreRunGone);
-        await runtime.run(runId).catch(ignoreNoSuchRun);
+      await endRun(runId, "project_deleted");
+      try {
+        await app.open(runId).delete();
+      } catch (cause) {
+        if (!isFailed(cause, "no-such-run")) throw cause;
       }
-      await runtime.delete(runId).catch(ignoreNoSuchRun);
     },
     close() {
       if (closePromise) return closePromise;
       closeAbort.abort();
-      dirtyDrives.clear();
-      for (const runId of Array.from(runWaiters.keys())) wakeRun(runId);
       closePromise = (async () => {
         projects.clear();
         childDirectors.clear();
         try {
-          await runtime[Symbol.asyncDispose]();
-          await reclaimed?.catch(() => {});
-          while (activeDrives.size > 0 || ensuringRuns.size > 0) {
-            await Promise.allSettled([
-              ...activeDrives.values(),
-              ...ensuringRuns.values(),
-            ]);
-          }
+          await app[Symbol.asyncDispose]();
+          await Promise.allSettled(ensuringRuns.values());
         } finally {
           if (isAsyncDisposable(options.isolation)) {
             try {
@@ -841,6 +606,7 @@ export function openCore(options: OpenCoreOptions = {}): Core {
               // Best-effort isolation cleanup so coreDb.close() always runs.
             }
           }
+          stores[Symbol.dispose]();
           coreDb.close();
         }
       })();
