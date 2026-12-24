@@ -25,7 +25,7 @@
     "@hono/bun": "^1.0.1",
     "@moonshine-ai/moonshine-wasm": "0.1.6",
     "arktype": "catalog:",
-    "better-auth": "1.7.14",
+    "better-auth": "1.7.16",
     "drizzle-orm": "^0.45.4",
     "hono": "^5.0.2",
     "oauth4webapi": "^3.8.9"

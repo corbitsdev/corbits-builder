@@ -54,6 +54,9 @@
     "oxlint-tsgolint": "7.0.2009",
     "typescript": "^7.0.2"
   },
+  "overrides": {
+    "image-size": "^2.0.3"
+  },
   "patchedDependencies": {
     "@corbits/react-ui@0.5.1": "patches/@corbits%2Freact-ui@0.5.1.patch"
   }

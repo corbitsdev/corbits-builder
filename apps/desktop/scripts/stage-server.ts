@@ -45,11 +45,12 @@ await cp(join(root, "apps/web/dist"), join(stage, "apps/web/dist"), {
 });
 
 // The root manifest cut down to what the server needs, so a production install leaves out the
-// web app's and the desktop app's dependencies, and keeps the patches the server's packages need.
+// web app's and the desktop app's dependencies, and keeps the versions and patches the root sets.
 const manifest = (await Bun.file(join(root, "package.json")).json()) as {
   name: string;
   type: string;
   workspaces: { catalog: Record<string, string> };
+  overrides: Record<string, string>;
   patchedDependencies: Record<string, string>;
 };
 await writeFile(
@@ -63,6 +64,7 @@ await writeFile(
         packages: ["apps/server", "packages/*", "plugins/*"],
         catalog: manifest.workspaces.catalog,
       },
+      overrides: manifest.overrides,
       patchedDependencies: manifest.patchedDependencies,
     },
     null,
