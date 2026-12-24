@@ -1,9 +1,10 @@
 /**
- * Starts the app in Electron from a copy of Electron's bundle named Corbits Builder.
+ * Starts the app in Electron from a copy of Electron's bundle with Corbits Builder's name and icon.
  *
- * macOS takes the name in the Dock and the app menu from the bundle's Info.plist, which the app
- * can't change at run time, and renaming the app inside Electron would move its data folder (and
- * the session in it). The copy is an APFS clone, made once per Electron install.
+ * macOS takes the name in the Dock and the app menu, and the icon in Spotlight and Finder, from the
+ * bundle, which the app can't change at run time, and renaming the app inside Electron would move
+ * its data folder (and the session in it). The copy is an APFS clone, made again only when Electron,
+ * the icon or this file changes.
  */
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -12,6 +13,7 @@ import { dirname, join } from "node:path";
 
 const NAME = "Corbits Builder";
 const APP_DIR = join(import.meta.dir, "..");
+const ICON = join(APP_DIR, "assets", "icons", "blueprint.png");
 
 function namedExecutable(): string {
   // Outside Electron, the electron package exports the path to its executable, not its API.
@@ -22,7 +24,12 @@ function namedExecutable(): string {
   const source = dirname(dirname(dirname(executable)));
   const bundle = join(APP_DIR, "dist", `${NAME}.app`);
   const stamp = join(APP_DIR, "dist", `${NAME}.source`);
-  const current = existsSync(stamp) && readFileSync(stamp, "utf8") === source;
+  const recipe = new Bun.CryptoHasher("sha256")
+    .update(source)
+    .update(readFileSync(import.meta.path))
+    .update(readFileSync(ICON))
+    .digest("hex");
+  const current = existsSync(stamp) && readFileSync(stamp, "utf8") === recipe;
   if (!current || !existsSync(bundle)) {
     rmSync(bundle, { recursive: true, force: true });
     execFileSync("cp", ["-cR", source, bundle]);
@@ -30,9 +37,11 @@ function namedExecutable(): string {
     for (const key of ["CFBundleName", "CFBundleDisplayName"]) {
       execFileSync("plutil", ["-replace", key, "-string", NAME, plist]);
     }
-    // Editing Info.plist breaks the bundle's ad hoc signature, which macOS checks at launch.
+    const icon = join(bundle, "Contents", "Resources", "electron.icns");
+    execFileSync("sips", ["-s", "format", "icns", ICON, "--out", icon]);
+    // Editing the bundle breaks its ad hoc signature, which macOS checks at launch.
     execFileSync("codesign", ["--force", "--deep", "--sign", "-", bundle]);
-    writeFileSync(stamp, source);
+    writeFileSync(stamp, recipe);
   }
   return join(bundle, "Contents", "MacOS", "Electron");
 }
