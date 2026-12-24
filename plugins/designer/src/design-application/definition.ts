@@ -304,6 +304,7 @@ export default defineSurface({
   input: Input,
   output: Output,
   settles: (output) => output.path !== "guided-feedback",
+  validatesCallOnly: true,
   // Words alone would leave a card whose picture and tokens contradict its title, and a look alone
   // would keep the preset's title. The card prints not under the title as it stands, so without its
   // "Not" it reads as a second, opposite claim.

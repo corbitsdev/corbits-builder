@@ -376,6 +376,21 @@ test("a changed card takes its own look, a title and a Not line together", () =>
   );
 });
 
+test("a scorecard main reworded opens with its words", () => {
+  const { validate: _asks, ...page } = definition;
+  const card = { title: "Soft edges", not: "Not sharp" };
+  const opened = validateInput(
+    "look",
+    definition.validatesCallOnly === true ? page : definition,
+    { step: "scorecard", cardOverrides: { [CORNERS]: card } },
+    {},
+  );
+  if (!opened.ok) throw new Error(opened.text);
+  expect(opened.prepared?.saved?.overrides?.cardOverrides).toEqual({
+    [CORNERS]: card,
+  });
+});
+
 test("a reopened scorecard keeps the sliders sent with the comments, and a slider the coordinator moves takes back its cards", () => {
   const card = { look: SIX_PX, title: "Slightly rounded", not: "Not pills" };
   const project = {

@@ -197,10 +197,11 @@ function useScreenHostState<In, Out, Prepared>(
   const fault = screenAction.fault ?? answerFault;
   const rowFault = useSendState(settled, sending, fault);
   const { validate: _asks, ...unasked } = screen;
+  const accepted = settled || screen.validatesCallOnly === true;
   const checked =
     shown === undefined
       ? undefined
-      : validateInput(handle, settled ? unasked : screen, input, shown);
+      : validateInput(handle, accepted ? unasked : screen, input, shown);
   const valid = checked?.ok === true ? checked : undefined;
   const prepared =
     screen.fromProject === undefined
