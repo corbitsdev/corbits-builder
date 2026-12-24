@@ -1,0 +1,37 @@
+name: Publish UI visual evidence
+
+on:
+  workflow_run:
+    workflows: [UI visual evidence]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: write
+
+# One queue per source branch, so unrelated branches publish independently and a publisher for
+# one branch never replaces a waiting one for another. Head repository and branch are in the
+# event for fork runs too, where pull_requests is empty. A full queue (not the default single
+# pending slot) lets a late run for an older commit wait behind the current one instead of
+# replacing it; the stale-run guard in publish.py then skips the old one.
+concurrency:
+  group: visual-publish-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  comment:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # workflow_run resolves github.sha to the trusted default branch, not the PR.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/visual
+      - run: python3 scripts/visual/publish.py
+        env:
+          GH_TOKEN: ${{ github.token }}
