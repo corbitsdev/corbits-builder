@@ -49,7 +49,7 @@ const BUILD_ONLY = [
   "\\.d\\.ts$",
   "(^|/)vite\\.config\\.ts$",
   "(^|/)\\.storybook/",
-  "^scripts/",
+  "^(apps/desktop/)?scripts/",
 ];
 
 const workspaceAreaRules = Object.entries(WORKSPACE_AREAS).map(

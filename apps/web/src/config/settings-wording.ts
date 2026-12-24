@@ -442,6 +442,13 @@ export const settingsWording = {
       notifications: {
         title: "Notifications",
         lead: `When ${productName} notifies you`,
+        blocked: "Notifications are currently off.",
+        blockedHint: {
+          computer:
+            "Enable them in Settings > Notifications > Corbits Builder.",
+          browser: "Enable them in your browser's settings.",
+        },
+        openSettings: "Open settings…",
         what: {
           decision: `${productName} needs an answer from me`,
           answer: `${productName} completes a task`,

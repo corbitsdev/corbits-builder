@@ -247,7 +247,29 @@ function useKeepRunning(): BuilderPreferencesViewProps["keepRunning"] {
   };
 }
 
+async function notificationsAllowed(): Promise<boolean> {
+  if (desktopBridge !== undefined)
+    return (await desktopBridge.notifications?.allowed()) ?? true;
+  return "Notification" in window && Notification.permission !== "denied";
+}
+
+function useBlockedNotifications(): BuilderPreferencesViewProps["blocked"] {
+  const { data: allowed } = useQuery({
+    queryKey: ["notificationsAllowed"],
+    queryFn: notificationsAllowed,
+    // Nothing tells the page when the person allows them, there or in the question macOS shows.
+    refetchInterval: 2_000,
+    meta: { persist: false },
+  });
+  if (allowed !== false) return null;
+  const system = desktopBridge?.notifications;
+  return system === undefined
+    ? {}
+    : { onOpenSettings: () => void system.openSettings() };
+}
+
 export function useBuilderPreferences(): BuilderPreferencesViewProps {
+  const blocked = useBlockedNotifications();
   const keepRunning = useKeepRunning();
   const { queryClient, saveState, saveError, enqueue } = usePreferencesQueue();
 
@@ -288,6 +310,7 @@ export function useBuilderPreferences(): BuilderPreferencesViewProps {
     saveState,
     saveError,
     desktop: desktopBridge !== undefined,
+    blocked,
     keepRunning,
     onRetryRead: () => void query.refetch(),
     onChangePersonality: (personality) => update({ personality }),

@@ -29,6 +29,11 @@ type DesktopBridge = {
     get: () => Promise<"ask" | "keep" | "quit">;
     set: (choice: "keep" | "quit") => Promise<void>;
   };
+  /** Only the macOS app has it. */
+  notifications?: {
+    allowed: () => Promise<boolean>;
+    openSettings: () => Promise<void>;
+  };
   onCommand: (listener: (command: DesktopCommand) => void) => () => void;
   /** For the app's own notifications; an app from before them has neither, and can load this page. */
   followWorkspace?: (tenantId: string | undefined) => void;

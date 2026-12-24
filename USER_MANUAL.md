@@ -92,7 +92,7 @@ Open **Settings -> Preferences** to set defaults for new projects. What you say 
 - **Reviews and approvals**: choose whether you approve each document or let Builder proceed automatically, whether open questions must be answered first, and whether reviews raise real problems only or polish as well.
 - **Building the app**: control whether new packages install freely or require approval, and whether sandbox internet access allows any host or npm registry only.
 - **Projects** (single-user server on a Mac): choose the default **Sandbox** mode for new projects and, in the desktop app, the **Projects folder**. See [Project folders](#project-folders).
-- **Notifications**: choose when Builder sends you a notification: when it needs an answer from you, completes a task or a part of a plan, or has a problem. In a browser all three are off until you turn one on.
+- **Notifications**: choose when Builder sends you a notification: when it needs an answer from you, completes a task or a part of a plan, or has a problem. In the Mac app, macOS asks if you allow notifications when you first open Builder: all three are on if you allow them. If you do not, they stay off until you allow Builder in **System Settings -> Notifications**. In a browser all three are off until you turn one on.
 - **General**: switch between **Light**, **System**, and **Dark** themes, and show or hide the status on the project tab. In the Mac app, choose whether Builder keeps working after you quit.
 - **Account**: sign out.
 

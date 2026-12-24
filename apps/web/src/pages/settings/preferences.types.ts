@@ -20,6 +20,8 @@ export type BuilderPreferencesViewProps = {
   saveState: PreferencesSaveState;
   saveError: string | null;
   desktop: boolean;
+  /** Null while they are allowed. Only the Mac app can open the settings that block them. */
+  blocked: { onOpenSettings?: () => void } | null;
   /** Whether Cmd+Q leaves the desktop app in the menu bar; null where the app has no such choice. */
   keepRunning: { on: boolean; onChange: (on: boolean) => void } | null;
   onRetryRead: () => void;

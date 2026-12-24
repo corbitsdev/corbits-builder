@@ -5,8 +5,11 @@ directories:
 files:
   - dist/main.js
   - dist/preload.cjs
+  - dist/notification-permission.node
   - package.json
   - assets/icons/**
+# macOS loads native code only from a file of its own.
+asarUnpack: dist/notification-permission.node
 # The server runs from source under bun, so it ships as plain files beside the app, not inside its
 # archive (scripts/stage-server.ts builds the folder).
 extraResources:

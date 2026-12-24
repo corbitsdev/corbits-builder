@@ -298,23 +298,39 @@ function SwitchRow({
 function NotificationPreferencesGroup({
   notifications,
   desktop,
+  blocked,
   onChange,
 }: {
   notifications: NotificationPreferences;
   desktop: boolean;
+  blocked: BuilderPreferencesViewProps["blocked"];
   onChange: (next: NotificationPreferences) => void;
 }) {
   const { what, where } = notifications;
   const words = text.notifications;
   const place = desktop ? "computer" : "browser";
-  const chosen = where.includes(place) ? what : [];
+  const chosen = blocked === null && where.includes(place) ? what : [];
   return (
     <SettingsGroup title={words.title} lead={words.lead}>
+      {blocked === null ? null : (
+        <SettingsRow label={words.blocked} hint={words.blockedHint[place]}>
+          {blocked.onOpenSettings && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={blocked.onOpenSettings}
+            >
+              {words.openSettings}
+            </Button>
+          )}
+        </SettingsRow>
+      )}
       {NOTIFICATION_SWITCHES.map(({ label, kinds }) => (
         <SwitchRow
           key={label}
           label={label}
           checked={kinds.some((kind) => chosen.includes(kind))}
+          disabled={blocked !== null}
           onChange={(on) => {
             const others = chosen.filter((kind) => !kinds.includes(kind));
             onChange(
@@ -372,6 +388,7 @@ export function BuilderPreferencesView({
   saveState,
   saveError,
   desktop,
+  blocked,
   onRetryRead,
   onChangePersonality,
   onChangeVerbosity,
@@ -424,6 +441,7 @@ export function BuilderPreferencesView({
       <NotificationPreferencesGroup
         notifications={preferences.notifications ?? DEFAULT_NOTIFICATIONS}
         desktop={desktop}
+        blocked={blocked}
         onChange={onChangeNotifications}
       />
     </>

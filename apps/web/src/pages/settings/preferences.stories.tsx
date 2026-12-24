@@ -72,6 +72,7 @@ const meta = {
     saveState: "idle",
     saveError: null,
     desktop: false,
+    blocked: null,
     keepRunning: null,
     onRetryRead: fn(),
     onChangePersonality: fn(),
@@ -107,6 +108,19 @@ export const DirectTechnicalHandsOff: Story = {
     },
     desktop: true,
     saveState: "saved",
+  },
+};
+
+export const NotificationsBlockedByTheSystem: Story = {
+  args: {
+    desktop: true,
+    blocked: { onOpenSettings: fn() },
+  },
+};
+
+export const NotificationsBlockedByTheBrowser: Story = {
+  args: {
+    blocked: {},
   },
 };
 

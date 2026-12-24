@@ -66,6 +66,8 @@ export function installNotifications(
       tell(undefined);
       return;
     }
+    // The first use of Notification makes macOS ask for permission: now, not at the first notice.
+    Notification.isSupported();
     workspace = `${origin}/api/tenants/${encodeURIComponent(tenantId)}`;
     stop = followFeed({
       fetch: (address, init) => session.defaultSession.fetch(address, init),
