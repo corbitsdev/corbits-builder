@@ -130,7 +130,7 @@ export const Preferences: Story = {
   },
 };
 
-/** The desktop app adds a pick of the icon it shows in the Dock. */
+/** The desktop app adds a pick of its own icon. */
 export const DesktopPreferences: Story = {
   args: {
     tab: "preferences",
