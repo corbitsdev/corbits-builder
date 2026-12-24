@@ -6,17 +6,21 @@ import {
   type Look,
   type Scheme,
 } from "@corbits-builder/schemas/theme-tokens";
-import type { SliderValues } from "../aesthetic/schema.ts";
-import {
-  lookAt,
-  stopOf,
-  type LookOf,
+import type {
+  DesignOverrides,
+  LookOf,
+  SliderValues,
+} from "../aesthetic/schema.ts";
+import { lookOf } from "../aesthetic/traits.ts";
+import type { Pairing, Palette } from "./compose-tokens.ts";
+import { quickDesigns, type QuickDesign } from "./quick-designs.ts";
+
+export {
+  composeSet,
+  describeSet,
   type Pairing,
   type Palette,
 } from "./compose-tokens.ts";
-import { quickDesigns, type QuickDesign } from "./quick-designs.ts";
-
-export { composeSet, type Pairing, type Palette } from "./compose-tokens.ts";
 
 const Families = type({ $value: "string | string[]" });
 const PairingFamilies = type({
@@ -47,6 +51,7 @@ export type Picks = {
   readonly [Key in Element]?: string | undefined;
 } & {
   readonly sliders?: SliderValues | undefined;
+  readonly overrides?: DesignOverrides | undefined;
 };
 
 export type Recommended = {
@@ -260,7 +265,11 @@ export function recommendedOn(
   const other = pickedCss(OTHER[element], picks);
   const own = pickedCss(element, picks);
   if (element === "pairing" && picks.sliders !== undefined) {
-    const { heading } = lookAt("typeface", stopOf(picks.sliders, "typeface"));
+    const { heading } = lookOf(
+      "typeface",
+      picks.sliders,
+      picks.overrides?.cardOverrides,
+    );
     if (other !== undefined) {
       const fitting = quickDesigns.filter(
         (design) =>

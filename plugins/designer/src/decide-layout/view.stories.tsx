@@ -80,6 +80,7 @@ function RoomComposerFrame({ children }: { children: ReactNode }) {
       setPlaceholder: null,
       setOffer: null,
       setAsk: null,
+      renderPanel: null,
       setTokens,
       setComments: null,
     }),

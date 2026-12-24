@@ -114,10 +114,78 @@ export const InspirationInputCards = InspirationInputCard.array()
   );
 export type InspirationInputCards = typeof InspirationInputCards.infer;
 
-/** One slider card's own words, keyed by the card's comment target. */
+/**
+ * How one card looks. sliders.json holds a preset at each stop, and a comment can set any other
+ * value in these ranges, which the coordinator is told. They keep a picture inside its card and the
+ * app usable: no theme sets --radius above 1.25rem, and status or accent text would fade into a
+ * stronger tint of its own hue.
+ */
+export const Look = type.or(
+  { "+": "reject", kind: "'corners'", radius: "0 <= number <= 20" },
+  {
+    "+": "reject",
+    kind: "'tone'",
+    voice: "'chat' | 'warm' | 'plain' | 'formal'",
+    heading: "boolean",
+  },
+  {
+    "+": "reject",
+    kind: "'status'",
+    tint: "0 <= number <= 28",
+    solid: "false",
+  },
+  { "+": "reject", kind: "'status'", tint: "100", solid: "true" },
+  {
+    "+": "reject",
+    kind: "'accent'",
+    tint: "0 <= number <= 36",
+    bar: "0 <= number <= 100",
+  },
+  {
+    "+": "reject",
+    kind: "'empty-states'",
+    scene: "'lively-shapes' | 'shapes' | 'icon' | 'text'",
+  },
+  {
+    "+": "reject",
+    kind: "'motion'",
+    motion: "'bounce' | 'glide' | 'nudge' | 'still'",
+  },
+  {
+    "+": "reject",
+    kind: "'typeface'",
+    heading: "'geometric' | 'sans' | 'serif'",
+  },
+  {
+    "+": "reject",
+    kind: "'layout'",
+    layout: "'uneven' | 'grid' | 'columns' | 'column'",
+    blocks: "0 <= number.integer <= 6",
+  },
+  {
+    "+": "reject",
+    kind: "'decoration'",
+    decoration: "'glow' | 'gradient' | 'rule' | 'none'",
+  },
+  {
+    "+": "reject",
+    kind: "'buttons'",
+    height: "28 <= number <= 64",
+    label: "11 <= number <= 22",
+    style: "'filled' | 'outlined' | 'quiet'",
+  },
+  { "+": "reject", kind: "'vocabulary'", sample: "0 < string <= 40" },
+  { "+": "reject", kind: "'spacing'", gap: "2 <= number <= 24" },
+);
+export type Look = typeof Look.infer;
+export type Kind = Look["kind"];
+export type LookOf<K extends Kind> = Extract<Look, { kind: K }>;
+
+/** One slider card's own look and words, keyed by the card's comment target. */
 export const CardOverrides = type({
   "[string]": {
     "+": "reject",
+    "look?": Look,
     "title?": "0 < string <= 120",
     "not?": "0 < string <= 120",
   },

@@ -1,10 +1,16 @@
 import { expect, test } from "bun:test";
+import { type } from "arktype";
 import {
   fromTokenFile,
   ThemeTokenFile,
   type Scheme,
 } from "@corbits-builder/schemas/theme-tokens";
-import type { Position, SliderValues } from "../aesthetic/schema.ts";
+import {
+  Look,
+  STOPS,
+  type Position,
+  type SliderValues,
+} from "../aesthetic/schema.ts";
 import { scorecard } from "../aesthetic/traits.ts";
 import { lookAnswers } from "../look-answers.ts";
 import { GUIDED_START, NO_OVERRIDES, openingOn, pathChange } from "./guided.ts";
@@ -12,6 +18,7 @@ import { homeOf, lookOf } from "./looks.ts";
 import {
   composeSet,
   pairingById,
+  pairings,
   paletteById,
   recommendedOn,
   swatchesOf,
@@ -103,6 +110,46 @@ test.each<[Element, Picks, string | undefined]>([
   expect(recommended?.design.id).toBe(id);
 });
 
+test("every value a card can show changes the tokens, the recommended fonts or the designer's brief", () => {
+  const values = allAt(2);
+  const reached = (key: string, look: Look) => {
+    const card = { look, title: "Own title", not: "Not the preset" };
+    const overrides = { ...NO_OVERRIDES, cardOverrides: { [key]: card } };
+    return JSON.stringify([
+      composeSet(GLASS, pairingById("quiet"), values, overrides.cardOverrides),
+      recommendedOn("pairing", { sliders: values, overrides })?.id,
+      lookAnswers({ values }, overrides),
+    ]);
+  };
+  const stops = STOPS.map((stop) =>
+    scorecard(allAt(stop)).flatMap(({ cards }) => cards),
+  );
+  const lost: string[] = [];
+  for (const [index, { key, look }] of stops[1]?.entries() ?? [])
+    for (const field of Object.keys(look)) {
+      if (field === "kind") continue;
+      const looks = stops.flatMap((cards) => {
+        const value = new Map(Object.entries(cards[index]?.look ?? {}));
+        const changed = Look({ ...look, [field]: value.get(field) });
+        return changed instanceof type.errors ? [] : [changed];
+      });
+      const shown = new Set(looks.map((each) => JSON.stringify(each)));
+      const kept = new Set(looks.map((each) => reached(key, each)));
+      if (kept.size < shown.size) lost.push(`${key} ${field}`);
+    }
+  expect(lost).toEqual([]);
+});
+
+// The scorecard tells the person this, so a pair that has it must change those words.
+test("no font pair has serif body text", () => {
+  const serif = pairings.filter((pairing) =>
+    /(^|[,\s])serif\b/i.test(
+      typefacesOf(pairing).body.replace(/sans-serif/g, ""),
+    ),
+  );
+  expect(serif).toEqual([]);
+});
+
 test("guided slider contract: modern never recommends serif, sharp corners are 0px, inspiration keeps palette corners, and prose omits typeface", () => {
   const isSerif = (id: string) =>
     /(^|[,\s])serif\b/i.test(typefacesOf(pairingById(id)).heading) &&
@@ -127,6 +174,20 @@ test("guided slider contract: modern never recommends serif, sharp corners are 0
       expect(isSerif(rec.id)).toBe(true);
     }
   }
+
+  // A lettering card with its own look picks the pairing over its slider.
+  const lettered = recommendedOn("pairing", {
+    sliders: allAt(4),
+    overrides: {
+      ...NO_OVERRIDES,
+      cardOverrides: {
+        "young-mature/typeface": {
+          look: { kind: "typeface", heading: "sans" },
+        },
+      },
+    },
+  });
+  expect(isSerif(lettered?.id ?? "")).toBe(false);
 
   // 2. Sharp corners stop (friendly-authority = 4) sets 0px across all corner tokens.
   const sharp = fromTokenFile(
@@ -160,6 +221,21 @@ test("guided slider contract: modern never recommends serif, sharp corners are 0
   for (const card of typefaceCards) {
     expect(prose).not.toContain(card.title);
   }
+  const commented = lookAnswers(
+    { values: allAt(1) },
+    {
+      ...NO_OVERRIDES,
+      cardOverrides: {
+        "young-mature/typeface": {
+          look: { kind: "typeface", heading: "serif" },
+          title: "Serif lettering",
+          not: "Not geometric",
+        },
+      },
+    },
+  );
+  expect(commented).toBeDefined();
+  expect(commented).not.toContain("Serif lettering");
 
   // 5. Color Theme recommends from sliders on first visit, and homeOf preserves dark palettes.
   const darkRec = recommendedOn("palette", {

@@ -124,17 +124,19 @@ function OpenScreenFrame<Out>({
         };
   const heldSlot = held(slot);
   const heldAction = held(action);
+  const heldPanel = held(bridge?.renderPanel ?? null);
   const frameBridge = useMemo<ComposerBridge>(
     () => ({
       renderActions: heldSlot,
       renderPrimaryAction: heldAction,
+      renderPanel: heldPanel,
       setPlaceholder: bridge?.setPlaceholder ?? null,
       setOffer: bridge?.setOffer ?? null,
       setAsk: bridge?.setAsk ?? null,
       setTokens: bridge?.setTokens ?? null,
       setComments: bridge?.setComments ?? null,
     }),
-    [heldSlot, heldAction, bridge],
+    [heldSlot, heldAction, heldPanel, bridge],
   );
   return (
     <ScreenRow
@@ -195,10 +197,11 @@ function useScreenHostState<In, Out, Prepared>(
   const fault = screenAction.fault ?? answerFault;
   const rowFault = useSendState(settled, sending, fault);
   const { validate: _asks, ...unasked } = screen;
+  const accepted = settled || screen.validatesCallOnly === true;
   const checked =
     shown === undefined
       ? undefined
-      : validateInput(handle, settled ? unasked : screen, input, shown);
+      : validateInput(handle, accepted ? unasked : screen, input, shown);
   const valid = checked?.ok === true ? checked : undefined;
   const prepared =
     screen.fromProject === undefined

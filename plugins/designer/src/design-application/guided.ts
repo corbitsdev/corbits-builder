@@ -90,7 +90,7 @@ export function withInspirationImages(
 
 export const GUIDED_START: Draft = {
   ...pathChange("guided"),
-  step: "sliders",
+  step: "scorecard",
   sliders: slidersOf({}),
   overrides: NO_OVERRIDES,
 };
@@ -132,7 +132,7 @@ export function openingOn(
   step: Step,
   inspiration?: readonly InspirationCard[],
 ): Draft {
-  if (step === "sliders")
+  if (step === "scorecard")
     return {
       step,
       sliders: slidersOf(draft),
@@ -209,16 +209,10 @@ function typedOn(draft: Draft, words: string): Draft {
   return { notes: { ...draft.notes, [step]: typed } };
 }
 
-export function sendOn(
-  draft: Draft,
-  words: string,
-  attached = false,
-): Sent | undefined {
+export function sendOn(draft: Draft, words: string): Sent | undefined {
   const typed = words.trim();
   if (!canContinue(draft)) return undefined;
   const step = stepOf(draft);
-  // Words typed or files attached on the sliders step go to chat instead of advancing.
-  if (step === "sliders" && (typed !== "" || attached)) return undefined;
   if (step === "scorecard") {
     const comments = unsentComments(draft);
     if (typed === "" && comments.length === 0) return undefined;
@@ -242,7 +236,38 @@ export function sendOn(
   return { answer };
 }
 
-// The sliders start at their suggested stops until the person moves one.
+/** The changes from comments that moving the sliders takes back: those on a moved slider's cards. */
+export function changesLost(draft: Draft, values: SliderValues): string[] {
+  const before = slidersOf(draft).values;
+  return Object.keys(draft.overrides?.cardOverrides ?? {}).filter((key) =>
+    SLIDERS.some(
+      ({ id }) => values[id] !== before[id] && key.startsWith(`${id}/`),
+    ),
+  );
+}
+
+/**
+ * Moves the sliders. A look or words the coordinator gave a card answered the look it had, so a
+ * moved slider's cards follow it again.
+ */
+export function movedSliders(draft: Draft, values: SliderValues): Draft {
+  const sliders = slidersOf(draft);
+  const change: Draft = { sliders: { ...sliders, values } };
+  const { overrides } = draft;
+  if (overrides?.cardOverrides === undefined) return change;
+  const { cardOverrides, ...rest } = overrides;
+  const lost = changesLost(draft, values);
+  const kept = Object.entries(cardOverrides).filter(
+    ([key]) => !lost.includes(key),
+  );
+  change.overrides =
+    kept.length === 0
+      ? rest
+      : { ...rest, cardOverrides: Object.fromEntries(kept) };
+  return change;
+}
+
+// The sliders start at their own stops until the person moves one.
 export function slidersOf({ sliders }: Draft): DesignSliders {
   if (sliders !== undefined) return sliders;
   return { values: startingValue(SLIDERS) };

@@ -87,7 +87,7 @@ test("guided reopen preserves saved sliders and overrides, and fresh guided seed
     ),
   ).toEqual({
     draft: {
-      step: "sliders",
+      step: "scorecard",
       sliders: SAVED_SLIDERS,
       overrides: SAVED_OVERRIDES,
     },
@@ -105,7 +105,7 @@ test("guided reopen preserves saved sliders and overrides, and fresh guided seed
   const opened = answerOf({ path: "guided", design: "" }, "", seeded);
   expect(opened).toMatchObject({
     draft: {
-      step: "sliders",
+      step: "scorecard",
       overrides: { inspiration: seeded },
     },
   });

@@ -52,7 +52,7 @@
   --hue: var(--wb-okay);
   width: 36px;
   height: 18px;
-  border-radius: 999px;
+  border-radius: var(--roundest);
   background: color-mix(in oklab, var(--hue) var(--tint), var(--wb-card));
 }
 
@@ -74,7 +74,7 @@
   justify-content: center;
   width: 128px;
   height: 72px;
-  border-radius: var(--radius-md);
+  border-radius: min(var(--radius-md), var(--roundest));
   background: color-mix(in oklab, var(--wb-action) var(--tint), var(--wb-card));
 }
 
@@ -198,7 +198,7 @@
 }
 
 .square {
-  border-radius: var(--radius-md);
+  border-radius: min(var(--radius-md), var(--roundest));
   background: var(--wb-action);
 }
 
@@ -244,7 +244,7 @@
 .smallButton {
   width: 40px;
   height: 14px;
-  border-radius: var(--radius-xs);
+  border-radius: min(var(--radius-xs), var(--roundest));
   background: var(--wb-action);
 }
 
@@ -281,7 +281,7 @@
 }
 
 .block {
-  border-radius: var(--radius-xs);
+  border-radius: min(var(--radius-xs), var(--roundest));
   background: color-mix(in oklab, var(--wb-foreground) 14%, var(--wb-card));
 }
 
@@ -320,9 +320,16 @@
   display: inline-flex;
   align-items: center;
   padding: 0 1.2em;
-  border-radius: 999px;
+  border-radius: var(--roundest);
+  box-sizing: border-box;
+  max-width: 100%;
   font-weight: 600;
   white-space: nowrap;
+}
+
+.buttonLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .button[data-style="filled"] {
@@ -336,7 +343,6 @@
 }
 
 .button[data-style="quiet"] {
-  border-radius: var(--radius-md);
   background: color-mix(in oklab, var(--wb-foreground) 8%, var(--wb-card));
   color: var(--wb-muted-foreground);
   font-weight: 500;
@@ -345,10 +351,12 @@
 .words {
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--wb-border);
-  border-radius: var(--radius-lg);
+  border-radius: min(var(--radius-lg), var(--roundest));
   background: var(--wb-card);
   font-size: var(--text-sm);
-  white-space: nowrap;
+  line-height: 1.35;
+  text-align: center;
+  text-wrap: balance;
 }
 
 .thumb {
@@ -391,24 +399,24 @@
 }
 
 .tone[data-voice="chat"] {
-  border-radius: var(--radius-2xl) var(--radius-2xl) var(--radius-2xl)
-    var(--radius-xs);
+  border-radius: min(var(--radius-2xl), var(--roundest));
+  border-end-start-radius: min(var(--radius-xs), var(--roundest));
 }
 
 .tone[data-voice="warm"] {
-  border-radius: var(--radius-xl);
+  border-radius: min(var(--radius-xl), var(--roundest));
 }
 
 .tone[data-voice="plain"] {
   border-color: var(--wb-border-strong);
-  border-radius: var(--radius-md);
+  border-radius: min(var(--radius-md), var(--roundest));
   box-shadow: none;
 }
 
 .tone[data-voice="formal"] {
   border-color: var(--wb-border-strong);
   border-left: 3px solid var(--wb-foreground);
-  border-radius: var(--radius-xs);
+  border-radius: min(var(--radius-xs), var(--roundest));
   box-shadow: none;
 }
 
@@ -418,7 +426,7 @@
   gap: var(--space-2);
   width: 120px;
   padding: var(--space-3);
-  border-radius: var(--radius-lg);
+  border-radius: min(var(--radius-lg), var(--roundest));
 }
 
 .decoration .heading {
@@ -441,17 +449,17 @@
 .decoration[data-decoration="glow"] {
   background: linear-gradient(
     135deg,
-    color-mix(in oklab, var(--wb-action) 55%, var(--wb-card)),
-    color-mix(in oklab, var(--wb-destructive) 35%, var(--wb-card))
+    color-mix(in oklab, var(--panel-hue) 55%, var(--wb-card)),
+    color-mix(in oklab, var(--panel-end) 35%, var(--wb-card))
   );
-  box-shadow: 0 0 24px color-mix(in oklab, var(--wb-action) 40%, transparent);
+  box-shadow: 0 0 24px color-mix(in oklab, var(--panel-hue) 40%, transparent);
 }
 
 .decoration[data-decoration="gradient"] {
   border: 1px solid var(--wb-border);
   background: linear-gradient(
     180deg,
-    color-mix(in oklab, var(--wb-action) 16%, var(--wb-card)),
+    color-mix(in oklab, var(--panel-hue) 16%, var(--wb-card)),
     var(--wb-card)
   );
 }

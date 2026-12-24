@@ -174,6 +174,11 @@ export type Surface<In, Out, Prepared, Resources = unknown> = {
     input: Type<In>["infer"],
     project: ProjectValues,
   ) => readonly WrongField[];
+  /**
+   * validate holds rules only for the agent making a call, and prepare works without them. The page
+   * then skips them, so a question still open when a rule changes keeps opening.
+   */
+  validatesCallOnly?: true;
   prepare?: (input: Type<In>["infer"], project: ProjectValues) => Prepared;
   describe: Describe<keyof Type<In>["inferIn"]> & {
     says?: SurfaceSays<Type<In>["infer"], Type<Out>["infer"]>;

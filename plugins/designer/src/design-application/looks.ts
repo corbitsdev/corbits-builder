@@ -49,6 +49,7 @@ export function lookOf(draft: Draft): Look | undefined {
       paletteById(draft.palette),
       pairingOf(draft),
       guidedSlidersOf(draft),
+      draft.overrides?.cardOverrides,
     ),
   );
 }

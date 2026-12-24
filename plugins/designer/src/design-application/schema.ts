@@ -30,9 +30,8 @@ export const PATHS = {
     ],
   },
   guided: {
-    before: [],
+    before: ["sliders"],
     steps: [
-      ["sliders", "sliders"],
       ["scorecard", "overrides"],
       ["color", "palette"],
       ["typography", "pairing"],

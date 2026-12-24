@@ -7,6 +7,7 @@ import {
   type ComposerBridge,
 } from "@corbits-builder/plugin-ui/composer-bridge";
 import type { DesignOverrides } from "../aesthetic/schema.ts";
+import { SLIDERS } from "../aesthetic/traits.ts";
 import { slidersOf, type Draft } from "./guided.ts";
 import { DesignStep, scorecardComments, type Part } from "./steps.tsx";
 
@@ -87,8 +88,8 @@ test("Remove closes a saved comment that was open", () => {
   expect(saved()).toEqual({ comments: [], writing: null });
 });
 
-test("sliders step puts Continue in the primary action slot and advances with default sliders", () => {
-  let draft: Draft = { path: "guided", step: "sliders" };
+test("the scorecard keeps its sliders in the prompt box and moves on with their starting stops", () => {
+  let draft: Draft = { path: "guided", step: "scorecard" };
   let action: ReactNode;
   const bridge: ComposerBridge = {
     renderActions: null,
@@ -99,28 +100,33 @@ test("sliders step puts Continue in the primary action slot and advances with de
     setPlaceholder: null,
     setOffer: null,
     setAsk: null,
+    renderPanel: (controls) => <div data-slot="panel">{controls}</div>,
     setTokens: null,
     setComments: null,
   };
-  renderToStaticMarkup(
+  const setDraft = (change: Draft) => {
+    draft = { ...draft, ...change };
+  };
+  const html = renderToStaticMarkup(
     <ComposerBridgeProvider value={bridge}>
       <DesignStep
-        step="sliders"
+        step="scorecard"
         draft={draft}
-        setDraft={(change) => {
-          draft = { ...draft, ...change };
-        }}
+        setDraft={setDraft}
         submit={async () => true}
         submitting={false}
       />
     </ComposerBridgeProvider>,
   );
+  const [, inPanel = ""] = html.split('data-slot="panel"');
+  expect(inPanel.match(/type="range"/g)).toHaveLength(SLIDERS.length);
   if (!isValidElement<{ onClick?: () => void }>(action))
     throw new Error("Expected primary action button");
   action.props.onClick?.();
-  expect(draft).toEqual({
+  expect(draft).toMatchObject({
     path: "guided",
-    step: "scorecard",
+    step: "color",
     sliders: slidersOf({}),
+    overrides: { comments: { comments: [], writing: null } },
   });
 });
