@@ -13,11 +13,11 @@
     "@corbits-builder/plugin-ui": "workspace:*",
     "@corbits-builder/publish-contract": "workspace:*",
     "@corbits-builder/schemas": "workspace:*",
-    "@corbits/react-ui": "0.5.1",
-    "arktype": "catalog:",
-    "react": "19.3.0"
+    "arktype": "catalog:"
   },
   "devDependencies": {
-    "@types/react": "19.3.0"
+    "@corbits/react-ui": "0.5.1",
+    "@types/react": "19.3.0",
+    "react": "19.3.0"
   }
 }

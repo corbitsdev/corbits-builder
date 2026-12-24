@@ -46,7 +46,9 @@ Dependencies flow strictly upward through five layers (enforced by
   or hardcodes a plugin handle; plugins import only `@corbits-builder/plugin`,
   `@corbits-builder/plugin-ui`, `@corbits-builder/schemas`,
   `@corbits-builder/plan`, `@corbits-builder/publish-contract`, and
-  `@corbits-builder/zip`.
+  `@corbits-builder/zip`. Packages that only a `.tsx` view imports go in
+  `devDependencies`: the web build bundles them, and the server installs without
+  them.
 - **Coordinator in `apps/server/src/coordinator`:** The coordinator is the one
   agent outside `plugins/`. Add new child director work as a plugin action,
   not a new coordinator tool.

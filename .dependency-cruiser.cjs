@@ -46,11 +46,15 @@ const TESTS_AND_STORIES = "\\.(test|stories|testing)\\.tsx?$";
 // Files that run only at build time or describe types, never at run time.
 const BUILD_ONLY = [
   TESTS_AND_STORIES,
+  "\\.fixtures\\.tsx?$",
   "\\.d\\.ts$",
   "(^|/)vite\\.config\\.ts$",
   "(^|/)\\.storybook/",
   "^(apps/desktop/)?scripts/",
 ];
+
+// Plugin and shared views, which only the interface's build reads.
+const VIEWS = "^(packages|plugins)/.*\\.tsx$";
 
 const workspaceAreaRules = Object.entries(WORKSPACE_AREAS).map(
   ([area, below]) => ({
@@ -178,11 +182,25 @@ module.exports = {
       comment:
         "Code that runs in the server, the interface or a plugin does not import a devDependency, which a production install leaves out.",
       severity: "error",
-      from: { path: "^(apps|packages|plugins)/", pathNot: BUILD_ONLY },
+      from: {
+        path: "^(apps|packages|plugins)/",
+        pathNot: [...BUILD_ONLY, VIEWS],
+      },
       to: {
         dependencyTypes: ["npm-dev"],
         dependencyTypesNot: ["type-only"],
       },
+    },
+    {
+      name: "server-code-does-not-import-views",
+      comment:
+        "The server runs a plugin's .ts files. Its .tsx views are bundled into the interface, and their packages are left out of the server.",
+      severity: "error",
+      from: {
+        path: "^(apps/server|packages|plugins)/.*\\.ts$",
+        pathNot: BUILD_ONLY,
+      },
+      to: { path: "\\.tsx$", dependencyTypesNot: ["type-only"] },
     },
     {
       name: "web-shell-below-pages",
@@ -462,7 +480,7 @@ module.exports = {
     doNotFollow: { path: "(^|/)node_modules/" },
     exclude: {
       path: [
-        "(^|/)(dist|storybook-static)/",
+        "^(apps|packages|plugins)/[^/]+/(dist|storybook-static)/",
         // Plugin assets hold templates, themes, and token files, including starters with their own packages.
         "^plugins/[^/]+/assets/",
         // dependency-cruiser's swc AST walker does not yet support Explicit Resource Management (`await using`).

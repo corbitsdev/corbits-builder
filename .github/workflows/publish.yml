@@ -4,14 +4,25 @@ on:
   push:
     branches:
       - main
-  # Builds and scans the image without pushing it.
+  # Every other trigger builds and scans the image without pushing it.
+  pull_request:
+    paths:
+      - ".github/workflows/publish.yml"
+      - ".trivyignore.yaml"
+      - "bun.lock"
+      - "deploy/**"
+      - "patches/**"
+  # New vulnerabilities are published every day, so main can start to fail with no change to it.
+  schedule:
+    - cron: "0 13 * * *"
   workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  # Each merge gets its image, because a release needs the one built from its own commit.
+  queue: max
 
 jobs:
   publish:
@@ -47,6 +58,7 @@ jobs:
           load: true
           tags: corbits-builder-server:scan-amd64
           cache-from: type=gha,scope=server
+          build-args: RUNTIME_CACHE_ID=${{ github.run_id }}-${{ github.run_attempt }}
       - name: Scan server image (amd64)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -65,6 +77,7 @@ jobs:
           load: true
           tags: corbits-builder-server:scan-arm64
           cache-from: type=gha,scope=server
+          build-args: RUNTIME_CACHE_ID=${{ github.run_id }}-${{ github.run_attempt }}
       - name: Scan server image (arm64)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -74,6 +87,7 @@ jobs:
           trivyignores: .trivyignore.yaml
           exit-code: 1
       - name: Server image
+        if: env.PUSH == 'true'
         id: server
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -81,7 +95,7 @@ jobs:
           file: deploy/Dockerfile
           target: runtime
           platforms: linux/amd64,linux/arm64
-          push: ${{ env.PUSH }}
+          push: true
           provenance: mode=max
           sbom: true
           tags: |
@@ -94,6 +108,7 @@ jobs:
             org.opencontainers.image.title=corbits-builder
             org.opencontainers.image.licenses=GPL-2.0-only
           cache-from: type=gha,scope=server
+          build-args: RUNTIME_CACHE_ID=${{ github.run_id }}-${{ github.run_attempt }}
           cache-to: type=gha,scope=server,mode=max
       - name: Attest server image
         if: env.PUSH == 'true'
