@@ -3,24 +3,26 @@ import {
   type Look,
 } from "@corbits-builder/schemas/theme-tokens";
 import { guidedSlidersOf, type Draft } from "./guided.ts";
+import type { MadePalettes } from "./made-palettes.ts";
 import {
   composeSet,
   pairingById,
   pairings,
   paletteById,
-  palettes,
+  palettesWith,
   swatchesOf,
   typefacesOf,
   type Pairing,
 } from "./palettes-and-pairings.ts";
 import { isPicked } from "./schema.ts";
 
-export const paletteOptions = palettes.map((palette) => ({
-  id: palette.id,
-  name: palette.name,
-  description: palette.description,
-  swatches: swatchesOf(palette),
-}));
+export const paletteOptions = (made?: MadePalettes) =>
+  palettesWith(made).map((palette) => ({
+    id: palette.id,
+    label: palette.name,
+    description: palette.description,
+    swatches: swatchesOf(palette),
+  }));
 
 export const pairingOptions = pairings.map((pairing) => {
   const { heading, body, names } = typefacesOf(pairing);
@@ -46,7 +48,7 @@ export function lookOf(draft: Draft): Look | undefined {
   if (!isPicked(draft.palette)) return undefined;
   return fromTokenFile(
     composeSet(
-      paletteById(draft.palette),
+      paletteById(draft.palette, draft.palettes),
       pairingOf(draft),
       guidedSlidersOf(draft),
     ),
@@ -55,5 +57,5 @@ export function lookOf(draft: Draft): Look | undefined {
 
 export function homeOf(draft: Draft): "light" | "dark" | undefined {
   if (!isPicked(draft.palette)) return undefined;
-  return paletteById(draft.palette).home;
+  return paletteById(draft.palette, draft.palettes).home;
 }

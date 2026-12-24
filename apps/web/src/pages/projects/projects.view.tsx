@@ -13,6 +13,7 @@ import { pastedFiles } from "../../components/composer/pasted-files.ts";
 import { Dictated } from "../../components/dictation/dictation.jsx";
 import { FolderRow } from "../../components/composer/folder-row.tsx";
 import { Composer } from "../../components/composer/composer.tsx";
+import { useWordsRow } from "../../components/composer/composer-rows.ts";
 import {
   ComposerAttachButton,
   ComposerAttachmentStrip,
@@ -187,9 +188,7 @@ function IdeaComposer({
   onStart,
   canStart,
   projectFolder,
-  onDropFolder,
-  onDropExport,
-  busy,
+  closed,
   profiles,
   profile,
   onProfileChange,
@@ -201,94 +200,73 @@ function IdeaComposer({
   | "onStart"
   | "canStart"
   | "projectFolder"
-  | "onDropFolder"
-  | "onDropExport"
   | "profiles"
   | "profile"
   | "onProfileChange"
-> & { busy: boolean }) {
+> & { closed: boolean }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  // Nothing can start in a refused folder, so the box closes with the words kept in it.
-  const closed =
-    busy || (projectFolder !== null && projectFolder.refusal !== null);
+  const wordsRow = useWordsRow(textareaRef, idea);
   const ready = canStart && idea.trim() !== "";
-  const composer = (
+  return (
     <Composer
       variant="page"
       foot={projectFolder === null ? null : <FolderRow {...projectFolder} />}
     >
-      <AttachmentDropZone
-        onFiles={attachments.onAdd}
+      <ComposerAttachmentStrip
+        files={attachments.files}
+        inputRef={textareaRef}
+        onRemove={attachments.onRemove}
+      />
+      <Dictated
+        onValueChange={onIdeaChange}
+        onSubmit={() => {
+          if (ready) onStart();
+        }}
         disabled={closed}
-        label={wording.conversation.dropFiles}
       >
-        <ComposerAttachmentStrip
-          files={attachments.files}
-          inputRef={textareaRef}
-          onRemove={attachments.onRemove}
-        />
-        <Dictated
-          onValueChange={onIdeaChange}
-          onSubmit={() => {
-            if (ready) onStart();
-          }}
-          disabled={closed}
-        >
-          {({ mic, stop, submit, active, submitting }) => (
-            <PromptInput
-              value={idea}
-              onValueChange={(next) => {
-                stop();
-                onIdeaChange(next);
+        {({ mic, stop, submit, active, submitting }) => (
+          <PromptInput
+            value={idea}
+            onValueChange={(next) => {
+              stop();
+              onIdeaChange(next);
+            }}
+            onSubmit={submit}
+            canSubmit={ready || active}
+            status="ready"
+            disabled={closed}
+            data-words={wordsRow}
+          >
+            <ComposerAttachButton onAdd={attachments.onAdd} />
+            <PromptInputTextarea
+              ref={textareaRef}
+              onPaste={(event) => {
+                const pasted = pastedFiles(event.clipboardData);
+                if (closed || pasted.length === 0) return;
+                event.preventDefault();
+                attachments.onAdd(pasted);
               }}
-              onSubmit={submit}
-              canSubmit={ready || active}
-              status="ready"
-              disabled={closed}
-            >
-              <ComposerAttachButton onAdd={attachments.onAdd} />
-              <PromptInputTextarea
-                ref={textareaRef}
-                onPaste={(event) => {
-                  const pasted = pastedFiles(event.clipboardData);
-                  if (closed || pasted.length === 0) return;
-                  event.preventDefault();
-                  attachments.onAdd(pasted);
-                }}
-                placeholder={wording.newProject.placeholder}
-              />
-              <PromptInputToolbar>
-                {profile === undefined ? null : (
-                  <PromptInputModelSelect
-                    label={wording.profiles.pick}
-                    models={[...profiles]}
-                    value={profile}
-                    onValueChange={onProfileChange}
-                  />
-                )}
-                {mic}
-                <PromptInputSubmit
-                  className="ms-auto"
-                  aria-busy={submitting || undefined}
+              placeholder={wording.newProject.placeholder}
+            />
+            <PromptInputToolbar>
+              {profile === undefined ? null : (
+                <PromptInputModelSelect
+                  label={wording.profiles.pick}
+                  models={[...profiles]}
+                  value={profile}
+                  onValueChange={onProfileChange}
                 />
-              </PromptInputToolbar>
-            </PromptInput>
-          )}
-        </Dictated>
-      </AttachmentDropZone>
+              )}
+              {mic}
+              <PromptInputSubmit
+                className="ms-auto"
+                aria-busy={submitting || undefined}
+              />
+            </PromptInputToolbar>
+          </PromptInput>
+        )}
+      </Dictated>
     </Composer>
-  );
-  return (
-    <div
-      {...projectDrops({
-        busy,
-        onDropFolder,
-        onDropExport,
-        drafting: idea.trim() !== "" || attachments.files.length > 0,
-      })}
-    >
-      {composer}
-    </div>
   );
 }
 
@@ -307,6 +285,10 @@ export function ProjectsView(props: ProjectsViewProps) {
     importReview,
   } = props;
   const busy = activity !== "idle";
+  // Nothing can start in a refused folder, so the box closes with the words kept in it.
+  const closed =
+    busy ||
+    (props.projectFolder !== null && props.projectFolder.refusal !== null);
 
   if (activity === "starting")
     return (
@@ -322,47 +304,64 @@ export function ProjectsView(props: ProjectsViewProps) {
     );
 
   return (
-    <div className={styles.homePage} data-slot="home-page">
-      <section
-        className={styles.newProject}
-        aria-labelledby="new-project-title"
+    <>
+      <div
+        className={styles.homePage}
+        data-slot="home-page"
+        {...projectDrops({
+          busy,
+          onDropFolder: props.onDropFolder,
+          onDropExport: props.onDropExport,
+          drafting: idea.trim() !== "" || props.attachments.files.length > 0,
+        })}
       >
-        <EntryHeading
-          id="new-project-title"
-          title={wording.newProject.title}
-          lead={wording.newProject.lead}
-          centered
-        />
-        <IdeaComposer
-          idea={idea}
-          onIdeaChange={onIdeaChange}
-          attachments={props.attachments}
-          onStart={onStart}
-          canStart={props.canStart}
-          projectFolder={props.projectFolder}
-          onDropFolder={props.onDropFolder}
-          onDropExport={props.onDropExport}
-          busy={busy}
-          profiles={profiles}
-          profile={profile}
-          onProfileChange={onProfileChange}
-        />
-        <RecentProjectsSection
-          recent={props.recent}
-          onOpenLibrary={props.onOpenLibrary}
-          onOpenProject={props.onOpenProject}
-          onCoverNear={props.onCoverNear}
-          menu={props.menu}
-          imports={
-            <ImportActions
-              activity={activity}
-              busy={busy}
-              onImportFile={props.onImportFile}
-              folderImport={props.folderImport}
+        <AttachmentDropZone
+          className={styles.dropArea}
+          onFiles={props.attachments.onAdd}
+          disabled={closed}
+          label={wording.conversation.dropFiles}
+        >
+          <section
+            className={styles.newProject}
+            aria-labelledby="new-project-title"
+          >
+            <EntryHeading
+              id="new-project-title"
+              title={wording.newProject.title}
+              lead={wording.newProject.lead}
+              centered
             />
-          }
-        />
-      </section>
+            <IdeaComposer
+              idea={idea}
+              onIdeaChange={onIdeaChange}
+              attachments={props.attachments}
+              onStart={onStart}
+              canStart={props.canStart}
+              projectFolder={props.projectFolder}
+              closed={closed}
+              profiles={profiles}
+              profile={profile}
+              onProfileChange={onProfileChange}
+            />
+            <RecentProjectsSection
+              recent={props.recent}
+              onOpenLibrary={props.onOpenLibrary}
+              onOpenProject={props.onOpenProject}
+              onCoverNear={props.onCoverNear}
+              menu={props.menu}
+              imports={
+                <ImportActions
+                  activity={activity}
+                  busy={busy}
+                  onImportFile={props.onImportFile}
+                  folderImport={props.folderImport}
+                />
+              }
+            />
+          </section>
+        </AttachmentDropZone>
+      </div>
+      {/* Outside the page's drop area: a drop on a dialog would reach it through the React tree. */}
       {importReview === null ? null : (
         <ImportDialog review={importReview} busy={busy} />
       )}
@@ -372,6 +371,6 @@ export function ProjectsView(props: ProjectsViewProps) {
       {props.refusedFolder === null ? null : (
         <RefusedFolderDialog {...props.refusedFolder} />
       )}
-    </div>
+    </>
   );
 }

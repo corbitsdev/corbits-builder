@@ -14,6 +14,12 @@ import {
   type Pairing,
   type Palette,
 } from "./compose-tokens.ts";
+import {
+  designOf,
+  designsWith,
+  MADE,
+  type MadePalettes,
+} from "./made-palettes.ts";
 import { quickDesigns, type QuickDesign } from "./quick-designs.ts";
 
 export { composeSet, type Pairing, type Palette } from "./compose-tokens.ts";
@@ -47,12 +53,13 @@ export type Picks = {
   readonly [Key in Element]?: string | undefined;
 } & {
   readonly sliders?: SliderValues | undefined;
+  readonly palettes?: MadePalettes | undefined;
 };
 
 export type Recommended = {
   readonly design: QuickDesign;
   readonly id: string;
-  readonly source: "design" | "sliders";
+  readonly source: "design" | "sliders" | "app";
 };
 
 const OTHER: Readonly<Record<Element, Element>> = {
@@ -81,6 +88,9 @@ function paletteOf({ id, name, tokens }: QuickDesign): Palette {
   const surfaces: Palette["surfaces"] = {};
   if (file.shadow !== undefined) surfaces.shadow = file.shadow;
   if (file.material !== undefined) surfaces.material = file.material;
+  // A page the person asked to be dark also opens dark once it is designed.
+  if (id.startsWith(MADE) && file.$extensions !== undefined)
+    surfaces.$extensions = file.$extensions;
   const palette: Palette = {
     id,
     name,
@@ -163,8 +173,14 @@ export function typefacesOf(pairing: Pairing): Typefaces {
   };
 }
 
-export function paletteById(id: string): Palette {
-  const found = palettes.find((palette) => palette.id === id);
+/** Every palette on offer, the ones made for this app first. */
+export const palettesWith = (made: MadePalettes = []): readonly Palette[] => [
+  ...made.map((palette) => paletteOf(designOf(palette))),
+  ...palettes,
+];
+
+export function paletteById(id: string, made?: MadePalettes): Palette {
+  const found = palettesWith(made).find((palette) => palette.id === id);
   if (found === undefined) throw new Error(`No palette ${id}`);
   return found;
 }
@@ -257,6 +273,13 @@ export function recommendedOn(
   element: Element,
   picks: Picks,
 ): Recommended | undefined {
+  const [first] = designsWith(picks.palettes);
+  if (
+    element === "palette" &&
+    picks.palettes !== undefined &&
+    first !== undefined
+  )
+    return { design: first, id: first.id, source: "app" };
   const other = pickedCss(OTHER[element], picks);
   const own = pickedCss(element, picks);
   if (element === "pairing" && picks.sliders !== undefined) {

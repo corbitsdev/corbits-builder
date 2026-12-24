@@ -7,18 +7,20 @@ import {
 } from "../aesthetic/schema.ts";
 import { SLIDER_CARD_KEYS } from "../aesthetic/traits.ts";
 import { MAX_WORDS_LENGTH, Words } from "../decide-layout/schema.ts";
-import { pairings, palettes } from "./palettes-and-pairings.ts";
+import { MADE, MadePalettes } from "./made-palettes.ts";
+import { pairings } from "./palettes-and-pairings.ts";
 import { quickDesigns } from "./quick-designs.ts";
 
 // These names match the project values the manifest declares.
 export const VALUE = {
   overrides: "design.overrides",
+  palettes: "design.palettes",
   sliders: "design.sliders",
   theme: "design.theme",
   tokens: "design.tokens",
 } as const;
 
-// An answer carries exactly these fields and any details. The draft's step and notes never reach
+// An answer carries exactly these fields, any details and the palettes it chose from. The draft's step and notes never reach
 // an answer.
 export const PATHS = {
   quick: { before: ["design"], steps: [] },
@@ -49,8 +51,8 @@ export type Step = StepFill[0];
 export const CLEARED = "";
 
 const PairingId = oneOf(pairings.map(({ id }) => id));
-const PaletteId = oneOf(palettes.map(({ id }) => id));
-const QuickDesignId = oneOf(quickDesigns.map(({ id }) => id));
+// Every quick design has a palette under its own id.
+const DesignId = oneOf([...quickDesigns.map(({ id }) => id), `${MADE}.+`]);
 const StepName = oneOf(PATHS.guided.steps.map(([step]) => step));
 export { MAX_WORDS_LENGTH };
 
@@ -65,6 +67,7 @@ const SlidersInput = type("object")
 export const Input = type({
   "+": "reject",
   "inspiration?": InspirationInputCards,
+  "palettes?": MadePalettes,
   "step?": "'scorecard'",
   "sliders?": SlidersInput,
   "cardOverrides?": CardOverrides.narrow(
@@ -78,20 +81,21 @@ export const Input = type({
 export const Output = type({
   "+": "reject",
   path: "'quick' | 'inspiration' | 'guided' | 'guided-feedback'",
-  "design?": QuickDesignId,
+  "design?": DesignId,
   "details?": Words,
   "ideas?": Words,
   "step?": StepName,
   "notes?": { "color?": Words, "typography?": Words },
   "sliders?": DesignSliders,
   "overrides?": DesignOverrides,
-  "palette?": PaletteId,
+  "palettes?": MadePalettes,
+  "palette?": DesignId,
   "pairing?": PairingId,
 }).narrow((output, ctx) => {
   const all = fieldsOf(output.path);
   const required =
     output.path === "inspiration" ? PATHS.inspiration.before : all;
-  const admitted = new Set<string>(["path", "details", ...all]);
+  const admitted = new Set<string>(["path", "details", "palettes", ...all]);
   const fits =
     required.every((field) => output[field] !== undefined) &&
     Object.entries(output).every(

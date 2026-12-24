@@ -1,7 +1,8 @@
 import type { InspirationCard } from "../aesthetic/schema.ts";
 import { text } from "./definition.ts";
 import { openingOn, pathChange, type Draft, type Sent } from "./guided.ts";
-import { quickDesignById, type QuickDesign } from "./quick-designs.ts";
+import { designById } from "./made-palettes.ts";
+import type { QuickDesign } from "./quick-designs.ts";
 import { isPicked, MAX_WORDS_LENGTH, type Path } from "./schema.ts";
 
 // A picked card is the quick way, so a card and the first option move together. The other ways
@@ -17,7 +18,7 @@ export type Asking = {
 
 export function pickedOf(draft: Draft): QuickDesign | undefined {
   if (draft.path !== "quick" || draft.design === undefined) return undefined;
-  return quickDesignById(draft.design);
+  return designById(draft.design, draft.palettes);
 }
 
 export function askingOf(draft: Draft): Asking {
@@ -68,8 +69,15 @@ export function answerOf(
   const typed = words.trim().slice(0, MAX_WORDS_LENGTH);
   const picked = pickedOf(draft);
   if (picked !== undefined) {
-    if (typed === "") return { answer: { path: "quick", design: picked.id } };
-    return { answer: { path: "quick", design: picked.id, details: typed } };
+    const { palettes } = draft;
+    return {
+      answer: {
+        path: "quick",
+        design: picked.id,
+        ...(palettes !== undefined && { palettes }),
+        ...(typed !== "" && { details: typed }),
+      },
+    };
   }
   if (draft.path === "guided") {
     if (typed === "")

@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
-import { AttachmentDropZone, PromptInput } from "@corbits/react-ui";
+import { PromptInput } from "@corbits/react-ui";
 import { wording } from "../../../config.ts";
 import { Composer } from "../../../components/composer/composer.tsx";
 import { ComposerEditor } from "../../../components/composer/composer-editor.tsx";
+import { useWordsRow } from "../../../components/composer/composer-rows.ts";
 import {
   ComposerAttachButton,
   ComposerAttachmentStrip,
@@ -23,6 +24,7 @@ import {
   ComposerPanelContent,
   ComposerToolbar,
   composerTokens,
+  canAttach,
   withScreenSend,
   type RoomComposer,
 } from "./room-composer-parts.tsx";
@@ -85,7 +87,7 @@ function useComposerSubmission(props: RoomComposerViewProps, ports: BoxPorts) {
     ports.screenSend,
   );
   const accept = props.needsProvider ? null : props.attachments.accept;
-  const attaching = accept !== null && !busy;
+  const attaching = canAttach(props, ports.screenSend);
   const attached = props.attachments.files.length > 0;
   const typed = props.text.trim() !== "" || attached;
   const comments = props.comments ?? 0;
@@ -188,12 +190,9 @@ function ComposerInputArea({
     placeholder: props.placeholder,
   });
   const editorHandlers = useEditorHandlers(props, sub);
+  const wordsRow = useWordsRow(props.inputRef, props.text);
   return (
-    <AttachmentDropZone
-      onFiles={props.attachments.onAdd}
-      disabled={!sub.attaching}
-      label={wording.conversation.dropFiles}
-    >
+    <>
       <ComposerAttachmentStrip
         files={props.attachments.files}
         inputRef={props.inputRef}
@@ -217,6 +216,7 @@ function ComposerInputArea({
             canSubmit={readyToSend || active}
             status={sub.action.stops && !active ? "streaming" : "ready"}
             disabled={props.disabled || props.needsProvider}
+            data-words={wordsRow}
           >
             <ComposerAttachButton
               accept={sub.accept}
@@ -256,7 +256,7 @@ function ComposerInputArea({
           </PromptInput>
         )}
       </Dictated>
-    </AttachmentDropZone>
+    </>
   );
 }
 

@@ -91,6 +91,7 @@ export default definePlugin({
         "design.tokens",
         "design.sliders",
         "design.overrides",
+        "design.palettes",
       ],
       host: ["documents"],
     },
@@ -192,6 +193,10 @@ export default definePlugin({
     "design.overrides": {
       about:
         "What the person added on the design-application screen's aesthetic scorecard, as { inspiration: cards for what they showed or told Builder, comments: their comments on the scorecard's cards }. Saved and cleared with design.sliders.",
+      type: "json",
+    },
+    "design.palettes": {
+      about: "The color palettes that the look screen last offered.",
       type: "json",
     },
     "layout.navigation": {

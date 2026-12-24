@@ -373,3 +373,36 @@ export const FolderInBrowser: Story = {
     folderImport: { onPick: fn(), onFiles: fn() },
   },
 };
+
+/** Drops a file on the page's heading, well outside the prompt box. */
+function dropBesideTheBox(name: string) {
+  const dataTransfer = new DataTransfer();
+  dataTransfer.items.add(new File(["{}"], name));
+  screen
+    .getByRole("heading", { name: wording.newProject.title })
+    .dispatchEvent(
+      new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }),
+    );
+}
+
+/** A file dropped anywhere on the page is attached. */
+export const FileDroppedBesideTheBox: Story = {
+  args: { onDropExport: fn() },
+  play: async ({ args }) => {
+    dropBesideTheBox("brand-guidelines.pdf");
+    await expect(
+      await screen.findByText("brand-guidelines.pdf"),
+    ).toBeInTheDocument();
+    await expect(args.onDropExport).not.toHaveBeenCalled();
+  },
+};
+
+/** An export dropped anywhere on the page is opened, not attached. */
+export const ExportDroppedBesideTheBox: Story = {
+  args: { onDropExport: fn() },
+  play: async ({ args }) => {
+    dropBesideTheBox("bakery-orders.zip");
+    await expect(args.onDropExport).toHaveBeenCalledOnce();
+    await expect(screen.queryByText("bakery-orders.zip")).toBeNull();
+  },
+};
