@@ -231,9 +231,17 @@ async function resolveSaveTarget(
   };
 }
 
+/** What became of each value in a values file. */
+interface SavedValues {
+  saved: string[];
+  left: string[];
+  blocked: string[];
+  runError: string | undefined;
+}
+
 function formatSaveReply(
   saved: Saved,
-  valued: { saved: string[]; left: string[]; blocked: string[] } | undefined,
+  valued: SavedValues | undefined,
 ): ToolResult {
   const said = [
     `Saved ${saved.kind} "${saved.title}" as ${saved.artifactId} v${String(saved.version)}.`,
@@ -248,7 +256,12 @@ function formatSaveReply(
     said.push(
       `Left out ${valued.left.join(", ")}: no plugin declares them as values a model may save.`,
     );
+  if (valued?.runError !== undefined)
+    said.push(
+      `Not saved: ${RUN_VALUE} is not a run command: ${valued.runError}`,
+    );
   return {
+    ...(valued?.runError === undefined ? {} : { isError: true }),
     content:
       saved.holds === undefined
         ? said.join(" ")
@@ -693,7 +706,7 @@ function isBlockedValue(
 async function saveValues(
   session: SessionContext,
   path: string,
-): Promise<{ saved: string[]; left: string[]; blocked: string[] } | string> {
+): Promise<SavedValues | string> {
   if (!isLexicallyInside(session.coordinatorWorkspace, path))
     return "that values file is outside your workspace.";
   const found = await statOf(path);
@@ -714,13 +727,14 @@ async function saveValues(
   const values: Record<string, unknown> = {};
   const blocked: string[] = [];
   const left: string[] = [];
+  let runError: string | undefined;
   for (const [name, raw] of Object.entries(offered)) {
     const declared = asDeclared(session.catalog, name, raw);
     const value =
       name === RUN_VALUE && declared !== null ? AppRun(declared) : declared;
-    if (value instanceof type.errors)
-      return `${name} is not a run command: ${value.summary}`;
-    if (isBlockedValue(session.catalog, name, value, run)) {
+    if (value instanceof type.errors) {
+      runError = value.summary;
+    } else if (isBlockedValue(session.catalog, name, value, run)) {
       blocked.push(name);
     } else if (!session.catalog.values.has(name)) {
       left.push(name);
@@ -739,9 +753,9 @@ async function saveValues(
   } else if (blocked.length > 0)
     return `${blocked.join(", ")} can only be recorded by a person's decision on screen.`;
   // One that names anything else is the app's own file.
-  if (session.worksInPlace && left.length === 0)
+  if (session.worksInPlace && left.length === 0 && runError === undefined)
     await dropValuesFile(session, realPath);
-  return { saved, left, blocked };
+  return { saved, left, blocked, runError };
 }
 
 // The values file is the one piece of Builder's bookkeeping outside its marked working folders, so
