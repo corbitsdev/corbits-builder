@@ -338,16 +338,16 @@
     "image-size": "^2.0.3",
   },
   "catalog": {
-    "@corbits-experimental/core": "0.49.0",
-    "@corbits-experimental/core-adapter-blobs-sqlite": "0.49.0",
-    "@corbits-experimental/core-adapter-crypto-webcrypto": "0.49.0",
-    "@corbits-experimental/core-adapter-inference-anthropic": "0.49.0",
-    "@corbits-experimental/core-adapter-inference-openai": "0.49.0",
-    "@corbits-experimental/core-adapter-inference-scripted": "0.49.0",
-    "@corbits-experimental/core-adapter-kit": "0.49.0",
-    "@corbits-experimental/core-adapter-lease-sqlite": "0.49.0",
-    "@corbits-experimental/core-adapter-tools-mcp": "0.49.0",
-    "@corbits-experimental/core-protocol": "0.49.0",
+    "@corbits-experimental/core": "0.49.1",
+    "@corbits-experimental/core-adapter-blobs-sqlite": "0.49.1",
+    "@corbits-experimental/core-adapter-crypto-webcrypto": "0.49.1",
+    "@corbits-experimental/core-adapter-inference-anthropic": "0.49.1",
+    "@corbits-experimental/core-adapter-inference-openai": "0.49.1",
+    "@corbits-experimental/core-adapter-inference-scripted": "0.49.1",
+    "@corbits-experimental/core-adapter-kit": "0.49.1",
+    "@corbits-experimental/core-adapter-lease-sqlite": "0.49.1",
+    "@corbits-experimental/core-adapter-tools-mcp": "0.49.1",
+    "@corbits-experimental/core-protocol": "0.49.1",
     "arktype": "2.2.9",
   },
   "packages": {
@@ -485,45 +485,45 @@
 
     "@corbits-builder/web": ["@corbits-builder/web@workspace:apps/web"],
 
-    "@corbits-experimental/core": ["@corbits-experimental/core@0.49.0", "", { "dependencies": { "@corbits-experimental/core-adapter-access-static": "0.49.0", "@corbits-experimental/core-adapter-blobs-sqlite": "0.49.0", "@corbits-experimental/core-adapter-crypto-webcrypto": "0.49.0", "@corbits-experimental/core-adapter-inbox-memory": "0.49.0", "@corbits-experimental/core-adapter-inbox-sqlite": "0.49.0", "@corbits-experimental/core-adapter-inference-anthropic": "0.49.0", "@corbits-experimental/core-adapter-inference-openai": "0.49.0", "@corbits-experimental/core-adapter-inference-scripted": "0.49.0", "@corbits-experimental/core-adapter-isolation-inprocess": "0.49.0", "@corbits-experimental/core-adapter-kit": "0.49.0", "@corbits-experimental/core-adapter-lease-memory": "0.49.0", "@corbits-experimental/core-adapter-lease-sqlite": "0.49.0", "@corbits-experimental/core-adapter-log-store-memory": "0.49.0", "@corbits-experimental/core-adapter-log-store-sqlite": "0.49.0", "@corbits-experimental/core-adapter-messaging-memory": "0.49.0", "@corbits-experimental/core-adapter-secrets-memory": "0.49.0", "@corbits-experimental/core-executor": "0.49.0", "@corbits-experimental/core-protocol": "0.49.0", "arktype": "2.2.9" } }, "sha512-QUsGPqrhimhs8o9rs1bKfDXWQgJ8u4Nv/O0NZ8+nlCqHMp5kuWhQKcEBtokmDyHqUbClk7hriyhDua7z0afafA=="],
+    "@corbits-experimental/core": ["@corbits-experimental/core@0.49.1", "", { "dependencies": { "@corbits-experimental/core-adapter-access-static": "0.49.1", "@corbits-experimental/core-adapter-blobs-sqlite": "0.49.1", "@corbits-experimental/core-adapter-crypto-webcrypto": "0.49.1", "@corbits-experimental/core-adapter-inbox-memory": "0.49.1", "@corbits-experimental/core-adapter-inbox-sqlite": "0.49.1", "@corbits-experimental/core-adapter-inference-anthropic": "0.49.1", "@corbits-experimental/core-adapter-inference-openai": "0.49.1", "@corbits-experimental/core-adapter-inference-scripted": "0.49.1", "@corbits-experimental/core-adapter-isolation-inprocess": "0.49.1", "@corbits-experimental/core-adapter-kit": "0.49.1", "@corbits-experimental/core-adapter-lease-memory": "0.49.1", "@corbits-experimental/core-adapter-lease-sqlite": "0.49.1", "@corbits-experimental/core-adapter-log-store-memory": "0.49.1", "@corbits-experimental/core-adapter-log-store-sqlite": "0.49.1", "@corbits-experimental/core-adapter-messaging-memory": "0.49.1", "@corbits-experimental/core-adapter-secrets-memory": "0.49.1", "@corbits-experimental/core-executor": "0.49.1", "@corbits-experimental/core-protocol": "0.49.1", "arktype": "2.2.9" } }, "sha512-xdbmcs/iE79ZU6axhl679k4p5qk192o8yiM7u7OuSypqKFvaB1myi1djA/LN+r3nK0vFtBt2bpV4uImm/IfB6g=="],
 
-    "@corbits-experimental/core-adapter-access-static": ["@corbits-experimental/core-adapter-access-static@0.49.0", "", { "dependencies": { "@corbits-experimental/core-protocol": "0.49.0" } }, "sha512-3TySXqxPgrvxmWNCOQ8Mx1cumZe4qf7qgC3H7yEDtWWRGEYfWQVxIgAbVTlozDHrzna8apApZZlT+nGmVvp3Ww=="],
+    "@corbits-experimental/core-adapter-access-static": ["@corbits-experimental/core-adapter-access-static@0.49.1", "", { "dependencies": { "@corbits-experimental/core-protocol": "0.49.1" } }, "sha512-0MwXv1PINX9ssE7czT+zLkcXQVVDrG7+rDUsrrKZ8Io1i3isinhuGXU/X6fGT0EL2X6tisHsMGp9h6hPU7W/dQ=="],
 
-    "@corbits-experimental/core-adapter-blobs-sqlite": ["@corbits-experimental/core-adapter-blobs-sqlite@0.49.0", "", { "dependencies": { "@corbits-experimental/core-protocol": "0.49.0" } }, "sha512-i0RHW9uzQv1PQuBse5vnxNV/uhCpnLSmPyxMs8otLmxqpCeyk+nmoy9Pzg45fc5CxeskFvd74iM0kkIGblxg+g=="],
+    "@corbits-experimental/core-adapter-blobs-sqlite": ["@corbits-experimental/core-adapter-blobs-sqlite@0.49.1", "", { "dependencies": { "@corbits-experimental/core-protocol": "0.49.1" } }, "sha512-h9MwWKjJfdsmJ050IxT8c0fb44qBbUomhu0M39zKc8Iz7VmIgXdnBcep1idFcScAKeQp3uQF/zF1RnVuO6/xgw=="],
 
-    "@corbits-experimental/core-adapter-crypto-webcrypto": ["@corbits-experimental/core-adapter-crypto-webcrypto@0.49.0", "", { "dependencies": { "@corbits-experimental/core-protocol": "0.49.0" } }, "sha512-6opKGV/wFkTNy0P0Yy+EzStLInmlfCVpkAWEjnUiJ/nQqsN48CPWwA7JQNqv07QTKhXzWpGUY1urQ4Q60RpdZQ=="],
+    "@corbits-experimental/core-adapter-crypto-webcrypto": ["@corbits-experimental/core-adapter-crypto-webcrypto@0.49.1", "", { "dependencies": { "@corbits-experimental/core-protocol": "0.49.1" } }, "sha512-HdMpvrsQLXyP0Y2dP14QrZzYKmvsPXon7Yqck0FESBot5wm974Wa040T2FXrXPpSx0wNrSf4EC6Bce2mScsJnQ=="],
 
-    "@corbits-experimental/core-adapter-inbox-memory": ["@corbits-experimental/core-adapter-inbox-memory@0.49.0", "", { "dependencies": { "@corbits-experimental/core-protocol": "0.49.0" } }, "sha512-nrXVnleMRwaYaH42gBcS/KLo8zImfMybZWdzKjIkfLK5h3e+pf+VHHa7AO1Rm35WBExuDiiIY2aGW+e5BzMapQ=="],
+    "@corbits-experimental/core-adapter-inbox-memory": ["@corbits-experimental/core-adapter-inbox-memory@0.49.1", "", { "dependencies": { "@corbits-experimental/core-protocol": "0.49.1" } }, "sha512-wD2zs2iaqMzei9iHXNhedMbdFQK9d/qYLBXJE7JRS6Rq5PaS7r7HV/Us7ce5Ik4WG8/BWXAbe++VQwKpJJHAow=="],
 
-    "@corbits-experimental/core-adapter-inbox-sqlite": ["@corbits-experimental/core-adapter-inbox-sqlite@0.49.0", "", { "dependencies": { "@corbits-experimental/core-adapter-kit": "0.49.0", "@corbits-experimental/core-protocol": "0.49.0" } }, "sha512-krkSe09jL9og2WsqcAkNn2XzK0KewGPe5LBWRCVtqEz66aeuh5thIL+0aq7W65s7YkAk5o5kAj3H217neM9NJQ=="],
+    "@corbits-experimental/core-adapter-inbox-sqlite": ["@corbits-experimental/core-adapter-inbox-sqlite@0.49.1", "", { "dependencies": { "@corbits-experimental/core-adapter-kit": "0.49.1", "@corbits-experimental/core-protocol": "0.49.1" } }, "sha512-iYPtM5uhIu5+R9/aPisKqvJ2eCrqBfqGUMMZDRdVRMvq7FWFPVu9Bx+7ihO0qPreQfgk9By70bVVa3dNsoTZbA=="],
 
-    "@corbits-experimental/core-adapter-inference-anthropic": ["@corbits-experimental/core-adapter-inference-anthropic@0.49.0", "", { "dependencies": { "@corbits-experimental/core-adapter-kit": "0.49.0", "@corbits-experimental/core-protocol": "0.49.0" } }, "sha512-BSm+SIYKZhuLsWqbDg6S/AaXWxVTsng7D+3UtjTIXc9/uUGwojrfA817DrfFi8yy9dnq/EYf/r7PxQzvcxm7KQ=="],
+    "@corbits-experimental/core-adapter-inference-anthropic": ["@corbits-experimental/core-adapter-inference-anthropic@0.49.1", "", { "dependencies": { "@corbits-experimental/core-adapter-kit": "0.49.1", "@corbits-experimental/core-protocol": "0.49.1" } }, "sha512-4Qw4R+gUAjwowWo+7+h0ioRHxaMz9bWOCoETgcmVkrHUp9m56RCn72HO7BFaSmu+ZiKuCenqqC+WsPSO2itRqw=="],
 
-    "@corbits-experimental/core-adapter-inference-openai": ["@corbits-experimental/core-adapter-inference-openai@0.49.0", "", { "dependencies": { "@corbits-experimental/core-adapter-kit": "0.49.0", "@corbits-experimental/core-protocol": "0.49.0" } }, "sha512-5P9BZB3STjxnsLlG2QLYp30FJw9iZIEskLnfonODD+B2ZjEhz3FB2KJ1wDGdJRUedLNQVLE4uteFOJacucHhBg=="],
+    "@corbits-experimental/core-adapter-inference-openai": ["@corbits-experimental/core-adapter-inference-openai@0.49.1", "", { "dependencies": { "@corbits-experimental/core-adapter-kit": "0.49.1", "@corbits-experimental/core-protocol": "0.49.1" } }, "sha512-rxNHQijgf6VQIBaX39JaCZOfiJ1eLqJQECpVxL152twfaSZ8lFmRKjuJGlJD4nVvpMrPgMLyjclCsZxmRjMejw=="],
 
-    "@corbits-experimental/core-adapter-inference-scripted": ["@corbits-experimental/core-adapter-inference-scripted@0.49.0", "", { "dependencies": { "@corbits-experimental/core-adapter-kit": "0.49.0", "@corbits-experimental/core-protocol": "0.49.0" } }, "sha512-/msKTVgK+ZIdgO4PZqXMXZp2VoKVoYlhuMZa+tt/igbpkIH/OyAUb+c/KGVjIDh5XUbzkezTmQwb85lO1B9eXQ=="],
+    "@corbits-experimental/core-adapter-inference-scripted": ["@corbits-experimental/core-adapter-inference-scripted@0.49.1", "", { "dependencies": { "@corbits-experimental/core-adapter-kit": "0.49.1", "@corbits-experimental/core-protocol": "0.49.1" } }, "sha512-b1bwf7aja4gV5EizFORy/sLdLtqGB+OOoIxRE1hydGYykJVDsq1LVhU0QX8U83VZObpWN4ARqS7jUg/YE9kGbA=="],
 
-    "@corbits-experimental/core-adapter-isolation-inprocess": ["@corbits-experimental/core-adapter-isolation-inprocess@0.49.0", "", { "dependencies": { "@corbits-experimental/core-adapter-kit": "0.49.0", "@corbits-experimental/core-protocol": "0.49.0" } }, "sha512-P18wo1h6VR/t4D3kAAQyE7Be98l73FQmUYGvEhmXj0ESX5DYDQ7hqAdmfBX6eqK4moqy4k6SGDzVPvkdYOVhFA=="],
+    "@corbits-experimental/core-adapter-isolation-inprocess": ["@corbits-experimental/core-adapter-isolation-inprocess@0.49.1", "", { "dependencies": { "@corbits-experimental/core-adapter-kit": "0.49.1", "@corbits-experimental/core-protocol": "0.49.1" } }, "sha512-9poWE0NEWPaU/B4Z9rJ9xbP757ZG1TCnz4U7hsqikjAfxQvjdBfv8IrR3/d+trvj5XBETOxHnC5FBXHSjrTC7A=="],
 
-    "@corbits-experimental/core-adapter-kit": ["@corbits-experimental/core-adapter-kit@0.49.0", "", { "dependencies": { "@corbits-experimental/core-protocol": "0.49.0", "arktype": "2.2.9", "postgres": "4.1.0" } }, "sha512-rsIJ6PZajbqW9EgLM2VZJq8RnWMputi5uqxZyLmwYKogtY0gsXbfl0PwvgJiqIR8aX4I+jWH5FcXAfS4g8wVHg=="],
+    "@corbits-experimental/core-adapter-kit": ["@corbits-experimental/core-adapter-kit@0.49.1", "", { "dependencies": { "@corbits-experimental/core-protocol": "0.49.1", "arktype": "2.2.9", "postgres": "4.1.0" } }, "sha512-1twgNvlIWYGFEaELqzxsdvvzWvPMZKMm6Vh6o5LOSbqNWPrAlyQwTpNrs9NsnukAp+eFmY72H+3HQVmQ+/RH8A=="],
 
-    "@corbits-experimental/core-adapter-lease-memory": ["@corbits-experimental/core-adapter-lease-memory@0.49.0", "", { "dependencies": { "@corbits-experimental/core-adapter-kit": "0.49.0", "@corbits-experimental/core-protocol": "0.49.0" } }, "sha512-SnGPJ7Uk2Dw0w3eaXnz77kjfUxPfG//oN7iggo6xrbelhkQwN+FDIVuuElBxoTgWQF2IEDk7Nz+CTWrsdDJ5tQ=="],
+    "@corbits-experimental/core-adapter-lease-memory": ["@corbits-experimental/core-adapter-lease-memory@0.49.1", "", { "dependencies": { "@corbits-experimental/core-adapter-kit": "0.49.1", "@corbits-experimental/core-protocol": "0.49.1" } }, "sha512-EEmh18vu/RbgQl9i2W8M+PHcm8L+EOMnAUvJuJtWHvU+4CCmnN/4ElOcjb7RIegrdjA5FZEIhvpDpG74md5OPg=="],
 
-    "@corbits-experimental/core-adapter-lease-sqlite": ["@corbits-experimental/core-adapter-lease-sqlite@0.49.0", "", { "dependencies": { "@corbits-experimental/core-adapter-kit": "0.49.0", "@corbits-experimental/core-protocol": "0.49.0" } }, "sha512-VZnztNKXcTTLBMhCgPDXsgqJzP6YkRrDoDb4XZ0Kqqqra1w/l9hwA01R1cP7L86V2Pq9PoxNhjPpSaghDmkBjQ=="],
+    "@corbits-experimental/core-adapter-lease-sqlite": ["@corbits-experimental/core-adapter-lease-sqlite@0.49.1", "", { "dependencies": { "@corbits-experimental/core-adapter-kit": "0.49.1", "@corbits-experimental/core-protocol": "0.49.1" } }, "sha512-L67hChSrB3EzTVS7OKwZ6yAEkWXpjy00drL2zsnWtc0coPU2od+j+Y45KrWL+LXAg+63t/fthGD2WnxLAvbL/w=="],
 
-    "@corbits-experimental/core-adapter-log-store-memory": ["@corbits-experimental/core-adapter-log-store-memory@0.49.0", "", { "dependencies": { "@corbits-experimental/core-adapter-kit": "0.49.0", "@corbits-experimental/core-protocol": "0.49.0" } }, "sha512-xagMY/WEf26ooXxIT6RaS2RlezHcZyu3H0j//9ZmmRLR/XUIWJ7knlhiH7TMIe/NoOLoo2HyIC3Rbvjjg1s6XA=="],
+    "@corbits-experimental/core-adapter-log-store-memory": ["@corbits-experimental/core-adapter-log-store-memory@0.49.1", "", { "dependencies": { "@corbits-experimental/core-adapter-kit": "0.49.1", "@corbits-experimental/core-protocol": "0.49.1" } }, "sha512-Z4V3tCGNqMq1wqXYh5QySq7H52ZFs462ZZVU39pBAqGdjCJxZVoFnKAzlRASuByJBYEGGcXqkuYbjVcmOGLlUg=="],
 
-    "@corbits-experimental/core-adapter-log-store-sqlite": ["@corbits-experimental/core-adapter-log-store-sqlite@0.49.0", "", { "dependencies": { "@corbits-experimental/core-adapter-kit": "0.49.0", "@corbits-experimental/core-protocol": "0.49.0" } }, "sha512-9B/uOtGO81jSBUr9ZzCB1xNu/I5oFBbMs1duG26nfyfmxQKSOl84sEf9oZsDk5VTmmffOHT/er6h8oK9yN9iiQ=="],
+    "@corbits-experimental/core-adapter-log-store-sqlite": ["@corbits-experimental/core-adapter-log-store-sqlite@0.49.1", "", { "dependencies": { "@corbits-experimental/core-adapter-kit": "0.49.1", "@corbits-experimental/core-protocol": "0.49.1" } }, "sha512-V3bM6Kr2UkTNlakZSH9oftAkQP2fLLxa0TLFUPJTYcZ1I05FoOB40x9FSaMGL85irPqcDYoPWKooXtAAe0tRsQ=="],
 
-    "@corbits-experimental/core-adapter-messaging-memory": ["@corbits-experimental/core-adapter-messaging-memory@0.49.0", "", { "dependencies": { "@corbits-experimental/core-protocol": "0.49.0" } }, "sha512-+R5/DP6LGqcTlYN9h4uKdTLHrV7nIAW+MaDPOKUk83nA1eHpUKMeUgtUdJr/MGOOTQ+FYdwQ/8Z5X3liedMw0A=="],
+    "@corbits-experimental/core-adapter-messaging-memory": ["@corbits-experimental/core-adapter-messaging-memory@0.49.1", "", { "dependencies": { "@corbits-experimental/core-protocol": "0.49.1" } }, "sha512-X6rwhgBhl/HPar15LQXe9nnDgepZHbO94paaZiU1EGTzV1NIOZJksMVHXug3RULvgtk9v1clwj9zo3iV8qMkvw=="],
 
-    "@corbits-experimental/core-adapter-secrets-memory": ["@corbits-experimental/core-adapter-secrets-memory@0.49.0", "", { "dependencies": { "@corbits-experimental/core-adapter-kit": "0.49.0", "@corbits-experimental/core-protocol": "0.49.0" } }, "sha512-zH107kCjGBQUWBz3asYb+5AbNTt5xwEpMZtgeHT5zRqhkoFT3WlmvuIqowSkXJsXE7lnYdHWniDJvfIgz88L1A=="],
+    "@corbits-experimental/core-adapter-secrets-memory": ["@corbits-experimental/core-adapter-secrets-memory@0.49.1", "", { "dependencies": { "@corbits-experimental/core-adapter-kit": "0.49.1", "@corbits-experimental/core-protocol": "0.49.1" } }, "sha512-+uVc+Xv1oE1X/AHJtfq7YoQ6A61cc2zvjokSrd4XI8oKYJCFuEicWaIWrOI+IvOh5dArOQMVtsAPo8JCKKvzUQ=="],
 
-    "@corbits-experimental/core-adapter-tools-mcp": ["@corbits-experimental/core-adapter-tools-mcp@0.49.0", "", { "dependencies": { "@corbits-experimental/core-adapter-kit": "0.49.0", "@corbits-experimental/core-protocol": "0.49.0" } }, "sha512-U1q21z5bpI4w5Qa1DUow8TF4NeVlf+R9CSSzcMCi7QAfrJsmm7RAnxr2PaDgSQjeI0kSUOjYDu1XTM4VNE6wnw=="],
+    "@corbits-experimental/core-adapter-tools-mcp": ["@corbits-experimental/core-adapter-tools-mcp@0.49.1", "", { "dependencies": { "@corbits-experimental/core-adapter-kit": "0.49.1", "@corbits-experimental/core-protocol": "0.49.1" } }, "sha512-ruk+8iUxXFleInqhFs0VqH3wz3gGstSxgGiAkuPYWy3suZBh3YVhIcF8pqL1b+4kbi0YY32bSWlHi7t1TYPLOw=="],
 
-    "@corbits-experimental/core-executor": ["@corbits-experimental/core-executor@0.49.0", "", { "dependencies": { "@corbits-experimental/core-protocol": "0.49.0" } }, "sha512-vKZFlgeGmW+CPhPlXSkyeNYhFa4INUFGG/ZgN+CbMpgV/eli3/Ko/Fe/J/aQi5qbuPz0cqzIEXjKov0KmnOBUA=="],
+    "@corbits-experimental/core-executor": ["@corbits-experimental/core-executor@0.49.1", "", { "dependencies": { "@corbits-experimental/core-protocol": "0.49.1" } }, "sha512-j97gQ0c83LP1TBjXnINBtfaReKR1b8IHqqfhBT5FsHj90mSbITDNyYP+PSKRUz/v4pkNXpge0VDmj8ilENIPPA=="],
 
-    "@corbits-experimental/core-protocol": ["@corbits-experimental/core-protocol@0.49.0", "", { "dependencies": { "arktype": "2.2.9" } }, "sha512-dBU05fO7htd97mTW0Wy5hFGQah+1t5fCBvob5IYQMVf8GQTNXodiAMYAyeBW8/yB/BciTY7c8gk0jqKlTgw+8A=="],
+    "@corbits-experimental/core-protocol": ["@corbits-experimental/core-protocol@0.49.1", "", { "dependencies": { "arktype": "2.2.9" } }, "sha512-qSTNgXcYXN2DUvzS5lc4IHPjhgR7SUONKMD6zsRzZWVbPU88H1llGm8dKPX6GHlGNX/dIjRTPx0QCddJAnP3ng=="],
 
     "@corbits/react-ui": ["@corbits/react-ui@0.5.1", "", { "dependencies": { "class-variance-authority": "^0.7.1", "clsx": "^2.1.1", "tailwind-merge": "^3.3.1" }, "peerDependencies": { "@radix-ui/react-dialog": "^1.1.15", "@radix-ui/react-dropdown-menu": "^2.1.16", "@radix-ui/react-slot": "^1.2.3", "@radix-ui/react-tooltip": "^1.2.8", "lucide-react": "^0.545.0 || ^1.0.0", "react": "^18.2.0 || ^19.0.0", "react-dom": "^18.2.0 || ^19.0.0", "sonner": "^2.0.7" }, "optionalPeers": ["@radix-ui/react-dialog", "@radix-ui/react-dropdown-menu", "@radix-ui/react-tooltip", "sonner"] }, "sha512-kipQmHrAAHFlN+rxS0TXwPpbrtxabWZNi4EGtaZvDPK+xhmnUtDwporw4Vd5871IdJ9YVlNhylisIsiJSnD69Q=="],
 
