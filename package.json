@@ -8,16 +8,16 @@
       "plugins/*"
     ],
     "catalog": {
-      "@corbits-experimental/core": "0.49.0",
-      "@corbits-experimental/core-adapter-blobs-sqlite": "0.49.0",
-      "@corbits-experimental/core-adapter-crypto-webcrypto": "0.49.0",
-      "@corbits-experimental/core-adapter-inference-anthropic": "0.49.0",
-      "@corbits-experimental/core-adapter-inference-openai": "0.49.0",
-      "@corbits-experimental/core-adapter-inference-scripted": "0.49.0",
-      "@corbits-experimental/core-adapter-kit": "0.49.0",
-      "@corbits-experimental/core-adapter-lease-sqlite": "0.49.0",
-      "@corbits-experimental/core-adapter-tools-mcp": "0.49.0",
-      "@corbits-experimental/core-protocol": "0.49.0",
+      "@corbits-experimental/core": "0.49.1",
+      "@corbits-experimental/core-adapter-blobs-sqlite": "0.49.1",
+      "@corbits-experimental/core-adapter-crypto-webcrypto": "0.49.1",
+      "@corbits-experimental/core-adapter-inference-anthropic": "0.49.1",
+      "@corbits-experimental/core-adapter-inference-openai": "0.49.1",
+      "@corbits-experimental/core-adapter-inference-scripted": "0.49.1",
+      "@corbits-experimental/core-adapter-kit": "0.49.1",
+      "@corbits-experimental/core-adapter-lease-sqlite": "0.49.1",
+      "@corbits-experimental/core-adapter-tools-mcp": "0.49.1",
+      "@corbits-experimental/core-protocol": "0.49.1",
       "arktype": "2.2.9"
     }
   },
