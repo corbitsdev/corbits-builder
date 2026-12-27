@@ -1,7 +1,13 @@
 import { QuestionEntry } from "../screens/question-outcome.tsx";
 import { wording } from "../../../config.ts";
 import { WorkingText } from "../../../components/primitives.tsx";
-import { useEffect, useRef, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type ReactNode,
+} from "react";
 import { ArrowDown, Check, Copy } from "lucide-react";
 import {
   Conversation,
@@ -346,6 +352,19 @@ function CoordinatorSection(props: CoordinatorSectionProps) {
   );
 }
 
+/**
+ * The room makes a new callback on every render, and a message given a new one parses its Markdown
+ * again: the messages keep one callback that calls the latest.
+ */
+function useSteadyOpen(open: RoomThreadProps["onOpenDocument"]) {
+  const latest = useRef(open);
+  useLayoutEffect(() => {
+    latest.current = open;
+  });
+  const steady = useCallback((id: string) => latest.current?.(id), []);
+  return open === undefined ? undefined : steady;
+}
+
 export function RoomThread({
   turns,
   sentId,
@@ -359,6 +378,7 @@ export function RoomThread({
   fileOf,
   children,
 }: RoomThreadProps) {
+  const openDocument = useSteadyOpen(onOpenDocument);
   const sections = threadSections(threadItems(turns, questions));
   const last = sections.at(-1);
   const wordsLast =
@@ -384,7 +404,7 @@ export function RoomThread({
                 turn={section.turn}
                 index={section.index}
                 documents={documents}
-                onOpenDocument={onOpenDocument}
+                onOpenDocument={openDocument}
               />
             );
           }
@@ -401,7 +421,7 @@ export function RoomThread({
               thinking={thinking}
               wordsLast={wordsLast}
               documents={documents}
-              onOpenDocument={onOpenDocument}
+              onOpenDocument={openDocument}
               projectValues={projectValues}
               screenOf={screenOf}
               screenSupplies={screenSupplies}
