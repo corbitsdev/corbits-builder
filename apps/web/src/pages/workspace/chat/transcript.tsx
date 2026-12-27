@@ -2,12 +2,14 @@ import { QuestionEntry } from "../screens/question-outcome.tsx";
 import { wording } from "../../../config.ts";
 import { WorkingText } from "../../../components/primitives.tsx";
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
   type ReactNode,
 } from "react";
+import { replaceEqualDeep } from "@tanstack/react-query";
 import { ArrowDown, Check, Copy } from "lucide-react";
 import {
   Conversation,
@@ -113,7 +115,7 @@ export type RoomThreadProps = RoomThreadContent & {
   children?: ReactNode;
 };
 
-function ThreadMessage({
+function ThreadMessageContent({
   itemId,
   turn,
   visible,
@@ -180,6 +182,15 @@ function ThreadMessage({
     </ConversationItem>
   );
 }
+
+/**
+ * The room builds its turns and documents anew on every render, each letter typed included, so a
+ * message compares what they say: one that says the same is not drawn again.
+ */
+const ThreadMessage = memo(
+  ThreadMessageContent,
+  (before, after) => replaceEqualDeep(before, after) === before,
+);
 
 function ThreadCardItem({
   card,
