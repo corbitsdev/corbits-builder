@@ -1,7 +1,7 @@
 import type { RefObject } from "react";
 import type { RoomThreadContent } from "../chat/transcript.tsx";
 import type { ArtifactPaneContent } from "../pane/artifact-pane.tsx";
-import type { BoxWaiting, RoomDock } from "../prompt/prompt-box.types.ts";
+import type { BoxWaiting, DraftDock } from "../prompt/prompt-box.types.ts";
 import type { ProjectSidebarViewProps } from "../sidebar/project-sidebar.types.ts";
 import type { RoomSpaceDescriptor } from "./room-view-hooks.ts";
 import type { TabStatus } from "./room-view-parts.tsx";
@@ -25,7 +25,7 @@ export type RoomContent = {
     thread: RoomThreadContent;
     empty: "archived" | "new" | null;
   };
-  dock: RoomDock;
+  dock: DraftDock;
   sidebar: ProjectSidebarViewProps;
   waiting: BoxWaiting | null;
   space: RoomSpaceDescriptor | null;

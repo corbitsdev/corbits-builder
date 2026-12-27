@@ -6,21 +6,19 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { ComposerWords } from "@corbits-builder/plugin-ui/screen-actions";
 import { wording } from "../../../config.ts";
-import { typingField } from "../../../components/composer/typing-field.ts";
 import {
   ArtifactPane,
   type ArtifactPaneContent,
   type ArtifactPaneSlots,
 } from "../pane/artifact-pane.tsx";
 import { InBox, useBoxPorts } from "../prompt/box-ports.tsx";
+import { DraftDockView, DraftWords } from "../prompt/room-draft.tsx";
 import { PluginSpace } from "../screens/plugin-space.tsx";
 import { ActionOnly } from "../screens/screen-question.tsx";
 import { ProjectSidebarView } from "../sidebar/project-sidebar.view.tsx";
 import {
   decides,
-  RoomDockView,
   waitingCard,
   type BoxWaiting,
 } from "../prompt/prompt-box.view.tsx";
@@ -249,17 +247,6 @@ export function RoomView(props: RoomViewProps) {
     openSpace,
     ports,
   });
-  const composerWords =
-    dock.kind === "composer"
-      ? {
-          typed: dock.text,
-          attached: dock.attachments.files.length > 0,
-          clear: (sent: string) => {
-            if (typingField(dock.inputRef.current)?.value === sent)
-              dock.onTextChange("");
-          },
-        }
-      : null;
   const closeSheet = () => {
     setCoverEpoch((count) => count + 1);
     spaceState.closeSheet();
@@ -349,9 +336,7 @@ export function RoomView(props: RoomViewProps) {
             side={spaceState.side}
             headingRef={spaceState.headingRef}
             spaceScreen={
-              <ComposerWords value={composerWords}>
-                {dockContent.spaceScreen}
-              </ComposerWords>
+              <DraftWords dock={dock}>{dockContent.spaceScreen}</DraftWords>
             }
           />
           <div
@@ -360,7 +345,7 @@ export function RoomView(props: RoomViewProps) {
             data-slot="room-dock"
             data-covered={covered ? "" : undefined}
           >
-            <RoomDockView
+            <DraftDockView
               dock={dockForCover(dock, covered)}
               ports={ports}
               waiting={dockContent.card}

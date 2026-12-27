@@ -30,23 +30,26 @@ import { WrittenDocumentView } from "../documents/written-document.view.tsx";
 /** The room shows its loading or fault state until its first read is in hand. */
 export function StageWorkspace(props: StageWorkspaceProps) {
   const gate = useRoomGate(props);
-  const sidebar = useSidebar();
-  const [draft, setDraft] = useUnsent(composerKey(props.projectId));
-  if (gate.state === "loading")
-    return (
-      <RoomSkeleton
-        title={props.projectTitle}
-        opening={props.openingMessage}
-        draft={{ value: draft, onValueChange: setDraft }}
-        sidebar={{
-          open: sidebar.open,
-          drawer: sidebar.drawer,
-          onDismiss: sidebar.leave,
-        }}
-      />
-    );
+  if (gate.state === "loading") return <LoadingRoom {...props} />;
   if (gate.state === "failed") return <RoomFault onRetry={gate.onRetry} />;
   return <ReadyRoom {...props} {...gate.room} />;
+}
+
+function LoadingRoom(props: StageWorkspaceProps) {
+  const sidebar = useSidebar();
+  const [draft, setDraft] = useUnsent(composerKey(props.projectId));
+  return (
+    <RoomSkeleton
+      title={props.projectTitle}
+      opening={props.openingMessage}
+      draft={{ value: draft, onValueChange: setDraft }}
+      sidebar={{
+        open: sidebar.open,
+        drawer: sidebar.drawer,
+        onDismiss: sidebar.leave,
+      }}
+    />
+  );
 }
 
 function ReadyRoom(props: ReadyRoomProps) {

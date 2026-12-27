@@ -170,7 +170,7 @@ function useRoomDocumentsAndDelivery(args: {
     questions: conv.questions,
     shownDocuments: docs.shownDocuments,
     openDocument: openProject,
-    drafted: conv.composer.text.trim().length > 0,
+    drafted: conv.composer.typed,
     reload: conv.reload,
   });
   const answerScreen = async (
@@ -371,6 +371,7 @@ function assembleRoomDock(args: {
     phase: conv.phase,
     composer: {
       box: conv.composer.box,
+      typed: conv.composer.typed,
       onSend: ws.send,
       ...(onStop === undefined ? {} : { onStop }),
       conversationFault: conv.conversationError,

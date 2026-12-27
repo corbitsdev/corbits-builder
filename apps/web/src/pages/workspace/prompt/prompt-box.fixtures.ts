@@ -4,10 +4,14 @@ import type { PromptQuestion } from "@corbits-builder/schemas/conversation";
 import { wording } from "../../../config.ts";
 import type { RoomComposer } from "./prompt-box.view.tsx";
 
-export type ComposerDock = RoomComposer & { kind: "composer" };
+export type ComposerDock = RoomComposer & {
+  kind: "composer";
+  draftKey: string;
+};
 
 export const composer: ComposerDock = {
   kind: "composer",
+  draftKey: "unsent:story",
   text: "",
   onTextChange: fn(),
   onSend: fn(),

@@ -2,8 +2,11 @@ import type { SettledFolder } from "../../../components/composer/project-folder.
 import { wording } from "../../../config.ts";
 import { composerPlaceholder } from "./composer-placeholder.ts";
 import type { BoxComments, PromptBox } from "./prompt-box.model.ts";
-import type { RemovalBar, RoomDock } from "./prompt-box.types.ts";
-import type { RoomComposer } from "./room-composer-parts.tsx";
+import type {
+  DraftComposer,
+  DraftDock,
+  RemovalBar,
+} from "./prompt-box.types.ts";
 import type { RoomPhase } from "./room-status.ts";
 
 export type DockRoom = {
@@ -21,9 +24,11 @@ export type DockRoom = {
   phase: Pick<RoomPhase, "busy" | "composerWaits" | "streaming" | "thinking">;
   composer: {
     box: Pick<
-      RoomComposer,
-      "text" | "onTextChange" | "inputRef" | "attachments" | "sendFault"
+      DraftComposer,
+      "draftKey" | "onTextChange" | "inputRef" | "attachments" | "sendFault"
     >;
+    /** Whether the box has words in it. */
+    typed: boolean;
     onSend: () => void;
     onStop?: () => void;
     conversationFault?: string | null;
@@ -43,7 +48,7 @@ export type DockRoom = {
   };
 };
 
-export function roomDock(room: DockRoom): RoomDock {
+export function roomDock(room: DockRoom): DraftDock {
   const { phase, providerMissing } = room;
   if (room.archived)
     return {
@@ -101,8 +106,7 @@ export function roomDock(room: DockRoom): RoomDock {
     onReply: room.composer.onReply,
     // Words typed or comments beside a screen asking to approve something ask for changes instead.
     sendLabel:
-      promptBox.decides &&
-      (box.text.trim() !== "" || (comments?.count ?? 0) > 0)
+      promptBox.decides && (room.composer.typed || (comments?.count ?? 0) > 0)
         ? wording.promptBox.waiting.makeChanges
         : null,
     ...(comments === null

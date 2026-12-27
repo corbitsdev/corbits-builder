@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type SetStateAction,
+} from "react";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import type { ConversationStatus } from "@corbits-builder/schemas/conversation";
 import {
@@ -10,7 +16,12 @@ import { toast } from "sonner";
 import { wording } from "../../../config.ts";
 import { distinctlyNamed } from "../../../lib/distinct-names.ts";
 import { focusAtEnd } from "../../../components/composer/typing-field.ts";
-import { composerKey, useUnsent } from "../../../lib/unsent.ts";
+import {
+  composerKey,
+  readUnsent,
+  useHasUnsent,
+  writeUnsent,
+} from "../../../lib/unsent.ts";
 import { sendMessage } from "../../../api/conversation.ts";
 import { acceptedMaterials, attachMaterials } from "../../../api/artifacts.ts";
 import { keys } from "../../../queries/keys.ts";
@@ -19,7 +30,7 @@ import {
   humanFaultWithCode,
   responseCode,
 } from "../../../lib/human-fault.ts";
-import type { RoomComposer } from "./room-composer-parts.tsx";
+import type { DraftComposer } from "./prompt-box.types.ts";
 
 export type OptimisticSend = {
   id: string;
@@ -44,7 +55,7 @@ export type SendState =
 
 type ComposerActionsParams = {
   projectId: string;
-  text: string;
+  readText: () => string;
   setText: React.Dispatch<React.SetStateAction<string>>;
   sending: boolean;
   setSendState: React.Dispatch<React.SetStateAction<SendState>>;
@@ -250,7 +261,7 @@ function useComposerActions(params: ComposerActionsParams) {
 
   const sendFiles = async (): Promise<boolean> => {
     if (params.sending) return false;
-    const words = params.text.trim();
+    const words = params.readText().trim();
     const attached = params.att.files;
     startSend();
     const pendingFiles: NonNullable<OptimisticSend["files"]> = attached.map(
@@ -339,7 +350,10 @@ export function useComposer({
   const [sent, setSent] = useState<OptimisticSend[]>(() =>
     openingDraft(projectId, openingMessage),
   );
-  const [text, setText] = useUnsent(composerKey(projectId));
+  const draftKey = composerKey(projectId);
+  const typed = useHasUnsent(draftKey);
+  const readText = () => readUnsent(draftKey);
+  const setText = (next: SetStateAction<string>) => writeUnsent(draftKey, next);
   const [rawSendState, setSendState] = useState<SendState>(IDLE_SEND_STATE);
   const sendState = resolveSendState(
     rawSendState,
@@ -366,7 +380,7 @@ export function useComposer({
   useOpeningFocus(projectId, openingMessage, inputRef);
   const { mail, sendFiles, uploadFiles } = useComposerActions({
     projectId,
-    text,
+    readText,
     setText,
     sending,
     setSendState,
@@ -378,7 +392,8 @@ export function useComposer({
   });
 
   return {
-    text,
+    typed,
+    readText,
     setText,
     inputRef,
     sent,
@@ -392,7 +407,7 @@ export function useComposer({
     uploadFiles,
     clearFiles: att.clearFiles,
     box: {
-      text,
+      draftKey,
       onTextChange,
       inputRef,
       attachments: {
@@ -407,8 +422,8 @@ export function useComposer({
       },
       sendFault: fault,
     } satisfies Pick<
-      RoomComposer,
-      "text" | "onTextChange" | "inputRef" | "attachments" | "sendFault"
+      DraftComposer,
+      "draftKey" | "onTextChange" | "inputRef" | "attachments" | "sendFault"
     >,
   };
 }

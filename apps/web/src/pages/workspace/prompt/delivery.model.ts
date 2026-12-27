@@ -12,7 +12,7 @@ export function useDelivery({
 }: {
   composer: Pick<
     ReturnType<typeof useComposer>,
-    "text" | "setText" | "sending" | "mail" | "sendFiles" | "box"
+    "readText" | "setText" | "sending" | "mail" | "sendFiles" | "box"
   >;
   question: {
     openQuestion: ConversationQuestion | undefined;
@@ -37,19 +37,20 @@ export function useDelivery({
     return composer.mail(body, clearComposer);
   };
   const send = () => {
+    const text = composer.readText();
     // Only words typed for a question card are its reply. A screen that turned the files down, such
     // as a secret or publish confirmation, stays open while they go to chat.
     if (
       filesGoToChat(
         composer.box.attachments.files.length > 0,
-        composer.text,
+        text,
         openQuestion !== undefined && !showsScreen(openQuestion),
       )
     ) {
       void composer.sendFiles();
       return;
     }
-    void deliver(composer.text, true);
+    void deliver(text, true);
   };
 
   return {
