@@ -47,20 +47,7 @@ export type RemovalBar = {
   } | null;
 };
 
-/** The composer as the room gives it: where the draft is kept, not its text. */
-export type DraftComposer = Omit<ComposerDock, "text"> & { draftKey: string };
-
-export type DraftDock = StandInDock | DraftComposer;
-
-export type RoomDock = StandInDock | ComposerDock;
-
-type ComposerDock = {
-  kind: "composer";
-  removal?: RemovalBar | null;
-} & RoomComposer;
-
-/** What stands at the foot of the room in place of the composer. */
-type StandInDock =
+export type RoomDock =
   | {
       kind: "archived";
       restoring: boolean;
@@ -78,4 +65,13 @@ type StandInDock =
       /** A project with nothing left to do before it is deleted. */
       kind: "removal_ready";
       removal: RemovalBar;
-    };
+    }
+  | ({ kind: "composer"; removal?: RemovalBar | null } & RoomComposer);
+
+/** The composer as the room gives it: where the draft is kept, not its text. */
+export type DraftComposer = Omit<
+  Extract<RoomDock, { kind: "composer" }>,
+  "text"
+> & { draftKey: string };
+
+export type DraftDock = Exclude<RoomDock, { kind: "composer" }> | DraftComposer;

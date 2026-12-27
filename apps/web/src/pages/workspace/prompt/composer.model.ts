@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type SetStateAction,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import type { ConversationStatus } from "@corbits-builder/schemas/conversation";
 import {
@@ -16,12 +10,7 @@ import { toast } from "sonner";
 import { wording } from "../../../config.ts";
 import { distinctlyNamed } from "../../../lib/distinct-names.ts";
 import { focusAtEnd } from "../../../components/composer/typing-field.ts";
-import {
-  composerKey,
-  readUnsent,
-  useHasUnsent,
-  writeUnsent,
-} from "../../../lib/unsent.ts";
+import { composerKey, readUnsent, useUnsent } from "../../../lib/unsent.ts";
 import { sendMessage } from "../../../api/conversation.ts";
 import { acceptedMaterials, attachMaterials } from "../../../api/artifacts.ts";
 import { keys } from "../../../queries/keys.ts";
@@ -351,9 +340,9 @@ export function useComposer({
     openingDraft(projectId, openingMessage),
   );
   const draftKey = composerKey(projectId);
-  const typed = useHasUnsent(draftKey);
+  // The room follows only whether anything is typed, so a letter typed does not render all of it.
+  const [typed, setText] = useUnsent(draftKey, (text) => text.trim() !== "");
   const readText = () => readUnsent(draftKey);
-  const setText = (next: SetStateAction<string>) => writeUnsent(draftKey, next);
   const [rawSendState, setSendState] = useState<SendState>(IDLE_SEND_STATE);
   const sendState = resolveSendState(
     rawSendState,

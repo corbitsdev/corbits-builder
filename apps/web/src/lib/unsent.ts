@@ -22,28 +22,26 @@ export function addUnsent(key: string, text: string): void {
   store.write(key, kept === null ? text : `${kept}\n\n${text}`);
 }
 
-/** What is kept under a key now, for a handler that needs it once. */
-export function readUnsent(key: string): string {
-  return store.read(key) ?? "";
-}
+/** What is kept under a key now, without following it. */
+export const readUnsent = (key: string): string => store.read(key) ?? "";
 
-/** Whether anything but space is kept under a key; renders again only when that changes. */
-export function useHasUnsent(key: string): boolean {
-  const read = () => readUnsent(key).trim() !== "";
-  return useSyncExternalStore(store.subscribe, read, read);
-}
-
-/** Writes what is kept under a key, without following it. */
-export function writeUnsent(key: string, next: SetStateAction<string>): void {
-  const value = typeof next === "function" ? next(readUnsent(key)) : next;
-  store.write(key, value === "" ? null : value);
-}
-
+/** Follows what is kept under a key, or only what `select` takes from it. */
 export function useUnsent(
   key: string,
-): [string, (value: SetStateAction<string>) => void] {
-  const read = () => readUnsent(key);
+): [string, (value: SetStateAction<string>) => void];
+export function useUnsent<T extends string | boolean>(
+  key: string,
+  select: (text: string) => T,
+): [T, (value: SetStateAction<string>) => void];
+export function useUnsent(
+  key: string,
+  select: (text: string) => string | boolean = (text) => text,
+): [string | boolean, (value: SetStateAction<string>) => void] {
+  const read = () => select(readUnsent(key));
   const value = useSyncExternalStore(store.subscribe, read, read);
-  const set = (next: SetStateAction<string>) => writeUnsent(key, next);
+  const set = (next: SetStateAction<string>) => {
+    const value = typeof next === "function" ? next(readUnsent(key)) : next;
+    store.write(key, value === "" ? null : value);
+  };
   return [value, set];
 }

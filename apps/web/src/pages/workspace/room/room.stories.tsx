@@ -14,7 +14,7 @@ import type { AppFolderIsolation } from "@corbits-builder/schemas/project";
 import type { SettledFolder } from "../../../components/composer/project-folder.ts";
 import { ShellHeaderView } from "../../../components/shell-header/shell-header.view.tsx";
 import { wording } from "../../../config.ts";
-import { writeUnsent } from "../../../lib/unsent.ts";
+import { useUnsent } from "../../../lib/unsent.ts";
 import { useSidebar } from "../../../lib/sidebar-setting.ts";
 import thread, { Thinking } from "../chat/transcript.stories.tsx";
 import type { PaneDocument } from "../pane/pane-documents.ts";
@@ -37,6 +37,7 @@ function Room(args: RoomViewProps) {
   const { dock, sidebar } = args;
   // A key of its own, so words typed in one story stay out of the next.
   const [draftKey] = useState(() => `unsent:story:${crypto.randomUUID()}`);
+  const [, setText] = useUnsent(draftKey);
   const [projectOpen, setProjectOpen] = useState(args.layout.projectOpen);
   return (
     <div style={{ height: "100vh", display: "flex", flexDirection: "column" }}>
@@ -52,7 +53,7 @@ function Room(args: RoomViewProps) {
             ? {
                 ...dock,
                 draftKey,
-                onTextChange: (next) => writeUnsent(draftKey, next),
+                onTextChange: setText,
               }
             : dock
         }

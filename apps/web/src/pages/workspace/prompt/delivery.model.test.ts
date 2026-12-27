@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { composerKey, readUnsent, writeUnsent } from "../../../lib/unsent.ts";
+import { addUnsent, composerKey, readUnsent } from "../../../lib/unsent.ts";
 import { useComposer } from "./composer.model.ts";
 import { question } from "./prompt-box.fixtures.ts";
 import { useDelivery } from "./delivery.model.ts";
@@ -108,19 +108,19 @@ describe("sending what the box holds", () => {
     );
     const box = composerKey("shop");
     try {
-      writeUnsent(box, "Make the header blue");
+      composer.setText("Make the header blue");
       const sending = composer.mail(composer.readText(), true);
       expect(readUnsent(box)).toBe("");
       expect(await sending).toBe(false);
       expect(readUnsent(box)).toBe("Make the header blue");
 
       const again = composer.mail(composer.readText(), true);
-      writeUnsent(box, "And the footer");
+      addUnsent(box, "And the footer");
       expect(await again).toBe(false);
       expect(readUnsent(box)).toBe("And the footer");
     } finally {
       offline.mockRestore();
-      writeUnsent(box, "");
+      composer.setText("");
     }
   });
 });
