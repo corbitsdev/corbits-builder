@@ -9,6 +9,7 @@ import {
 import { ComposerWords } from "@corbits-builder/plugin-ui/screen-actions";
 import { wording } from "../../../config.ts";
 import { typingField } from "../../../components/composer/typing-field.ts";
+import { useUnsent } from "../../../lib/unsent.ts";
 import {
   ArtifactPane,
   type ArtifactPaneContent,
@@ -38,6 +39,7 @@ import {
   overlayCloseLabel,
   TabStatusControls,
 } from "./room-view-parts.tsx";
+import type { RoomDock } from "../prompt/prompt-box.types.ts";
 import type { RoomContent } from "./room.types.ts";
 import styles from "./index.module.css";
 
@@ -169,10 +171,19 @@ function RoomConversationPane({
   );
 }
 
-function dockForCover(
-  dock: RoomContent["dock"],
-  covered: boolean,
-): RoomContent["dock"] {
+/** Follows the draft for what shows it, so a letter typed renders that and not the whole room. */
+function WithDraft({
+  dock,
+  children,
+}: {
+  dock: RoomContent["dock"];
+  children: (dock: RoomDock) => ReactNode;
+}) {
+  const [text] = useUnsent(dock.kind === "composer" ? dock.draftKey : "");
+  return children(dock.kind === "composer" ? { ...dock, text } : dock);
+}
+
+function dockForCover(dock: RoomDock, covered: boolean): RoomDock {
   if (dock.kind !== "composer" || !covered) return dock;
   return { ...dock, suggestedReplies: [] };
 }
@@ -249,7 +260,7 @@ export function RoomView(props: RoomViewProps) {
     openSpace,
     ports,
   });
-  const composerWords =
+  const composerWords = (dock: RoomDock) =>
     dock.kind === "composer"
       ? {
           typed: dock.text,
@@ -349,9 +360,13 @@ export function RoomView(props: RoomViewProps) {
             side={spaceState.side}
             headingRef={spaceState.headingRef}
             spaceScreen={
-              <ComposerWords value={composerWords}>
-                {dockContent.spaceScreen}
-              </ComposerWords>
+              <WithDraft dock={dock}>
+                {(drafted) => (
+                  <ComposerWords value={composerWords(drafted)}>
+                    {dockContent.spaceScreen}
+                  </ComposerWords>
+                )}
+              </WithDraft>
             }
           />
           <div
@@ -360,15 +375,19 @@ export function RoomView(props: RoomViewProps) {
             data-slot="room-dock"
             data-covered={covered ? "" : undefined}
           >
-            <RoomDockView
-              dock={dockForCover(dock, covered)}
-              ports={ports}
-              waiting={dockContent.card}
-              actionOnly={dockContent.actionOnly}
-              cardAsk={dockContent.askOverPage}
-              chat={covered ? props.chat : undefined}
-              chatStart={chatStart}
-            />
+            <WithDraft dock={dock}>
+              {(drafted) => (
+                <RoomDockView
+                  dock={dockForCover(drafted, covered)}
+                  ports={ports}
+                  waiting={dockContent.card}
+                  actionOnly={dockContent.actionOnly}
+                  cardAsk={dockContent.askOverPage}
+                  chat={covered ? props.chat : undefined}
+                  chatStart={chatStart}
+                />
+              )}
+            </WithDraft>
           </div>
         </div>
       </RoomFrame>

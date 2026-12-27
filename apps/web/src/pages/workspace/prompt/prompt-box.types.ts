@@ -67,3 +67,11 @@ export type RoomDock =
       removal: RemovalBar;
     }
   | ({ kind: "composer"; removal?: RemovalBar | null } & RoomComposer);
+
+/** The composer as the room gives it: where the draft is kept, not its text. */
+export type DraftComposer = Omit<
+  Extract<RoomDock, { kind: "composer" }>,
+  "text"
+> & { draftKey: string };
+
+export type DraftDock = Exclude<RoomDock, { kind: "composer" }> | DraftComposer;

@@ -19,7 +19,7 @@ const ready: DockRoom = {
   },
   composer: {
     box: {
-      text: "",
+      draftKey: "unsent:composer:shop",
       onTextChange: none,
       inputRef: { current: null },
       attachments: {
@@ -31,6 +31,7 @@ const ready: DockRoom = {
       },
       sendFault: null,
     },
+    typed: false,
     onSend: none,
     onEnableAi: none,
     suggestedReplies: [],
@@ -131,30 +132,30 @@ describe("what the foot of the room holds", () => {
 describe("what the composer shows in the dock", () => {
   test("words or comments beside a screen asking to approve something ask for changes instead", () => {
     const deciding = (
-      text: string,
+      typed: boolean,
       comments: DockRoom["composer"]["comments"],
     ) =>
       roomDock({
         ...ready,
         composer: {
           ...ready.composer,
-          box: { ...ready.composer.box, text },
+          typed,
           promptBox: { ...ready.composer.promptBox, decides: true },
           comments,
         },
       });
     const makeChanges = wording.promptBox.waiting.makeChanges;
-    expect(deciding("Make the header blue", null)).toMatchObject({
+    expect(deciding(true, null)).toMatchObject({
       sendLabel: makeChanges,
     });
-    expect(deciding("  ", drafted)).toMatchObject({ sendLabel: makeChanges });
-    expect(deciding("  ", null)).toMatchObject({ sendLabel: null });
+    expect(deciding(false, drafted)).toMatchObject({ sendLabel: makeChanges });
+    expect(deciding(false, null)).toMatchObject({ sendLabel: null });
     expect(
       roomDock({
         ...ready,
         composer: {
           ...ready.composer,
-          box: { ...ready.composer.box, text: "Make the header blue" },
+          typed: true,
         },
       }),
     ).toMatchObject({ sendLabel: null });

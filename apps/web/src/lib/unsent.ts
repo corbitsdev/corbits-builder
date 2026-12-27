@@ -22,13 +22,25 @@ export function addUnsent(key: string, text: string): void {
   store.write(key, kept === null ? text : `${kept}\n\n${text}`);
 }
 
+/** What is kept under a key now, without following it. */
+export const readUnsent = (key: string): string => store.read(key) ?? "";
+
+/** Follows what is kept under a key, or only what `select` takes from it. */
 export function useUnsent(
   key: string,
-): [string, (value: SetStateAction<string>) => void] {
-  const read = () => store.read(key) ?? "";
+): [string, (value: SetStateAction<string>) => void];
+export function useUnsent<T extends string | boolean>(
+  key: string,
+  select: (text: string) => T,
+): [T, (value: SetStateAction<string>) => void];
+export function useUnsent(
+  key: string,
+  select: (text: string) => string | boolean = (text) => text,
+): [string | boolean, (value: SetStateAction<string>) => void] {
+  const read = () => select(readUnsent(key));
   const value = useSyncExternalStore(store.subscribe, read, read);
   const set = (next: SetStateAction<string>) => {
-    const value = typeof next === "function" ? next(read()) : next;
+    const value = typeof next === "function" ? next(readUnsent(key)) : next;
     store.write(key, value === "" ? null : value);
   };
   return [value, set];
